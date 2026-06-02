@@ -1,9 +1,10 @@
 /**
  * RenderSourceNetcam - 网络摄像头数据源
  * 支持 RTSP、RTMP、HTTP 流等网络视频流
+ * 🎯 优先使用 WebRTC 播放器（低延迟），降级到 FLV
  */
 import { RenderSource } from './RenderSource.js';
-import { startRtspStream, ensureRtspProxyRunning } from '../../utils/rtsp-proxy-api.js';
+import { startRtspStreamProxy, ensureZLMediaKitRunning } from '../../utils/rtsp-proxy-api.js';
 import { ZLMediaKitWebRTCPlayer } from '../../utils/zlm-webrtc-player.js';
 
 export class RenderSourceNetcam extends RenderSource {
@@ -61,7 +62,7 @@ export class RenderSourceNetcam extends RenderSource {
   async _setupRtspStream(resolve, reject) {
     // 🎯 先确保 ZLMediaKit 流媒体服务在运行
     try {
-      await ensureRtspProxyRunning();
+      await ensureZLMediaKitRunning();
     } catch (err) {
       reject(new Error(`RTSP 代理服务启动失败: ${err.message}`));
       return;
@@ -97,8 +98,8 @@ export class RenderSourceNetcam extends RenderSource {
     // 🎯 调用 Tauri 后端命令，通过 ZLMediaKit 代理 RTSP 流
     const streamId = this._properties?.networkCamera?.streamId || String(this.id);
     try {
-      const result = await startRtspStream(effectiveUrl, streamId);
-      this._flvUrl = result.flvUrl || 'http://127.0.0.1:801/live/' + streamId + '.flv';
+      const result = await startRtspStreamProxy(effectiveUrl, streamId);
+      this._flvUrl = result.flvUrl || 'http://127.0.0.1:801/live/' + streamId + '.live.flv';
       this._webrtcUrl = result.webrtcUrl || 'http://127.0.0.1:801/index/api/webrtc?app=live&stream=' + streamId + '&type=play';
       this._playMode = result.playMode || 'webrtc';
 
@@ -111,7 +112,7 @@ export class RenderSourceNetcam extends RenderSource {
       return;
     }
 
-    // 🎯 优先使用 WebRTC（延迟 <200ms），不支持时降级到 FLV
+    // 🎯 优先使用 WebRTC（低延迟），其次 FLV
     if (this._playMode === 'webrtc' && typeof RTCPeerConnection !== 'undefined') {
       this._loadWebRTCPlayer(streamId, resolve, reject);
     } else {
@@ -292,7 +293,7 @@ export class RenderSourceNetcam extends RenderSource {
   /**
    * 暂停
    */
-  pause() {
+  async pause() {
     if (this._videoElement) {
       this._videoElement.pause();
     }
@@ -305,7 +306,7 @@ export class RenderSourceNetcam extends RenderSource {
   /**
    * 停止
    */
-  stop() {
+  async stop() {
     if (this._videoElement) {
       this._videoElement.pause();
       this._videoElement.currentTime = 0;
@@ -345,7 +346,7 @@ export class RenderSourceNetcam extends RenderSource {
   /**
    * 释放资源
    */
-  dispose() {
+  async dispose() {
     if (this._reconnectTimer) {
       clearTimeout(this._reconnectTimer);
     }

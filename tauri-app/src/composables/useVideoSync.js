@@ -341,10 +341,20 @@ class SyncStateReplicator {
 
     for (const [canvasId, slave] of slaves.entries()) {
       if (canvasId !== sourceCanvasId && slave.syncEnabled) {
+        // 🎯 竞态条件保护：检查视频元素是否正在初始化
+        // 如果有 FLV 播放器且正在播放，避免中断
+        const hasFlvPlayer = slave.video._flvPlayer && typeof slave.video._flvPlayer.destroy === 'function';
+        const isFlvPlaying = hasFlvPlayer && slave.video._flvPlayer.isPlaying === true;
+
         if (eventType === 'play') {
           slave.video.play().catch(e => console.error(`从属播放失败: ${e.message}`));
         } else if (eventType === 'pause') {
-          slave.video.pause();
+          // 🎯 只有当没有 FLV 播放器或 FLV 播放器不在播放状态时才暂停
+          if (!hasFlvPlayer || !isFlvPlaying) {
+            slave.video.pause();
+          } else {
+            console.log(`[严格同步器] ⚠️ FLV播放器正在播放，跳过暂停: ${canvasId}`);
+          }
         }
       }
     }
@@ -363,8 +373,17 @@ class SyncStateReplicator {
 
     // 🎯 同步播放/暂停状态
     if (master.video.paused !== slave.video.paused) {
+      // 🎯 竞态条件保护：检查视频元素是否正在初始化
+      const hasFlvPlayer = slave.video._flvPlayer && typeof slave.video._flvPlayer.destroy === 'function';
+      const isFlvPlaying = hasFlvPlayer && slave.video._flvPlayer.isPlaying === true;
+
       if (master.video.paused) {
-        slave.video.pause();
+        // 🎯 只有当没有 FLV 播放器或 FLV 播放器不在播放状态时才暂停
+        if (!hasFlvPlayer || !isFlvPlaying) {
+          slave.video.pause();
+        } else {
+          console.log(`[严格同步器] ⚠️ FLV播放器正在播放，跳过暂停同步: ${canvasId} -> ${sourceId}`);
+        }
       } else {
         slave.video.play().catch(e => {
           console.error(`从属播放失败: ${e.message}`);

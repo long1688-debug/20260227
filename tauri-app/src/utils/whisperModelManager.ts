@@ -10,7 +10,35 @@
 
 import { ref, reactive } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
+// Tauri v2: 使用动态导入以兼容不同版本的 API
+let getCurrentWindow: () => any = () => ({ listen: () => Promise.resolve(() => () => { }) })
+
+// 动态初始化 getCurrentWindow
+async function initGetCurrentWindow() {
+  if (getCurrentWindow().listen) return // 已初始化
+
+  try {
+    // 尝试从 @tauri-apps/api/window 导入
+    const windowModule = await import('@tauri-apps/api/window')
+    if (windowModule.getCurrentWindow) {
+      getCurrentWindow = windowModule.getCurrentWindow
+      return
+    }
+  } catch { }
+
+  try {
+    // 尝试从 @tauri-apps/api/webviewWindow 导入
+    const webviewWindowModule = await import('@tauri-apps/api/webviewWindow')
+    getCurrentWindow = webviewWindowModule.getCurrentWindow ||
+      (webviewWindowModule.WebviewWindow?.getCurrent as any) ||
+      (() => ({ listen: () => Promise.resolve(() => () => { }) }))
+  } catch {
+    getCurrentWindow = () => ({ listen: () => Promise.resolve(() => () => { }) })
+  }
+}
+
+// 确保初始化
+initGetCurrentWindow().catch(() => { })
 
 // ==================== 类型定义 ====================
 
@@ -39,49 +67,14 @@ export interface DownloadProgress {
 
 export const AVAILABLE_MODELS: WhisperModel[] = [
   {
-    id: 'tiny',
-    name: 'Tiny',
-    description: '最快，精度较低（39M）',
-    size: '39 MB',
-    downloaded: false,
-    downloading: false,
-    progress: 0
-  },
-  {
     id: 'base',
     name: 'Base',
-    description: '快速，精度一般（74M）',
+    description: '快速，精度一般（74M）- 已内置',
     size: '74 MB',
-    downloaded: false,
+    downloaded: true,
     downloading: false,
-    progress: 0
-  },
-  {
-    id: 'small',
-    name: 'Small',
-    description: '平衡速度和精度（244M）',
-    size: '244 MB',
-    downloaded: false,
-    downloading: false,
-    progress: 0
-  },
-  {
-    id: 'medium',
-    name: 'Medium',
-    description: '高精度，速度较慢（769M）',
-    size: '769 MB',
-    downloaded: false,
-    downloading: false,
-    progress: 0
-  },
-  {
-    id: 'large',
-    name: 'Large',
-    description: '最高精度，速度最慢（1.5G）',
-    size: '1.5 GB',
-    downloaded: false,
-    downloading: false,
-    progress: 0
+    progress: 100,
+    localPath: 'models/ggml-base.bin'
   }
 ]
 
@@ -189,6 +182,9 @@ export async function downloadModel(modelId: string, onProgress?: (progress: Dow
 
   try {
     console.log('[ModelManager] 开始下载模型:', modelId)
+
+    // 🎯 确保 getCurrentWindow 已初始化
+    await initGetCurrentWindow()
 
     // 🎯 调用 Rust 后端下载模型
     const result = await invoke<any>('download_whisper_model', { modelId })
@@ -322,14 +318,17 @@ export async function switchModel(modelId: string) {
     console.log('[ModelManager] 切换模型:', modelId)
 
     // 重新初始化 Whisper 使用新模型
-    await invoke('init_whisper', {
-      config: {
-        model_type: modelId,
-        language: 'zh',
-        translate: false,
-        sample_rate: 16000
-      }
-    })
+    const config: any = {
+      model_type: modelId,
+      language: 'zh',
+      translate: false,
+      sample_rate: 16000
+    }
+    // 如果有本地路径，传递给后端
+    if (model.localPath) {
+      config.model_path = model.localPath
+    }
+    await invoke('init_whisper', { config })
 
     currentModel.value = modelId
     saveModelState()

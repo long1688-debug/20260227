@@ -1,16 +1,14 @@
-// Whisper 语音识别模块 - 基于 Python subprocess 调用
-// 优势：无需编译依赖，立即可用
-// 要求：系统已安装 Python 和 whisper 库
+// Whisper 语音识别模块 - 原生 whisper.cpp Rust 绑定
+// 直接加载 ggml-base.bin 模型，无需 Python 依赖
+// 基于 whisper-rs (whisper.cpp 的 Rust 封装)
 
 use serde::{Deserialize, Serialize};
-use std::process::Command;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use tempfile::NamedTempFile;
-use hound::{WavSpec, WavWriter};
-use std::io::Write;
 use std::path::PathBuf;
 use tauri::Emitter;
+use whisper_rs::{WhisperContext, WhisperContextParameters, FullParams, SamplingStrategy};
+use std::io::Write;
 
 /// Whisper 配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +28,10 @@ pub struct WhisperConfig {
     /// 采样率（固定为 16000）
     #[serde(default = "default_sample_rate")]
     pub sample_rate: u32,
+
+    /// 本地模型文件路径（可选，优先于 model_type）
+    #[serde(default)]
+    pub model_path: Option<String>,
 }
 
 fn default_model_type() -> String {
@@ -51,13 +53,14 @@ impl Default for WhisperConfig {
             language: "zh".to_string(),
             translate: false,
             sample_rate: 16000,
+            model_path: None,
         }
     }
 }
 
 /// Whisper 识别结果片段
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WhisperSegment {
+pub struct WhisperResultSegment {
     /// 文本内容
     pub text: String,
     /// 开始时间（秒）
@@ -72,84 +75,55 @@ pub struct WhisperSegment {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WhisperResult {
     /// 所有片段
-    pub segments: Vec<WhisperSegment>,
+    pub segments: Vec<WhisperResultSegment>,
     /// 完整文本
     pub full_text: String,
     /// 处理耗时（毫秒）
     pub processing_time_ms: u64,
 }
 
-/// Whisper 识别器
+/// Whisper 识别器（原生 whisper.cpp）
 pub struct WhisperRecognizer {
     config: WhisperConfig,
+    context: WhisperContext,
     initialized: bool,
-    python_available: bool,
 }
 
 impl WhisperRecognizer {
-    /// 创建新的识别器
+    /// 创建新的识别器，加载模型
     pub fn new(config: WhisperConfig) -> Result<Self, String> {
-        // 检查 Python 是否可用
-        let python_available = Self::check_python_availability()?;
+        // 查找模型路径
+        let model_path = if let Some(ref path) = config.model_path {
+            PathBuf::from(path)
+        } else {
+            find_model_path(&config.model_type)
+                .ok_or_else(|| format!("找不到 Whisper 模型文件: ggml-{}.bin", config.model_type))?
+        };
 
-        log::info!("🎤 [Whisper] 识别器初始化 - 模型: {}, 语言: {}",
+        if !model_path.exists() {
+            return Err(format!("模型文件不存在: {:?}", model_path));
+        }
+
+        log::info!("🎤 [Whisper] 正在加载模型: {:?}", model_path);
+
+        // 加载 whisper.cpp 模型
+        let ctx_params = WhisperContextParameters::default();
+        let context = WhisperContext::new_with_params(
+            model_path.to_string_lossy().as_ref(),
+            ctx_params
+        ).map_err(|e| format!("加载 Whisper 模型失败: {}（路径: {:?}）", e, model_path))?;
+
+        log::info!("✅ [Whisper] 模型加载成功 - 类型: {}, 语言: {}",
                    config.model_type, config.language);
 
         Ok(WhisperRecognizer {
             config,
+            context,
             initialized: true,
-            python_available,
         })
     }
 
-    /// 检查 Python 和 whisper 库是否可用
-    fn check_python_availability() -> Result<bool, String> {
-        // 尝试运行 python --version
-        let output = Command::new("python")
-            .arg("--version")
-            .output();
-
-        match output {
-            Ok(out) if out.status.success() => {
-                log::info!("✅ [Whisper] Python 可用");
-
-                // 检查 whisper 库
-                let check_whisper = Command::new("python")
-                    .args(&["-c", "import whisper; print('OK')"])
-                    .output();
-
-                match check_whisper {
-                    Ok(wout) if wout.status.success() => {
-                        log::info!("✅ [Whisper] whisper 库已安装");
-                        Ok(true)
-                    }
-                    _ => {
-                        log::warn!("⚠️ [Whisper] whisper 库未安装，请运行: pip install openai-whisper");
-                        Err("whisper 库未安装".to_string())
-                    }
-                }
-            }
-            _ => {
-                // 尝试 python3
-                let output3 = Command::new("python3")
-                    .arg("--version")
-                    .output();
-
-                match output3 {
-                    Ok(out3) if out3.status.success() => {
-                        log::info!("✅ [Whisper] Python3 可用");
-                        Ok(true)
-                    }
-                    _ => {
-                        log::error!("❌ [Whisper] Python 未找到");
-                        Err("Python 未安装或未添加到 PATH".to_string())
-                    }
-                }
-            }
-        }
-    }
-
-    /// 处理音频数据（PCM f32 格式）
+    /// 处理音频数据（PCM f32 格式，16kHz 单声道）
     pub fn process_audio(&self, audio_data: &[f32]) -> Result<WhisperResult, String> {
         if !self.initialized {
             return Err("Whisper 识别器未初始化".to_string());
@@ -165,140 +139,70 @@ impl WhisperRecognizer {
 
         let start_time = std::time::Instant::now();
 
-        // 步骤 1: 将 PCM 数据保存为 WAV 文件
-        let wav_path = self.save_pcm_to_wav(audio_data)?;
+        // 创建状态
+        let mut state = self.context.create_state()
+            .map_err(|e| format!("创建 Whisper 状态失败: {}", e))?;
 
-        // 步骤 2: 调用 Python whisper 脚本
-        let result = self.run_whisper_inference(&wav_path)?;
+        // 配置推理参数
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_language(Some(&self.config.language));
+        params.set_translate(self.config.translate);
+        params.set_print_progress(false);
+        params.set_print_timestamps(false);
+        params.set_print_special(false);
+        params.set_single_segment(false);
+        params.set_token_timestamps(true);
+
+        // 执行推理
+        state.full(params, audio_data)
+            .map_err(|e| format!("Whisper 推理失败: {}", e))?;
+
+        // 解析结果
+        let num_segments = state.full_n_segments();
+
+        let mut segments = Vec::new();
+        let mut full_text = String::new();
+
+        for i in 0..num_segments {
+            let seg = match state.get_segment(i) {
+                Some(s) => s,
+                None => continue,
+            };
+
+            let text = match seg.to_str_lossy() {
+                Ok(t) => t.to_string(),
+                Err(_) => continue,
+            };
+
+            // 转换时间：whisper.cpp 返回的是百毫秒单位
+            let start_sec = seg.start_timestamp() as f32 / 100.0;
+            let end_sec = seg.end_timestamp() as f32 / 100.0;
+
+            let trimmed_text = text.trim().to_string();
+            if !trimmed_text.is_empty() {
+                full_text.push_str(&trimmed_text);
+                full_text.push(' ');
+
+                segments.push(WhisperResultSegment {
+                    text: trimmed_text,
+                    start: start_sec,
+                    end: end_sec,
+                    confidence: 0.0,
+                });
+            }
+        }
 
         let processing_time = start_time.elapsed().as_millis() as u64;
+        let full_text = full_text.trim().to_string();
 
-        log::info!("✅ [Whisper] 识别完成 - 耗时: {}ms, 文本长度: {}",
-                   processing_time, result.full_text.len());
+        log::info!("✅ [Whisper] 识别完成 - 耗时: {}ms, 片段数: {}, 文本长度: {}",
+                   processing_time, segments.len(), full_text.len());
 
         Ok(WhisperResult {
-            segments: result.segments,
-            full_text: result.full_text,
+            segments,
+            full_text,
             processing_time_ms: processing_time,
         })
-    }
-
-    /// 将 PCM f32 数据保存为 WAV 文件
-    fn save_pcm_to_wav(&self, audio_data: &[f32]) -> Result<String, String> {
-        // 创建临时文件
-        let temp_file = NamedTempFile::new()
-            .map_err(|e| format!("创建临时文件失败: {}", e))?;
-
-        let wav_path = temp_file.path().to_str()
-            .ok_or("临时文件路径无效")?
-            .to_string() + ".wav";
-
-        // WAV 规格
-        let spec = WavSpec {
-            channels: 1,
-            sample_rate: self.config.sample_rate,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-
-        let mut writer = WavWriter::create(&wav_path, spec)
-            .map_err(|e| format!("创建 WAV 文件失败: {}", e))?;
-
-        // 转换 f32 (-1.0 ~ 1.0) 到 i16 (-32768 ~ 32767)
-        for &sample in audio_data {
-            let i16_sample = (sample * 32767.0).clamp(-32768.0, 32767.0) as i16;
-            writer.write_sample(i16_sample)
-                .map_err(|e| format!("写入音频样本失败: {}", e))?;
-        }
-
-        writer.finalize()
-            .map_err(|e| format!("完成 WAV 文件失败: {}", e))?;
-
-        log::debug!("📁 [Whisper] WAV 文件已保存: {}", wav_path);
-
-        Ok(wav_path)
-    }
-
-    /// 运行 Python whisper 推理
-    fn run_whisper_inference(&self, wav_path: &str) -> Result<WhisperResult, String> {
-        // 构建 Python 脚本
-        let python_script = self.build_whisper_script(wav_path);
-
-        // 执行 Python 命令
-        let output = Command::new("python")
-            .args(&["-c", &python_script])
-            .output()
-            .or_else(|_| {
-                // 尝试 python3
-                Command::new("python3")
-                    .args(&["-c", &python_script])
-                    .output()
-            })
-            .map_err(|e| format!("执行 Python 命令失败: {}", e))?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("Whisper 推理失败: {}", stderr));
-        }
-
-        // 解析 JSON 输出
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let result: WhisperResult = serde_json::from_str(&stdout)
-            .map_err(|e| format!("解析 Whisper 结果失败: {}", e))?;
-
-        Ok(result)
-    }
-
-    /// 构建 Python whisper 脚本
-    fn build_whisper_script(&self, wav_path: &str) -> String {
-        let model_type = &self.config.model_type;
-        let language = &self.config.language;
-        let translate = if self.config.translate { "True" } else { "False" };
-
-        format!(r#"
-import whisper
-import json
-import sys
-
-try:
-    # 加载模型
-    model = whisper.load_model("{model_type}")
-
-    # 执行推理
-    result = model.transcribe(
-        "{wav_path}",
-        language="{language}",
-        translate={translate},
-        verbose=False
-    )
-
-    # 构建输出
-    segments = []
-    for seg in result.get('segments', []):
-        segments.append({{
-            'text': seg['text'].strip(),
-            'start': seg['start'],
-            'end': seg['end'],
-            'confidence': seg.get('avg_logprob', 0.0)
-        }})
-
-    output = {{
-        'segments': segments,
-        'full_text': result.get('text', '').strip(),
-        'processing_time_ms': 0
-    }}
-
-    print(json.dumps(output, ensure_ascii=False))
-
-except Exception as e:
-    print(json.dumps({{'error': str(e)}}), file=sys.stderr)
-    sys.exit(1)
-"#,
-            model_type = model_type,
-            wav_path = wav_path.replace('\\', "\\\\"),
-            language = language,
-            translate = translate
-        )
     }
 
     /// 获取采样率
@@ -326,10 +230,18 @@ impl WhisperState {
 /// 初始化 Whisper 识别器
 #[tauri::command]
 pub async fn init_whisper(
-    config: WhisperConfig,
+    mut config: WhisperConfig,
     state: tauri::State<'_, WhisperState>
 ) -> Result<(), String> {
-    log::info!("🚀 [Whisper] 正在初始化...");
+    log::info!("🚀 [Whisper] 正在初始化... 模型: {}", config.model_type);
+
+    // 如果没有指定 model_path，自动查找本地模型
+    if config.model_path.is_none() {
+        if let Some(local_path) = find_model_path(&config.model_type) {
+            log::info!("📁 [Whisper] 使用本地模型: {:?}", local_path);
+            config.model_path = Some(local_path.to_string_lossy().to_string());
+        }
+    }
 
     let recognizer = WhisperRecognizer::new(config)?;
     let mut guard = state.recognizer.lock().await;
@@ -371,12 +283,7 @@ pub async fn get_whisper_status(
     let is_initialized = guard.is_some();
 
     Ok(serde_json::json!({
-        "initialized": is_initialized,
-        "python_available": if is_initialized {
-            guard.as_ref().unwrap().python_available
-        } else {
-            false
-        }
+        "initialized": is_initialized
     }))
 }
 
@@ -411,14 +318,30 @@ pub async fn download_whisper_model(
         return Err(format!("不支持的模型: {}", model_id));
     }
 
+    // 优先检查本地预置模型
+    if let Some(local_path) = find_model_path(&model_id) {
+        log::info!("✅ [Whisper] 本地预置模型已存在: {:?}", local_path);
+        let file_size = fs::metadata(&local_path).map_err(|e| format!("获取文件元数据失败: {}", e))?.len();
+        return Ok(DownloadProgress {
+            model_id,
+            progress: 100,
+            downloaded_bytes: file_size,
+            total_bytes: file_size,
+            speed_kbps: 0.0,
+            eta_seconds: 0,
+            status: "completed".to_string(),
+            error: None,
+        });
+    }
+
     // 获取缓存目录
     let cache_dir = get_whisper_cache_dir()?;
     let model_filename = format!("ggml-{}.bin", model_id);
     let model_path = cache_dir.join(&model_filename);
 
-    // 检查是否已下载
+    // 检查缓存目录是否已下载
     if model_path.exists() {
-        log::info!("✅ [Whisper] 模型已存在: {:?}", model_path);
+        log::info!("✅ [Whisper] 缓存模型已存在: {:?}", model_path);
         let file_size = fs::metadata(&model_path).map_err(|e| format!("获取文件元数据失败: {}", e))?.len();
         return Ok(DownloadProgress {
             model_id,
@@ -565,7 +488,73 @@ fn get_whisper_cache_dir() -> Result<PathBuf, String> {
     Ok(whisper_dir)
 }
 
-/// 删除已下载的模型
+/// 获取本地预置模型目录（项目根目录下的 models/）
+fn get_local_models_dir() -> Option<PathBuf> {
+    // 尝试从可执行文件所在目录向上查找 models/ 目录
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            // 开发模式：可执行文件在 src-tauri/target/debug/ 或 release/
+            // 向上查找到项目根目录
+            let mut dir = exe_dir;
+            for _ in 0..5 {
+                let models_dir = dir.join("models");
+                if models_dir.exists() {
+                    let model_file = models_dir.join("ggml-base.bin");
+                    if model_file.exists() {
+                        log::info!("📁 [Whisper] 找到本地模型目录: {:?}", models_dir);
+                        return Some(models_dir);
+                    }
+                }
+                if let Some(parent) = dir.parent() {
+                    dir = parent;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    // 尝试当前工作目录
+    if let Ok(cwd) = std::env::current_dir() {
+        let models_dir = cwd.join("models");
+        if models_dir.exists() {
+            let model_file = models_dir.join("ggml-base.bin");
+            if model_file.exists() {
+                log::info!("📁 [Whisper] 在工作目录找到本地模型: {:?}", models_dir);
+                return Some(models_dir);
+            }
+        }
+    }
+
+    None
+}
+
+/// 查找模型文件路径（优先本地预置，其次缓存目录）
+fn find_model_path(model_id: &str) -> Option<PathBuf> {
+    let model_filename = format!("ggml-{}.bin", model_id);
+
+    // 1. 优先查找本地预置模型目录
+    if let Some(local_dir) = get_local_models_dir() {
+        let local_path = local_dir.join(&model_filename);
+        if local_path.exists() {
+            log::info!("✅ [Whisper] 使用本地预置模型: {:?}", local_path);
+            return Some(local_path);
+        }
+    }
+
+    // 2. 查找缓存目录
+    if let Ok(cache_dir) = get_whisper_cache_dir() {
+        let cache_path = cache_dir.join(&model_filename);
+        if cache_path.exists() {
+            log::info!("✅ [Whisper] 使用缓存模型: {:?}", cache_path);
+            return Some(cache_path);
+        }
+    }
+
+    None
+}
+
+/// 删除已下载的模型（不允许删除本地预置模型）
 #[tauri::command]
 pub async fn delete_whisper_model(
     model_id: String
@@ -573,6 +562,16 @@ pub async fn delete_whisper_model(
 
     log::info!("🗑️ [Whisper] 删除模型: {}", model_id);
 
+    // 检查是否为本地预置模型
+    if let Some(local_dir) = get_local_models_dir() {
+        let model_filename = format!("ggml-{}.bin", model_id);
+        let local_path = local_dir.join(&model_filename);
+        if local_path.exists() {
+            return Err(format!("模型 {} 为本地预置模型，不允许删除。路径: {:?}", model_id, local_path));
+        }
+    }
+
+    // 只删除缓存目录中的模型
     let cache_dir = get_whisper_cache_dir()?;
     let model_filename = format!("ggml-{}.bin", model_id);
     let model_path = cache_dir.join(&model_filename);
@@ -595,13 +594,18 @@ pub async fn check_whisper_model_exists(
     model_id: String
 ) -> Result<serde_json::Value, String> {
 
-    let cache_dir = get_whisper_cache_dir()?;
-    let model_filename = format!("ggml-{}.bin", model_id);
-    let model_path = cache_dir.join(&model_filename);
+    // 优先查找本地预置模型，其次查找缓存目录
+    let model_path = find_model_path(&model_id);
 
-    let exists = model_path.exists();
+    let exists = model_path.is_some();
+    let path = model_path.unwrap_or_else(|| {
+        // 如果都不存在，返回预期的缓存路径
+        let cache_dir = get_whisper_cache_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let model_filename = format!("ggml-{}.bin", model_id);
+        cache_dir.join(&model_filename)
+    });
     let size = if exists {
-        std::fs::metadata(&model_path).ok().map(|m| m.len()).unwrap_or(0)
+        std::fs::metadata(&path).ok().map(|m| m.len()).unwrap_or(0)
     } else {
         0
     };
@@ -611,6 +615,6 @@ pub async fn check_whisper_model_exists(
         "exists": exists,
         "size_bytes": size,
         "size_mb": size as f64 / 1024.0 / 1024.0,
-        "path": model_path.to_string_lossy()
+        "path": path.to_string_lossy()
     }))
 }

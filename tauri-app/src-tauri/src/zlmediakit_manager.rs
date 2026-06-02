@@ -2,6 +2,7 @@
 use std::process::{Child, Command};
 use tokio::sync::Mutex;
 use tauri::{AppHandle, Manager};
+use reqwest::Client;
 
 /// ZLMediaKit 进程状态
 pub struct ZLMediaKitState {
@@ -184,4 +185,180 @@ fn is_port_listening(port: u16) -> bool {
 fn is_port_available(port: u16) -> bool {
     use std::net::TcpListener;
     TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// RTSP 流代理配置
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct StreamProxyConfig {
+    pub app: String,
+    pub stream: String,
+    pub url: String,
+    pub enable_rtsp: bool,
+    pub enable_rtmp: bool,
+    pub enable_hls: bool,
+    pub enable_mp4: bool,
+    pub enable_rtp: bool,
+    pub enable_webrtc: bool,
+}
+
+impl Default for StreamProxyConfig {
+    fn default() -> Self {
+        Self {
+            app: "live".to_string(),
+            stream: "".to_string(),
+            url: "".to_string(),
+            enable_rtsp: false,
+            enable_rtmp: false,
+            enable_hls: false,
+            enable_mp4: false,
+            enable_rtp: true,         // 开启 RTP，用于 WebRTC
+            enable_webrtc: true,      // 开启 WebRTC
+        }
+    }
+}
+
+/// 启动摄像头流（添加 RTSP 拉流代理）
+#[tauri::command]
+pub async fn start_camera_stream(
+    app_handle: AppHandle,
+    camera_id: String,
+    rtsp_url: String,
+) -> Result<serde_json::Value, String> {
+    let state = app_handle.state::<ZLMediaKitState>();
+    
+    let api_url = format!("http://{}:{}/index/api", state.host, state.port);
+    let client = Client::new();
+
+    // 调用 addStreamProxy 接口
+    let params = [
+        ("app", "live"),
+        ("stream", &camera_id),
+        ("url", &rtsp_url),
+        ("enable_rtsp", "0"),
+        ("enable_rtmp", "0"),
+        ("enable_hls", "0"),
+        ("enable_mp4", "0"),
+        ("enable_rtp", "1"),        // 开启 RTP，用于 WebRTC
+        ("enable_webrtc", "1"),     // 开启 WebRTC
+    ];
+
+    println!("[ZLMediaKit] 添加 RTSP 拉流代理: camera_id={}, rtsp_url={}", camera_id, rtsp_url);
+
+    let resp = client
+        .post(&api_url)
+        .query(&[("action", "addStreamProxy")])
+        .form(&params)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
+    
+    if json["code"].as_i64() != Some(0) {
+        let msg = json["msg"].as_str().unwrap_or("未知错误");
+        return Err(format!("添加代理失败: {}", msg));
+    }
+
+    // 构造各种播放地址
+    let webrtc_url = format!("http://{}:{}/index/api/webrtc?app=live&stream={}&type=play", state.host, state.port, camera_id);
+    let flv_url = format!("http://{}:{}/live/{}.flv", state.host, state.port, camera_id);
+    let hls_url = format!("http://{}:{}/live/{}/hls.m3u8", state.host, state.port, camera_id);
+
+    println!("[ZLMediaKit] 流代理添加成功: {}", camera_id);
+
+    Ok(serde_json::json!({
+        "code": 0,
+        "message": "success",
+        "stream_id": camera_id,
+        "webrtc_url": webrtc_url,
+        "flv_url": flv_url,
+        "hls_url": hls_url,
+        "rtsp_proxy_url": format!("rtsp://{}:{}/live/{}", state.host, 554, camera_id),
+    }))
+}
+
+/// 停止摄像头流（移除 RTSP 拉流代理）
+#[tauri::command]
+pub async fn stop_camera_stream(
+    app_handle: AppHandle,
+    camera_id: String,
+) -> Result<String, String> {
+    let state = app_handle.state::<ZLMediaKitState>();
+    
+    let api_url = format!("http://{}:{}/index/api", state.host, state.port);
+    let client = Client::new();
+
+    // 调用 delStreamProxy 接口（使用 POST 方法）
+    let params = [
+        ("action", "delStreamProxy"),
+        ("app", "live"),
+        ("stream", &camera_id),
+    ];
+
+    println!("[ZLMediaKit] 移除 RTSP 拉流代理: camera_id={}", camera_id);
+
+    let resp = client
+        .post(&api_url)
+        .form(&params)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
+    
+    if json["code"].as_i64() != Some(0) {
+        let msg = json["msg"].as_str().unwrap_or("未知错误");
+        return Err(format!("移除代理失败: {}", msg));
+    }
+
+    println!("[ZLMediaKit] 流代理移除成功: {}", camera_id);
+    Ok("流代理已停止".to_string())
+}
+
+/// 获取媒体流列表
+#[tauri::command]
+pub async fn get_media_streams(app_handle: AppHandle) -> Result<serde_json::Value, String> {
+    let state = app_handle.state::<ZLMediaKitState>();
+    
+    let api_url = format!("http://{}:{}/index/api/getMediaList", state.host, state.port);
+    let client = Client::new();
+
+    let resp = client
+        .get(&api_url)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
+    
+    if json["code"].as_i64() != Some(0) {
+        let msg = json["msg"].as_str().unwrap_or("未知错误");
+        return Err(format!("获取流列表失败: {}", msg));
+    }
+
+    Ok(json)
+}
+
+/// 获取服务器信息
+#[tauri::command]
+pub async fn get_zlmediakit_info(app_handle: AppHandle) -> Result<serde_json::Value, String> {
+    let state = app_handle.state::<ZLMediaKitState>();
+    
+    let api_url = format!("http://{}:{}/index/api/getServerInfo", state.host, state.port);
+    let client = Client::new();
+
+    let resp = client
+        .get(&api_url)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
+    
+    if json["code"].as_i64() != Some(0) {
+        let msg = json["msg"].as_str().unwrap_or("未知错误");
+        return Err(format!("获取服务器信息失败: {}", msg));
+    }
+
+    Ok(json)
 }

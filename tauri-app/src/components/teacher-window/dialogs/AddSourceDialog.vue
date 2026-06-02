@@ -1396,6 +1396,7 @@ const protocolUrlTemplates = {
   onvif: 'http://{ip}:2000/onvif/device_service',
   hikvision: 'rtsp://{ip}:554/h264/ch1/main/av_stream',
   dahua: 'rtsp://{ip}:554/cam/realmonitor?channel=1&subtype=0',
+  tiandy: 'rtsp://{ip}:554/live/ch1',  // 天地伟业
   uniview: 'rtsp://{ip}:554/Streaming/Channels/101'
 };
 
@@ -2100,6 +2101,8 @@ function selectDiscoveredCamera(camera) {
         suggestedUrl = `rtsp://${ip}:${port}/h264/ch1/main/av_stream`;
       } else if (camera.manufacturer?.toLowerCase().includes('dahua')) {
         suggestedUrl = `rtsp://${ip}:${port}/cam/realmonitor?channel=1&subtype=0`;
+      } else if (camera.manufacturer?.toLowerCase().includes('tiandy')) {
+        suggestedUrl = `rtsp://${ip}:${port}/live/ch1`; // 天地伟业格式
       } else if (camera.manufacturer?.toLowerCase().includes('axis')) {
         suggestedUrl = `rtsp://${ip}:${port}/axis-media/media.amp`;
       } else if (port === 554) {

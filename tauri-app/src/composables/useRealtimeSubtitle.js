@@ -34,9 +34,10 @@ const initWhisper = async () => {
       // 初始化 Whisper
       await invoke('init_whisper', {
         config: {
-          modelPath: '', // 使用默认路径
+          model_type: 'base', // 使用 base 模型（已内置，无需下载）
           language: 'zh',
-          modelType: 'tiny' // 使用 tiny 模型以获得更快速度
+          translate: false,
+          sample_rate: 16000
         }
       });
     }

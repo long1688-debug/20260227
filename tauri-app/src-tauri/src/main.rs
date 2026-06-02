@@ -33,6 +33,7 @@ mod camera_database;  // 🎯 网络摄像机数据库管理
 mod onvif_discovery;  // 🎯 ONVIF 设备发现和流地址探索
 mod webrtc_service;  // 🎯 WebRTC 实时传输服务
 mod vision_service;   // 🎯 视觉分析服务（COCO数据集 + 智能视觉分析 + AI评估）
+mod medialib_player;  // 🎯 MediaLib 媒体库播放器
 
 use tauri::Manager;
 use commands::*;
@@ -73,11 +74,12 @@ use camera_database::*;  // 🎯 网络摄像机数据库管理
 use onvif_discovery::{get_onvif_device_info, get_onvif_profiles, test_rtsp_connection};  // 🎯 ONVIF 设备发现和流地址探索
 use webrtc_service::*;  // 🎯 WebRTC 实时传输服务
 use vision_service::*;  // 🎯 视觉分析服务
+use medialib_player::*;  // 🎯 MediaLib 媒体库播放器
 
 fn main() {
     // 初始化日志系统
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
-    
+
     tauri::Builder::default()
         // 管理状态
         .manage(ServerState::default())
@@ -96,26 +98,11 @@ fn main() {
         .manage(AudioDeviceState::new())
         .manage(WebRTCServiceState::new())  // 🎯 WebRTC 服务状态
         .manage(VisionServiceState::new())  // 🎯 视觉分析服务状态
+        .manage(MediaLibManager::new())  // 🎯 MediaLib 媒体库播放器
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .setup(|app| {
-            // 初始化 PTZ 设备管理器
-            let _manager = app.state::<PtzDeviceManager>();
-            let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                let manager = app_handle.state::<PtzDeviceManager>();
-                manager.register_vendor_defaults().await;
-            });
-
-            // 🎯 关键修复：窗口启动时自动最大化到工作区域
-            // 这确保窗口完全适应屏幕工作区域，排除任务栏
-            let main_window = app.get_webview_window("main").unwrap();
-            let _ = main_window.maximize();
-
-            Ok(())
-        })
         .invoke_handler(tauri::generate_handler![
             // 窗口控制
             minimize_window,
@@ -354,6 +341,7 @@ fn main() {
 
             // 🎯 RTSP 地址解析（ONVIF + 模板匹配 + 探针）
             resolve_rtsp,
+            probe_rtsp_candidates,
 
             // 🎯 ONVIF 设备发现和流地址探索（类似 ONVIF Device Manager）
             get_onvif_device_info,
@@ -390,8 +378,29 @@ fn main() {
             start_batch_test,
             analyze_exam_results,
             get_vision_service_status,
-        ])
+
+            // 🎯 MediaLib 媒体库播放器
+            medialib_initialize,
+            medialib_start_playback,
+            medialib_stop_playback,
+            medialib_get_session_info,
+            medialib_get_active_sessions,
+
+            ])
         .setup(|app| {
+            // 初始化 PTZ 设备管理器
+            let _manager = app.state::<PtzDeviceManager>();
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let manager = app_handle.state::<PtzDeviceManager>();
+                manager.register_vendor_defaults().await;
+            });
+
+            // 🎯 关键修复：窗口启动时自动最大化到工作区域
+            // 这确保窗口完全适应屏幕工作区域，排除任务栏
+            let main_window = app.get_webview_window("main").unwrap();
+            let _ = main_window.maximize();
+
             // 🎯 初始化摄像机数据库
             println!("[Main] 初始化网络摄像机数据库...");
             let db = CameraDatabase::new(None).map_err(|e| {

@@ -1,21 +1,26 @@
-use tauri::{command, State};
+use tauri::State;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use serde::{Serialize, Deserialize};
 
 // 视觉分析服务状态
-#[derive(Default)]
 pub struct VisionServiceState {
     analysis_history: Mutex<Vec<AnalysisResult>>,
     coco_dataset_path: Mutex<String>,
     exam_config: Mutex<ExamConfig>,
 }
 
+impl Default for VisionServiceState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl VisionServiceState {
     pub fn new() -> Self {
         VisionServiceState {
             analysis_history: Mutex::new(Vec::new()),
-            coco_dataset_path: Mutex::new("F:\\coco".to_string()),
+            coco_dataset_path: Mutex::new(String::new()),
             exam_config: Mutex::new(ExamConfig::default()),
         }
     }
@@ -172,7 +177,7 @@ pub struct VisionServiceStatus {
 // ============ COCO 数据集管理命令 ============
 
 /// 设置 COCO 数据集路径
-#[command]
+#[tauri::command]
 pub fn set_coco_dataset_path(state: State<'_, VisionServiceState>, path: String) -> Result<(), String> {
     println!("[VisionService] COCO 数据集路径已设置为: {}", path);
     *state.coco_dataset_path.lock().map_err(|e| e.to_string())? = path;
@@ -180,33 +185,35 @@ pub fn set_coco_dataset_path(state: State<'_, VisionServiceState>, path: String)
 }
 
 /// 获取当前 COCO 数据集路径
-#[command]
+#[tauri::command]
 pub fn get_coco_dataset_path(state: State<'_, VisionServiceState>) -> Result<String, String> {
     Ok(state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone())
 }
 
 /// 验证 COCO 数据集是否完整
-#[command]
+#[tauri::command]
 pub async fn validate_coco_dataset(state: State<'_, VisionServiceState>) -> Result<DatasetValidation, String> {
-    let _path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
+    let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
 
+    use std::path::Path;
+    let base = Path::new(&path);
     let checks = vec![
         ValidationCheck {
             name: "验证集目录".to_string(),
-            path: format!("{}\\val2017", path),
-            exists: check_path_exists(&format!("{}\\val2017", path)).await,
+            path: base.join("val2017").to_string_lossy().to_string(),
+            exists: check_path_exists(&base.join("val2017").to_string_lossy()).await,
             required: true,
         },
         ValidationCheck {
             name: "训练集目录".to_string(),
-            path: format!("{}\\train2017", path),
-            exists: check_path_exists(&format!("{}\\train2017", path)).await,
+            path: base.join("train2017").to_string_lossy().to_string(),
+            exists: check_path_exists(&base.join("train2017").to_string_lossy()).await,
             required: false,
         },
         ValidationCheck {
             name: "标注目录".to_string(),
-            path: format!("{}\\annotations", path),
-            exists: check_path_exists(&format!("{}\\annotations", path)).await,
+            path: base.join("annotations").to_string_lossy().to_string(),
+            exists: check_path_exists(&base.join("annotations").to_string_lossy()).await,
             required: true,
         },
     ];
@@ -221,14 +228,16 @@ pub async fn validate_coco_dataset(state: State<'_, VisionServiceState>) -> Resu
 }
 
 /// 获取 COCO 数据集统计信息
-#[command]
+#[tauri::command]
 pub async fn get_coco_dataset_stats(state: State<'_, VisionServiceState>) -> Result<CocoDatasetStats, String> {
-    let _path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
+    let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
 
     // 模拟统计信息（实际应读取文件系统）
-    let val_dir = format!("{}\\val2017", path);
-    let train_dir = format!("{}\\train2017", path);
-    let annotations_dir = format!("{}\\annotations", path);
+    use std::path::Path;
+    let base = Path::new(&path);
+    let val_dir = base.join("val2017").to_string_lossy().to_string();
+    let train_dir = base.join("train2017").to_string_lossy().to_string();
+    let annotations_dir = base.join("annotations").to_string_lossy().to_string();
 
     let val_exists = check_path_exists(&val_dir).await;
     let _train_exists = check_path_exists(&train_dir).await;
@@ -245,7 +254,7 @@ pub async fn get_coco_dataset_stats(state: State<'_, VisionServiceState>) -> Res
 }
 
 /// 搜索包含指定类别的 COCO 图片
-#[command]
+#[tauri::command]
 pub async fn search_coco_images_by_category(
     state: State<'_, VisionServiceState>,
     category_name: String,
@@ -254,15 +263,19 @@ pub async fn search_coco_images_by_category(
     let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
 
     // 模拟搜索结果
+    use std::path::Path;
+    let base = Path::new(&path);
     let mut results = Vec::new();
     let categories = ["person", "car", "dog", "cat", "bird", "bicycle", "chair", "table"];
 
     if categories.contains(&category_name.as_str()) {
         for i in 0..max_results.min(5) {
+            let img_name = format!("{}_{:06}.jpg", category_name, i);
+            let img_path = base.join("val2017").join(&img_name).to_string_lossy().to_string();
             results.push(CocoImage {
-                name: format!("{}_{:06}.jpg", category_name, i),
-                path: format!("{}\\val2017\\{}_{:06}.jpg", &path, category_name, i),
-                full_path: format!("{}\\val2017\\{}_{:06}.jpg", &path, category_name, i),
+                name: img_name,
+                path: img_path.clone(),
+                full_path: img_path,
                 directory: "val2017".to_string(),
             });
         }
@@ -274,7 +287,7 @@ pub async fn search_coco_images_by_category(
 // ============ 智能视觉分析命令 ============
 
 /// 分析图像（模拟）
-#[command]
+#[tauri::command]
 pub fn analyze_image(
     state: State<'_, VisionServiceState>,
     image_path: String,
@@ -309,14 +322,14 @@ pub fn analyze_image(
 }
 
 /// 获取分析历史记录
-#[command]
+#[tauri::command]
 pub fn get_analysis_history(state: State<'_, VisionServiceState>) -> Result<Vec<AnalysisResult>, String> {
     let history = state.analysis_history.lock().map_err(|e| e.to_string())?.clone();
     Ok(history)
 }
 
 /// 清除分析历史
-#[command]
+#[tauri::command]
 pub fn clear_analysis_history(state: State<'_, VisionServiceState>) -> Result<(), String> {
     let mut history = state.analysis_history.lock().map_err(|e| e.to_string())?;
     history.clear();
@@ -326,7 +339,7 @@ pub fn clear_analysis_history(state: State<'_, VisionServiceState>) -> Result<()
 // ============ 人工智能评估系统命令 ============
 
 /// 设置考试配置
-#[command]
+#[tauri::command]
 pub fn set_exam_config(
     state: State<'_, VisionServiceState>,
     config: ExamConfig,
@@ -337,13 +350,13 @@ pub fn set_exam_config(
 }
 
 /// 获取当前考试配置
-#[command]
+#[tauri::command]
 pub fn get_exam_config(state: State<'_, VisionServiceState>) -> Result<ExamConfig, String> {
     Ok(state.exam_config.lock().map_err(|e| e.to_string())?.clone())
 }
 
 /// 开始批量测试
-#[command]
+#[tauri::command]
 pub async fn start_batch_test(
     state: State<'_, VisionServiceState>,
     max_images: usize,
@@ -385,7 +398,7 @@ pub async fn start_batch_test(
 }
 
 /// 分析考试结果并评分
-#[command]
+#[tauri::command]
 pub fn analyze_exam_results(
     state: State<'_, VisionServiceState>,
     exam_results: Vec<ExamFrameResult>,
@@ -448,7 +461,7 @@ pub fn analyze_exam_results(
 }
 
 /// 获取服务状态
-#[command]
+#[tauri::command]
 pub fn get_vision_service_status(state: State<'_, VisionServiceState>) -> Result<VisionServiceStatus, String> {
     let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
     let count = state.analysis_history.lock().map_err(|e| e.to_string())?.len();

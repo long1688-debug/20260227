@@ -78,7 +78,8 @@ export async function resolveRtsp(request: RtspResolveRequest): Promise<RtspReso
       manufacturer: request.manufacturer,
       host: request.host,
       port: request.port || 554,
-      hasOnvifUri: !!request.onvifUri
+      hasOnvifUri: !!request.onvifUri,
+      scanMode: request.scanMode
     })
 
     const result = await invoke<RtspResolveResult>('resolve_rtsp', {
@@ -101,9 +102,94 @@ export async function resolveRtsp(request: RtspResolveRequest): Promise<RtspReso
     })
 
     return result
-  } catch (error) {
-    console.error('[RTSP解析] ❌ 解析失败:', error)
-    throw error
+  } catch (error: any) {
+    const errorMessage = error?.message || String(error)
+
+    // 🎯 增强错误日志
+    console.error('[RTSP解析] ❌ 解析失败:', errorMessage)
+
+    // 🎯 HTTP 500 错误特别处理
+    if (errorMessage.includes('HTTP 500')) {
+      console.error('[RTSP解析] ❌ HTTP 500 错误分析:')
+      console.error('   - 原因: 摄像机 ONVIF 服务内部错误')
+      console.error('   - 可能原因: ONVIF服务未正确初始化、设备固件问题、资源不足')
+      console.error('   - 建议: 重启摄像机、检查ONVIF配置、更新固件')
+    }
+
+    // 🎯 ONVIF 失败后自动尝试回退路径探测
+    console.log('[RTSP解析] 🚀 ONVIF失败，尝试回退路径探测...')
+
+    const creds = request.username && request.password ? `${encodeURIComponent(request.username)}:${encodeURIComponent(request.password)}@` : ''
+    const hostPort = `${request.host}:${request.port || 554}`
+
+    // 根据品牌选择优先的回退路径
+    const brand = request.manufacturer.toLowerCase()
+    let candidates: string[] = []
+
+    if (brand.includes('tiandy') || brand.includes('天地伟业')) {
+      candidates = [
+        `rtsp://${creds}${hostPort}/1/1?transmode=unicast`,
+        `rtsp://${creds}${hostPort}/1/2?transmode=unicast`,
+        `rtsp://${creds}${hostPort}/1/1`,
+        `rtsp://${creds}${hostPort}/2/1`,
+        `rtsp://${creds}${hostPort}/live/ch1`,
+        `rtsp://${creds}${hostPort}/live/ch2`,
+      ]
+    } else if (brand.includes('hik') || brand.includes('海康')) {
+      candidates = [
+        `rtsp://${creds}${hostPort}/h264/ch1/main/av_stream`,
+        `rtsp://${creds}${hostPort}/Streaming/Channels/101`,
+        `rtsp://${creds}${hostPort}/live/av0`,
+      ]
+    } else if (brand.includes('dahua') || brand.includes('大华')) {
+      candidates = [
+        `rtsp://${creds}${hostPort}/cam/realmonitor?channel=1&subtype=0`,
+        `rtsp://${creds}${hostPort}/live/av0`,
+      ]
+    } else {
+      candidates = [
+        `rtsp://${creds}${hostPort}/live/av0`,
+        `rtsp://${creds}${hostPort}/stream`,
+        `rtsp://${creds}${hostPort}/video`,
+      ]
+    }
+
+    console.log('[RTSP解析] 回退候选:', candidates)
+
+    // 尝试后端探针验证
+    if (window.__TAURI__) {
+      try {
+        const result = await invoke<string>('probe_rtsp_candidates', {
+          candidates,
+          host: request.host,
+          port: request.port || 554,
+          username: request.username,
+          password: request.password
+        })
+        if (result) {
+          console.log('[RTSP解析] ✅ 回退探针找到有效地址:', result)
+          return {
+            uri: result,
+            source: 'fallback_probe',
+            valid: true,
+            media_urls: result
+          }
+        }
+      } catch (probeError) {
+        console.warn('[RTSP解析] 回退探针失败:', probeError)
+      }
+    }
+
+    // 返回第一个候选作为默认
+    const fallbackUri = candidates[0]
+    console.log('[RTSP解析] ⚠️ 使用回退候选:', fallbackUri)
+
+    return {
+      uri: fallbackUri,
+      source: 'fallback_template',
+      valid: false,  // 未验证
+      media_urls: fallbackUri
+    }
   }
 }
 
@@ -152,16 +238,79 @@ export async function resolveCameraRtsp(cameraConfig: {
 
     const creds = request.username && request.password ? `${encodeURIComponent(request.username)}:${encodeURIComponent(request.password)}@` : ''
     const hostPort = `${request.host}:${request.port || 554}`
-    const candidates = [
-      `rtsp://${creds}${hostPort}/live/av0`,
-      `rtsp://${creds}${hostPort}/live.sdp`,
-      `rtsp://${creds}${hostPort}/Streaming/Channels/101`,
-      `rtsp://${creds}${hostPort}/Streaming/Channels/101/preview`,
-      `rtsp://${creds}${hostPort}/h264`,
-      `rtsp://${creds}${hostPort}/ch0_0.264`
-    ]
+
+    // 🎯 根据品牌选择优先的回退路径
+    const brand = request.manufacturer.toLowerCase()
+    let candidates: string[] = []
+
+    // 按品牌优先级排序的回退路径
+    if (brand.includes('tiandy') || brand.includes('天地伟业')) {
+      // 🎯 天地伟业优先 - 包含特殊路径格式
+      candidates = [
+        // 天地伟业特殊格式（从实际设备获取）
+        `rtsp://${creds}${hostPort}/1/1?transmode=unicast`,
+        `rtsp://${creds}${hostPort}/1/2?transmode=unicast`,
+        `rtsp://${creds}${hostPort}/1/1`,
+        `rtsp://${creds}${hostPort}/2/1`,
+        // 标准格式
+        `rtsp://${creds}${hostPort}/live/ch1`,
+        `rtsp://${creds}${hostPort}/live/ch2`,
+        `rtsp://${creds}${hostPort}/stream1`,
+        `rtsp://${creds}${hostPort}/video1`,
+        `rtsp://${creds}${hostPort}/mpeg4/ch1/main/av_stream`,
+        `rtsp://${creds}${hostPort}/live/av0`,
+        `rtsp://${creds}${hostPort}/h264`,
+      ]
+    } else if (brand.includes('hik') || brand.includes('海康')) {
+      // 海康威视优先
+      candidates = [
+        `rtsp://${creds}${hostPort}/h264/ch1/main/av_stream`,
+        `rtsp://${creds}${hostPort}/Streaming/Channels/101`,
+        `rtsp://${creds}${hostPort}/live/av0`,
+        `rtsp://${creds}${hostPort}/h264`,
+      ]
+    } else if (brand.includes('dahua') || brand.includes('大华')) {
+      // 大华优先
+      candidates = [
+        `rtsp://${creds}${hostPort}/cam/realmonitor?channel=1&subtype=0`,
+        `rtsp://${creds}${hostPort}/live/av0`,
+        `rtsp://${creds}${hostPort}/h264`,
+      ]
+    } else {
+      // 通用路径
+      candidates = [
+        `rtsp://${creds}${hostPort}/live/av0`,
+        `rtsp://${creds}${hostPort}/live.sdp`,
+        `rtsp://${creds}${hostPort}/stream`,
+        `rtsp://${creds}${hostPort}/video`,
+        `rtsp://${creds}${hostPort}/h264`,
+        `rtsp://${creds}${hostPort}/Streaming/Channels/101`,
+        `rtsp://${creds}${hostPort}/ch0_0.264`,
+      ]
+    }
 
     console.info('[RTSP解析] 回退候选:', candidates)
+
+    // 🎯 尝试通过后端探针验证候选路径（如果是 Tauri 环境）
+    if (window.__TAURI__) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        const result = await invoke<string>('probe_rtsp_candidates', {
+          candidates,
+          host: request.host,
+          port: request.port || 554,
+          username: request.username,
+          password: request.password
+        })
+        if (result) {
+          console.log('[RTSP解析] ✅ 探针找到有效地址:', result)
+          return result
+        }
+      } catch (probeError) {
+        console.warn('[RTSP解析] 探针验证失败，使用第一个候选', probeError)
+      }
+    }
+
     // 返回第一个候选，调用方若需可自行验证
     return candidates[0]
   }
