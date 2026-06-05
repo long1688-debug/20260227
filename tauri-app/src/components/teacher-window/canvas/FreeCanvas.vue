@@ -250,10 +250,16 @@ const handleDrop = (e) => {
         y: Math.max(0, Math.min(100 - 15, y - 7.5)),
         width: 40,
         height: 30,
+        // 🎯 传递所有必要的URL属性（支持网络摄像机的streamUrl）
+        url: source.url || source.streamUrl,
+        streamUrl: source.streamUrl,
+        rtspUrl: source.rtspUrl,
         properties: {
           sourceId: source.id,
           originalType: source.type,
           url: source.url,
+          streamUrl: source.streamUrl,
+          rtspUrl: source.rtspUrl,
           file: source.file,
           // 🎯 传递视频状态，实现预览状态克隆
           videoState: videoState
@@ -270,17 +276,29 @@ const handleDrop = (e) => {
 
 /**
  * 映射信号源类型到画布源类型
+ * 🎯 保持与 MEDIA_TYPES 定义一致，确保 MediaContent 能正确识别
  */
 const mapToCanvasSourceType = (sourceType) => {
+  // 保持类型名称与 MEDIA_TYPES 常量一致
   const typeMap = {
-    'localCamera': 'camera',
-    'networkCamera': 'camera',
-    'screen': 'video',
-    'ppt': 'ppt',
-    'word': 'word',
-    'pdf': 'pdf'
+    'localCamera': 'localCamera',      // 📹 本地摄像头
+    'networkCamera': 'networkCamera',  // 🌐 网络摄像机
+    'captureCard': 'captureCard',      // 🎥 采集卡
+    'localVideo': 'localVideo',        // 🎬 本地视频
+    'networkStream': 'networkStream',  // 📺 网络流
+    'image': 'image',                  // 🖼️ 图片
+    'pdf': 'pdf',                      // 📄 PDF文档
+    'ppt': 'ppt',                      // 📊 PPT演示
+    'word': 'word',                    // 📝 Word文档
+    'excel': 'excel',                  // 📈 Excel表格
+    'webpage': 'webpage',              // 🌍 网页
+    'remoteDesktop': 'remoteDesktop',  // 🖥️ 远程桌面
+    'screen': 'localVideo',            // 屏幕共享 -> 本地视频类型
+    'camera': 'localCamera',           // 兼容旧类型 camera
+    'usb': 'localCamera',              // 兼容旧类型 usb
+    'localDevice': 'localCamera',      // 兼容旧类型 localDevice
   };
-  return typeMap[sourceType] || 'video';
+  return typeMap[sourceType] || sourceType; // 🎯 默认返回原始类型，确保兼容性
 };
 
 // ============================================

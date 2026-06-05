@@ -1,0 +1,102 @@
+<template>
+  <div class="media-content-wrapper">
+    <!-- 根据媒体类型渲染不同内容 -->
+    <LocalCameraContent v-if="isLocalCamera" :source="source" />
+    <NetworkCameraContent v-else-if="isNetworkCamera" :source="source" />
+    <LocalVideoContent v-else-if="isLocalVideo" :source="source" />
+    <NetworkStreamContent v-else-if="isNetworkStream" :source="source" />
+    <ImageContent v-else-if="isImage" :source="source" />
+    <PdfContent v-else-if="isPdf" :source="source" />
+    <PptContent v-else-if="isPpt" :source="source" />
+    <WordContent v-else-if="isWord" :source="source" />
+    <ExcelContent v-else-if="isExcel" :source="source" />
+    <WebpageContent v-else-if="isWebpage" :source="source" />
+    <RemoteDesktopContent v-else-if="isRemoteDesktop" :source="source" />
+    
+    <!-- 默认占位符 -->
+    <DefaultContent v-else :source="source" />
+
+    <!-- 通用控制栏（可选） -->
+    <div v-if="showControls && hasControls" class="media-controls">
+      <MediaControls 
+        :source="source" 
+        @play="handlePlay"
+        @pause="handlePause"
+        @volume-change="handleVolumeChange"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup>import { computed } from 'vue';
+import { MEDIA_TYPES } from '@/types/mediaTypes';
+// 导入各类内容组件
+import LocalCameraContent from './LocalCameraContent.vue';
+import NetworkCameraContent from './NetworkCameraContent.vue';
+import LocalVideoContent from './LocalVideoContent.vue';
+import NetworkStreamContent from './NetworkStreamContent.vue';
+import ImageContent from './ImageContent.vue';
+import PdfContent from './PdfContent.vue';
+import PptContent from './PptContent.vue';
+import WordContent from './WordContent.vue';
+import ExcelContent from './ExcelContent.vue';
+import WebpageContent from './WebpageContent.vue';
+import RemoteDesktopContent from './RemoteDesktopContent.vue';
+import DefaultContent from './DefaultContent.vue';
+import MediaControls from './MediaControls.vue';
+const props = defineProps({
+ source: {
+ type: Object,
+ required: true
+ },
+ showControls: {
+ type: Boolean,
+ default: false
+ }
+});
+const emit = defineEmits(['play', 'pause', 'volume-change', 'error']);
+// 类型判断计算属性
+const isLocalCamera = computed(() => props.source.type === MEDIA_TYPES.LOCAL_CAMERA);
+const isNetworkCamera = computed(() => props.source.type === MEDIA_TYPES.NETWORK_CAMERA);
+const isLocalVideo = computed(() => props.source.type === MEDIA_TYPES.LOCAL_VIDEO);
+const isNetworkStream = computed(() => props.source.type === MEDIA_TYPES.NETWORK_STREAM);
+const isImage = computed(() => props.source.type === MEDIA_TYPES.IMAGE);
+const isPdf = computed(() => props.source.type === MEDIA_TYPES.PDF);
+const isPpt = computed(() => props.source.type === MEDIA_TYPES.PPT);
+const isWord = computed(() => props.source.type === MEDIA_TYPES.WORD);
+const isExcel = computed(() => props.source.type === MEDIA_TYPES.EXCEL);
+const isWebpage = computed(() => props.source.type === MEDIA_TYPES.WEBPAGE);
+const isRemoteDesktop = computed(() => props.source.type === MEDIA_TYPES.REMOTE_DESKTOP);
+// 是否需要显示控制栏
+const hasControls = computed(() => {
+ return isLocalVideo.value || isNetworkStream.value || isLocalCamera.value;
+});
+// 事件处理
+const handlePlay = () => {
+ emit('play');
+};
+const handlePause = () => {
+ emit('pause');
+};
+const handleVolumeChange = (volume: number) => {
+ emit('volume-change', volume);
+};
+</script>
+
+<style scoped lang="scss">
+.media-content-wrapper {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+
+.media-controls {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(0, 0, 0, 0.7);
+  padding: 8px;
+}
+</style>

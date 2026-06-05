@@ -128,23 +128,39 @@ pub async fn proxy_network_stream(
     let id = stream_id.unwrap_or_else(|| StreamState::generate_stream_id("net"));
     let opts = options.unwrap_or_default();
 
+    println!("[网络流代理] 收到请求:");
+    println!("[网络流代理]   - stream_id: {}", id);
+    println!("[网络流代理]   - stream_url: {}", stream_url);
+    println!("[网络流代理]   - username: {:?}", opts.username.as_deref().map(|_| "***已设置***"));
+    println!("[网络流代理]   - password: {:?}", opts.password.as_deref().map(|_| "***已设置***"));
+
     // 构建带有认证信息的 RTSP URL
     let mut rtsp_url = stream_url.clone();
-    if let (Some(username), Some(password)) = (opts.username, opts.password) {
-        if !username.is_empty() && !password.is_empty() {
-            // 将认证信息添加到 RTSP URL
-            // rtsp://ip:port/stream -> rtsp://username:password@ip:port/stream
-            if let Some(pos) = rtsp_url.find("://") {
-                rtsp_url = format!("{}://{}:{}@{}",
-                    &rtsp_url[..pos],
-                    username,
-                    password,
-                    &rtsp_url[pos+3..]
-                );
-                println!("[网络流代理] 添加认证信息到 URL");
+    
+    // 检查URL是否已经包含认证信息（@符号）
+    let url_has_auth = rtsp_url.contains('@');
+    
+    if !url_has_auth {
+        if let (Some(username), Some(password)) = (opts.username, opts.password) {
+            if !username.is_empty() && !password.is_empty() {
+                // 将认证信息添加到 RTSP URL
+                // rtsp://ip:port/stream -> rtsp://username:password@ip:port/stream
+                if let Some(pos) = rtsp_url.find("://") {
+                    rtsp_url = format!("{}://{}:{}@{}",
+                        &rtsp_url[..pos],
+                        username,
+                        password,
+                        &rtsp_url[pos+3..]
+                    );
+                    println!("[网络流代理] ✅ 添加认证信息到 URL");
+                }
             }
         }
+    } else {
+        println!("[网络流代理] ⚠️ URL已包含认证信息，跳过添加");
     }
+
+    println!("[网络流代理] 最终RTSP URL: {}", rtsp_url);
 
     // 调用 ZLMediaKit addStreamProxy API
     let meta = add_stream_proxy(

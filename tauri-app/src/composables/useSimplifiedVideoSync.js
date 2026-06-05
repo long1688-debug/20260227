@@ -1,6 +1,6 @@
 /**
  * 简化版视频同步管理器
- * 
+ *
  * 注意：此文件是为兼容旧代码而创建的包装器
  * 实际的视频同步功能委托给 useVideoSync.js
  */
@@ -18,6 +18,8 @@ export function useSimplifiedVideoSync() {
      */
     registerMaster: (videoElement, sourceId) => {
       console.log(`[useSimplifiedVideoSync] 注册主控视频: ${sourceId}`);
+
+      // 直接传递原始sourceId，内部会自动处理ID转换
       registerMasterVideo(videoElement, sourceId);
     },
 
@@ -29,7 +31,8 @@ export function useSimplifiedVideoSync() {
      */
     registerSlave: (videoElement, canvasId, sourceId) => {
       console.log(`[useSimplifiedVideoSync] 注册从属视频: canvasId=${canvasId}, sourceId=${sourceId}`);
-      // 🎯 修复：正确传递 canvasId 和 sourceId
+
+      // 直接传递原始sourceId，内部会自动处理ID转换
       registerSlaveVideo(videoElement, canvasId, sourceId);
     },
 

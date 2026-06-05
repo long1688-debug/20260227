@@ -2,8 +2,6 @@
   <div class="video-tile">
     <video
       ref="videoRef"
-      :src="src"
-      :poster="poster"
       autoplay
       playsinline
       :muted="isMuted"

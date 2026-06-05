@@ -29,10 +29,39 @@ export async function checkZLMediaKitStatus() {
  * 启动 RTSP 流代理（通过 ZLMediaKit addStreamProxy）
  * @param {string} rtspUrl - RTSP 流地址
  * @param {string} [streamId] - 可选的流 ID
+ * @param {Object} [options] - 可选参数
+ * @param {string} [options.username] - RTSP 用户名
+ * @param {string} [options.password] - RTSP 密码
  * @returns {Promise<{success: boolean, streamId: string, flvUrl: string, wsUrl: string, rtspUrl: string, hlsUrl: string, webrtcUrl: string, backend: string, playMode: string}>}
  */
-export async function startRtspStreamProxy(rtspUrl, streamId) {
-  return await invoke('start_rtsp_stream_proxy', { rtspUrl: rtspUrl, streamId: streamId })
+export async function startRtspStreamProxy(rtspUrl, streamId, options = {}) {
+  // 使用新版 proxy_network_stream 命令替代旧版 start_rtsp_stream_proxy
+  const result = await invoke('proxy_network_stream', { 
+    streamUrl: rtspUrl, 
+    streamId: streamId,
+    streamType: 'NetworkCamera',
+    options: {
+      username: options.username,
+      password: options.password,
+      enableRetry: true
+    }
+  })
+  
+  // 将新版返回格式映射为旧版格式，保持兼容性
+  return {
+    success: true,
+    streamId: result.id,
+    streamUrl: result.flv_url,
+    flvUrl: result.flv_url,
+    wsUrl: result.ws_flv_url,
+    wsFlvUrl: result.ws_flv_url,
+    rtspUrl: `rtsp://127.0.0.1:554/live/${result.id}`,
+    hlsUrl: `http://127.0.0.1:801/live/${result.id}/hls.m3u8`,
+    webrtcUrl: result.webrtc_url,
+    status: result.status,
+    backend: 'ZLMediaKit',
+    playMode: 'webrtc'
+  }
 }
 
 /**
@@ -40,7 +69,8 @@ export async function startRtspStreamProxy(rtspUrl, streamId) {
  * @param {string} streamId - 流 ID
  */
 export async function stopRtspStreamProxy(streamId) {
-  return await invoke('stop_rtsp_stream_proxy', { stream_id: streamId })
+  // 使用新版 stop_stream_proxy 命令替代旧版 stop_rtsp_stream_proxy
+  return await invoke('stop_stream_proxy', { streamId: streamId })
 }
 
 /**
@@ -48,7 +78,8 @@ export async function stopRtspStreamProxy(streamId) {
  * @returns {Promise<Array>}
  */
 export async function getRtspStreams() {
-  return await invoke('get_rtsp_streams')
+  // 使用新版 get_active_streams 命令替代旧版 get_rtsp_streams
+  return await invoke('get_active_streams')
 }
 
 /**

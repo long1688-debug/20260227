@@ -27,7 +27,7 @@ mod fire_detection;
 mod camera_discovery;
 mod rtsp_stream;
 mod rtsp_validator;
-mod rtsp_proxy_manager;
+
 mod rtsp_resolver;  // 🎯 RTSP 地址解析器（ONVIF + 模板匹配 + 探针）
 mod camera_database;  // 🎯 网络摄像机数据库管理
 mod onvif_discovery;  // 🎯 ONVIF 设备发现和流地址探索
@@ -68,7 +68,7 @@ use document_converter::*;
 use video_layout::*;
 use fire_detection::*;
 use rtsp_validator::*;
-use rtsp_proxy_manager::*;
+
 use rtsp_resolver::*;  // 🎯 RTSP 地址解析器
 use camera_database::*;  // 🎯 网络摄像机数据库管理
 use onvif_discovery::{get_onvif_device_info, get_onvif_profiles, test_rtsp_connection};  // 🎯 ONVIF 设备发现和流地址探索
@@ -85,7 +85,6 @@ fn main() {
         .manage(ServerState::default())
         .manage(StreamState::new())
         .manage(ZLMediaKitState::new())
-        .manage(RtspProxyState::new())
         .manage(AudioCaptureState::new())
         .manage(SpeechRecognitionState::new())
         .manage(WhisperState::new())
@@ -146,14 +145,6 @@ fn main() {
             start_zlmediakit,
             stop_zlmediakit,
             check_zlmediakit_status,
-
-            // 🆕 RTSP Proxy 服务管理（Node.js）
-            start_rtsp_proxy,
-            stop_rtsp_proxy,
-            check_rtsp_proxy_status,
-            start_rtsp_stream_proxy,
-            stop_rtsp_stream_proxy,
-            get_rtsp_streams,
 
             // 🎯 网络摄像机数据库管理
             init_camera_database,
@@ -383,6 +374,8 @@ fn main() {
             medialib_initialize,
             medialib_start_playback,
             medialib_stop_playback,
+            medialib_pause_playback,
+            medialib_resume_playback,
             medialib_get_session_info,
             medialib_get_active_sessions,
 

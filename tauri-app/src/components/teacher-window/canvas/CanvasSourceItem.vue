@@ -32,17 +32,8 @@
 
     <!-- 内容区域 -->
     <div class="source-content" :style="{ filter: filterCSS }">
-      <!-- 根据类型渲染不同内容 -->
-      <VideoContent v-if="source.type === 'video'" :source="source" />
-      <TextContent v-else-if="source.type === 'text'" :source="source" />
-      <ImageContent v-else-if="source.type === 'image'" :source="source" />
-      <WebpageContent v-else-if="source.type === 'webpage'" :source="source" />
-      <PptContent v-else-if="source.type === 'ppt'" :source="source" />
-      <WordContent v-else-if="source.type === 'word'" :source="source" />
-      <MindmapContent v-else-if="source.type === 'mindmap'" :source="source" />
-      <RemoteDesktopContent v-else-if="source.type === 'remote_desktop'" :source="source" />
-      <CameraContent v-else-if="source.type === 'camera'" :source="source" />
-      <PdfContent v-else-if="source.type === 'pdf'" :source="source" />
+      <!-- 🎯 统一的媒体内容渲染组件 -->
+      <MediaContent :source="source" />
     </div>
 
     <!-- 选中边框和控制点 -->
@@ -62,16 +53,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Document } from '@element-plus/icons-vue';
-import VideoContent from './contents/VideoContent.vue';
-import TextContent from './contents/TextContent.vue';
-import ImageContent from './contents/ImageContent.vue';
-import WebpageContent from './contents/WebpageContent.vue';
-import PptContent from './contents/PptContent.vue';
-import WordContent from './contents/WordContent.vue';
-import PdfContent from './contents/PdfContent.vue';
-import MindmapContent from './contents/MindmapContent.vue';
-import RemoteDesktopContent from './contents/RemoteDesktopContent.vue';
-import CameraContent from './contents/CameraContent.vue';
+import MediaContent from './contents/MediaContent.vue';
 
 const props = defineProps({
   source: {

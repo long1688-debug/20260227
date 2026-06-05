@@ -43,7 +43,7 @@
 
         <!-- 视频预览组件 -->
         <video-preview
-          v-if="!isDocumentType(index)"
+          v-if="!isDocumentType(index) && getVideoSource(index)?.type !== 'image'"
           :ref="el => setVideoPreviewRef(el, index)"
           :index="index"
           :show-controls="false"
@@ -55,6 +55,20 @@
           @video-drop="handleVideoDrop($event, index)"
           @video-drag-over="onDragOver($event, index)"
         />
+
+        <!-- 图片类型显示 -->
+        <div v-else-if="getVideoSource(index)?.type === 'image'" class="image-content-in-grid">
+          <img
+            v-if="getVideoSource(index)?.url"
+            :src="getVideoSource(index)?.url"
+            :alt="getVideoSource(index)?.name"
+            class="grid-image-element"
+          />
+          <div v-else class="img-placeholder">
+            <el-icon :size="48"><Picture /></el-icon>
+            <span>{{ getVideoSource(index)?.name || '图片' }}</span>
+          </div>
+        </div>
 
         <!-- 文档类型显示（网格布局模式） -->
         <div v-else class="document-content-in-grid">
@@ -128,7 +142,7 @@
 
 <script setup>
 import { computed } from 'vue';
-import { Document } from '@element-plus/icons-vue';
+import { Document, Picture } from '@element-plus/icons-vue';
 import VideoPreview from '@/components/VideoPreview.vue';
 import FreeCanvas from '../canvas/FreeCanvas.vue';
 import PptContent from '../canvas/contents/PptContent.vue';
@@ -711,6 +725,44 @@ const getNetworkQuality = (index) => {
     align-items: center;
     justify-content: center;
     background: #1a202c;
+    color: #a0aec0;
+
+    .el-icon {
+      font-size: 48px;
+      margin-bottom: 8px;
+    }
+
+    span {
+      font-size: 14px;
+      text-align: center;
+      padding: 0 8px;
+    }
+  }
+}
+
+.image-content-in-grid {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #1a202c;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  .grid-image-element {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+
+  .img-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     color: #a0aec0;
 
     .el-icon {

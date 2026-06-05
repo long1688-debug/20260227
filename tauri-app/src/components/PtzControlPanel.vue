@@ -262,10 +262,22 @@ async function playVideoStream(deviceId) {
   }
 
   try {
-    const streamResponse = await invoke('start_rtsp_stream_proxy', {
-      rtspUrl: rtspUrl,
-      streamId: selectedDevice.value
+    // 使用新版 proxy_network_stream 命令替代旧版 start_rtsp_stream_proxy
+    const result = await invoke('proxy_network_stream', {
+      streamUrl: rtspUrl,
+      streamId: selectedDevice.value,
+      streamType: 'NetworkCamera',
+      options: {}
     })
+
+    // 将新版返回格式映射为旧版格式
+    const streamResponse = {
+      streamId: result.id,
+      flvUrl: result.flv_url,
+      streamUrl: result.flv_url,
+      wsFlvUrl: result.ws_flv_url,
+      webrtcUrl: result.webrtc_url
+    }
 
     currentStreamId = streamResponse.streamId || selectedDevice.value
     const flvUrl = streamResponse.flvUrl || streamResponse.streamUrl
@@ -324,7 +336,7 @@ async function stopVideoStream() {
 
   if (currentStreamId) {
     try {
-      await invoke('stop_rtsp_stream_proxy', { stream_id: currentStreamId })
+      await invoke('stop_stream_proxy', { streamId: currentStreamId })
     } catch (err) {
       console.warn('停止RTSP代理失败:', err)
     }

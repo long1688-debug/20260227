@@ -53,6 +53,7 @@ export const useCanvasStore = defineStore('canvas', () => {
   
   /**
    * 添加信号源
+   * 🎯 支持所有媒体类型：本地摄像头、网络摄像机、本地视频、图片、文档类（PDF/PPT/Word/Excel）
    */
   function addSource(type, properties = {}) {
     const id = generateSourceId();
@@ -60,15 +61,18 @@ export const useCanvasStore = defineStore('canvas', () => {
     // 根据类型设置特定的默认属性
     let typeSpecificDefaults = {};
     switch (type) {
+      // ========== 网页类型 ==========
       case SOURCE_TYPES.WEBPAGE:
-        // 网页类型不设置默认URL,避免加载无效地址
         typeSpecificDefaults = {
           properties: {
             url: '' // 空字符串,需要用户手动配置
           }
         };
         break;
-      case SOURCE_TYPES.VIDEO:
+        
+      // ========== 视频类型 ==========
+      case SOURCE_TYPES.LOCAL_VIDEO:
+      case SOURCE_TYPES.VIDEO: // 兼容旧类型
         typeSpecificDefaults = {
           properties: {
             src: '',
@@ -78,6 +82,19 @@ export const useCanvasStore = defineStore('canvas', () => {
           }
         };
         break;
+        
+      // ========== 网络流类型 ==========
+      case SOURCE_TYPES.NETWORK_STREAM:
+        typeSpecificDefaults = {
+          properties: {
+            streamUrl: '',
+            autoplay: true,
+            muted: true
+          }
+        };
+        break;
+        
+      // ========== 图片类型 ==========
       case SOURCE_TYPES.IMAGE:
         typeSpecificDefaults = {
           properties: {
@@ -86,6 +103,8 @@ export const useCanvasStore = defineStore('canvas', () => {
           }
         };
         break;
+        
+      // ========== 文本类型 ==========
       case SOURCE_TYPES.TEXT:
         typeSpecificDefaults = {
           properties: {
@@ -97,25 +116,73 @@ export const useCanvasStore = defineStore('canvas', () => {
           }
         };
         break;
+        
+      // ========== 文档类型（支持翻页） ==========
+      case SOURCE_TYPES.PDF:
       case SOURCE_TYPES.PPT:
       case SOURCE_TYPES.WORD:
-      case SOURCE_TYPES.PDF:
-        // 文档类型
+      case SOURCE_TYPES.EXCEL:
         typeSpecificDefaults = {
           properties: {
             url: '',
-            file: null
+            file: null,
+            currentPage: 1,      // 当前页码
+            totalPages: 0,       // 总页数
+            pageSize: 'fit',     // 页面适配方式
+            zoom: 1              // 缩放比例
           }
         };
         break;
-      case SOURCE_TYPES.CAMERA:
+        
+      // ========== 本地摄像头类型 ==========
+      case SOURCE_TYPES.LOCAL_CAMERA:
+      case SOURCE_TYPES.CAMERA: // 兼容旧类型
         typeSpecificDefaults = {
           properties: {
             deviceId: '',
-            facingMode: 'user'
+            facingMode: 'user',
+            width: 1280,
+            height: 720
           }
         };
         break;
+        
+      // ========== 网络摄像机类型 ==========
+      case SOURCE_TYPES.NETWORK_CAMERA:
+        typeSpecificDefaults = {
+          properties: {
+            streamUrl: '',       // RTSP地址
+            rtspUrl: '',         // 备用RTSP地址
+            protocol: 'rtsp',    // 协议类型
+            username: '',        // 用户名
+            password: ''         // 密码
+          }
+        };
+        break;
+        
+      // ========== 采集卡类型 ==========
+      case SOURCE_TYPES.CAPTURE_CARD:
+        typeSpecificDefaults = {
+          properties: {
+            deviceId: '',
+            input: 0
+          }
+        };
+        break;
+        
+      // ========== 远程桌面类型 ==========
+      case SOURCE_TYPES.REMOTE_DESKTOP:
+        typeSpecificDefaults = {
+          properties: {
+            host: '',
+            port: 3389,
+            username: '',
+            password: ''
+          }
+        };
+        break;
+        
+      // ========== 默认 ==========
       default:
         typeSpecificDefaults = { properties: {} };
     }

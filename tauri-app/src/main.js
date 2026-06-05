@@ -18,7 +18,18 @@ const pinia = createPinia();
 
 // 🎯 添加全局错误捕获，防止未处理错误导致页面崩溃
 window.addEventListener('unhandledrejection', (event) => {
-  console.error('[全局错误] 未处理的Promise拒绝:', event.reason);
+  const reason = event.reason;
+  const message = reason?._message || reason?.message || String(reason);
+
+  // 🎯 关键修复：过滤 flv.js 已知的 flushStashedSamples 空指针错误
+  // 这是 flv.js 内部 Transmuxer 在播放器销毁/暂停时的已知缺陷，
+  // 内部组件（remuxer）已被置为 null 但仍尝试刷新缓冲帧
+  if (message && message.includes('flushStashedSamples')) {
+    // 静默处理，不影响正常使用
+    return;
+  }
+
+  console.error('[全局错误] 未处理的Promise拒绝:', reason);
   // 阻止默认的浏览器行为（如控制台错误）
   event.preventDefault();
 });

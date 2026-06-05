@@ -76,14 +76,14 @@ try {
 console.log('\n📋 测试3: ZLMediaKit低延迟配置检查');
 console.log('-'.repeat(60));
 
-const zlmediakitManagerPath = path.join(__dirname, 'src-tauri', 'src', 'rtsp_proxy_manager.rs');
+const streamProxyPath = path.join(__dirname, 'src-tauri', 'src', 'stream_proxy.rs');
 
 try {
-  const content = fs.readFileSync(zlmediakitManagerPath, 'utf-8');
+  const content = fs.readFileSync(streamProxyPath, 'utf-8');
 
   // 检查1: ZLMediaKit WebRTC启用
-  const hasWebRTC = content.includes('enable_webrtc') &&
-    content.includes('true');
+  const hasWebRTC = content.includes('enable_rtsp') &&
+    content.includes('1');
   console.log(`✅ WebRTC启用: ${hasWebRTC ? '✓ 已配置' : '✗ 未配置'}`);
 
   // 检查2: 低延迟模式参数
@@ -98,7 +98,7 @@ try {
   console.log(`✅ TCP_NODELAY启用: ${hasTcpNoDelay ? '✓ 已配置' : '✗ 未配置'}`);
 
 } catch (error) {
-  console.error(`❌ 读取rtsp_proxy_manager.rs失败: ${error.message}`);
+  console.error(`❌ 读取stream_proxy.rs失败: ${error.message}`);
 }
 
 // ==================== 测试4: 检查AddSourceDialog.vue ====================

@@ -1,52 +1,101 @@
 /**
  * 自由布局画布信号源类型定义
+ * 🎯 与 src/types/mediaTypes.ts 保持一致，确保预览区域和画布类型兼容
  */
 
 /**
  * 信号源类型枚举
+ * 注意：类型值必须与 MEDIA_TYPES 保持一致
  */
 export const SOURCE_TYPES = {
-  VIDEO: 'video',                    // 视频文件/流
-  TEXT: 'text',                      // 文本内容
-  IMAGE: 'image',                    // 图片文件
-  WEBPAGE: 'webpage',                // 网页嵌入
-  PPT: 'ppt',                        // PowerPoint演示文稿
-  WORD: 'word',                      // Word文档
-  PDF: 'pdf',                        // PDF文档
-  MINDMAP: 'mindmap',                // 思维导图
-  REMOTE_DESKTOP: 'remote_desktop',  // 远程桌面共享
-  CAMERA: 'camera'                   // 摄像机画面
+  // 摄像头类 - 与 MEDIA_TYPES 对应
+  LOCAL_CAMERA: 'localCamera',       // 📹 本地摄像头
+  NETWORK_CAMERA: 'networkCamera',   // 🌐 网络摄像机
+  CAPTURE_CARD: 'captureCard',       // 🎥 采集卡
+  
+  // 视频类
+  LOCAL_VIDEO: 'localVideo',         // 🎬 本地视频
+  NETWORK_STREAM: 'networkStream',   // 📺 网络流
+  
+  // 文档类
+  IMAGE: 'image',                    // 🖼️ 图片文件
+  PDF: 'pdf',                        // 📄 PDF文档
+  PPT: 'ppt',                        // 📊 PowerPoint演示文稿
+  WORD: 'word',                      // 📝 Word文档
+  EXCEL: 'excel',                    // 📈 Excel表格
+  
+  // 其他
+  WEBPAGE: 'webpage',                // 🌍 网页嵌入
+  REMOTE_DESKTOP: 'remoteDesktop',   // 🖥️ 远程桌面共享
+  MINDMAP: 'mindmap',                // 🧠 思维导图
+  
+  // 兼容旧类型（逐步淘汰）
+  VIDEO: 'localVideo',               // 旧类型：视频 -> 映射到本地视频
+  CAMERA: 'localCamera',             // 旧类型：摄像机 -> 映射到本地摄像头
+  REMOTE_DESKTOP_LEGACY: 'remote_desktop' // 旧类型：远程桌面
 };
 
 /**
  * 信号源类型标签映射
+ * 🎯 与 SOURCE_TYPES 保持同步
  */
 export const SOURCE_TYPE_LABELS = {
-  [SOURCE_TYPES.VIDEO]: '视频',
-  [SOURCE_TYPES.TEXT]: '文字',
+  // 摄像头类
+  [SOURCE_TYPES.LOCAL_CAMERA]: '本地摄像头',
+  [SOURCE_TYPES.NETWORK_CAMERA]: '网络摄像机',
+  [SOURCE_TYPES.CAPTURE_CARD]: '采集卡',
+  
+  // 视频类
+  [SOURCE_TYPES.LOCAL_VIDEO]: '本地视频',
+  [SOURCE_TYPES.NETWORK_STREAM]: '网络流',
+  
+  // 文档类
   [SOURCE_TYPES.IMAGE]: '图片',
+  [SOURCE_TYPES.PDF]: 'PDF文档',
+  [SOURCE_TYPES.PPT]: 'PPT演示',
+  [SOURCE_TYPES.WORD]: 'Word文档',
+  [SOURCE_TYPES.EXCEL]: 'Excel表格',
+  
+  // 其他
   [SOURCE_TYPES.WEBPAGE]: '网页',
-  [SOURCE_TYPES.PPT]: 'PPT',
-  [SOURCE_TYPES.WORD]: 'Word',
-  [SOURCE_TYPES.PDF]: 'PDF',
-  [SOURCE_TYPES.MINDMAP]: '思维导图',
   [SOURCE_TYPES.REMOTE_DESKTOP]: '远程桌面',
-  [SOURCE_TYPES.CAMERA]: '摄像机'
+  [SOURCE_TYPES.MINDMAP]: '思维导图',
+  [SOURCE_TYPES.TEXT]: '文字',
+  
+  // 兼容旧类型
+  [SOURCE_TYPES.VIDEO]: '本地视频',
+  [SOURCE_TYPES.CAMERA]: '本地摄像头'
 };
 
 /**
  * 信号源类型图标映射
+ * 🎯 与 SOURCE_TYPES 保持同步
  */
 export const SOURCE_TYPE_ICONS = {
-  [SOURCE_TYPES.VIDEO]: 'VideoPlay',
-  [SOURCE_TYPES.TEXT]: 'Document',
+  // 摄像头类
+  [SOURCE_TYPES.LOCAL_CAMERA]: 'Camera',
+  [SOURCE_TYPES.NETWORK_CAMERA]: 'VideoPlay',
+  [SOURCE_TYPES.CAPTURE_CARD]: 'VideoPlay',
+  
+  // 视频类
+  [SOURCE_TYPES.LOCAL_VIDEO]: 'VideoPlay',
+  [SOURCE_TYPES.NETWORK_STREAM]: 'VideoPlay',
+  
+  // 文档类
   [SOURCE_TYPES.IMAGE]: 'Picture',
-  [SOURCE_TYPES.WEBPAGE]: 'Link',
+  [SOURCE_TYPES.PDF]: 'Document',
   [SOURCE_TYPES.PPT]: 'Files',
   [SOURCE_TYPES.WORD]: 'Document',
-  [SOURCE_TYPES.PDF]: 'Document',
-  [SOURCE_TYPES.MINDMAP]: 'Connection',
+  [SOURCE_TYPES.EXCEL]: 'Files',
+  
+  // 其他
+  [SOURCE_TYPES.WEBPAGE]: 'Link',
   [SOURCE_TYPES.REMOTE_DESKTOP]: 'Monitor',
+  [SOURCE_TYPES.MINDMAP]: 'Connection',
+  [SOURCE_TYPES.TEXT]: 'Document',
+  
+  // 兼容旧类型
+  [SOURCE_TYPES.VIDEO]: 'VideoPlay',
   [SOURCE_TYPES.CAMERA]: 'Camera'
 };
 

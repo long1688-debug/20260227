@@ -625,7 +625,7 @@ export function useRtspPlayer() {
     try {
       // 🔧 修复：Tauri 环境中直接访问 ZLMediaKit（无需 cors 模式）
       const isTauriEnv = typeof window !== 'undefined' && window.__TAURI__ !== undefined
-      const response = await fetch('http://127.0.0.1:801/index/api/getApiList', {
+      const response = await fetch('http://127.0.0.1:80/index/api/getApiList', {
         method: 'GET',
         mode: isTauriEnv ? 'no-cors' : 'cors'
       })
@@ -649,7 +649,8 @@ export function useRtspPlayer() {
     }
 
     try {
-      await invokeFn('start_rtsp_proxy')
+      // 使用新版 start_zlmediakit 命令替代旧版 start_rtsp_proxy
+      await invokeFn('start_zlmediakit')
       console.log('[useRtspPlayer] ✅ Tauri API启动ZLMediaKit成功')
       await new Promise(resolve => setTimeout(resolve, 2000))
       return true
@@ -708,9 +709,9 @@ export function useRtspPlayer() {
       }
 
       // ZLMediaKit API: 添加 RTSP 流代理
-      // 🔧 修复：Tauri 环境中使用完整 URL
+      // 🔧 修复：ZLMediaKit 实际监听端口是 80 而不是 801
       const isTauriEnv = typeof window !== 'undefined' && window.__TAURI__ !== undefined
-      const zlmBaseUrl = isTauriEnv ? 'http://127.0.0.1:801' : ''
+      const zlmBaseUrl = isTauriEnv ? 'http://127.0.0.1:80' : ''
       const apiUrl = `${zlmBaseUrl}/index/api/addStreamProxy?secret=8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3`
       const requestBody = {
         vhost: '__defaultVhost__', // ZLMediaKit 默认虚拟主机
@@ -789,7 +790,7 @@ export function useRtspPlayer() {
       return {
         success: true,
         streamId: streamId,
-        flvUrl: `http://127.0.0.1:801/live/${streamId}.live.flv`,
+        flvUrl: `http://127.0.0.1:80/live/${streamId}.live.flv`,
         webrtcUrl: null
       }
     } catch (error) {
@@ -811,29 +812,51 @@ export function useRtspPlayer() {
     try {
       console.log(`[useRtspPlayer] 启动RTSP代理 - streamId: ${streamId}, rtspUrl: ${rtspUrl}`)
 
-      const result = await invokeFn('start_rtsp_stream_proxy', {
-        rtspUrl: rtspUrl,
+      const result = await invokeFn('proxy_network_stream', {
+        streamUrl: rtspUrl,
         streamId: streamId,
-        timeoutSec: options?.timeout_sec || 10,
-        retryCount: options?.retry_count || 2,
-        bufferSize: options?.buffer_size || 2048
+        streamType: 'NetworkCamera',
+        options: {
+          username: options?.username,
+          password: options?.password,
+          enableRetry: options?.retry_count > 0
+        }
       })
 
-      // 检查是否有错误信息
-      if (result && result.error) {
-        console.error(`[useRtspPlayer] RTSP代理启动失败: ${result.error}`)
-        // 检测 FFmpeg 错误
-        if (result.error.includes('ffmpeg') ||
-          result.error.includes('Error opening input file') ||
-          result.error.includes('5XX')) {
-          throw new Error(`RTSP转码失败: ${result.error}`)
-        }
+      // 将新版返回格式映射为旧版格式，保持兼容性
+      const proxyResult = {
+        success: true,
+        streamId: result.id,
+        streamUrl: result.flv_url,
+        flvUrl: result.flv_url,
+        wsUrl: result.ws_flv_url,
+        wsFlvUrl: result.ws_flv_url,
+        rtspUrl: `rtsp://127.0.0.1:554/live/${result.id}`,
+        hlsUrl: `http://127.0.0.1:80/live/${result.id}/hls.m3u8`,
+        webrtcUrl: result.webrtc_url,
+        status: result.status,
+        backend: 'ZLMediaKit',
+        playMode: 'webrtc'
       }
 
-      return result
+      console.log(`[useRtspPlayer] ✅ RTSP代理启动成功:`, proxyResult)
+      return proxyResult
     } catch (error) {
-      console.error(`[useRtspPlayer] ❌ 启动RTSP代理异常:`, error.message)
-      throw error
+      // 🎯 安全提取错误信息，处理各种类型的错误对象
+      let errorMsg
+      if (typeof error === 'string') {
+        errorMsg = error
+      } else if (error?.message) {
+        errorMsg = error.message
+      } else if (error?.toString) {
+        errorMsg = error.toString()
+      } else {
+        errorMsg = '未知错误'
+      }
+
+      console.error(`[useRtspPlayer] ❌ 启动RTSP代理异常:`, errorMsg)
+      console.error(`[useRtspPlayer] 完整错误对象:`, error)
+      throw new Error(errorMsg)
     }
   }
 
@@ -845,8 +868,8 @@ export function useRtspPlayer() {
       // 🎯 修复：使用 HTTP FLV URL 而不是 RTSP URL
       // 🔧 修复：Tauri 环境中使用完整 URL
       const _isTauri = typeof window !== 'undefined' && window.__TAURI__ !== undefined
-      const _zlmBase = _isTauri ? 'http://127.0.0.1:801' : ''
-      const response = await fetch(`${_zlmBase}/index/api/getSnap?url=http://127.0.0.1:801/live/${streamId}.live.flv&timeout_sec=2&expire_sec=60`)
+      const _zlmBase = _isTauri ? 'http://127.0.0.1:80' : ''
+      const response = await fetch(`${_zlmBase}/index/api/getSnap?url=http://127.0.0.1:80/live/${streamId}.live.flv&timeout_sec=2&expire_sec=60`)
 
       // 检查响应状态
       if (!response.ok) {
@@ -1041,9 +1064,17 @@ export function useRtspPlayer() {
 
     // 🔧 抑制 flv.js 内部日志刷屏
     // MP4Remuxer 的 Dropping audio frame 日志会频繁输出，设置日志级别为 ERROR
-    if (flvjs.LoggingControl) {
-      flvjs.LoggingControl.setLogLevel(flvjs.LoggingControl.LOG_LEVEL_ERROR)
-      console.log('[useRtspPlayer] ✅ FLV日志级别已设置为 ERROR')
+    try {
+      if (flvjs?.logging) {
+        flvjs.logging.setLogLevel(flvjs.logging.LogLevel.ERROR)
+        console.log('[useRtspPlayer] ✅ FLV日志级别已设置为 ERROR')
+      } else if (flvjs?.LoggingControl) {
+        flvjs.LoggingControl.setLogLevel(flvjs.LoggingControl.LOG_LEVEL_ERROR)
+        console.log('[useRtspPlayer] ✅ FLV日志级别已设置为 ERROR (兼容模式)')
+      }
+    } catch (error) {
+      console.warn('[useRtspPlayer] 设置FLV日志级别失败:', error)
+      // 忽略错误，继续创建播放器
     }
 
     const flvPlayer = flvjs.createPlayer({
@@ -1245,7 +1276,7 @@ export function useRtspPlayer() {
       const sourceId = source.id
 
       // 🎯 生成 ZLMediaKit 流 ID（用于代理和播放）
-      const streamId = source.streamId || `cam_${sourceId}_${Date.now()}`
+      const streamId = source.streamId || sourceId
 
       // 去重保护1：检查是否正在初始化中
       if (initializingSources.has(sourceId)) {
@@ -1387,160 +1418,81 @@ export function useRtspPlayer() {
         return
       }
 
-      // 🎯 使用 ZLMediaKit 处理 RTSP 流（替代 Node.js 代理）
-      console.log(`[useRtspPlayer] 🚀 准备使用ZLMediaKit处理RTSP流:`)
-      console.log(`  - streamId: ${streamId}`)
-      console.log(`  - rtspUrl: ${rtspUrl}`)
+      // 🎯 播放策略：优先使用 ZLMediaKit 代理播放（已验证稳定工作）
+      console.log(`[useRtspPlayer] 🎯 准备播放 RTSP 流:`)
       console.log(`  - sourceId: ${sourceId}`)
-
-      // 确保ZLMediaKit服务已启动
-      await ensureZLMediaKitRunning()
-
-      // 准备代理选项（包含认证信息）
-      const proxyOptions = {}
-      if (source?.username) {
-        proxyOptions.username = source.username
-      }
-      if (source?.password) {
-        proxyOptions.password = source.password
-      }
-
-      let proxyResult
-      let retryCount = 0
-      const maxRetries = 2
-
-      while (retryCount <= maxRetries) {
-        try {
-          // 使用统一的代理函数（自动选择 Tauri API 或 HTTP API）
-          proxyResult = await startRtspStreamProxy(rtspUrl, streamId, proxyOptions)
-          console.log(`[useRtspPlayer] ✅ ZLMediaKit代理启动成功，返回结果:`, proxyResult)
-          break
-        } catch (error) {
-          // 🎯 Tauri invoke 抛出的错误可能是字符串而非 Error 对象，需要安全提取消息
-          const errMsg = error?.message || error?.toString?.() || String(error) || '未知错误'
-          console.error('[useRtspPlayer] ❌ ZLMediaKit代理启动异常:', errMsg)
-
-          // 处理超时错误，增加重试机制
-          if (errMsg.includes('timeout') && retryCount < maxRetries) {
-            retryCount++
-            const delay = Math.pow(2, retryCount) * 1000 // 指数退避：2s, 4s
-            console.warn(`[useRtspPlayer] ⚠️ RTSP拉流超时，第 ${retryCount} 次重试（延迟 ${delay}ms）...`)
-            await new Promise(resolve => setTimeout(resolve, delay))
-            continue
-          }
-
-          if (errMsg.includes('连接') ||
-            errMsg.includes('Error opening') ||
-            errMsg.includes('5XX')) {
-            console.error('[useRtspPlayer] ❌ 检测到连接错误，可能原因:')
-            console.error('  - RTSP地址错误或无法访问')
-            console.error('  - 摄像头认证失败（用户名/密码错误）')
-            console.error('  - 摄像头未开启或网络不通')
-            ElMessage.error(`RTSP连接失败: 无法连接到摄像头或流地址错误，请检查摄像头配置`)
-            showFailedOverlay(sourceId, '连接失败')
-          } else if (errMsg.includes('timeout')) {
-            console.error('[useRtspPlayer] ❌ RTSP拉流超时，可能原因:')
-            console.error('  - 网络延迟过高或防火墙阻止了RTSP流量')
-            console.error('  - 摄像头响应缓慢或未开启')
-            console.error('  - RTSP地址格式不正确')
-            console.error('  - 需要配置RTSP TCP传输模式（当前ZLM版本可能不支持）')
-            console.error('  - 建议升级ZLMediaKit到最新版本')
-            console.error(`[useRtspPlayer] 📋 调试信息:`)
-            console.error(`  - RTSP URL: ${rtspUrl}`)
-            console.error(`  - 流ID: ${streamId}`)
-            console.error(`  - 重试次数: ${retryCount}/${maxRetries}`)
-            ElMessage.error(`RTSP拉流超时: 网络连接问题或摄像头未响应，请检查网络和摄像头配置。如果问题持续，请尝试升级ZLMediaKit。`)
-            showFailedOverlay(sourceId, '拉流超时')
-          } else {
-            ElMessage.error(`RTSP代理启动失败: ${errMsg}`)
-            showFailedOverlay(sourceId, '代理启动失败')
-          }
-          return
-        }
-      }
-
-      if (!proxyResult) {
-        console.error('[useRtspPlayer] ZLMediaKit代理返回结果为空')
-        showFailedOverlay(sourceId, '代理启动失败')
-        return
-      }
-
-      console.log('[useRtspPlayer] ZLMediaKit代理返回结果:', JSON.stringify(proxyResult, null, 2))
-
-      // 调试：检查返回的流ID
-      const returnedStreamId = proxyResult.streamId || proxyResult.stream_id || proxyResult.id
-      console.log('[useRtspPlayer] 前端生成的streamId:', streamId)
-      console.log('[useRtspPlayer] ZLM返回的streamId:', returnedStreamId)
-
-      // 🎯 使用 ZLM 返回的实际流 ID（用于后续 API 调用）
-      const actualStreamId = returnedStreamId || streamId
-
-      // 获取缩略图（使用 ZLM 返回的流 ID）
-      fetchThumbnail(actualStreamId, source.id)
-
-      // 🎯 优化：优先使用 WebRTC（延迟 <200ms），不支持时降级到 FLV
-      const webrtcUrl = proxyResult.webrtcUrl || proxyResult.webrtc_url
-      const playMode = proxyResult.playMode || 'webrtc'
-
-      // 备用 FLV URL - 优先使用 HTTP-FLV（兼容性更好）
-      let flvUrl = proxyResult.flvUrl || proxyResult.flv_url;
-      if (!flvUrl) {
-        flvUrl = proxyResult.wsFlvUrl || proxyResult.ws_flv_url;
-      }
-
-      // 如果是 WebSocket URL，转换为 HTTP URL（兼容性更好）
-      if (flvUrl && flvUrl.startsWith('ws://')) {
-        flvUrl = flvUrl.replace('ws://', 'http://')
-        console.log('[useRtspPlayer] WebSocket URL 转换为 HTTP:', flvUrl)
-      }
-
-      // 🔧 修复 FLV URL 代理路径转换
-      // 在 Tauri 环境中，WebView 可以直接访问 http://127.0.0.1:801
-      // 所以保留完整 URL，不做路径转换（转换后可能导致跨域问题或 404）
-      let flvProxyUrl = flvUrl
-      const isTauriEnv = typeof window !== 'undefined' && window.__TAURI__ !== undefined
-
-      if (isTauriEnv) {
-        // Tauri 环境：保留完整 URL
-        flvProxyUrl = flvUrl
-        console.log('[useRtspPlayer] Tauri环境，使用完整FLV URL:', flvProxyUrl)
-      } else if (flvUrl && flvUrl.startsWith('http://127.0.0.1:801')) {
-        // 浏览器环境：转换为相对路径（通过 Vite 代理）
-        flvProxyUrl = flvUrl.replace('http://127.0.0.1:801', '')
-        console.log('[useRtspPlayer] 浏览器环境，转换FLV代理路径:', flvProxyUrl)
-      } else {
-        console.log('[useRtspPlayer] FLV URL无需转换:', flvUrl)
-      }
+      console.log(`  - rtspUrl: ${rtspUrl}`)
+      console.log(`  - source.name: ${source.name}`)
 
       // 先销毁旧播放器
       await destroyPlayer(videoEl)
 
-      // 🎯 播放策略：优先 FLV（兼容性最好，保证预览/画布正常显示）
-      // FLV: 延迟 ~500ms，仅支持 H.264（最稳定，兼容性最好）
-      // WebRTC: 低延迟 <200ms，仅支持 H.264（低延迟方案）
-      // MediaLib: 桌面端原生（待完善）
+      // 🎯 优先使用 MediaLib 原生播放（性能更好，延迟更低）
+      const isMediaLibAvailable = await checkMediaLibAvailable()
+      if (isMediaLibAvailable) {
+        console.log('[useRtspPlayer] 🚀 使用 MediaLib 原生播放')
 
-      // 1. 优先使用 FLV（确保预览区域和画布正常显示）
-      console.log('[useRtspPlayer] 🎯 优先使用 FLV 播放（兼容性最好）')
-      console.log('[useRtspPlayer] FLV URL:', flvProxyUrl)
+        const medialibPlayer = new MediaLibPlayer(videoEl)
+        const initSuccess = await medialibPlayer.initialize()
 
-      if (!flvProxyUrl) {
-        console.error('[useRtspPlayer] ❌ FLV URL 为空')
-        showFailedOverlay(sourceId, '未找到播放地址')
-        if (onError) onError(source, new Error('FLV URL 为空'))
-        return
+        if (initSuccess) {
+          try {
+            await medialibPlayer.play(rtspUrl, {
+              username: source.username,
+              password: source.password
+            })
+
+            // 监听帧事件
+            medialibPlayer.on('frame', (frameData) => {
+              console.debug('[useRtspPlayer] MediaLib 接收到视频帧:', frameData.width, 'x', frameData.height)
+            })
+
+            videoEl._medialibPlayer = medialibPlayer
+            players.value[sourceId] = { videoEl, flvPlayer: null, webrtcPlayer: null, medialibPlayer }
+            hideOverlay(sourceId)
+            if (onPlaying) onPlaying(source)
+            console.log('[useRtspPlayer] ✅ MediaLib 播放启动成功')
+            return
+          } catch (error) {
+            console.error('[useRtspPlayer] ❌ MediaLib 播放失败:', error)
+            // 失败后回退到 ZLMediaKit 代理播放
+          }
+        } else {
+          console.log('[useRtspPlayer] ⚠️ MediaLib 初始化失败，回退到 ZLMediaKit')
+        }
+      } else {
+        console.log('[useRtspPlayer] ⚠️ MediaLib 不可用，使用 ZLMediaKit 代理播放')
       }
 
-      const flvValid = await validateFlvUrl(flvProxyUrl)
-      if (!flvValid) {
-        console.error('[useRtspPlayer] ❌ FLV流地址验证失败')
-        ElMessage.error('视频流服务异常，请检查转流服务是否正常运行')
-        showFailedOverlay(sourceId, '流服务异常')
-        if (onError) onError(source, new Error('FLV流地址验证失败'))
-        return
-      }
+      // 🎯 回退使用 ZLMediaKit 代理播放（稳定可靠，支持 H.264/H.265）
+      console.log('[useRtspPlayer] 🚀 回退使用 ZLMediaKit 代理播放')
 
-      await _playWithFlv(videoEl, flvProxyUrl, sourceId, source, { onPlaying, onError })
+      // 启动 RTSP 流代理
+      const proxyResult = await startRtspStreamProxy(rtspUrl, streamId, {
+        username: source.username,
+        password: source.password
+      })
+
+      if (proxyResult?.flvUrl) {
+        console.log('[useRtspPlayer] ✅ ZLMediaKit 代理启动成功，使用 FLV 播放:', proxyResult.flvUrl)
+        const flvPlayer = createFlvPlayer(videoEl, proxyResult.flvUrl, sourceId)
+        if (flvPlayer) {
+          videoEl._flvPlayer = flvPlayer
+          players.value[sourceId] = { videoEl, flvPlayer, webrtcPlayer: null, medialibPlayer: null }
+          flvPlayer.attachMediaElement(videoEl)
+          flvPlayer.load()
+          flvPlayer.play().catch(err => {
+            console.warn('[useRtspPlayer] FLV 播放失败:', err)
+            showFailedOverlay(sourceId, '播放失败')
+          })
+          hideOverlay(sourceId)
+          if (onPlaying) onPlaying(source)
+        }
+      } else {
+        console.error('[useRtspPlayer] ❌ ZLMediaKit 代理启动失败')
+        showFailedOverlay(sourceId, '播放失败')
+        ElMessage.error('视频流代理启动失败，请检查摄像头配置')
+      }
 
     } catch (error) {
       console.error('[useRtspPlayer] 初始化网络摄像头失败:', error)
@@ -1551,72 +1503,6 @@ export function useRtspPlayer() {
         initializingSources.delete(source.id)
       }
     }
-  }
-
-  // MediaLib 播放辅助函数（桌面端优先，支持 H.264/H.265 硬件加速）
-  const _playWithMediaLib = async (videoEl, streamId, sourceId, source, callbacks = {}) => {
-    const { onPlaying, onError } = callbacks
-
-    console.log('[useRtspPlayer] 🎯 创建 MediaLib 播放器')
-    console.log('[useRtspPlayer] Stream ID:', streamId)
-
-    // 获取 RTSP 地址
-    const rtspUrl = getRtspUrl(source)
-    console.log('[useRtspPlayer] RTSP URL:', rtspUrl)
-
-    // 创建 MediaLib 播放器实例
-    const medialibPlayer = new MediaLibPlayer(videoEl)
-
-    // 设置回调
-    medialibPlayer.on('play', () => {
-      console.log('[useRtspPlayer] ✅ MediaLib 播放开始')
-      hideOverlay(sourceId)
-      if (onPlaying) onPlaying(source)
-    })
-
-    medialibPlayer.on('stop', () => {
-      console.warn('[useRtspPlayer] ⚠️ MediaLib 播放停止')
-    })
-
-    medialibPlayer.on('pause', () => {
-      console.log('[useRtspPlayer] ⏸️ MediaLib 播放暂停')
-    })
-
-    medialibPlayer.on('resume', () => {
-      console.log('[useRtspPlayer] ▶️ MediaLib 播放恢复')
-    })
-
-    medialibPlayer.on('error', (error) => {
-      console.error('[useRtspPlayer] ❌ MediaLib 错误:', error)
-      showFailedOverlay(sourceId, '播放失败')
-      if (onError) onError(source, error)
-    })
-
-    medialibPlayer.on('frame', (frameData) => {
-      // 帧数据回调，可以用于统计或处理
-      console.debug('[useRtspPlayer] MediaLib 帧数据:', {
-        width: frameData.width,
-        height: frameData.height,
-        timestamp: frameData.timestamp
-      })
-    })
-
-    // 检查 H.265 支持
-    const supportsH265 = await medialibPlayer.supportsCodec('h265')
-    if (supportsH265) {
-      console.log('[useRtspPlayer] ✅ MediaLib 支持 H.265 硬件解码')
-    }
-
-    // 保存播放器引用
-    videoEl._medialibPlayer = medialibPlayer
-    players.value[sourceId] = { videoEl, flvPlayer: null, webrtcPlayer: null, medialibPlayer }
-
-    // 开始播放
-    await medialibPlayer.play(rtspUrl, {
-      enableHardwareAccel: true
-    })
-
-    return medialibPlayer
   }
 
   // WebRTC 播放辅助函数（优先使用，低延迟 <200ms）
@@ -1630,7 +1516,7 @@ export function useRtspPlayer() {
     const webrtcPlayer = new ZLMediaKitWebRTCPlayer(videoEl, {
       streamId: streamId,
       host: '127.0.0.1',
-      httpPort: 801,
+      httpPort: 80,
       enableAudio: true,
       enableVideo: true,
       onConnected: () => {

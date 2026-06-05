@@ -1543,17 +1543,35 @@ async function startNetworkCamera(sourceData) {
         proxyOptions.password = sourceData.password;
       }
 
-      // 🎯 启动 RTSP 代理
+      // 🎯 启动 RTSP 代理（使用新版 proxy_network_stream 命令）
       let proxyResult;
       try {
-        proxyResult = await invoke('start_rtsp_stream_proxy', {
-          rtspUrl: finalRtspUrl,
+        const result = await invoke('proxy_network_stream', {
+          streamUrl: finalRtspUrl,
           streamId: streamId,
-          // 优化代理配置以减少延迟
-          timeoutSec: 10,        // 减少连接超时时间
-          retryCount: 2,         // 重试次数
-          bufferSize: 2048       // 优化缓冲区大小
+          streamType: 'NetworkCamera',
+          options: {
+            username: sourceData?.username,
+            password: sourceData?.password,
+            enableRetry: true
+          }
         });
+
+        // 将新版返回格式映射为旧版格式，保持兼容性
+        proxyResult = {
+          success: true,
+          streamId: result.id,
+          streamUrl: result.flv_url,
+          flvUrl: result.flv_url,
+          wsUrl: result.ws_flv_url,
+          wsFlvUrl: result.ws_flv_url,
+          rtspUrl: `rtsp://127.0.0.1:554/live/${result.id}`,
+          hlsUrl: `http://127.0.0.1:801/live/${result.id}/hls.m3u8`,
+          webrtcUrl: result.webrtc_url,
+          status: result.status,
+          backend: 'ZLMediaKit',
+          playMode: 'webrtc'
+        };
       } catch (err) {
         console.error('[VideoPreview] ZLMediaKit代理启动失败:', err);
 
@@ -1586,8 +1604,6 @@ async function startNetworkCamera(sourceData) {
 
       console.log('[VideoPreview] ZLMediaKit代理返回结果:', JSON.stringify(proxyResult, null, 2));
 
-      console.log('[VideoPreview] ZLMediaKit代理返回结果:', JSON.stringify(proxyResult, null, 2));
-
       // 🎯 优化：优先使用 WebRTC（延迟 <200ms），其次 WebSocket-FLV，最后 HTTP-FLV
       const webrtcUrl = proxyResult.webrtcUrl || proxyResult.webrtc_url;
       const wsFlvUrl = proxyResult.wsFlvUrl || proxyResult.ws_flv_url;
@@ -1612,39 +1628,51 @@ async function startNetworkCamera(sourceData) {
         console.log('[VideoPreview] 使用 HTTP-FLV 模式');
       }
 
+      // 🎯 新增：等待 FLV 流就绪（ZLMediaKit 需要时间准备流）
+      if ((playMode === 'http-flv' || playMode === 'ws-flv') && selectedUrl) {
+        console.log('[VideoPreview] ⏳ 等待 FLV 流就绪（2秒）...');
+        ElMessage.info({
+          message: '正在等待视频流就绪...',
+          duration: 2000
+        });
+        // ZLMediaKit 需要时间准备流和转换格式
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        console.log('[VideoPreview] FLV 流等待完成，准备初始化播放器');
+      }
+
       // 🎯 初始化锁，防止并发初始化导致竞态条件
       let isFlvInitializing = false;
       let currentFlvUrl = '';
       let flvRetryCount = 0;  // 重试计数器，保持跨调用状态
-      const FLV_MAX_RETRIES = 3;  // 最大重试次数
+      const FLV_MAX_RETRIES = 5;  // 最大重试次数增加到5次
+      const FLV_INITIAL_RETRY_DELAY = 1500; // 初始重试延迟1.5秒，给流更多时间准备
 
       // Initialize FLV Player function
       async function initializeFlvPlayer(flvUrl) {
         // 🎯 竞态条件保护：如果正在初始化或URL相同，则跳过
         if (isFlvInitializing) {
-          console.warn('[VideoPreview] ⚠️ FLV播放器正在初始化中，跳过重复调用');
-          return;
+          console.warn('[VideoPreview] ⚠️ FLV播放器正在初始化中，跳过重复调用')
+          return
         }
 
         if (currentFlvUrl === flvUrl && videoRef.value?._flvPlayer) {
-          console.warn('[VideoPreview] ⚠️ 相同URL的播放器已存在，跳过重复初始化');
-          return;
+          console.warn('[VideoPreview] ⚠️ 相同URL的播放器已存在，跳过重复初始化')
+          return
         }
 
         // 设置初始化锁
-        isFlvInitializing = true;
-        currentFlvUrl = flvUrl;
+        isFlvInitializing = true
+        currentFlvUrl = flvUrl
 
         try {
           // 🎯 关键修复：在初始化前检查并重置视频元素状态
-          // 如果视频元素处于错误状态，先重置它
           if (videoRef.value && videoRef.value.error) {
-            console.log('[VideoPreview] 检测到视频元素错误状态，正在重置...');
-            videoRef.value.pause();
-            videoRef.value.src = '';
-            videoRef.value.load();
+            console.log('[VideoPreview] 检测到视频元素错误状态，正在重置...')
+            videoRef.value.pause()
+            videoRef.value.src = ''
+            videoRef.value.load()
             // 等待重置完成
-            await new Promise(resolve => setTimeout(resolve, 100));
+            await new Promise(resolve => setTimeout(resolve, 200));
           }
 
           // 先清理现有的播放器
@@ -1662,7 +1690,7 @@ async function startNetworkCamera(sourceData) {
           }, {
             // 🎯 关键配置：修复flushStashedSamples错误，同时优化延迟
             enableWorker: false,              // 禁用Worker避免跨线程错误
-            enableStashBuffer: true,          // ✅ 启用缓冲区减少DTS校正问题
+            enableStashBuffer: true,          // 启用缓冲区减少DTS校正问题
             stashInitialSize: 2048,           // 增加初始缓冲至2048字节
             lazyLoad: false,                  // 禁用懒加载
             lazyLoadMaxDuration: 0,           // 不限制最大持续时间
@@ -1672,15 +1700,15 @@ async function startNetworkCamera(sourceData) {
             autoCleanupMaxBackwardDuration: 0.5, // 增加向后保留时间至0.5秒
             autoCleanupMinBackwardDuration: 0.2,  // 增加最小保留时间至0.2秒
             // 🎯 直播同步配置 - 优化DTS校正
-            liveSyncDuration: 0.5,            // 增加直播同步时长至0.5秒
-            liveSyncDurationCount: 3,         // 增加同步帧数至3帧
+            liveSyncDuration: 0.3,            // 减少直播同步时长
+            liveSyncDurationCount: 2,         // 减少同步帧数
             fixAudioTimestampGap: true,       // 修正音频时间戳间隙
             // 🎯 性能优化 - 更快的帧率适应
-            statisticsInfoReportInterval: 500, // 统计信息上报间隔500ms
+            statisticsInfoReportInterval: 1000, // 统计信息上报间隔1000ms
             // 🎯 新增：音频相关优化
             accurateSync: true,               // 启用精确同步
-            audioTimeGap: 0.1,                // 音频时间间隙阈值
-            maxAudioFrames: 5                 // 最大音频帧缓存数
+            audioTimeGap: 0.2,                // 音频时间间隙阈值
+            maxAudioFrames: 3                  // 最大音频帧缓存数
           });
 
           videoRef.value._flvPlayer = flvPlayer;  // 🎯 保存播放器实例
@@ -1690,19 +1718,21 @@ async function startNetworkCamera(sourceData) {
           // ======================================================
           if (!isRegistered.value && props.sourceId && videoRef.value) {
             console.log(`[VideoPreview] FLV播放器已创建，时序兜底触发注册: ${props.sourceId}`);
-            if (props.index === 0) {
-              registerMasterVideo(videoRef.value, props.videoSource || props.sourceId);
-            } else {
-              registerSlaveVideo(videoRef.value, props.index, props.videoSource || props.sourceId);
-            }
-            isRegistered.value = true;
-            lastRegisteredSourceId = props.sourceId;
+            nextTick(() => {
+              if (props.index === 0) {
+                registerMasterVideo(videoRef.value, props.videoSource || props.sourceId);
+              } else {
+                registerSlaveVideo(videoRef.value, props.index, props.videoSource || props.sourceId);
+              }
+              isRegistered.value = true
+              lastRegisteredSourceId = props.sourceId
+            });
           }
 
           flvPlayer.attachMediaElement(videoRef.value);
 
           // 🎯 监听错误事件
-          flvPlayer.on(flvjs.Events.ERROR, (errorType, errorDetail, errorInfo) => {
+          flvPlayer.on(flvjs.Events.ERROR, async (errorType, errorDetail, errorInfo) => {
             console.error('[VideoPreview] FLV播放错误:', errorType, errorDetail, errorInfo)
 
             // 🎯 关键修复：忽略播放器销毁过程中的错误
@@ -1722,39 +1752,69 @@ async function startNetworkCamera(sourceData) {
                 duration: 10000,
                 showClose: true
               })
-              // 显示错误覆盖层 - 使用更安全的方式访问父窗口
-              if (typeof window !== 'undefined' && window.parent && typeof window.parent.updateStreamStatus === 'function') {
-                window.parent.updateStreamStatus(props.sourceId, 'failed', '编解码器不支持');
-              }
+              videoLoading.value = false;
+              videoError.value = '视频编解码器不支持'
               return
             }
 
             // 🎯 关键修复：处理FLV格式不支持错误（流可能还未准备好）
             if (errorType === 'MediaError' && errorDetail === 'FormatUnsupported') {
-              console.warn('[VideoPreview] ⚠️ FLV格式不支持，可能是流还未准备好，尝试重新连接...');
+              console.warn('[VideoPreview] ⚠️ FLV格式不支持，可能是流还未准备好')
+
+              // 释放初始化锁允许重试
+              isFlvInitializing = false
+
+              // 计算重试延迟（使用递增延迟，给流更多时间准备）
               if (flvRetryCount < FLV_MAX_RETRIES) {
                 flvRetryCount++;
-                const delay = Math.min(2000 * Math.pow(2, flvRetryCount - 1), 8000); // 指数退避，从2秒开始
-                console.warn(`[VideoPreview] FLV流未准备好，第${flvRetryCount}次重试（延迟${delay}ms）...`);
+                // 🎯 关键修复：使用递增延迟，初始1.5秒
+                const retryDelay = FLV_INITIAL_RETRY_DELAY + (flvRetryCount - 1) * 1000;
+                console.warn(`[VideoPreview] FLV流未准备好，第${flvRetryCount}次重试（延迟${retryDelay}ms）...`);
 
-                setTimeout(() => {
-                  if (videoRef.value && !isComponentDestroyed.value) {
-                    // 重新创建播放器
-                    initializeFlvPlayer(flvUrl);
-                  }
-                }, delay);
+                if (videoRef.value && !isComponentDestroyed.value) {
+                  // 清理旧播放器
+                  cleanupFlvPlayer();
+                  // 延迟后重新创建播放器
+                  setTimeout(() => {
+                    if (!isComponentDestroyed.value) {
+                      // 🎯 尝试回退到 WebRTC（如果可用）
+                      if (webrtcUrl && window.ZLMediaKitWebRTCPlayer && flvRetryCount === 1) {
+                        console.log('[VideoPreview] 🔁 首次 FLV 失败，尝试回退到 WebRTC');
+                        // 使用 WebRTC 播放
+                        const webrtcPlayer = new window.ZLMediaKitWebRTCPlayer();
+                        videoRef.value._webrtcPlayer = webrtcPlayer;
+                        webrtcPlayer.play(webrtcUrl, videoRef.value).then(() => {
+                          console.log('[VideoPreview] WebRTC 回退播放成功');
+                          // 注册到同步系统
+                          if (!isRegistered.value && props.sourceId && videoRef.value) {
+                            registerSlaveVideo(videoRef.value, props.index, props.videoSource || props.sourceId);
+                            isRegistered.value = true;
+                          }
+                        }).catch(webrtcErr => {
+                          console.error('[VideoPreview] WebRTC 回退也失败，继续 FLV 重试:', webrtcErr);
+                          initializeFlvPlayer(flvUrl);
+                        });
+                      } else {
+                        initializeFlvPlayer(flvUrl);
+                      }
+                    }
+                  }, retryDelay);
+                }
                 return;
               } else {
                 console.error('[VideoPreview] ❌ 达到最大重试次数，FLV流仍然不可用');
                 videoLoading.value = false;
-                videoError.value = '视频流格式不支持或流未准备好';
-                ElMessage.error('视频流格式不支持，请检查摄像头连接');
+                videoError.value = '视频流未准备好，请检查摄像头连接';
+                ElMessage.error('视频流未准备好，请检查摄像头连接');
                 return;
               }
             }
 
-            // 🎯 关键修复：遇到网络错误时尝试重新加载，最多重试3次
+            // 🎯 关键修复：遇到网络错误时尝试重新加载，最多重试5次
             if (errorType === 'NetworkError' && flvRetryCount < FLV_MAX_RETRIES) {
+              // 释放初始化锁允许重试
+              isFlvInitializing = false
+
               flvRetryCount++;
               const delay = Math.min(1000 * Math.pow(2, flvRetryCount - 1), 5000); // 指数退避
               console.warn(`[VideoPreview] 网络错误，第${flvRetryCount}次重试（延迟${delay}ms）...`);
@@ -1768,8 +1828,8 @@ async function startNetworkCamera(sourceData) {
             } else if (flvRetryCount >= FLV_MAX_RETRIES) {
               console.error('[VideoPreview] 达到最大重试次数，停止重试');
               videoLoading.value = false;
-              videoError.value = `视频加载失败，已重试${FLV_MAX_RETRIES}次。请检查网络连接或手动刷新。`;
-              ElMessage.error('视频加载失败，请手动刷新页面重试');
+              videoError.value = `视频加载失败，已重试${FLV_MAX_RETRIES}次`;
+              ElMessage.error('视频加载失败，请手动刷新后重试');
             }
           });
 
@@ -1787,48 +1847,52 @@ async function startNetworkCamera(sourceData) {
             // console.log('[VideoPreview] FLV统计信息:', stat);
           });
 
-          // 开始加载
-          try {
-            // 🎯 再次检查视频元素状态
-            if (videoRef.value && videoRef.value.error) {
-              console.error('[VideoPreview] ❌ 视频元素仍处于错误状态，取消加载');
-              videoError.value = '视频元素错误';
-              isFlvInitializing = false;
-              return;
-            }
+// 开始加载
+           try {
+             // 🎯 再次检查视频元素状态
+             if (videoRef.value && videoRef.value.error) {
+               console.error('[VideoPreview] ❌ 视频元素仍处于错误状态，取消加载');
+               videoError.value = '视频元素错误';
+               return;
+             }
 
-            flvPlayer.load();
-            console.log('[VideoPreview] FLV播放器加载完成');
+             flvPlayer.load();
+             console.log('[VideoPreview] FLV播放器加载完成');
 
-            // 🎯 再次检查视频元素状态
-            if (videoRef.value && videoRef.value.error) {
-              console.error('[VideoPreview] ❌ 加载后视频元素进入错误状态');
-              videoError.value = '视频元素错误';
-              isFlvInitializing = false;
-              return;
-            }
-
-            // 尝试播放
-            const playAttempt = flvPlayer.play();
-            if (playAttempt && playAttempt.then) {
-              playAttempt.catch(error => {
-                console.error('[VideoPreview] FLV播放启动失败:', error);
-                videoError.value = '播放启动失败';
-              });
-            }
-          } catch (error) {
-            console.error('[VideoPreview] FLV播放器加载失败:', error);
-            videoError.value = '播放器加载失败';
-          } finally {
-            // 🎯 释放初始化锁
-            isFlvInitializing = false;
-            console.log('[VideoPreview] FLV播放器初始化锁已释放');
-          }
-        } catch (error) {
-          console.error('[VideoPreview] FLV播放器创建失败:', error);
-          videoError.value = '播放器创建失败';
-          isFlvInitializing = false;
-        }
+             // 🎯 尝试播放并处理 AbortError
+             try {
+               const playPromise = flvPlayer.play();
+               if (playPromise && playPromise.then) {
+                 playPromise.catch(error => {
+                   // 🎯 关键修复：忽略 AbortError（由暂停触发），不记录为错误
+                   if (error.name === 'AbortError') {
+                     console.log('[VideoPreview] ℹ️ 播放被暂停中断（正常流程）');
+                   } else {
+                     console.error('[VideoPreview] FLV播放启动失败:', error);
+                     videoError.value = '播放启动失败: ' + error.message;
+                   }
+                 });
+               }
+             } catch (error) {
+               console.error('[VideoPreview] FLV播放调用异常:', error);
+             }
+           } catch (error) {
+             console.error('[VideoPreview] FLV播放器加载失败:', error);
+             videoError.value = '播放器加载失败';
+           } finally {
+             // 🎯 释放初始化锁（延迟释放确保播放器稳定）
+             setTimeout(() => {
+               isFlvInitializing = false;
+               console.log('[VideoPreview] FLV播放器初始化锁已释放');
+             }, 300);
+           }
+         } catch (error) {
+           console.error('[VideoPreview] FLV播放器创建失败:', error);
+           videoError.value = '播放器创建失败';
+           setTimeout(() => {
+             isFlvInitializing = false;
+           }, 300);
+         }
       }
 
       if (selectedUrl) {
@@ -2703,34 +2767,48 @@ function initFlvPlayer(streamUrl) {
   }
 }
 
+// 🎯 安全调用 flv.js 播放器方法（每个调用独立捕获异常，防止 flushStashedSamples 阻断后续清理）
+function safeFlvCall(player, methodName, label) {
+  if (!player) return;
+  try {
+    if (typeof player[methodName] === 'function') {
+      player[methodName]();
+    }
+  } catch (e) {
+    // 🎯 静默处理 flv.js 已知的内部空指针错误（flushStashedSamples 等）
+    const msg = e?._message || e?.message || '';
+    if (msg.includes('flushStashedSamples') || msg.includes('null')) {
+      console.log(`[VideoPreview] ℹ️ ${label} ${methodName} 遇到 flv.js 内部错误，已忽略`);
+    } else {
+      console.warn(`[VideoPreview] ${label} ${methodName} 失败:`, e?.message || e);
+    }
+  }
+}
+
 // 🎯 清理 FLV 播放器
 function cleanupFlvPlayer() {
   // 清理 videoRef 中的播放器实例
   if (videoRef.value && videoRef.value._flvPlayer) {
-    try {
-      console.log('[VideoPreview] 清理 videoRef 中的 FLV 播放器');
-      videoRef.value._flvPlayer.pause();
-      videoRef.value._flvPlayer.unload();
-      videoRef.value._flvPlayer.detachMediaElement();
-      videoRef.value._flvPlayer.destroy();
-      videoRef.value._flvPlayer = null;
-    } catch (error) {
-      console.error('[VideoPreview] 清理 videoRef 中 FLV 播放器失败:', error);
-    }
+    const player = videoRef.value._flvPlayer;
+    console.log('[VideoPreview] 清理 videoRef 中的 FLV 播放器');
+    // 🎯 关键修复：每个方法独立 try-catch，防止 flushStashedSamples 阻断后续清理步骤
+    safeFlvCall(player, 'stop', 'videoRef');
+    safeFlvCall(player, 'pause', 'videoRef');
+    safeFlvCall(player, 'unload', 'videoRef');
+    safeFlvCall(player, 'detachMediaElement', 'videoRef');
+    safeFlvCall(player, 'destroy', 'videoRef');
+    videoRef.value._flvPlayer = null;
   }
 
   // 清理模块级别的播放器实例（兼容旧代码）
   if (flvPlayer) {
-    try {
-      console.log('[VideoPreview] 清理模块级别 FLV 播放器');
-      flvPlayer.pause();
-      flvPlayer.unload();
-      flvPlayer.detachMediaElement();
-      flvPlayer.destroy();
-      flvPlayer = null;
-    } catch (error) {
-      console.error('[VideoPreview] 清理模块级别 FLV 播放器失败:', error);
-    }
+    console.log('[VideoPreview] 清理模块级别 FLV 播放器');
+    safeFlvCall(flvPlayer, 'stop', 'module');
+    safeFlvCall(flvPlayer, 'pause', 'module');
+    safeFlvCall(flvPlayer, 'unload', 'module');
+    safeFlvCall(flvPlayer, 'detachMediaElement', 'module');
+    safeFlvCall(flvPlayer, 'destroy', 'module');
+    flvPlayer = null;
   }
 
   isStreaming.value = false;
@@ -2845,14 +2923,13 @@ onUnmounted(() => {
   // 清理FLV播放器
   if (videoRef.value && videoRef.value._flvPlayer) {
     console.log('[VideoPreview] 销毁FLV播放器')
-    try {
-      videoRef.value._flvPlayer.pause()
-      videoRef.value._flvPlayer.unload()
-      videoRef.value._flvPlayer.detachMediaElement()
-      videoRef.value._flvPlayer.destroy()
-    } catch (e) {
-      console.warn('[VideoPreview] 销毁播放器时出错:', e)
-    }
+    // 🎯 关键修复：使用 safeFlvCall 独立捕获每个调用，防止 flushStashedSamples 阻断清理
+    const player = videoRef.value._flvPlayer;
+    safeFlvCall(player, 'stop', 'unmount');
+    safeFlvCall(player, 'pause', 'unmount');
+    safeFlvCall(player, 'unload', 'unmount');
+    safeFlvCall(player, 'detachMediaElement', 'unmount');
+    safeFlvCall(player, 'destroy', 'unmount');
     videoRef.value._flvPlayer = null
   }
 

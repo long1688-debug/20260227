@@ -782,7 +782,8 @@ const mapSourceType = (sourceType) => {
     'word': 'web',
     'doc': 'web',
     'docx': 'web',
-    'pdf': 'web'
+    'pdf': 'web',
+    'image': 'image'
   }
 
   return typeMap[sourceType] || 'video'

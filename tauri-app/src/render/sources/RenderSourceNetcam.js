@@ -98,7 +98,10 @@ export class RenderSourceNetcam extends RenderSource {
     // 🎯 调用 Tauri 后端命令，通过 ZLMediaKit 代理 RTSP 流
     const streamId = this._properties?.networkCamera?.streamId || String(this.id);
     try {
-      const result = await startRtspStreamProxy(effectiveUrl, streamId);
+      const result = await startRtspStreamProxy(effectiveUrl, streamId, {
+        username: this._credentials.username,
+        password: this._credentials.password
+      });
       this._flvUrl = result.flvUrl || 'http://127.0.0.1:801/live/' + streamId + '.live.flv';
       this._webrtcUrl = result.webrtcUrl || 'http://127.0.0.1:801/index/api/webrtc?app=live&stream=' + streamId + '&type=play';
       this._playMode = result.playMode || 'webrtc';
