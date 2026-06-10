@@ -17,7 +17,7 @@
 
     <!-- 错误状态 -->
     <div v-else-if="status === 'error'" class="state-container error">
-      <el-icon :size="48"><AlertCircle /></el-icon>
+      <el-icon :size="48"><Warning /></el-icon>
       <p>{{ errorMessage }}</p>
       <el-button size="small" @click="connectStream">重新连接</el-button>
     </div>
@@ -32,7 +32,7 @@
 </template>
 
 <script setup>import { ref, watch, onMounted, onUnmounted } from 'vue';
-import { VideoPlay, Loading, AlertCircle } from '@element-plus/icons-vue';
+import { VideoPlay, Loading, Warning } from '@element-plus/icons-vue';
 import * as flvjs from 'flv.js';
 const props = defineProps({
  source: {
@@ -105,7 +105,7 @@ const connectStream = async () => {
  }
 };
 // 处理错误
-const handleError = (message: string) => {
+const handleError = (message) => {
  status.value = 'error';
  errorMessage.value = message;
  // 清理播放器

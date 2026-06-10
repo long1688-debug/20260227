@@ -1,27 +1,50 @@
 // ZLMediaKit 管理器 - 自动启动/停止 ZLMediaKit 服务
-use std::process::{Child, Command};
-use tokio::sync::Mutex;
-use tauri::{AppHandle, Manager};
 use reqwest::Client;
+use std::process::{Child, Command};
+use tauri::{AppHandle, Manager};
+use tokio::sync::Mutex;
 
 /// ZLMediaKit 进程状态
 pub struct ZLMediaKitState {
     pub process: Mutex<Option<Child>>,
     pub host: String,
     pub port: u16,
+    pub rtsp_port: u16,
+    pub rtmp_port: u16,
     #[allow(dead_code)] // 预留字段，用于未来扩展
     pub secret: String,
 }
 
 impl ZLMediaKitState {
     pub fn new() -> Self {
+        let http_port = 801;
+        let rtsp_port = 554;
+        let rtmp_port = 1935;
+        
+        println!(
+            "[ZLMediaKit] 初始化端口: HTTP={}, RTSP={}, RTMP={}",
+            http_port, rtsp_port, rtmp_port
+        );
+        
         Self {
             process: Mutex::new(None),
             host: "127.0.0.1".to_string(),
-            port: 801, // ZLMediaKit HTTP 端口
-            secret: "8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3".to_string(), // ZLMediaKit 配置的密钥
+            port: http_port,
+            rtsp_port,
+            rtmp_port,
+            secret: "8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3".to_string(),
         }
     }
+}
+
+fn find_available_port(start: u16, end: u16) -> Option<u16> {
+    use std::net::TcpListener;
+    for port in start..=end {
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return Some(port);
+        }
+    }
+    None
 }
 
 /// 启动 ZLMediaKit 服务
@@ -56,18 +79,26 @@ pub async fn start_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
     // 创建日志目录
     let log_dir = zlmediakit_dir.join("log");
     if !log_dir.exists() {
-        std::fs::create_dir_all(&log_dir)
-            .map_err(|e| format!("创建日志目录失败: {}", e))?;
+        std::fs::create_dir_all(&log_dir).map_err(|e| format!("创建日志目录失败: {}", e))?;
         println!("[ZLMediaKit] 创建日志目录: {}", log_dir.display());
     }
 
     // 创建数据目录（ZLMediaKit 可能需要）
     let data_dir = zlmediakit_dir.join("data");
     if !data_dir.exists() {
-        std::fs::create_dir_all(&data_dir)
-            .map_err(|e| format!("创建数据目录失败: {}", e))?;
+        std::fs::create_dir_all(&data_dir).map_err(|e| format!("创建数据目录失败: {}", e))?;
         println!("[ZLMediaKit] 创建数据目录: {}", data_dir.display());
     }
+
+    // 🎯 关键修复：确保配置文件存在
+    let conf_dir = zlmediakit_dir.join("conf");
+    if !conf_dir.exists() {
+        std::fs::create_dir_all(&conf_dir).map_err(|e| format!("创建配置目录失败: {}", e))?;
+        println!("[ZLMediaKit] 创建配置目录: {}", conf_dir.display());
+    }
+
+    // 复制配置文件（使用动态端口）
+    copy_config_file(&conf_dir, state.port, state.rtsp_port, state.rtmp_port)?;
 
     // 启动 ZLMediaKit 进程
     let mut child = Command::new(&zlmediakit_path)
@@ -84,13 +115,28 @@ pub async fn start_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
     if !is_port_listening(state.port) {
         // 端口未被监听，说明服务未成功启动
         child.kill().ok();
-        return Err("ZLMediaKit 启动失败：端口未被监听".to_string());
+
+        // 尝试获取错误日志
+        let error_log = get_startup_error_log(&log_dir);
+        let error_msg = if let Some(log) = error_log {
+            format!("ZLMediaKit 启动失败：端口未被监听。启动日志：{}", log)
+        } else {
+            "ZLMediaKit 启动失败：端口未被监听".to_string()
+        };
+
+        return Err(error_msg);
     }
 
     *state.process.lock().await = Some(child);
 
-    println!("[ZLMediaKit] 服务启动成功: http://{}:{}", state.host, state.port);
-    Ok(format!("ZLMediaKit 已启动: http://{}:{}", state.host, state.port))
+    println!(
+        "[ZLMediaKit] 服务启动成功: http://{}:{}",
+        state.host, state.port
+    );
+    Ok(format!(
+        "ZLMediaKit 已启动: http://{}:{}",
+        state.host, state.port
+    ))
 }
 
 /// 停止 ZLMediaKit 服务
@@ -101,7 +147,9 @@ pub async fn stop_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
     let mut process = state.process.lock().await;
     if let Some(mut child) = process.take() {
         // 优雅关闭
-        child.kill().map_err(|e| format!("停止 ZLMediaKit 失败: {}", e))?;
+        child
+            .kill()
+            .map_err(|e| format!("停止 ZLMediaKit 失败: {}", e))?;
         child.wait().ok();
         println!("[ZLMediaKit] 服务已停止");
         Ok("ZLMediaKit 已停止".to_string())
@@ -116,16 +164,26 @@ pub async fn check_zlmediakit_status(app_handle: AppHandle) -> Result<serde_json
     let state = app_handle.state::<ZLMediaKitState>();
 
     let mut process = state.process.lock().await;
-    let is_running = if let Some(ref mut child) = *process {
+    let is_process_alive = if let Some(ref mut child) = *process {
         matches!(child.try_wait(), Ok(None))
     } else {
         false
     };
 
+    // 不仅检查进程是否存在，还要检查端口是否正在监听
+    let is_port_listening = is_port_listening(state.port);
+
+    // 只有进程存在且端口在监听，才认为服务真正在运行
+    let is_running = is_process_alive && is_port_listening;
+
     Ok(serde_json::json!({
         "running": is_running,
+        "process_alive": is_process_alive,
+        "port_listening": is_port_listening,
         "host": state.host,
         "port": state.port,
+        "rtsp_port": state.rtsp_port,
+        "rtmp_port": state.rtmp_port,
         "url": format!("http://{}:{}", state.host, state.port)
     }))
 }
@@ -145,6 +203,9 @@ fn find_zlmediakit_binary() -> Result<String, String> {
         "D:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
         "F:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer.exe".to_string(),
         "F:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
+        // 开发环境 ZLMediaKit-master 编译路径
+        "F:\\20260227\\ZLMediaKit-master\\release\\windows\\Debug\\MediaServer.exe".to_string(),
+        "F:\\20260227\\ZLMediaKit-master\\release\\windows\\Release\\MediaServer.exe".to_string(),
         // 相对路径（开发环境）
         "../ZLMediaKit/release/windows/Debug/MediaServer.exe".to_string(),
         "../ZLMediaKit/release/windows/Release/MediaServer.exe".to_string(),
@@ -165,7 +226,17 @@ fn find_zlmediakit_binary() -> Result<String, String> {
         return Ok("MediaServer".to_string());
     }
 
-    Err("未找到 ZLMediaKit 可执行文件，请检查安装路径".to_string())
+    Err(
+        "未找到 ZLMediaKit 可执行文件 (MediaServer.exe)。\n\
+         请先编译 ZLMediaKit：\n\
+         1. cd ZLMediaKit-master\n\
+         2. mkdir build && cd build\n\
+         3. cmake .. -G \"Visual Studio 17 2022\" -A x64\n\
+         4. cmake --build . --config Release\n\
+         编译完成后可执行文件位于: ZLMediaKit-master/release/windows/Release/MediaServer.exe\n\
+         或者使用 Docker 运行: docker run -d --name zlmediakit -p 801:801 -p 1935:1935 -p 554:554 zlmediakit/zlmediakit:master"
+        .to_string(),
+    )
 }
 
 /// 检查端口是否正在被监听（服务已启动）
@@ -176,8 +247,9 @@ fn is_port_listening(port: u16) -> bool {
     // 尝试连接端口，如果能连接说明服务正在监听
     TcpStream::connect_timeout(
         &format!("127.0.0.1:{}", port).parse().unwrap(),
-        Duration::from_millis(500)
-    ).is_ok()
+        Duration::from_millis(500),
+    )
+    .is_ok()
 }
 
 /// 检查端口是否可用（未被占用）- 保留用于其他场景
@@ -211,8 +283,8 @@ impl Default for StreamProxyConfig {
             enable_rtmp: false,
             enable_hls: false,
             enable_mp4: false,
-            enable_rtp: true,         // 开启 RTP，用于 WebRTC
-            enable_webrtc: true,      // 开启 WebRTC
+            enable_rtp: true,    // 开启 RTP，用于 WebRTC
+            enable_webrtc: true, // 开启 WebRTC
         }
     }
 }
@@ -225,7 +297,7 @@ pub async fn start_camera_stream(
     rtsp_url: String,
 ) -> Result<serde_json::Value, String> {
     let state = app_handle.state::<ZLMediaKitState>();
-    
+
     let api_url = format!("http://{}:{}/index/api", state.host, state.port);
     let client = Client::new();
 
@@ -238,11 +310,14 @@ pub async fn start_camera_stream(
         ("enable_rtmp", "0"),
         ("enable_hls", "0"),
         ("enable_mp4", "0"),
-        ("enable_rtp", "1"),        // 开启 RTP，用于 WebRTC
-        ("enable_webrtc", "1"),     // 开启 WebRTC
+        ("enable_rtp", "1"),    // 开启 RTP，用于 WebRTC
+        ("enable_webrtc", "1"), // 开启 WebRTC
     ];
 
-    println!("[ZLMediaKit] 添加 RTSP 拉流代理: camera_id={}, rtsp_url={}", camera_id, rtsp_url);
+    println!(
+        "[ZLMediaKit] 添加 RTSP 拉流代理: camera_id={}, rtsp_url={}",
+        camera_id, rtsp_url
+    );
 
     let resp = client
         .post(&api_url)
@@ -252,17 +327,29 @@ pub async fn start_camera_stream(
         .await
         .map_err(|e| format!("请求失败: {}", e))?;
 
-    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
-    
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
     if json["code"].as_i64() != Some(0) {
         let msg = json["msg"].as_str().unwrap_or("未知错误");
         return Err(format!("添加代理失败: {}", msg));
     }
 
     // 构造各种播放地址
-    let webrtc_url = format!("http://{}:{}/index/api/webrtc?app=live&stream={}&type=play", state.host, state.port, camera_id);
-    let flv_url = format!("http://{}:{}/live/{}.flv", state.host, state.port, camera_id);
-    let hls_url = format!("http://{}:{}/live/{}/hls.m3u8", state.host, state.port, camera_id);
+    let webrtc_url = format!(
+        "http://{}:{}/index/api/webrtc?app=live&stream={}&type=play",
+        state.host, state.port, camera_id
+    );
+    let flv_url = format!(
+        "http://{}:{}/live/{}.flv",
+        state.host, state.port, camera_id
+    );
+    let hls_url = format!(
+        "http://{}:{}/live/{}/hls.m3u8",
+        state.host, state.port, camera_id
+    );
 
     println!("[ZLMediaKit] 流代理添加成功: {}", camera_id);
 
@@ -284,7 +371,7 @@ pub async fn stop_camera_stream(
     camera_id: String,
 ) -> Result<String, String> {
     let state = app_handle.state::<ZLMediaKitState>();
-    
+
     let api_url = format!("http://{}:{}/index/api", state.host, state.port);
     let client = Client::new();
 
@@ -304,8 +391,11 @@ pub async fn stop_camera_stream(
         .await
         .map_err(|e| format!("请求失败: {}", e))?;
 
-    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
-    
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
     if json["code"].as_i64() != Some(0) {
         let msg = json["msg"].as_str().unwrap_or("未知错误");
         return Err(format!("移除代理失败: {}", msg));
@@ -319,8 +409,11 @@ pub async fn stop_camera_stream(
 #[tauri::command]
 pub async fn get_media_streams(app_handle: AppHandle) -> Result<serde_json::Value, String> {
     let state = app_handle.state::<ZLMediaKitState>();
-    
-    let api_url = format!("http://{}:{}/index/api/getMediaList", state.host, state.port);
+
+    let api_url = format!(
+        "http://{}:{}/index/api/getMediaList",
+        state.host, state.port
+    );
     let client = Client::new();
 
     let resp = client
@@ -329,8 +422,11 @@ pub async fn get_media_streams(app_handle: AppHandle) -> Result<serde_json::Valu
         .await
         .map_err(|e| format!("请求失败: {}", e))?;
 
-    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
-    
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
     if json["code"].as_i64() != Some(0) {
         let msg = json["msg"].as_str().unwrap_or("未知错误");
         return Err(format!("获取流列表失败: {}", msg));
@@ -343,8 +439,11 @@ pub async fn get_media_streams(app_handle: AppHandle) -> Result<serde_json::Valu
 #[tauri::command]
 pub async fn get_zlmediakit_info(app_handle: AppHandle) -> Result<serde_json::Value, String> {
     let state = app_handle.state::<ZLMediaKitState>();
-    
-    let api_url = format!("http://{}:{}/index/api/getServerInfo", state.host, state.port);
+
+    let api_url = format!(
+        "http://{}:{}/index/api/getApiList?secret={}",
+        state.host, state.port, state.secret
+    );
     let client = Client::new();
 
     let resp = client
@@ -353,12 +452,148 @@ pub async fn get_zlmediakit_info(app_handle: AppHandle) -> Result<serde_json::Va
         .await
         .map_err(|e| format!("请求失败: {}", e))?;
 
-    let json: serde_json::Value = resp.json().await.map_err(|e| format!("解析响应失败: {}", e))?;
-    
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
     if json["code"].as_i64() != Some(0) {
         let msg = json["msg"].as_str().unwrap_or("未知错误");
         return Err(format!("获取服务器信息失败: {}", msg));
     }
 
     Ok(json)
+}
+
+fn generate_config_content(http_port: u16, rtsp_port: u16, rtmp_port: u16) -> String {
+    format!(
+        r#"[http]
+port={}
+sslport=8443
+max_req_size=10485760
+enable_hls=1
+enable_fmp4=1
+enable_rtsp=1
+enable_rtmp=1
+
+[rtsp]
+port={}
+sslport=332
+rtp_type=1
+lowLatency=1
+
+[rtmp]
+port={}
+
+[rtp]
+port=8000
+lowLatency=1
+
+[rtp_proxy]
+port=10000
+
+[rtc]
+enabled=1
+port=8000
+timeoutSec=15
+preferUdp=1
+
+[webrtc]
+enabled=1
+port=8000-9000
+tcp_port=8000
+enable_webrtc=1
+extern_ip=127.0.0.1
+ice_timeout=10
+max_candidate=10
+keep_ice_candidate=1
+
+[sdp]
+add_extmap=1
+
+[general]
+wait_track_ready_ms=5000
+wait_add_track_ms=3000
+media_timeout_sec=15
+tcp_nodelay=1
+thread_num=auto
+
+[proxy]
+rtp_type=1
+tcp_mode=1
+recv_buffer_size=1048576
+send_buffer_size=1048576
+max_buffer_ms=100
+fast_start=1
+enable_drop=1
+drop_threshold_ms=200
+enable_rtp=1
+
+[hls]
+segment_duration=1000
+keep_count=3
+low_latency=1
+
+[ffmpeg]
+enable_hwaccel=0
+hwaccel_type=cuda
+video_encoder=h264_nvenc
+audio_encoder=aac
+crf=23
+preset=ultrafast
+"#,
+        http_port, rtsp_port, rtmp_port
+    )
+}
+
+/// 复制配置文件到 ZLMediaKit 的 conf 目录
+fn copy_config_file(conf_dir: &std::path::Path, http_port: u16, rtsp_port: u16, rtmp_port: u16) -> Result<(), String> {
+    let config_content = generate_config_content(http_port, rtsp_port, rtmp_port);
+
+    let config_path = conf_dir.join("config.ini");
+
+    // 只有在配置文件不存在时才创建
+    if !config_path.exists() {
+        std::fs::write(&config_path, config_content)
+            .map_err(|e| format!("写入配置文件失败: {}", e))?;
+        println!("[ZLMediaKit] 创建配置文件: {}", config_path.display());
+    } else {
+        println!("[ZLMediaKit] 配置文件已存在: {}", config_path.display());
+    }
+
+    Ok(())
+}
+
+/// 获取启动错误日志
+fn get_startup_error_log(log_dir: &std::path::Path) -> Option<String> {
+    // 尝试读取最新的日志文件
+    if let Ok(mut entries) = std::fs::read_dir(log_dir) {
+        // 按修改时间排序，获取最新的文件
+        let mut files: Vec<_> = entries
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                if let Some(name) = e.file_name().to_str() {
+                    name.ends_with(".log") || name.starts_with("log_")
+                } else {
+                    false
+                }
+            })
+            .collect();
+
+        files.sort_by_key(|e| {
+            e.metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or_else(|_| std::time::SystemTime::UNIX_EPOCH)
+        });
+
+        if let Some(latest_file) = files.last() {
+            if let Ok(content) = std::fs::read_to_string(latest_file.path()) {
+                // 返回最后几行作为错误信息
+                let lines: Vec<&str> = content.lines().rev().take(20).collect();
+                return Some(lines.join("\n"));
+            }
+        }
+    }
+
+    None
 }

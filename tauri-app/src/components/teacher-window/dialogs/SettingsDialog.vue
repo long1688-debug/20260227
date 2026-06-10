@@ -157,35 +157,43 @@
               <div class="rtmp-status">
                 <div class="status-item">
                   <span class="status-label">推流状态:</span>
-                  <el-tag :type="rtmpStreamingStatus.isStreaming ? 'success' : 'info'">
-                    {{ rtmpStreamingStatus.isStreaming ? '推流中' : '未推流' }}
+                  <el-tag :type="rtmpIsStreaming ? 'danger' : 'info'" effect="dark">
+                    {{ rtmpIsStreaming ? '🔴 推流中' : '⏸ 未推流' }}
                   </el-tag>
                 </div>
-                <div class="status-item">
+                <div class="status-item" v-if="rtmpIsStreaming">
                   <span class="status-label">持续时间:</span>
-                  <span class="status-value">{{ rtmpStreamingStatus.duration }}</span>
+                  <span class="status-value streaming-time">{{ rtmpDurationText }}</span>
                 </div>
                 <div class="status-item">
                   <span class="status-label">推流地址:</span>
-                  <span class="status-value">{{ settings.rtmpUrl || '未配置' }}</span>
+                  <span class="status-value rtmp-url">{{ rtmpFullUrl || '未配置' }}</span>
+                </div>
+                <div class="status-item" v-if="rtmpIsStreaming && rtmpStreamInfo">
+                  <span class="status-label">FLV 地址:</span>
+                  <span class="status-value rtmp-url">{{ rtmpStreamInfo.flv_url }}</span>
                 </div>
               </div>
               
               <el-form-item style="margin-top: 20px">
                 <el-button 
-                  v-if="rtmpStreamingStatus.isStreaming" 
+                  v-if="rtmpIsStreaming" 
                   type="danger" 
+                  size="large"
                   @click="handleStopRtmp"
+                  style="min-width: 160px"
                 >
-                  停止推流
+                  🔴 {{ rtmpDurationText }} — 点击停止
                 </el-button>
                 <el-button 
                   v-else 
                   type="primary" 
+                  size="large"
                   @click="handleStartRtmp"
                   :disabled="!settings.enableRtmp || !settings.rtmpUrl"
+                  style="min-width: 160px"
                 >
-                  开始推流
+                  📡 开始推流
                 </el-button>
               </el-form-item>
             </el-form>
@@ -440,6 +448,7 @@ import { RefreshLeft, Check } from '@/components/icons';
 import { detectHardwareAcceleration } from '@/services/mediaCodecService';
 import { open } from '@tauri-apps/plugin-dialog';
 import { ElMessage } from 'element-plus';
+import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
 
 // ==================== Props & Emits ====================
 
@@ -484,84 +493,69 @@ const customVideoBitrate = ref(4000);
 const detectingHardware = ref(false);
 const hardwareCaps = ref(null);
 
-// RTMP 推流相关状态
-const rtmpStreamingStatus = ref({
-  isStreaming: false,
-  duration: '00:00',
-  bitrate: 0
-});
+// RTMP 推流 — 使用 liveStreamingStore 统一管理状态
+const liveStore = useLiveStreamingStore();
 
-let rtmpTimer = null;
-let rtmpStartTime = null;
+const rtmpIsStreaming = computed(() => liveStore.isStreaming);
+const rtmpDurationText = computed(() => liveStore.formattedDuration);
+const rtmpFullUrl = computed(() => {
+  const base = props.settings.rtmpUrl || '';
+  const key = props.settings.rtmpStreamKey || '';
+  if (!base) return '';
+  return key ? `${base}/${key}` : base;
+});
+const rtmpStreamInfo = computed(() => liveStore.currentStreamInfo);
 
 // 开始 RTMP 推流
-function handleStartRtmp() {
+async function handleStartRtmp() {
   if (!props.settings.enableRtmp || !props.settings.rtmpUrl) {
     ElMessage.warning('请先配置 RTMP 地址');
     return;
   }
   
-  // TODO: 调用后端 API 开始 RTMP 推流
-  // 这里先模拟推流状态
-  rtmpStreamingStatus.value.isStreaming = true;
-  rtmpStartTime = Date.now();
-  
-  // 启动计时器
-  rtmpTimer = setInterval(() => {
-    const elapsed = Math.floor((Date.now() - rtmpStartTime) / 1000);
-    const minutes = Math.floor(elapsed / 60);
-    const seconds = elapsed % 60;
-    rtmpStreamingStatus.value.duration = 
-      `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }, 1000);
-  
-  ElMessage.success('RTMP 推流已开始');
-  
-  // 可以在这里触发其他平台的"开始直播"回调
-  if (window.onRtmpStreamStart) {
-    window.onRtmpStreamStart({
-      url: props.settings.rtmpUrl,
-      streamKey: props.settings.rtmpStreamKey
+  try {
+    const streamInfo = await liveStore.startStream({
+      resolution: props.settings.videoResolution === '4k' ? '3840x2160' :
+                  props.settings.videoResolution === '2k' ? '2560x1440' :
+                  props.settings.videoResolution === '720p' ? '1280x720' : '1920x1080',
+      fps: props.settings.videoFrameRate || 30,
+      bitrate: props.settings.videoBitrate || 2500,
+      enable_audio: true,
+      enable_system_audio: props.settings.audioSource === 'system' || props.settings.audioSource === 'mixed',
+      enable_microphone: props.settings.audioSource === 'mic' || props.settings.audioSource === 'mixed',
+      audio_bitrate_kbps: 128
     });
+    
+    ElMessage.success(`直播推流已开始\nFLV: ${streamInfo.flv_url}`);
+    
+    // 触发外部回调
+    if (window.onRtmpStreamStart) {
+      window.onRtmpStreamStart({
+        url: props.settings.rtmpUrl,
+        streamKey: props.settings.rtmpStreamKey,
+        streamInfo
+      });
+    }
+  } catch (error) {
+    console.error('[RTMP推流] 启动失败:', error);
+    ElMessage.error(`推流启动失败: ${error.message || error}`);
   }
 }
 
 // 停止 RTMP 推流
-function handleStopRtmp() {
-  rtmpStreamingStatus.value.isStreaming = false;
-  rtmpStreamingStatus.value.duration = '00:00';
-  
-  if (rtmpTimer) {
-    clearInterval(rtmpTimer);
-    rtmpTimer = null;
-  }
-  
-  ElMessage.info('RTMP 推流已停止');
-  
-  // 可以在这里触发其他平台的"停止直播"回调
-  if (window.onRtmpStreamStop) {
-    window.onRtmpStreamStop();
-  }
-}
-
-// 监听 RTMP 推流状态变化（供外部调用）
-function updateRtmpStatus(status) {
-  if (status.isStreaming) {
-    rtmpStartTime = Date.now();
-    rtmpTimer = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - rtmpStartTime) / 1000);
-      const minutes = Math.floor(elapsed / 60);
-      const seconds = elapsed % 60;
-      rtmpStreamingStatus.value.duration = 
-        `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    }, 1000);
-  } else {
-    if (rtmpTimer) {
-      clearInterval(rtmpTimer);
-      rtmpTimer = null;
+async function handleStopRtmp() {
+  try {
+    await liveStore.stopStream();
+    ElMessage.info('直播推流已停止');
+    
+    // 触发外部回调
+    if (window.onRtmpStreamStop) {
+      window.onRtmpStreamStop();
     }
+  } catch (error) {
+    console.error('[RTMP推流] 停止失败:', error);
+    ElMessage.error(`停止推流失败: ${error.message || error}`);
   }
-  rtmpStreamingStatus.value = { ...rtmpStreamingStatus.value, ...status };
 }
 
 // 编解码设置

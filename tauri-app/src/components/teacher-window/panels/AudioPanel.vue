@@ -5,6 +5,28 @@
     </div>
 
     <div class="panel-content">
+      <!-- 🎯 录制音频源选择 -->
+      <div class="audio-section">
+        <h4 class="section-title">录制音频源</h4>
+        <div class="audio-section-description">
+          <span class="description-text">选择全局画布录制时使用的音频源</span>
+        </div>
+        <div class="options-list">
+          <el-checkbox
+            v-model="recordAudioSources.microphone"
+            @change="handleRecordAudioSourceChange"
+          >麦克风</el-checkbox>
+          <el-checkbox
+            v-model="recordAudioSources.videoAudio"
+            @change="handleRecordAudioSourceChange"
+          >视频声音</el-checkbox>
+          <el-checkbox
+            v-model="recordAudioSources.mixedAudio"
+            @change="handleRecordAudioSourceChange"
+          >混合音频</el-checkbox>
+        </div>
+      </div>
+
       <!-- 麦克风设置 -->
       <div class="audio-section">
         <h4 class="section-title">麦克风</h4>
@@ -199,8 +221,8 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
-import AudioLevelIndicator from '../common/AudioLevelIndicator.vue'
 import { ElMessage } from 'element-plus'
+import AudioLevelIndicator from '../common/AudioLevelIndicator.vue'
 import { useSourceStore } from '@/stores'
 import { useMediaStore } from '@/stores/mediaStore'
 import { useVideoSync } from '@/composables/useVideoSync'
@@ -278,6 +300,19 @@ const getVolume = (source) => {
   }
   // 默认返回 100
   return 100
+}
+
+// 🎯 录制音频源选择（与 globalRecording 同步）
+const recordAudioSources = ref({
+  microphone: true,
+  videoAudio: false,
+  mixedAudio: false
+})
+
+// 录制音频源变更
+const handleRecordAudioSourceChange = () => {
+  console.log('[AudioPanel] 录制音频源变更:', recordAudioSources.value)
+  emit('record-audio-source-change', { ...recordAudioSources.value })
 }
 
 // 音频设置状态
@@ -666,7 +701,8 @@ const emit = defineEmits([
   'local-video-audio-change',
   'system-audio-change',
   'microphone-change',
-  'speaker-change'
+  'speaker-change',
+  'record-audio-source-change'
 ])
 
 // 挂载时初始化
@@ -707,7 +743,7 @@ onUnmounted(() => {
 .audio-panel {
   display: flex;
   flex-direction: column;
-  padding: 15px;
+  padding: 10px;
   background: #0A1525;
   flex: 1;
   min-height: 0;
@@ -716,14 +752,14 @@ onUnmounted(() => {
 }
 
 .panel-header {
-  margin-bottom: 15px;
-  padding-bottom: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid #2A3F5F;
   flex-shrink: 0;
 }
 
 .panel-title {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   margin: 0;
   color: #FFFFFF;
@@ -733,7 +769,7 @@ onUnmounted(() => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0;
@@ -742,89 +778,89 @@ onUnmounted(() => {
 .audio-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .section-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   margin: 0;
   color: #AAAAAA;
-  padding-bottom: 5px;
+  padding-bottom: 4px;
   border-bottom: 1px dashed #2A3F5F;
 }
 
 .device-selector {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .selector-label {
-  font-size: 13px;
+  font-size: 12px;
   color: #AAAAAA;
-  min-width: 60px;
+  min-width: 50px;
 }
 
 .volume-control {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .volume-label {
-  font-size: 13px;
+  font-size: 12px;
   color: #AAAAAA;
-  min-width: 100px;
+  min-width: 80px;
 }
 
 .volume-value {
-  font-size: 12px;
+  font-size: 11px;
   color: #888888;
-  min-width: 40px;
+  min-width: 35px;
   text-align: right;
 }
 
 .audio-toggle {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 5px;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .audio-toggle span {
-  font-size: 13px;
+  font-size: 12px;
   color: #AAAAAA;
 }
 
 .level-display {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .level-indicator {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .level-label {
-  font-size: 13px;
+  font-size: 12px;
   color: #AAAAAA;
-  min-width: 60px;
+  min-width: 50px;
 }
 
 .options-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .options-list .el-checkbox {
-  font-size: 13px;
+  font-size: 12px;
   color: #AAAAAA;
 }
 
@@ -832,11 +868,11 @@ onUnmounted(() => {
 .video-audio-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 6px;
+  padding: 8px;
   background: #0F2035;
-  border-radius: 8px;
-  margin-top: 5px;
+  border-radius: 6px;
+  margin-top: 4px;
   border: 1px solid #2A3F5F;
 }
 
@@ -845,7 +881,7 @@ onUnmounted(() => {
 }
 
 .video-audio-item .audio-toggle span {
-  font-size: 13px;
+  font-size: 12px;
   color: #FFFFFF;
   font-weight: 500;
 }
@@ -856,22 +892,22 @@ onUnmounted(() => {
 
 /* 空状态样式 */
 .empty-state {
-  padding: 15px;
+  padding: 10px;
   text-align: center;
   color: #888888;
-  font-size: 13px;
+  font-size: 12px;
   background: #0F2035;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid #2A3F5F;
 }
 
 /* 音频区域描述 */
 .audio-section-description {
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .description-text {
-  font-size: 12px;
+  font-size: 11px;
   color: #888888;
 }
 
@@ -880,11 +916,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px;
+  padding: 8px;
   background: #0F2035;
-  border-radius: 8px;
-  margin-bottom: 8px;
-  border: 2px solid transparent;
+  border-radius: 6px;
+  margin-bottom: 6px;
+  border: 1px solid transparent;
   transition: all 0.2s ease;
 }
 

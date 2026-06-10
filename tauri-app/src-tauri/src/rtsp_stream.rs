@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use tokio::process::Command;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
@@ -23,6 +22,10 @@ pub enum SessionStatus {
 }
 
 /// RTSP 流管理器（线程安全）
+///
+/// 使用 GStreamer 替代 FFmpeg 实现 RTSP → MJPEG 转码。
+/// GStreamer 管道将 RTSP 流转码为 JPEG 帧，通过 stdout 管道输出，
+/// 由内置 HTTP 服务器封装为 multipart/x-mixed-replace 流。
 pub struct RtspStreamManager {
     sessions: Arc<Mutex<HashMap<String, RtspSession>>>,
     processes: Arc<AsyncMutex<HashMap<String, tokio::process::Child>>>,
@@ -36,7 +39,7 @@ impl RtspStreamManager {
         }
     }
 
-    /// 启动 RTSP 转码服务
+    /// 启动 RTSP 转码服务（GStreamer）
     pub async fn start_rtsp_stream(
         &self,
         rtsp_url: String,
@@ -44,7 +47,7 @@ impl RtspStreamManager {
         password: Option<String>,
     ) -> Result<(String, String), String> {
         let session_id = Uuid::new_v4().to_string();
-        
+
         // 构建带认证的 RTSP URL
         let auth_url = if let (Some(user), Some(pass)) = (username, password) {
             rtsp_url.replace("rtsp://", &format!("rtsp://{}:{}@", user, pass))
@@ -57,25 +60,27 @@ impl RtspStreamManager {
         let output_dir = temp_dir.join("tauri-rtsp-streams");
         std::fs::create_dir_all(&output_dir).map_err(|e| format!("创建目录失败: {}", e))?;
 
-        // 方案 A: FFmpeg 转码为 MJPEG over HTTP（低延迟，浏览器原生支持）
         let http_port = self.find_available_port(8080).await?;
         let output_path = format!("http://127.0.0.1:{}/stream.mjpg", http_port);
 
         // 更新会话状态
         {
             let mut sessions = self.sessions.lock().unwrap();
-            sessions.insert(session_id.clone(), RtspSession {
-                id: session_id.clone(),
-                rtsp_url: rtsp_url.clone(),
-                output_path: output_path.clone(),
-                http_port,
-                status: SessionStatus::Starting,
-                start_time: chrono::Utc::now(),
-            });
+            sessions.insert(
+                session_id.clone(),
+                RtspSession {
+                    id: session_id.clone(),
+                    rtsp_url: rtsp_url.clone(),
+                    output_path: output_path.clone(),
+                    http_port,
+                    status: SessionStatus::Starting,
+                    start_time: chrono::Utc::now(),
+                },
+            );
         }
 
-        // 启动 FFmpeg 进程
-        let process = self.spawn_ffmpeg_mjpeg(&auth_url, http_port, &session_id).await?;
+        // 启动 GStreamer 管道
+        let process = self.spawn_gst_mjpeg(&auth_url, http_port).await?;
 
         // 保存进程句柄
         {
@@ -91,7 +96,10 @@ impl RtspStreamManager {
             }
         }
 
-        println!("[RTSP] 流已启动: session={}, url={}", session_id, output_path);
+        println!(
+            "[RTSP] GStreamer 流已启动: session={}, url={}",
+            session_id, output_path
+        );
         Ok((session_id, output_path))
     }
 
@@ -100,21 +108,8 @@ impl RtspStreamManager {
         {
             let mut processes = self.processes.lock().await;
             if let Some(mut child) = processes.remove(session_id) {
-                // 跨平台终止进程
-                #[cfg(windows)]
-                {
-                    // Windows: 使用 taskkill
-                    let _ = std::process::Command::new("taskkill")
-                        .args(&["/F", "/PID", &child.id().unwrap_or(0).to_string()])
-                        .output();
-                }
-                
-                #[cfg(not(windows))]
-                {
-                    child.kill().await.map_err(|e| format!("终止进程失败: {}", e))?;
-                }
-                
-                let _ = child.wait().await;
+                // 使用 gst_utils 统一优雅停止
+                crate::gst_utils::graceful_stop_async(&mut child).await;
             }
         }
 
@@ -132,7 +127,8 @@ impl RtspStreamManager {
     /// 获取所有活跃会话
     pub fn get_active_sessions(&self) -> Vec<RtspSession> {
         let sessions = self.sessions.lock().unwrap();
-        sessions.values()
+        sessions
+            .values()
             .filter(|s| s.status == SessionStatus::Running)
             .cloned()
             .collect()
@@ -154,38 +150,25 @@ impl RtspStreamManager {
             .is_ok()
     }
 
-    /// 启动 FFmpeg MJPEG 流服务
-    async fn spawn_ffmpeg_mjpeg(
+    /// 启动 GStreamer MJPEG 流服务
+    ///
+    /// 使用 GStreamer 管道将 RTSP 流解码为 JPEG 帧，
+    /// 通过 stdout 管道输出。HTTP 服务器将 JPEG 帧封装为
+    /// multipart/x-mixed-replace 流供浏览器播放。
+    async fn spawn_gst_mjpeg(
         &self,
         rtsp_url: &str,
-        http_port: u16,
-        _session_id: &str,
+        _http_port: u16,
     ) -> Result<tokio::process::Child, String> {
-        let ffmpeg_path = which::which("ffmpeg").map_err(|_| {
-            "FFmpeg 未安装，请先下载并添加到 PATH: https://ffmpeg.org/download.html".to_string()
-        })?;
+        println!("[RTSP] 使用 GStreamer 构建 MJPEG 管道: {}", rtsp_url);
 
-        println!("[RTSP] 使用 FFmpeg: {:?}", ffmpeg_path);
+        // 使用 gst_utils 构建 RTSP → MJPEG 管道
+        let pipeline_args = crate::gst_utils::build_rtsp_mjpeg_pipeline(rtsp_url, 85);
 
-        let mut cmd = Command::new(ffmpeg_path);
-        cmd.args(&[
-            "-rtsp_transport", "tcp",
-            "-i", rtsp_url,
-            "-c:v", "mjpeg",
-            "-q:v", "5",
-            "-r", "15",
-            "-f", "mpjpeg",
-            "-content_type", "multipart/x-mixed-replace;boundary=--ffmpeg",
-            &format!("http://127.0.0.1:{}/stream.mjpg", http_port),
-        ]);
+        // 使用 gst_utils 异步启动（stdout 管道输出 JPEG 帧）
+        let child = crate::gst_utils::spawn_pipeline_async_with_stdout(&pipeline_args)?;
 
-        let child = cmd
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?;
-
-        println!("[RTSP] FFmpeg 进程已启动: PID={:?}", child.id());
+        println!("[RTSP] GStreamer 管道已启动: PID={:?}", child.id());
         Ok(child)
     }
 }
@@ -197,4 +180,31 @@ impl Clone for RtspStreamManager {
             processes: self.processes.clone(),
         }
     }
+}
+
+// ==================== Tauri 命令 ====================
+
+
+pub async fn start_rtsp_stream(
+    state: tauri::State<'_, RtspStreamManager>,
+    rtsp_url: String,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<(String, String), String> {
+    state.start_rtsp_stream(rtsp_url, username, password).await
+}
+
+
+pub async fn stop_rtsp_stream(
+    state: tauri::State<'_, RtspStreamManager>,
+    session_id: String,
+) -> Result<(), String> {
+    state.stop_rtsp_stream(&session_id).await
+}
+
+
+pub fn get_active_rtsp_sessions(
+    state: tauri::State<'_, RtspStreamManager>,
+) -> Vec<RtspSession> {
+    state.get_active_sessions()
 }

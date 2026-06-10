@@ -114,16 +114,6 @@ export function useLowLatencyPlayer(options = {}) {
       // 创建播放器实例
       player.value = new LowLatencyPlayer();
 
-      // 绑定 Canvas
-      if (canvasRef.value) {
-        player.value.bindCanvas(canvasRef.value);
-      }
-
-      // 绑定视频元素
-      if (videoRef.value) {
-        player.value.bindVideoElement(videoRef.value);
-      }
-
       // 注册事件
       player.value.on('ready', () => {
         status.value = PlayerStatus.PLAYING;
@@ -196,6 +186,9 @@ export function useLowLatencyPlayer(options = {}) {
         url,
         windowLabel: options.windowLabel || 'main',
         enableHwAccel: playOptions.enableHwAccel ?? options.enableHwAccel ?? true,
+        videoWidth: playOptions.videoWidth ?? options.videoWidth ?? undefined,
+        videoHeight: playOptions.videoHeight ?? options.videoHeight ?? undefined,
+        frameRate: playOptions.frameRate ?? options.frameRate ?? undefined,
         username: playOptions.username,
         password: playOptions.password,
         useTcp: playOptions.useTcp ?? true,
@@ -296,9 +289,6 @@ export function useLowLatencyPlayer(options = {}) {
    */
   const setCanvasRef = (el) => {
     canvasRef.value = el;
-    if (player.value && el) {
-      player.value.bindCanvas(el);
-    }
   };
 
   /**
@@ -306,9 +296,6 @@ export function useLowLatencyPlayer(options = {}) {
    */
   const setVideoRef = (el) => {
     videoRef.value = el;
-    if (player.value && el) {
-      player.value.bindVideoElement(el);
-    }
   };
 
   // ==================== 生命周期 ====================

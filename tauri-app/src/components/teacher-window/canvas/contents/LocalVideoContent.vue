@@ -23,7 +23,7 @@
 
     <!-- 错误状态 -->
     <div v-else-if="error" class="state-container error">
-      <el-icon :size="48"><AlertCircle /></el-icon>
+      <el-icon :size="48"><Warning /></el-icon>
       <p>{{ error }}</p>
       <el-button size="small" @click="loadVideo">重新加载</el-button>
     </div>
@@ -38,7 +38,7 @@
 </template>
 
 <script setup>import { ref, watch, onMounted, onUnmounted } from 'vue';
-import { VideoPlay, Loading, AlertCircle } from '@element-plus/icons-vue';
+import { VideoPlay, Loading, Warning } from '@element-plus/icons-vue';
 const props = defineProps({
  source: {
  type: Object,

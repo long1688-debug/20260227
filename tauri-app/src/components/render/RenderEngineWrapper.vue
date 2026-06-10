@@ -285,13 +285,8 @@ const createRenderBox = async (sourceData, index) => {
       fillMode: 'contain'
     });
 
-    // 设置源
-    box.setSource({
-      type: sourceData.type,
-      url: sourceData.url,
-      stream: sourceData.stream,
-      deviceId: sourceData.deviceId
-    });
+    // 设置源 - 使用已创建的 RenderSource 实例，确保 camera/netcam 初始化后的 stream/_canvas 能被渲染盒使用
+    box.setSource(source);
 
     // 添加到渲染画布
     renderCanvas.value.addElement(box);
@@ -308,10 +303,30 @@ const createRenderBox = async (sourceData, index) => {
       console.error(`[RenderEngineWrapper] 数据源错误: ${sourceData.name}`, e.error);
     });
 
+    source.on('play', () => {
+      console.log(`[RenderEngineWrapper] 数据源开始播放: ${sourceData.name}`);
+    });
+
     // 如果自动启动，初始化数据源
     if (props.autoStart) {
-      await source.init();
-      await source.play();
+      try {
+        await source.init();
+        await source.play();
+        if (source.videoElement || source.stream || source._canvas) {
+          box.setSource(source);
+        }
+        console.log(`[RenderEngineWrapper] 数据源已初始化并播放: ${sourceData.name}`);
+      } catch (initError) {
+        console.error(`[RenderEngineWrapper] 初始化数据源失败: ${sourceData.name}`, initError);
+        // 尝试直接设置视频元素源（备用方案）
+        if (box._videoElement && sourceData.url) {
+          box._videoElement.src = sourceData.url;
+          box._videoElement.load();
+          box._videoElement.play().catch(playError => {
+            console.error(`[RenderEngineWrapper] 直接播放视频失败: ${sourceData.name}`, playError);
+          });
+        }
+      }
     }
 
     return box;
@@ -381,6 +396,47 @@ const capture = (rect = null) => {
     return renderCanvas.value.capture(rect);
   }
   return null;
+};
+
+// 获取所有数据源
+const getSources = () => {
+  return Array.from(sourceMap.value.values());
+};
+
+// 启用AI抠像
+const enableAIKeying = (options = {}) => {
+  const sources = getSources();
+  sources.forEach(source => {
+    if (source.type === 'camera' || source.type === 'netcam') {
+      if (typeof source.enableAIKeying === 'function') {
+        source.enableAIKeying(options);
+      }
+    }
+  });
+};
+
+// 启用绿幕抠像
+const enableChromakey = (options = {}) => {
+  const sources = getSources();
+  sources.forEach(source => {
+    if (source.type === 'camera' || source.type === 'netcam') {
+      if (typeof source.enableChromakey === 'function') {
+        source.enableChromakey(options);
+      }
+    }
+  });
+};
+
+// 关闭抠像
+const disableSegmentation = () => {
+  const sources = getSources();
+  sources.forEach(source => {
+    if (source.type === 'camera' || source.type === 'netcam') {
+      if (typeof source.disableSegmentation === 'function') {
+        source.disableSegmentation();
+      }
+    }
+  });
 };
 
 // 双击检测
@@ -595,7 +651,11 @@ defineExpose({
   switchLayout,
   capture,
   renderEngine,
-  renderCanvas
+  renderCanvas,
+  getSources,
+  enableAIKeying,
+  enableChromakey,
+  disableSegmentation
 });
 </script>
 

@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 // 音频处理器配置
 #[derive(Debug, Clone)]
 pub struct AudioProcessorConfig {
-    pub noise_gate_threshold: f32,  // 噪声门阈值
+    pub noise_gate_threshold: f32,    // 噪声门阈值
     pub noise_suppression_level: f32, // 噪声抑制级别 (0.0 - 1.0)
     pub normalize: bool,              // 是否启用音频归一化
 }
@@ -14,7 +14,7 @@ pub struct AudioProcessorConfig {
 impl Default for AudioProcessorConfig {
     fn default() -> Self {
         AudioProcessorConfig {
-            noise_gate_threshold: 0.02,  // -40dB
+            noise_gate_threshold: 0.02, // -40dB
             noise_suppression_level: 0.5,
             normalize: true,
         }
@@ -76,9 +76,7 @@ impl AudioProcessor {
             return 0.0;
         }
 
-        let sum: f32 = audio_data.iter()
-            .map(|&x| x.abs())
-            .sum();
+        let sum: f32 = audio_data.iter().map(|&x| x.abs()).sum();
 
         sum / audio_data.len() as f32
     }
@@ -93,7 +91,9 @@ impl AudioProcessor {
 
         // 噪声底为历史电平的最小值
         if self.level_history.len() >= 10 {
-            self.noise_floor = *self.level_history.iter()
+            self.noise_floor = *self
+                .level_history
+                .iter()
                 .min_by(|a, b| a.partial_cmp(b).unwrap())
                 .unwrap();
         }
@@ -133,7 +133,8 @@ impl AudioProcessor {
     /// 应用归一化
     fn apply_normalization(&self, audio_data: &mut [f32]) {
         // 找到最大值
-        let max_value = audio_data.iter()
+        let max_value = audio_data
+            .iter()
             .map(|&x| x.abs())
             .fold(0.0f32, |a, b| a.max(b));
 

@@ -1,8 +1,8 @@
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::time::timeout;
 use url::Url;
-use futures_util::future::join_all;
 
 use crate::ptz::onvif::OnvifCamera;
 
@@ -39,12 +39,21 @@ pub struct RtspResolveResult {
 }
 
 #[tauri::command]
-pub async fn probe_rtsp_candidates(candidates: Vec<String>, host: String, port: u16, username: String, password: String) -> Result<String, String> {
-    log::info!("[RTSP探针] 开始验证候选地址，共 {} 个候选", candidates.len());
+pub async fn probe_rtsp_candidates(
+    candidates: Vec<String>,
+    host: String,
+    port: u16,
+    username: String,
+    password: String,
+) -> Result<String, String> {
+    log::info!(
+        "[RTSP探针] 开始验证候选地址，共 {} 个候选",
+        candidates.len()
+    );
 
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use base64::{engine::general_purpose, Engine as _};
     use md5;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     // 定义 Digest 认证辅助函数
     fn parse_digest_challenge(challenge: &str) -> Option<(String, String, String)> {
@@ -68,19 +77,37 @@ pub async fn probe_rtsp_candidates(candidates: Vec<String>, host: String, port: 
         }
     }
 
-    fn generate_digest_response(username: &str, password: &str, realm: &str, nonce: &str,
-                               method: &str, uri: &str, qop: &str) -> String {
-        let ha1 = format!("{:x}", md5::compute(format!("{}:{}:{}", username, realm, password)));
+    fn generate_digest_response(
+        username: &str,
+        password: &str,
+        realm: &str,
+        nonce: &str,
+        method: &str,
+        uri: &str,
+        qop: &str,
+    ) -> String {
+        let ha1 = format!(
+            "{:x}",
+            md5::compute(format!("{}:{}:{}", username, realm, password))
+        );
         let ha2 = format!("{:x}", md5::compute(format!("{}:{}", method, uri)));
         let response = if qop.is_empty() {
             format!("{:x}", md5::compute(format!("{}:{}:{}", ha1, nonce, ha2)))
         } else {
             let cnonce = format!("{:x}", md5::compute(rand::random::<u64>().to_string()));
             let nc = "00000001";
-            format!("{:x}", md5::compute(format!("{}:{}:{}:{}:{}:{}", ha1, nonce, nc, cnonce, qop, ha2)))
+            format!(
+                "{:x}",
+                md5::compute(format!(
+                    "{}:{}:{}:{}:{}:{}",
+                    ha1, nonce, nc, cnonce, qop, ha2
+                ))
+            )
         };
-        format!("Digest username=\"{}\", realm=\"{}\", nonce=\"{}\", uri=\"{}\", response=\"{}\"",
-                username, realm, nonce, uri, response)
+        format!(
+            "Digest username=\"{}\", realm=\"{}\", nonce=\"{}\", uri=\"{}\", response=\"{}\"",
+            username, realm, nonce, uri, response
+        )
     }
 
     // 并发探测所有候选
@@ -182,7 +209,10 @@ pub async fn probe_rtsp_candidates(candidates: Vec<String>, host: String, port: 
 pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, String> {
     log::info!(
         "[RTSP解析] 开始解析 - 品牌: {}, 主机: {}, RTSP端口: {}, ONVIF端口: {:?}",
-        req.manufacturer, req.host, req.port, req.onvif_port
+        req.manufacturer,
+        req.host,
+        req.port,
+        req.onvif_port
     );
 
     // ONVIF 是 HTTP 协议，端口通常是 80/8080，不是 RTSP 的 554
@@ -198,7 +228,7 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
     let brand_ports = match req.manufacturer.to_lowercase().as_str() {
         "hikvision" | "海康威视" => vec![80, 8000, 8080],
         "dahua" | "大华" => vec![80, 37777, 8080],
-        "tiandy" | "天地伟业" => vec![80, 8080, 34567],  // 天地伟业常用端口
+        "tiandy" | "天地伟业" => vec![80, 8080, 34567], // 天地伟业常用端口
         "axis" | "安讯士" => vec![80, 8080],
         "uniview" | "宇视" => vec![80, 8080],
         "samsung" | "三星" => vec![80, 8080],
@@ -228,8 +258,13 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
         }
     }
 
-    log::info!("[RTSP解析] 端口模式: {}, 将尝试端口: {:?}",
-        if req.scan_mode { "搜索模式" } else { "手动模式" },
+    log::info!(
+        "[RTSP解析] 端口模式: {}, 将尝试端口: {:?}",
+        if req.scan_mode {
+            "搜索模式"
+        } else {
+            "手动模式"
+        },
         onvif_ports
     );
 
@@ -245,7 +280,12 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
     for &port in &onvif_ports {
         let addr = format!("{}:{}", req.host, port);
         tcp_tasks.push(async move {
-            match timeout(Duration::from_millis(tcp_timeout_ms), tokio::net::TcpStream::connect(&addr)).await {
+            match timeout(
+                Duration::from_millis(tcp_timeout_ms),
+                tokio::net::TcpStream::connect(&addr),
+            )
+            .await
+            {
                 Ok(Ok(_)) => Some(port),
                 _ => None,
             }
@@ -256,10 +296,17 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
 
     if open_ports.is_empty() {
         log::warn!("[RTSP解析] 所有端口不可达，仍尝试指定端口");
-        if let Some(p) = req.onvif_port { open_ports.push(p); } else { open_ports.push(80); }
+        if let Some(p) = req.onvif_port {
+            open_ports.push(p);
+        } else {
+            open_ports.push(80);
+        }
     }
 
-    log::info!("[RTSP解析] Step 2: 开放端口 {:?}, 开始ONVIF探测", open_ports);
+    log::info!(
+        "[RTSP解析] Step 2: 开放端口 {:?}, 开始ONVIF探测",
+        open_ports
+    );
 
     // Step 2: 对开放端口尝试 ONVIF 协议获取 RTSP 地址
     let mut last_error = String::new();
@@ -270,23 +317,42 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
 
     for port in &open_ports {
         tried_count += 1;
-        log::info!("[RTSP解析] 尝试端口 {} ({}/{})", port, tried_count, open_ports.len());
+        log::info!(
+            "[RTSP解析] 尝试端口 {} ({}/{})",
+            port,
+            tried_count,
+            open_ports.len()
+        );
 
         let cam_id = format!("rtsp_resolver_{}_{}", req.host, port);
         let camera = OnvifCamera::new(&cam_id, &req.host, *port, &req.username, &req.password, "");
 
-        match timeout(Duration::from_secs(onvif_timeout_secs), camera.get_stream_uri()).await {
+        match timeout(
+            Duration::from_secs(onvif_timeout_secs),
+            camera.get_stream_uri(),
+        )
+        .await
+        {
             Ok(Ok(stream_uri)) if !stream_uri.uri.is_empty() => {
-                log::info!("[RTSP解析] ONVIF 获取成功 (端口:{}): uri={}, media_urls={}",
-                    port, stream_uri.uri, stream_uri.media_urls);
+                log::info!(
+                    "[RTSP解析] ONVIF 获取成功 (端口:{}): uri={}, media_urls={}",
+                    port,
+                    stream_uri.uri,
+                    stream_uri.media_urls
+                );
 
                 if let Some(cleaned) = clean_onvif_uri(&stream_uri.uri, &req.host) {
-                    let cleaned_urls: Vec<String> = stream_uri.media_urls.split(",")
+                    let cleaned_urls: Vec<String> = stream_uri
+                        .media_urls
+                        .split(",")
                         .filter_map(|u| clean_onvif_uri(u.trim(), &req.host))
                         .collect();
                     let media_urls = cleaned_urls.join(",");
-                    log::info!("[RTSP解析] 成功! 端口: {}, 码流数: {}",
-                        port, media_urls.split(",").count());
+                    log::info!(
+                        "[RTSP解析] 成功! 端口: {}, 码流数: {}",
+                        port,
+                        media_urls.split(",").count()
+                    );
                     return Ok(RtspResolveResult {
                         uri: cleaned,
                         source: "onvif_protocol".into(),
@@ -313,7 +379,10 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
         }
     }
 
-    log::error!("[RTSP解析] 所有ONVIF端口探测均失败 (尝试了{}个端口)", tried_count);
+    log::error!(
+        "[RTSP解析] 所有ONVIF端口探测均失败 (尝试了{}个端口)",
+        tried_count
+    );
     log::error!("   最后错误: {}", last_error);
 
     // 回退策略：构建常见 RTSP 路径候选并进行探针验证（TCP + RTSP DESCRIBE）
@@ -338,15 +407,24 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
         format!("rtsp://{}{}/stream", creds_prefix, host_port),
         format!("rtsp://{}{}/video", creds_prefix, host_port),
         format!("rtsp://{}{}/media", creds_prefix, host_port),
-
         // 海康威视
-        format!("rtsp://{}{}/Streaming/Channels/101", creds_prefix, host_port),
-        format!("rtsp://{}{}/Streaming/Channels/101/preview", creds_prefix, host_port),
-        format!("rtsp://{}{}/h264/ch1/main/av_stream", creds_prefix, host_port),
-
+        format!(
+            "rtsp://{}{}/Streaming/Channels/101",
+            creds_prefix, host_port
+        ),
+        format!(
+            "rtsp://{}{}/Streaming/Channels/101/preview",
+            creds_prefix, host_port
+        ),
+        format!(
+            "rtsp://{}{}/h264/ch1/main/av_stream",
+            creds_prefix, host_port
+        ),
         // 大华
-        format!("rtsp://{}{}/cam/realmonitor?channel=1&subtype=0", creds_prefix, host_port),
-
+        format!(
+            "rtsp://{}{}/cam/realmonitor?channel=1&subtype=0",
+            creds_prefix, host_port
+        ),
         // 🎯 天地伟业 (Tiandy) - 特殊路径格式
         format!("rtsp://{}{}/1/1?transmode=unicast", creds_prefix, host_port),
         format!("rtsp://{}{}/1/2?transmode=unicast", creds_prefix, host_port),
@@ -356,19 +434,20 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
         format!("rtsp://{}{}/live/ch2", creds_prefix, host_port),
         format!("rtsp://{}{}/stream1", creds_prefix, host_port),
         format!("rtsp://{}{}/video1", creds_prefix, host_port),
-        format!("rtsp://{}{}/mpeg4/ch1/main/av_stream", creds_prefix, host_port),
-
+        format!(
+            "rtsp://{}{}/mpeg4/ch1/main/av_stream",
+            creds_prefix, host_port
+        ),
         // 宇视
         format!("rtsp://{}{}/media/video1/main", creds_prefix, host_port),
-
         // Axis
         format!("rtsp://{}{}/axis-media/media.amp", creds_prefix, host_port),
     ];
 
     // 🎯 简单的 RTSP 探针：支持无认证、Basic Auth 和 Digest Auth
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use base64::{engine::general_purpose, Engine as _};
     use md5;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// 从 WWW-Authenticate 头提取 Digest 认证参数
     fn parse_digest_challenge(challenge: &str) -> Option<(String, String, String)> {
@@ -395,10 +474,20 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
     }
 
     /// 生成 Digest 认证响应
-    fn generate_digest_response(username: &str, password: &str, realm: &str, nonce: &str,
-                               method: &str, uri: &str, qop: &str) -> String {
+    fn generate_digest_response(
+        username: &str,
+        password: &str,
+        realm: &str,
+        nonce: &str,
+        method: &str,
+        uri: &str,
+        qop: &str,
+    ) -> String {
         // HA1 = MD5(username:realm:password)
-        let ha1 = format!("{:x}", md5::compute(format!("{}:{}:{}", username, realm, password)));
+        let ha1 = format!(
+            "{:x}",
+            md5::compute(format!("{}:{}:{}", username, realm, password))
+        );
 
         // HA2 = MD5(method:uri)
         let ha2 = format!("{:x}", md5::compute(format!("{}:{}", method, uri)));
@@ -409,11 +498,19 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
         } else {
             let cnonce = format!("{:x}", md5::compute(rand::random::<u64>().to_string()));
             let nc = "00000001";
-            format!("{:x}", md5::compute(format!("{}:{}:{}:{}:{}:{}", ha1, nonce, nc, cnonce, qop, ha2)))
+            format!(
+                "{:x}",
+                md5::compute(format!(
+                    "{}:{}:{}:{}:{}:{}",
+                    ha1, nonce, nc, cnonce, qop, ha2
+                ))
+            )
         };
 
-        format!("Digest username=\"{}\", realm=\"{}\", nonce=\"{}\", uri=\"{}\", response=\"{}\"",
-                username, realm, nonce, uri, response)
+        format!(
+            "Digest username=\"{}\", realm=\"{}\", nonce=\"{}\", uri=\"{}\", response=\"{}\"",
+            username, realm, nonce, uri, response
+        )
     }
 
     async fn probe_rtsp(uri: &str, username: &str, password: &str) -> bool {
@@ -424,11 +521,21 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
                 let path = parsed.path();
 
                 // TCP 连接
-                if let Ok(Ok(mut stream)) = timeout(Duration::from_secs(3), tokio::net::TcpStream::connect(&addr)).await {
-                    let req = format!("DESCRIBE {} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: rtsp_probe\r\n\r\n", uri);
+                if let Ok(Ok(mut stream)) = timeout(
+                    Duration::from_secs(3),
+                    tokio::net::TcpStream::connect(&addr),
+                )
+                .await
+                {
+                    let req = format!(
+                        "DESCRIBE {} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: rtsp_probe\r\n\r\n",
+                        uri
+                    );
                     if let Ok(_) = stream.write_all(req.as_bytes()).await {
                         let mut buf = vec![0u8; 2048];
-                        if let Ok(Ok(n)) = timeout(Duration::from_secs(3), stream.read(&mut buf)).await {
+                        if let Ok(Ok(n)) =
+                            timeout(Duration::from_secs(3), stream.read(&mut buf)).await
+                        {
                             let resp = String::from_utf8_lossy(&buf[..n]).to_string();
                             if resp.contains("RTSP/1.0 200") {
                                 log::info!("[RTSP探针] 无认证成功: {}", uri);
@@ -437,28 +544,48 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
 
                             if resp.contains("RTSP/1.0 401") && !username.is_empty() {
                                 // 提取 WWW-Authenticate 头
-                                let auth_header = resp.lines()
+                                let auth_header = resp
+                                    .lines()
                                     .find(|l| l.to_lowercase().starts_with("www-authenticate:"));
 
                                 if let Some(auth_header) = auth_header {
-                                    let auth_value = auth_header.trim_start_matches("WWW-Authenticate:").trim();
+                                    let auth_value =
+                                        auth_header.trim_start_matches("WWW-Authenticate:").trim();
 
                                     if auth_value.starts_with("Digest") {
                                         // 🎯 尝试 Digest 认证
-                                        if let Some((realm, nonce, qop)) = parse_digest_challenge(auth_value) {
+                                        if let Some((realm, nonce, qop)) =
+                                            parse_digest_challenge(auth_value)
+                                        {
                                             let digest_auth = generate_digest_response(
-                                                username, password, &realm, &nonce, "DESCRIBE", path, &qop
+                                                username, password, &realm, &nonce, "DESCRIBE",
+                                                path, &qop,
                                             );
                                             log::info!("[RTSP探针] 尝试 Digest 认证: {}", uri);
 
-                                            if let Ok(Ok(mut s2)) = timeout(Duration::from_secs(3), tokio::net::TcpStream::connect(&addr)).await {
+                                            if let Ok(Ok(mut s2)) = timeout(
+                                                Duration::from_secs(3),
+                                                tokio::net::TcpStream::connect(&addr),
+                                            )
+                                            .await
+                                            {
                                                 let req2 = format!("DESCRIBE {} RTSP/1.0\r\nCSeq: 2\r\nUser-Agent: rtsp_probe\r\nAuthorization: {}\r\n\r\n", uri, digest_auth);
                                                 if let Ok(_) = s2.write_all(req2.as_bytes()).await {
                                                     let mut buf2 = vec![0u8; 2048];
-                                                    if let Ok(Ok(m)) = timeout(Duration::from_secs(3), s2.read(&mut buf2)).await {
-                                                        let r2 = String::from_utf8_lossy(&buf2[..m]).to_string();
+                                                    if let Ok(Ok(m)) = timeout(
+                                                        Duration::from_secs(3),
+                                                        s2.read(&mut buf2),
+                                                    )
+                                                    .await
+                                                    {
+                                                        let r2 =
+                                                            String::from_utf8_lossy(&buf2[..m])
+                                                                .to_string();
                                                         if r2.contains("RTSP/1.0 200") {
-                                                            log::info!("[RTSP探针] Digest 认证成功: {}", uri);
+                                                            log::info!(
+                                                                "[RTSP探针] Digest 认证成功: {}",
+                                                                uri
+                                                            );
                                                             return true;
                                                         }
                                                     }
@@ -468,16 +595,30 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
                                     } else if auth_value.starts_with("Basic") {
                                         // 🎯 尝试 Basic 认证
                                         log::info!("[RTSP探针] 尝试 Basic 认证: {}", uri);
-                                        if let Ok(Ok(mut s2)) = timeout(Duration::from_secs(3), tokio::net::TcpStream::connect(&addr)).await {
+                                        if let Ok(Ok(mut s2)) = timeout(
+                                            Duration::from_secs(3),
+                                            tokio::net::TcpStream::connect(&addr),
+                                        )
+                                        .await
+                                        {
                                             let creds = format!("{}:{}", username, password);
                                             let token = general_purpose::STANDARD.encode(creds);
                                             let req2 = format!("DESCRIBE {} RTSP/1.0\r\nCSeq: 2\r\nUser-Agent: rtsp_probe\r\nAuthorization: Basic {}\r\n\r\n", uri, token);
                                             if let Ok(_) = s2.write_all(req2.as_bytes()).await {
                                                 let mut buf2 = vec![0u8; 2048];
-                                                if let Ok(Ok(m)) = timeout(Duration::from_secs(3), s2.read(&mut buf2)).await {
-                                                    let r2 = String::from_utf8_lossy(&buf2[..m]).to_string();
+                                                if let Ok(Ok(m)) = timeout(
+                                                    Duration::from_secs(3),
+                                                    s2.read(&mut buf2),
+                                                )
+                                                .await
+                                                {
+                                                    let r2 = String::from_utf8_lossy(&buf2[..m])
+                                                        .to_string();
                                                     if r2.contains("RTSP/1.0 200") {
-                                                        log::info!("[RTSP探针] Basic 认证成功: {}", uri);
+                                                        log::info!(
+                                                            "[RTSP探针] Basic 认证成功: {}",
+                                                            uri
+                                                        );
                                                         return true;
                                                     }
                                                 }
@@ -514,45 +655,87 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
                 let addr = format!("{}:{}", host, port);
                 let path = parsed.path();
 
-                if let Ok(Ok(mut stream)) = timeout(Duration::from_secs(3), tokio::net::TcpStream::connect(&addr)).await {
-                    let req = format!("DESCRIBE {} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: rtsp_probe\r\n\r\n", uri);
+                if let Ok(Ok(mut stream)) = timeout(
+                    Duration::from_secs(3),
+                    tokio::net::TcpStream::connect(&addr),
+                )
+                .await
+                {
+                    let req = format!(
+                        "DESCRIBE {} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: rtsp_probe\r\n\r\n",
+                        uri
+                    );
                     if stream.write_all(req.as_bytes()).await.is_ok() {
                         let mut buf = vec![0u8; 4096];
-                        if let Ok(Ok(n)) = timeout(Duration::from_secs(3), stream.read(&mut buf)).await {
+                        if let Ok(Ok(n)) =
+                            timeout(Duration::from_secs(3), stream.read(&mut buf)).await
+                        {
                             let resp = String::from_utf8_lossy(&buf[..n]).to_string();
 
                             if resp.contains("RTSP/1.0 200") {
-                                let sdp = if let Some(idx) = resp.find("\r\n\r\n") { resp[idx+4..].to_string() } else { String::new() };
+                                let sdp = if let Some(idx) = resp.find("\r\n\r\n") {
+                                    resp[idx + 4..].to_string()
+                                } else {
+                                    String::new()
+                                };
                                 let sdp_lower = sdp.to_lowercase();
-                                if sdp_lower.contains("m=video") && (sdp_lower.contains("h264") || sdp_lower.contains("rtpmap")) {
+                                if sdp_lower.contains("m=video")
+                                    && (sdp_lower.contains("h264") || sdp_lower.contains("rtpmap"))
+                                {
                                     return Some(sdp);
                                 }
                             }
 
                             if resp.contains("RTSP/1.0 401") && !username.is_empty() {
                                 // 提取 WWW-Authenticate 头
-                                if let Some(auth_header) = resp.lines()
-                                    .find(|l| l.to_lowercase().starts_with("www-authenticate:")) {
-
-                                    let auth_value = auth_header.trim_start_matches("WWW-Authenticate:").trim();
+                                if let Some(auth_header) = resp
+                                    .lines()
+                                    .find(|l| l.to_lowercase().starts_with("www-authenticate:"))
+                                {
+                                    let auth_value =
+                                        auth_header.trim_start_matches("WWW-Authenticate:").trim();
 
                                     if auth_value.starts_with("Digest") {
                                         // 🎯 尝试 Digest 认证
-                                        if let Some((realm, nonce, qop)) = parse_digest_challenge(auth_value) {
+                                        if let Some((realm, nonce, qop)) =
+                                            parse_digest_challenge(auth_value)
+                                        {
                                             let digest_auth = generate_digest_response(
-                                                username, password, &realm, &nonce, "DESCRIBE", path, &qop
+                                                username, password, &realm, &nonce, "DESCRIBE",
+                                                path, &qop,
                                             );
                                             drop(stream);
-                                            if let Ok(Ok(mut s2)) = timeout(Duration::from_secs(3), tokio::net::TcpStream::connect(&addr)).await {
+                                            if let Ok(Ok(mut s2)) = timeout(
+                                                Duration::from_secs(3),
+                                                tokio::net::TcpStream::connect(&addr),
+                                            )
+                                            .await
+                                            {
                                                 let req2 = format!("DESCRIBE {} RTSP/1.0\r\nCSeq: 2\r\nUser-Agent: rtsp_probe\r\nAuthorization: {}\r\n\r\n", uri, digest_auth);
                                                 if s2.write_all(req2.as_bytes()).await.is_ok() {
                                                     let mut buf2 = vec![0u8; 4096];
-                                                    if let Ok(Ok(m)) = timeout(Duration::from_secs(3), s2.read(&mut buf2)).await {
-                                                        let r2 = String::from_utf8_lossy(&buf2[..m]).to_string();
+                                                    if let Ok(Ok(m)) = timeout(
+                                                        Duration::from_secs(3),
+                                                        s2.read(&mut buf2),
+                                                    )
+                                                    .await
+                                                    {
+                                                        let r2 =
+                                                            String::from_utf8_lossy(&buf2[..m])
+                                                                .to_string();
                                                         if r2.contains("RTSP/1.0 200") {
-                                                            let sdp = if let Some(idx) = r2.find("\r\n\r\n") { r2[idx+4..].to_string() } else { String::new() };
+                                                            let sdp = if let Some(idx) =
+                                                                r2.find("\r\n\r\n")
+                                                            {
+                                                                r2[idx + 4..].to_string()
+                                                            } else {
+                                                                String::new()
+                                                            };
                                                             let sdp_lower = sdp.to_lowercase();
-                                                            if sdp_lower.contains("m=video") && (sdp_lower.contains("h264") || sdp_lower.contains("rtpmap")) {
+                                                            if sdp_lower.contains("m=video")
+                                                                && (sdp_lower.contains("h264")
+                                                                    || sdp_lower.contains("rtpmap"))
+                                                            {
                                                                 return Some(sdp);
                                                             }
                                                         }
@@ -563,18 +746,38 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
                                     } else if auth_value.starts_with("Basic") {
                                         // 🎯 尝试 Basic 认证
                                         drop(stream);
-                                        if let Ok(Ok(mut s2)) = timeout(Duration::from_secs(3), tokio::net::TcpStream::connect(&addr)).await {
+                                        if let Ok(Ok(mut s2)) = timeout(
+                                            Duration::from_secs(3),
+                                            tokio::net::TcpStream::connect(&addr),
+                                        )
+                                        .await
+                                        {
                                             let creds = format!("{}:{}", username, password);
                                             let token = general_purpose::STANDARD.encode(creds);
                                             let req2 = format!("DESCRIBE {} RTSP/1.0\r\nCSeq: 2\r\nUser-Agent: rtsp_probe\r\nAuthorization: Basic {}\r\n\r\n", uri, token);
                                             if s2.write_all(req2.as_bytes()).await.is_ok() {
                                                 let mut buf2 = vec![0u8; 4096];
-                                                if let Ok(Ok(m)) = timeout(Duration::from_secs(3), s2.read(&mut buf2)).await {
-                                                    let r2 = String::from_utf8_lossy(&buf2[..m]).to_string();
+                                                if let Ok(Ok(m)) = timeout(
+                                                    Duration::from_secs(3),
+                                                    s2.read(&mut buf2),
+                                                )
+                                                .await
+                                                {
+                                                    let r2 = String::from_utf8_lossy(&buf2[..m])
+                                                        .to_string();
                                                     if r2.contains("RTSP/1.0 200") {
-                                                        let sdp = if let Some(idx) = r2.find("\r\n\r\n") { r2[idx+4..].to_string() } else { String::new() };
+                                                        let sdp = if let Some(idx) =
+                                                            r2.find("\r\n\r\n")
+                                                        {
+                                                            r2[idx + 4..].to_string()
+                                                        } else {
+                                                            String::new()
+                                                        };
                                                         let sdp_lower = sdp.to_lowercase();
-                                                        if sdp_lower.contains("m=video") && (sdp_lower.contains("h264") || sdp_lower.contains("rtpmap")) {
+                                                        if sdp_lower.contains("m=video")
+                                                            && (sdp_lower.contains("h264")
+                                                                || sdp_lower.contains("rtpmap"))
+                                                        {
                                                             return Some(sdp);
                                                         }
                                                     }

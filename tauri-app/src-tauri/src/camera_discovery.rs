@@ -1,11 +1,23 @@
+use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::timeout;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use futures::future::join_all;
+use tokio::time::timeout;
+use chrono::Utc;
+
+/// 摄像机能力描述
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct CameraCapabilities {
+    pub supports_onvif: bool,
+    pub supports_rtsp: bool,
+    pub supports_ptz: bool,
+    pub supports_audio: bool,
+    pub video_resolutions: Vec<String>,
+    pub video_codecs: Vec<String>,
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DiscoveredCamera {
@@ -14,9 +26,17 @@ pub struct DiscoveredCamera {
     pub name: Option<String>,
     pub manufacturer: Option<String>,
     pub model: Option<String>,
-    pub serial_number: Option<String>, // 🎯 新增: 设备序列号
+    pub serial_number: Option<String>,
     pub protocol: String,
     pub services: Vec<String>,
+    // 🎯 阶段1新增：统一数据结构的扩展字段
+    pub rtsp_url: Option<String>,
+    pub onvif_url: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub capabilities: CameraCapabilities,
+    pub discovered_at: String,
+    pub discovery_method: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -49,11 +69,8 @@ impl CameraDiscovery {
         // 🎯 新增：跨网段扫描（需要用户配置目标网段）
         let cross_subnet_scan_future = self.scan_configured_subnets(timeout_secs);
 
-        let (onvif_result, subnet_result, cross_subnet_result) = tokio::join!(
-            onvif_future,
-            subnet_scan_future,
-            cross_subnet_scan_future
-        );
+        let (onvif_result, subnet_result, cross_subnet_result) =
+            tokio::join!(onvif_future, subnet_scan_future, cross_subnet_scan_future);
 
         //  合并结果并去重 - ONVIF协议优先
         let mut cameras = Vec::new();
@@ -151,7 +168,9 @@ impl CameraDiscovery {
         };
 
         socket.set_broadcast(true).ok();
-        socket.set_read_timeout(Some(Duration::from_secs(timeout_secs))).ok();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(timeout_secs)))
+            .ok();
 
         // 发送 Probe 消息到 ONVIF 多播地址
         let multicast_addr = format!("{}:{}", ONVIF_MULTICAST_ADDR, ONVIF_MULTICAST_PORT);
@@ -177,7 +196,11 @@ impl CameraDiscovery {
                     if let Some(device_info) = parse_onvif_response(&response, &addr.to_string()) {
                         // 去重检查
                         if !cameras.iter().any(|c| c.address == device_info.address) {
-                            log::info!("发现 ONVIF 设备: {} ({})", device_info.address, device_info.name.as_deref().unwrap_or("Unknown"));
+                            log::info!(
+                                "发现 ONVIF 设备: {} ({})",
+                                device_info.address,
+                                device_info.name.as_deref().unwrap_or("Unknown")
+                            );
                             cameras.push(device_info);
                         }
                     }
@@ -225,7 +248,11 @@ impl CameraDiscovery {
                 }
             };
 
-            log::info!("网段 {} 共有 {} 个主机需要扫描", subnet_cidr, subnet_hosts.len());
+            log::info!(
+                "网段 {} 共有 {} 个主机需要扫描",
+                subnet_cidr,
+                subnet_hosts.len()
+            );
 
             // 并发扫描该网段
             let scan_tasks: Vec<_> = subnet_hosts
@@ -234,9 +261,7 @@ impl CameraDiscovery {
                     let ports = COMMON_CAMERA_PORTS.to_vec();
                     let timeout_duration = Duration::from_secs(timeout_secs);
 
-                    async move {
-                        scan_single_host(host_ip, ports, timeout_duration).await
-                    }
+                    async move { scan_single_host(host_ip, ports, timeout_duration, "cross_subnet_scan").await }
                 })
                 .collect();
 
@@ -258,7 +283,10 @@ impl CameraDiscovery {
         // 🎯 方案1：从环境变量读取
         if let Ok(subnets_env) = std::env::var("CAMERA_SCAN_SUBNETS") {
             if !subnets_env.is_empty() {
-                return subnets_env.split(',').map(|s| s.trim().to_string()).collect();
+                return subnets_env
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .collect();
             }
         }
 
@@ -270,7 +298,11 @@ impl CameraDiscovery {
     }
 
     /// 扫描指定网段列表（API方式，供前端调用）- 🚀 优化版：添加并发限制
-    pub async fn scan_specific_subnets(&self, subnets: Vec<String>, timeout_secs: u64) -> Vec<DiscoveredCamera> {
+    pub async fn scan_specific_subnets(
+        &self,
+        subnets: Vec<String>,
+        timeout_secs: u64,
+    ) -> Vec<DiscoveredCamera> {
         let mut cameras = Vec::new();
 
         log::info!("开始扫描指定网段，数量: {}", subnets.len());
@@ -289,7 +321,11 @@ impl CameraDiscovery {
                 }
             };
 
-            log::info!("网段 {} 共有 {} 个主机需要扫描", subnet_cidr, subnet_hosts.len());
+            log::info!(
+                "网段 {} 共有 {} 个主机需要扫描",
+                subnet_cidr,
+                subnet_hosts.len()
+            );
 
             // 🎯 使用信号量限制并发数
             let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_SCANS));
@@ -308,7 +344,7 @@ impl CameraDiscovery {
                     let _permit = sem.acquire().await.unwrap();
 
                     // 扫描单个主机
-                    scan_single_host(host_ip, ports_clone, timeout_clone).await
+                    scan_single_host(host_ip, ports_clone, timeout_clone, "cross_subnet_scan").await
                 });
 
                 scan_tasks.push(task);
@@ -345,8 +381,13 @@ impl CameraDiscovery {
 
         // 🎯 扫描所有接口的子网
         for iface in &interfaces {
-            log::info!("扫描接口 {} ({}), 子网: {}/{}",
-                iface.name, iface.ip, iface.ip, iface.cidr);
+            log::info!(
+                "扫描接口 {} ({}), 子网: {}/{}",
+                iface.name,
+                iface.ip,
+                iface.ip,
+                iface.cidr
+            );
 
             // 🎯 使用实际的CIDR，而不是固定的/24
             let subnet_hosts = match generate_subnet_hosts(&iface.ip, iface.cidr) {
@@ -357,7 +398,11 @@ impl CameraDiscovery {
                 }
             };
 
-            log::info!("子网 {} 中共有 {} 个主机需要扫描", iface.ip, subnet_hosts.len());
+            log::info!(
+                "子网 {} 中共有 {} 个主机需要扫描",
+                iface.ip,
+                subnet_hosts.len()
+            );
 
             // 并发扫描该子网
             let scan_tasks: Vec<_> = subnet_hosts
@@ -366,9 +411,7 @@ impl CameraDiscovery {
                     let ports = COMMON_CAMERA_PORTS.to_vec();
                     let timeout_duration = Duration::from_secs(timeout_secs);
 
-                    async move {
-                        scan_single_host(host_ip, ports, timeout_duration).await
-                    }
+                    async move { scan_single_host(host_ip, ports, timeout_duration, "cross_subnet_scan").await }
                 })
                 .collect();
 
@@ -386,7 +429,11 @@ impl CameraDiscovery {
     }
 
     /// 扫描本地子网中的所有主机（带进度回调）
-    pub async fn scan_local_subnet_with_progress(&self, timeout_secs: u64, app_handle: &tauri::AppHandle) -> Vec<DiscoveredCamera> {
+    pub async fn scan_local_subnet_with_progress(
+        &self,
+        timeout_secs: u64,
+        app_handle: &tauri::AppHandle,
+    ) -> Vec<DiscoveredCamera> {
         let mut cameras = Vec::new();
 
         // 🎯 获取所有网络接口，支持多网卡和跨网段
@@ -404,8 +451,13 @@ impl CameraDiscovery {
 
         // 🎯 扫描所有接口的子网
         for iface in &interfaces {
-            log::info!("扫描接口 {} ({}), 子网: {}/{}",
-                iface.name, iface.ip, iface.ip, iface.cidr);
+            log::info!(
+                "扫描接口 {} ({}), 子网: {}/{}",
+                iface.name,
+                iface.ip,
+                iface.ip,
+                iface.cidr
+            );
 
             // 🎯 使用实际的CIDR，而不是固定的/24
             let subnet_hosts = match generate_subnet_hosts(&iface.ip, iface.cidr) {
@@ -420,13 +472,16 @@ impl CameraDiscovery {
             log::info!("子网 {} 中共有 {} 个主机需要扫描", iface.ip, total_hosts);
 
             // 发送初始进度
-            let _ = app_handle.emit("scan-progress", serde_json::json!({
-                "progress": 0,
-                "current": 0,
-                "total": total_hosts,
-                "message": format!("正在扫描 {} ({})...", iface.name, iface.ip),
-                "found_count": cameras.len()
-            }));
+            let _ = app_handle.emit(
+                "scan-progress",
+                serde_json::json!({
+                    "progress": 0,
+                    "current": 0,
+                    "total": total_hosts,
+                    "message": format!("正在扫描 {} ({})...", iface.name, iface.ip),
+                    "found_count": cameras.len()
+                }),
+            );
 
             // 并发扫描该子网
             let scan_tasks: Vec<_> = subnet_hosts
@@ -435,9 +490,7 @@ impl CameraDiscovery {
                     let ports = COMMON_CAMERA_PORTS.to_vec();
                     let timeout_duration = Duration::from_secs(timeout_secs);
 
-                    async move {
-                        scan_single_host(host_ip, ports, timeout_duration).await
-                    }
+                    async move { scan_single_host(host_ip, ports, timeout_duration, "cross_subnet_scan").await }
                 })
                 .collect();
 
@@ -463,7 +516,12 @@ impl CameraDiscovery {
         cameras
     }
 
-    pub async fn scan_ports(&self, ips: Vec<String>, ports: Vec<u16>, _timeout_secs: u64) -> Vec<DiscoveredCamera> {
+    pub async fn scan_ports(
+        &self,
+        ips: Vec<String>,
+        ports: Vec<u16>,
+        _timeout_secs: u64,
+    ) -> Vec<DiscoveredCamera> {
         let mut cameras = Vec::new();
 
         // 使用 futures 并发扫描
@@ -481,7 +539,7 @@ impl CameraDiscovery {
                         }
                     };
 
-                    scan_single_host(ip.to_string(), ports, Duration::from_secs(2)).await
+                    scan_single_host(ip.to_string(), ports, Duration::from_secs(2), "manual_scan").await
                 }
             })
             .collect();
@@ -499,7 +557,8 @@ impl CameraDiscovery {
 
     /// 扫描所有网络接口的子网（多网卡支持）
     pub async fn scan_all_interfaces(&self, timeout_secs: u64) -> Vec<DiscoveredCamera> {
-        let all_cameras: Arc<std::sync::Mutex<Vec<DiscoveredCamera>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let all_cameras: Arc<std::sync::Mutex<Vec<DiscoveredCamera>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
 
         // 获取所有网络接口
         let network_interfaces = get_all_network_interfaces();
@@ -529,7 +588,12 @@ impl CameraDiscovery {
                         }
                     };
 
-                    log::info!("网卡 {} 的子网 {} 共有 {} 个主机", iface.name, iface.subnet, subnet_hosts.len());
+                    log::info!(
+                        "网卡 {} 的子网 {} 共有 {} 个主机",
+                        iface.name,
+                        iface.subnet,
+                        subnet_hosts.len()
+                    );
 
                     // 并发扫描该子网的所有主机
                     let host_scan_tasks: Vec<_> = subnet_hosts
@@ -538,9 +602,7 @@ impl CameraDiscovery {
                             let ports = COMMON_CAMERA_PORTS.to_vec();
                             let timeout_duration = Duration::from_secs(timeout_secs);
 
-                            async move {
-                                scan_single_host(host_ip, ports, timeout_duration).await
-                            }
+                            async move { scan_single_host(host_ip, ports, timeout_duration, "cross_subnet_scan").await }
                         })
                         .collect();
 
@@ -581,8 +643,6 @@ impl CameraDiscovery {
         log::info!("所有网卡扫描完成，共发现 {} 个设备", cameras.len());
         cameras
     }
-
-
 }
 
 /// 扫描单个主机的指定端口，并验证是否为真正的摄像机设备
@@ -590,6 +650,7 @@ async fn scan_single_host(
     host_ip: String,
     ports: Vec<u16>,
     timeout_duration: Duration,
+    discovery_method: &str,
 ) -> Vec<DiscoveredCamera> {
     let mut cameras = Vec::new();
 
@@ -600,7 +661,12 @@ async fn scan_single_host(
         };
 
         // 使用 timeout 包装连接尝试
-        match timeout(timeout_duration, tokio::net::TcpStream::connect(socket_addr)).await {
+        match timeout(
+            timeout_duration,
+            tokio::net::TcpStream::connect(socket_addr),
+        )
+        .await
+        {
             Ok(Ok(_)) => {
                 log::debug!("端口 {}:{} 开放，尝试验证是否为摄像机...", host_ip, port);
 
@@ -613,13 +679,30 @@ async fn scan_single_host(
                     let camera = DiscoveredCamera {
                         address: host_ip.clone(),
                         port: Some(display_port),
-                        name: Some(format!("摄像机_{}", host_ip.split('.').last().unwrap_or("0"))),
+                        name: Some(format!(
+                            "摄像机_{}",
+                            host_ip.split('.').last().unwrap_or("0")
+                        )),
                         manufacturer: None,
                         model: None,
                         serial_number: None,
                         protocol: "Verified".to_string(),
                         services: vec![format!("port:{}", display_port)],
-                    };
+                        rtsp_url: None,
+                        onvif_url: None,
+                        username: None,
+                        password: None,
+                        capabilities: CameraCapabilities {
+                            supports_onvif: false,
+                            supports_rtsp: true,
+                            supports_ptz: false,
+                            supports_audio: false,
+                            video_resolutions: Vec::new(),
+                            video_codecs: Vec::new(),
+                        },
+                        discovered_at: Utc::now().to_rfc3339(),
+                        discovery_method: discovery_method.to_string(),
+                    }.with_rtsp_url();
                     cameras.push(camera);
                     log::info!("✅ 验证通过: {}:{} 是摄像机设备", host_ip, display_port);
                     break; // 找到摄像机即可
@@ -642,11 +725,7 @@ async fn scan_single_host(
 /// 🎯 验证设备是否为真正的摄像机
 /// 核心思想：不要只问"谁有IP地址？"，而要问"谁在主动告诉我它是一个摄像机？"
 /// 通过主动协议探测（RTSP、ONVIF、厂商API）来验证设备身份
-async fn verify_camera_device(
-    host_ip: &str,
-    port: u16,
-    timeout_duration: Duration,
-) -> bool {
+async fn verify_camera_device(host_ip: &str, port: u16, timeout_duration: Duration) -> bool {
     // 🎯 新增：IP地址预检查 - 快速排除常见路由器/网关IP
     if is_common_router_ip(host_ip) {
         log::debug!("❌ IP {} 是常见路由器/网关地址，直接拒绝", host_ip);
@@ -686,11 +765,7 @@ async fn verify_camera_device(
 }
 
 /// 🎯 HTTP特征验证 - 检查HTTP响应是否包含摄像机特征
-async fn verify_http_camera_signature(
-    host_ip: &str,
-    port: u16,
-    timeout_dur: Duration,
-) -> bool {
+async fn verify_http_camera_signature(host_ip: &str, port: u16, timeout_dur: Duration) -> bool {
     let url = format!("http://{}:{}", host_ip, port);
 
     let result = tokio::time::timeout(timeout_dur, async {
@@ -701,11 +776,7 @@ async fn verify_http_camera_signature(
             .unwrap_or_else(|_| reqwest::Client::new());
 
         // 发送GET请求获取响应
-        let response = match client
-            .get(&url)
-            .send()
-            .await
-        {
+        let response = match client.get(&url).send().await {
             Ok(r) => r,
             Err(_) => return false,
         };
@@ -715,17 +786,37 @@ async fn verify_http_camera_signature(
 
         // 🎯 增强：扩展摄像机厂商Server头关键词
         let server_keywords = [
-            "hikvision", "dahua", "dss", "dsm",
-            "axis", "bosch", "vivotek", "hanwha",
-            "web server for ipc", "goahead-webs",
-            "thttpd", "lighttpd",
-            "ambarella", "ti davinci", "rockchip",  // 摄像机常用芯片厂商
-            "hi3516", "hi3518", "hi3520",          // 海思芯片系列
-            "gxchip", "goke",                        // 国科微芯片
-            "sunplus", "novatek",                    // 凌阳、联咏芯片
-            "onvif", "gb28181",                      // 协议标识
-            "ipc", "nvr", "dvr", "xvr",              // 设备类型
-            "camera", "video", "surveillance"        // 通用摄像机关键词
+            "hikvision",
+            "dahua",
+            "dss",
+            "dsm",
+            "axis",
+            "bosch",
+            "vivotek",
+            "hanwha",
+            "web server for ipc",
+            "goahead-webs",
+            "thttpd",
+            "lighttpd",
+            "ambarella",
+            "ti davinci",
+            "rockchip", // 摄像机常用芯片厂商
+            "hi3516",
+            "hi3518",
+            "hi3520", // 海思芯片系列
+            "gxchip",
+            "goke", // 国科微芯片
+            "sunplus",
+            "novatek", // 凌阳、联咏芯片
+            "onvif",
+            "gb28181", // 协议标识
+            "ipc",
+            "nvr",
+            "dvr",
+            "xvr", // 设备类型
+            "camera",
+            "video",
+            "surveillance", // 通用摄像机关键词
         ];
 
         if let Some(server) = headers.get("server").and_then(|v| v.to_str().ok()) {
@@ -741,11 +832,16 @@ async fn verify_http_camera_signature(
         }
 
         // 检查WWW-Authenticate头（摄像机常用digest认证）
-        if let Some(auth) = headers.get("www-authenticate").and_then(|v| v.to_str().ok()) {
+        if let Some(auth) = headers
+            .get("www-authenticate")
+            .and_then(|v| v.to_str().ok())
+        {
             let auth_lower = auth.to_lowercase();
-            if auth_lower.contains("digest") &&
-               (auth_lower.contains("ipc") || auth_lower.contains("camera") ||
-                auth_lower.contains("device")) {
+            if auth_lower.contains("digest")
+                && (auth_lower.contains("ipc")
+                    || auth_lower.contains("camera")
+                    || auth_lower.contains("device"))
+            {
                 log::debug!("✅ WWW-Authenticate头匹配摄像机特征: {}", host_ip);
                 return true;
             }
@@ -768,24 +864,61 @@ async fn verify_http_camera_signature(
             //  优先检测明确的非摄像机特征 - 一旦检测到就直接拒绝（严格模式）
             let obviously_non_camera = [
                 // 网络设备
-                "router", "gateway", "modem", "firewall", "switch",
+                "router",
+                "gateway",
+                "modem",
+                "firewall",
+                "switch",
                 // 路由器固件特征
-                "powered by openwrt", "dd-wrt", "tomato", "asuswrt", "merlin",
+                "powered by openwrt",
+                "dd-wrt",
+                "tomato",
+                "asuswrt",
+                "merlin",
                 // NAS特征
-                "synology", "qnap", "nas", "diskstation", "plex", "emby",
+                "synology",
+                "qnap",
+                "nas",
+                "diskstation",
+                "plex",
+                "emby",
                 // 打印设备
-                "printer", "print server",
+                "printer",
+                "print server",
                 // Web服务器
-                "windows iis", "apache http server", "apache/2", "nginx/1",
+                "windows iis",
+                "apache http server",
+                "apache/2",
+                "nginx/1",
                 // 路由器/网关页面特征（严格匹配）
-                "无线", "wifi", "宽带", "上网", "网络设置", "管理后台", "管理界面",
+                "无线",
+                "wifi",
+                "宽带",
+                "上网",
+                "网络设置",
+                "管理后台",
+                "管理界面",
                 // 常见网关IP（作为页面内容检测）
-                "192.168.1.1", "192.168.0.1", "192.168.31.1", "192.168.2.1",
+                "192.168.1.1",
+                "192.168.0.1",
+                "192.168.31.1",
+                "192.168.2.1",
                 // 🎯 新增：路由器品牌管理页面特征
-                "tp-link", "tplink", "asus", "d-link", "netgear",
-                "huawei", "zte", "miwifi", "xiaomi",
+                "tp-link",
+                "tplink",
+                "asus",
+                "d-link",
+                "netgear",
+                "huawei",
+                "zte",
+                "miwifi",
+                "xiaomi",
                 // 🎯 新增：路由器功能特征
-                "dhcp", "pppoe", "wan", "lan", "nat",
+                "dhcp",
+                "pppoe",
+                "wan",
+                "lan",
+                "nat",
             ];
 
             for keyword in &obviously_non_camera {
@@ -797,9 +930,18 @@ async fn verify_http_camera_signature(
 
             // 🎯 增强：扩展摄像机页面特征关键词（严格模式）
             let page_keywords = [
-                "hikvision", "dahua", "ip camera", "network camera",
-                "video surveillance", "cctv", "nvr", "dvr", "xvr",
-                "camera web server", "live view", "video preview",
+                "hikvision",
+                "dahua",
+                "ip camera",
+                "network camera",
+                "video surveillance",
+                "cctv",
+                "nvr",
+                "dvr",
+                "xvr",
+                "camera web server",
+                "live view",
+                "video preview",
                 "surveillance system",
                 // 🎯 删除：onvif - 单独检查时需要更严格的条件
                 // 🎯 删除：rtsp - 单独出现可能是路由器
@@ -819,44 +961,45 @@ async fn verify_http_camera_signature(
 
             // 🎯 严格验证：必须有非常明确的摄像机特征
             // 方案1：品牌名称 + 摄像机相关词汇
-            let has_brand = text_lower.contains("hikvision") ||
-                           text_lower.contains("dahua") ||
-                           text_lower.contains("uniview") ||
-                           text_lower.contains("axis") ||
-                           text_lower.contains("hanwha") ||
-                           text_lower.contains("bosch");
+            let has_brand = text_lower.contains("hikvision")
+                || text_lower.contains("dahua")
+                || text_lower.contains("uniview")
+                || text_lower.contains("axis")
+                || text_lower.contains("hanwha")
+                || text_lower.contains("bosch");
 
-            let has_camera_term = text_lower.contains("camera") ||
-                                 text_lower.contains("ipc") ||
-                                 text_lower.contains("nvr") ||
-                                 text_lower.contains("dvr") ||
-                                 text_lower.contains("xvr");
+            let has_camera_term = text_lower.contains("camera")
+                || text_lower.contains("ipc")
+                || text_lower.contains("nvr")
+                || text_lower.contains("dvr")
+                || text_lower.contains("xvr");
 
             // 方案2：明确的视频监控术语
-            let has_surveillance = text_lower.contains("surveillance") ||
-                                  text_lower.contains("cctv") ||
-                                  text_lower.contains("monitoring");
+            let has_surveillance = text_lower.contains("surveillance")
+                || text_lower.contains("cctv")
+                || text_lower.contains("monitoring");
 
             // 方案3：视频流协议 + 摄像机上下文
-            let has_stream_protocol = (text_lower.contains("rtsp") ||
-                                      text_lower.contains("h.264") ||
-                                      text_lower.contains("h.265")) &&
-                                     (text_lower.contains("stream") ||
-                                      text_lower.contains("live") ||
-                                      text_lower.contains("mainstream") ||
-                                      text_lower.contains("substream"));
+            let has_stream_protocol = (text_lower.contains("rtsp")
+                || text_lower.contains("h.264")
+                || text_lower.contains("h.265"))
+                && (text_lower.contains("stream")
+                    || text_lower.contains("live")
+                    || text_lower.contains("mainstream")
+                    || text_lower.contains("substream"));
 
             // 方案4：ONVIF服务 + 摄像机上下文（需要同时存在）
-            let has_onvif_service = text_lower.contains("onvif") &&
-                                   (text_lower.contains("device service") ||
-                                    text_lower.contains("media service") ||
-                                    text_lower.contains("ptz service"));
+            let has_onvif_service = text_lower.contains("onvif")
+                && (text_lower.contains("device service")
+                    || text_lower.contains("media service")
+                    || text_lower.contains("ptz service"));
 
             // 🎯 严格规则：必须满足以下任一组合条件
-            if (has_brand && has_camera_term) ||
-               has_surveillance ||
-               has_stream_protocol ||
-               has_onvif_service {
+            if (has_brand && has_camera_term)
+                || has_surveillance
+                || has_stream_protocol
+                || has_onvif_service
+            {
                 log::debug!("✅ 检测到明确的摄像机特征: {}", host_ip);
                 return true;
             }
@@ -867,7 +1010,8 @@ async fn verify_http_camera_signature(
         }
 
         false
-    }).await;
+    })
+    .await;
 
     match result {
         Ok(val) => val,
@@ -877,11 +1021,7 @@ async fn verify_http_camera_signature(
 
 /// 🎯 ONVIF Probe验证 - 检查设备是否主动声明为ONVIF摄像机
 /// 核心思想：不要只问"谁有IP地址？"，而要问"谁在主动告诉我它是一个摄像机？"
-async fn verify_onvif_probe(
-    host_ip: &str,
-    port: u16,
-    timeout_dur: Duration,
-) -> bool {
+async fn verify_onvif_probe(host_ip: &str, port: u16, timeout_dur: Duration) -> bool {
     // 🎯 新增：IP地址预检查 - 快速排除常见路由器/网关IP
     if is_common_router_ip(host_ip) {
         log::debug!(" IP {} 是常见路由器/网关地址，跳过ONVIF验证", host_ip);
@@ -910,7 +1050,8 @@ async fn verify_onvif_probe(
         if status == 405 || status == 200 {
             // 🎯 关键验证：检查响应内容是否为XML文档
             // 如果返回XML，则100%是ONVIF摄像机
-            let content_type = response.headers()
+            let content_type = response
+                .headers()
                 .get("content-type")
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
@@ -919,19 +1060,22 @@ async fn verify_onvif_probe(
             let is_xml_content = content_type.contains("xml") || content_type.contains("soap");
 
             if is_xml_content {
-                log::debug!("✅ ONVIF服务检测成功 [{}]: {}",
-                           if status == 405 { "405" } else { "200" },
-                           host_ip);
+                log::debug!(
+                    "✅ ONVIF服务检测成功 [{}]: {}",
+                    if status == 405 { "405" } else { "200" },
+                    host_ip
+                );
                 return true;
             }
 
             // 即使Content-Type不是XML，也尝试读取响应内容检查
             if let Ok(text) = response.text().await {
-                if text.starts_with("<?xml") ||
-                   text.contains("<s:Envelope") ||
-                   text.contains("<soap:Envelope") ||
-                   text.contains("onvif") ||
-                   text.contains("DeviceManagement") {
+                if text.starts_with("<?xml")
+                    || text.contains("<s:Envelope")
+                    || text.contains("<soap:Envelope")
+                    || text.contains("onvif")
+                    || text.contains("DeviceManagement")
+                {
                     log::debug!("✅ ONVIF服务检测成功（响应包含XML）: {}", host_ip);
                     return true;
                 }
@@ -939,7 +1083,8 @@ async fn verify_onvif_probe(
         }
 
         false
-    }).await;
+    })
+    .await;
 
     match result {
         Ok(val) => val,
@@ -949,11 +1094,7 @@ async fn verify_onvif_probe(
 
 /// 🎯 RTSP DESCRIBE 验证 - 真正的摄像机响应 DESCRIBE 会返回 SDP 描述
 /// RTSP 是网络摄像机的标准流媒体协议，只有真正的摄像机才会响应
-async fn verify_rtsp_describe(
-    host_ip: &str,
-    port: u16,
-    timeout_dur: Duration,
-) -> bool {
+async fn verify_rtsp_describe(host_ip: &str, port: u16, timeout_dur: Duration) -> bool {
     let addr = format!("{}:{}", host_ip, port);
 
     let result = tokio::time::timeout(timeout_dur, async {
@@ -1010,7 +1151,8 @@ async fn verify_rtsp_describe(
         }
 
         false
-    }).await;
+    })
+    .await;
 
     match result {
         Ok(val) => val,
@@ -1020,11 +1162,7 @@ async fn verify_rtsp_describe(
 
 /// 🎯 厂商API验证 - 尝试访问厂商特有的API
 /// 海康、大华、宇视等厂商都有私有的设备信息接口
-async fn verify_vendor_api(
-    host_ip: &str,
-    port: u16,
-    timeout_dur: Duration,
-) -> bool {
+async fn verify_vendor_api(host_ip: &str, port: u16, timeout_dur: Duration) -> bool {
     let result = tokio::time::timeout(timeout_dur, async {
         let client = reqwest::Client::builder()
             .timeout(timeout_dur)
@@ -1054,12 +1192,13 @@ async fn verify_vendor_api(
                 let text_lower = text.to_lowercase();
 
                 // 海康ISAPI设备信息特征
-                if text_lower.contains("<deviceinformation>") ||
-                   text_lower.contains("<devicename>") ||
-                   text_lower.contains("<manufacturer>") ||
-                   text_lower.contains("<model>") ||
-                   text_lower.contains("<serialnumber>") ||
-                   text.contains("<?xml") {
+                if text_lower.contains("<deviceinformation>")
+                    || text_lower.contains("<devicename>")
+                    || text_lower.contains("<manufacturer>")
+                    || text_lower.contains("<model>")
+                    || text_lower.contains("<serialnumber>")
+                    || text.contains("<?xml")
+                {
                     log::debug!("✅ 海康ISAPI验证通过: {}", host_ip);
                     return true;
                 }
@@ -1068,8 +1207,14 @@ async fn verify_vendor_api(
 
         // 大华API
         let dahua_urls = [
-            format!("http://{}:{}/cgi-bin/magicBox.cgi?action=getDeviceInfo", host_ip, port),
-            format!("http://{}:{}/cgi-bin/configManager.cgi?action=getSystemInfo", host_ip, port),
+            format!(
+                "http://{}:{}/cgi-bin/magicBox.cgi?action=getDeviceInfo",
+                host_ip, port
+            ),
+            format!(
+                "http://{}:{}/cgi-bin/configManager.cgi?action=getSystemInfo",
+                host_ip, port
+            ),
         ];
 
         for url in &dahua_urls {
@@ -1087,12 +1232,13 @@ async fn verify_vendor_api(
                 let text_lower = text.to_lowercase();
 
                 // 大华设备信息特征
-                if text_lower.contains("deviceinfo") ||
-                   text_lower.contains("devicename") ||
-                   text_lower.contains("serialno") ||
-                   text_lower.contains("model") ||
-                   text_lower.contains(" Dahua") ||
-                   text.contains("=") {
+                if text_lower.contains("deviceinfo")
+                    || text_lower.contains("devicename")
+                    || text_lower.contains("serialno")
+                    || text_lower.contains("model")
+                    || text_lower.contains(" Dahua")
+                    || text.contains("=")
+                {
                     log::debug!("✅ 大华API验证通过: {}", host_ip);
                     return true;
                 }
@@ -1120,10 +1266,11 @@ async fn verify_vendor_api(
                 let text_lower = text.to_lowercase();
 
                 // 宇视设备信息特征
-                if text_lower.contains("uniview") ||
-                   text_lower.contains("deviceinfo") ||
-                   text_lower.contains("model") ||
-                   text.contains("=") {
+                if text_lower.contains("uniview")
+                    || text_lower.contains("deviceinfo")
+                    || text_lower.contains("model")
+                    || text.contains("=")
+                {
                     log::debug!("✅ 宇视API验证通过: {}", host_ip);
                     return true;
                 }
@@ -1151,7 +1298,8 @@ async fn verify_vendor_api(
         }
 
         false
-    }).await;
+    })
+    .await;
 
     match result {
         Ok(val) => val,
@@ -1179,11 +1327,11 @@ fn parse_onvif_response(response: &str, addr: &str) -> Option<DiscoveredCamera> 
 
     // 🎯 验证：必须包含ProbeMatch或设备类型信息
     // 放宽条件：允许包含types、probes、matches等多种格式
-    let has_device_info = response_lower.contains("networkvideotransmitter") ||
-                          response_lower.contains(":types>") ||
-                          response_lower.contains("probematch") ||
-                          response_lower.contains("xaddr") ||
-                          response_lower.contains("onvif");
+    let has_device_info = response_lower.contains("networkvideotransmitter")
+        || response_lower.contains(":types>")
+        || response_lower.contains("probematch")
+        || response_lower.contains("xaddr")
+        || response_lower.contains("onvif");
 
     if !has_device_info {
         log::debug!("❌ ONVIF响应不包含设备信息: {}", ip);
@@ -1226,8 +1374,12 @@ fn parse_onvif_response(response: &str, addr: &str) -> Option<DiscoveredCamera> 
     // 从 XAddr 中提取端口
     let port = xaddr.as_ref().and_then(|url| {
         if let Some(pos) = url.rfind(':') {
-            if pos > 7 { // http:// 之后
-                url[pos + 1..].split('/').next().and_then(|p| p.parse::<u16>().ok())
+            if pos > 7 {
+                // http:// 之后
+                url[pos + 1..]
+                    .split('/')
+                    .next()
+                    .and_then(|p| p.parse::<u16>().ok())
             } else {
                 None
             }
@@ -1236,16 +1388,32 @@ fn parse_onvif_response(response: &str, addr: &str) -> Option<DiscoveredCamera> 
         }
     });
 
-    Some(DiscoveredCamera {
+    let resolved_port = port.unwrap_or(80);
+    let camera = DiscoveredCamera {
         address: ip.to_string(),
-        port,
+        port: Some(resolved_port),
         name: name.or_else(|| Some(format!("ONVIF_{}", ip))),
-        manufacturer: None, // 可以从其他字段提取
+        manufacturer: None,
         model: None,
-        serial_number: None, // 🎯 新增字段
+        serial_number: None,
         protocol: "ONVIF".to_string(),
         services: xaddr.into_iter().collect(),
-    })
+        rtsp_url: None,
+        onvif_url: None,
+        username: None,
+        password: None,
+        capabilities: CameraCapabilities {
+            supports_onvif: true,
+            supports_rtsp: true,
+            supports_ptz: false,
+            supports_audio: false,
+            video_resolutions: Vec::new(),
+            video_codecs: Vec::new(),
+        },
+        discovered_at: Utc::now().to_rfc3339(),
+        discovery_method: "onvif_probe".to_string(),
+    }.with_rtsp_url();
+    Some(camera)
 }
 
 /// 根据本地 IP 和子网掩码生成子网内的所有主机 IP
@@ -1257,14 +1425,10 @@ fn generate_subnet_hosts(local_ip: &str, cidr: u8) -> Result<Vec<String>, String
         .parse()
         .map_err(|e| format!("IP 地址解析失败: {}", e))?;
 
-    let network = Ipv4Net::new(ip, cidr)
-        .map_err(|e| format!("子网创建失败: {}", e))?;
+    let network = Ipv4Net::new(ip, cidr).map_err(|e| format!("子网创建失败: {}", e))?;
 
     // 生成子网内所有主机（排除网络地址和广播地址）
-    let hosts: Vec<String> = network
-        .hosts()
-        .map(|addr| addr.to_string())
-        .collect();
+    let hosts: Vec<String> = network.hosts().map(|addr| addr.to_string()).collect();
 
     Ok(hosts)
 }
@@ -1284,9 +1448,17 @@ fn is_common_router_ip(ip: &str) -> bool {
 
     // 常见路由器IP白名单
     let common_router_ips = [
-        "192.168.1.1", "192.168.0.1", "192.168.31.1", "192.168.2.1",
-        "192.168.5.1", "192.168.10.1", "192.168.100.1", "192.168.168.1",
-        "10.0.0.1", "10.1.1.1", "10.10.10.1",
+        "192.168.1.1",
+        "192.168.0.1",
+        "192.168.31.1",
+        "192.168.2.1",
+        "192.168.5.1",
+        "192.168.10.1",
+        "192.168.100.1",
+        "192.168.168.1",
+        "10.0.0.1",
+        "10.1.1.1",
+        "10.10.10.1",
     ];
 
     common_router_ips.contains(&ip)
@@ -1336,7 +1508,7 @@ pub struct NetworkInterface {
     pub name: String,
     pub ip: String,
     pub subnet: String,
-    pub cidr: u8,  // 🎯 新增：实际CIDR值
+    pub cidr: u8, // 🎯 新增：实际CIDR值
     pub is_primary: bool,
 }
 
@@ -1371,7 +1543,7 @@ pub fn get_all_network_interfaces() -> Vec<NetworkInterface> {
                 // 根据常见网络配置推断CIDR
                 let cidr = if octets[0] == 10 {
                     // 10.x.x.x 通常是 /8 或 /16
-                    16  // 保守估计使用/16
+                    16 // 保守估计使用/16
                 } else if octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31 {
                     // 172.16-31.x.x 通常是 /12 或 /16
                     16
@@ -1379,7 +1551,7 @@ pub fn get_all_network_interfaces() -> Vec<NetworkInterface> {
                     // 192.168.x.x 通常是 /24
                     24
                 } else {
-                    24  // 默认/24
+                    24 // 默认/24
                 };
 
                 // 计算网络地址
@@ -1390,7 +1562,7 @@ pub fn get_all_network_interfaces() -> Vec<NetworkInterface> {
                     name: iface.name.clone(),
                     ip: ip.to_string(),
                     subnet,
-                    cidr,  // 🎯 保存推断的CIDR
+                    cidr,                 // 🎯 保存推断的CIDR
                     is_primary: idx == 0, // 第一个有效接口作为主网卡
                 };
 
@@ -1452,4 +1624,20 @@ fn is_common_private_range(ip: std::net::Ipv4Addr) -> bool {
 // 🎯 新增：获取所有网络接口的简化函数
 fn get_network_interfaces() -> Result<Vec<NetworkInterface>, String> {
     Ok(get_all_network_interfaces())
+}
+
+// 🎯 DiscoveredCamera 辅助方法
+impl DiscoveredCamera {
+    /// 生成推测的 RTSP URL 和 ONVIF URL
+    pub fn with_rtsp_url(mut self) -> Self {
+        if self.rtsp_url.is_none() {
+            let rtsp_port = self.port.unwrap_or(554);
+            self.rtsp_url = Some(format!("rtsp://{}:{}/live/0", self.address, rtsp_port));
+        }
+        if self.onvif_url.is_none() {
+            let http_port = self.port.unwrap_or(80);
+            self.onvif_url = Some(format!("http://{}:{}/onvif/device_service", self.address, http_port));
+        }
+        self
+    }
 }

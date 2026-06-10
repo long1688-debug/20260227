@@ -52,8 +52,10 @@ export interface WhisperResult {
 export interface WhisperStatus {
   /** 是否已初始化 */
   initialized: boolean
+  /** 是否已禁用（后端未启用 whisper-feature） */
+  disabled?: boolean
   /** Python 是否可用 */
-  pythonAvailable: boolean
+  pythonAvailable?: boolean
 }
 
 /**

@@ -1,9 +1,9 @@
-use reqwest::Client;
-use std::time::Duration;
-use tokio::net::TcpStream;
-use tauri::{AppHandle, Manager};
-use serde::{Serialize, Deserialize};
 use crate::stream_proxy;
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+use tauri::{AppHandle, Manager};
+use tokio::net::TcpStream;
 
 // RTSP 地址验证模块
 
@@ -19,44 +19,62 @@ pub struct RtspValidationResult {
 /// 品牌 RTSP 模板库
 pub const BRAND_RTSP_TEMPLATES: &[(&str, &[&str])] = &[
     // 海康威视
-    ("hikvision", &[
-        "rtsp://{ip}:554/h264/ch1/main/av_stream",
-        "rtsp://{ip}:554/h264/ch1/sub/av_stream",
-        "rtsp://{ip}/h264/ch1/main/av_stream",
-    ]),
+    (
+        "hikvision",
+        &[
+            "rtsp://{ip}:554/h264/ch1/main/av_stream",
+            "rtsp://{ip}:554/h264/ch1/sub/av_stream",
+            "rtsp://{ip}/h264/ch1/main/av_stream",
+        ],
+    ),
     // 大华
-    ("dahua", &[
-        "rtsp://{ip}:554/cam/realmonitor?channel=1&subtype=0",
-        "rtsp://{ip}:554/cam/realmonitor?channel=1&subtype=1",
-        "rtsp://{ip}/cam/realmonitor?channel=1&subtype=0",
-    ]),
+    (
+        "dahua",
+        &[
+            "rtsp://{ip}:554/cam/realmonitor?channel=1&subtype=0",
+            "rtsp://{ip}:554/cam/realmonitor?channel=1&subtype=1",
+            "rtsp://{ip}/cam/realmonitor?channel=1&subtype=0",
+        ],
+    ),
     // 宇视
-    ("uniview", &[
-        "rtsp://{ip}:554/stream",
-        "rtsp://{ip}:554/unicast/c1/s1/live",
-    ]),
+    (
+        "uniview",
+        &[
+            "rtsp://{ip}:554/stream",
+            "rtsp://{ip}:554/unicast/c1/s1/live",
+        ],
+    ),
     // 安讯士
-    ("axis", &[
-        "rtsp://{ip}:554/axis-media/media.amp",
-        "rtsp://{ip}:554/axis-media/media.3gp",
-    ]),
+    (
+        "axis",
+        &[
+            "rtsp://{ip}:554/axis-media/media.amp",
+            "rtsp://{ip}:554/axis-media/media.3gp",
+        ],
+    ),
     // 雄迈
-    ("xiongmai", &[
-        "rtsp://{ip}:554/live/av0",
-        "rtsp://{ip}:554/user=admin&password=&channel=1&stream=0.sdp",
-    ]),
+    (
+        "xiongmai",
+        &[
+            "rtsp://{ip}:554/live/av0",
+            "rtsp://{ip}:554/user=admin&password=&channel=1&stream=0.sdp",
+        ],
+    ),
     // TP-Link
-    ("tplink", &[
-        "rtsp://{ip}:554/stream1",
-        "rtsp://{ip}:554/stream2",
-    ]),
+    (
+        "tplink",
+        &["rtsp://{ip}:554/stream1", "rtsp://{ip}:554/stream2"],
+    ),
     // 通用模板（最后尝试）
-    ("generic", &[
-        "rtsp://{ip}:554/live/ch1",
-        "rtsp://{ip}:554/Streaming/Channels/101",
-        "rtsp://{ip}:554/Streaming/Channels/102",
-        "rtsp://{ip}:8554/live",
-    ]),
+    (
+        "generic",
+        &[
+            "rtsp://{ip}:554/live/ch1",
+            "rtsp://{ip}:554/Streaming/Channels/101",
+            "rtsp://{ip}:554/Streaming/Channels/102",
+            "rtsp://{ip}:8554/live",
+        ],
+    ),
 ];
 
 /// 替换模板中的 IP 占位符
@@ -68,10 +86,7 @@ fn replace_ip_template(template: &str, ip: &str) -> String {
 async fn check_port_open(ip: &str, port: u16) -> bool {
     let addr = format!("{}:{}", ip, port);
 
-    match tokio::time::timeout(
-        Duration::from_millis(1000),
-        TcpStream::connect(&addr)
-    ).await {
+    match tokio::time::timeout(Duration::from_millis(1000), TcpStream::connect(&addr)).await {
         Ok(Ok(_)) => true,
         _ => false,
     }
@@ -117,7 +132,9 @@ pub async fn validate_rtsp_url(
         zlmediakit_port,
         zlmediakit_secret,
         rtsp_url,
-    ).await {
+    )
+    .await
+    {
         Ok(_) => RtspValidationResult {
             url: rtsp_url.to_string(),
             is_valid: true,
@@ -146,7 +163,9 @@ fn parse_rtsp_url(url: &str) -> Option<(String, u16)> {
     };
 
     // 分离路径
-    let (host_part, _) = url_without_auth.split_once('/').unwrap_or((url_without_auth, ""));
+    let (host_part, _) = url_without_auth
+        .split_once('/')
+        .unwrap_or((url_without_auth, ""));
 
     // 分离 IP 和端口
     if let Some((ip, port_str)) = host_part.split_once(':') {
@@ -170,13 +189,19 @@ async fn test_zlmediakit_pull(
     rtsp_url: &str,
 ) -> Result<(), String> {
     // 生成临时流 ID
-    let stream_id = format!("test_{}", std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis());
+    let stream_id = format!(
+        "test_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    );
 
     // 调用 addStreamProxy API
-    let api_url = format!("http://{}:{}/index/api/addStreamProxy?secret={}", host, port, secret);
+    let api_url = format!(
+        "http://{}:{}/index/api/addStreamProxy?secret={}",
+        host, port, secret
+    );
 
     let resp = client
         .post(&api_url)
@@ -210,14 +235,20 @@ async fn test_zlmediakit_pull(
         .map_err(|e| format!("解析响应失败: {}", e))?;
 
     if body["code"].as_i64().unwrap_or(1) != 0 {
-        return Err(format!("ZLM 拉流失败: {}", body["msg"].as_str().unwrap_or("未知错误")));
+        return Err(format!(
+            "ZLM 拉流失败: {}",
+            body["msg"].as_str().unwrap_or("未知错误")
+        ));
     }
 
     // 等待 2 秒让流建立
     tokio::time::sleep(Duration::from_secs(2)).await;
 
     // 检查流是否成功注册
-    let check_url = format!("http://{}:{}/index/api/getMediaList?secret={}", host, port, secret);
+    let check_url = format!(
+        "http://{}:{}/index/api/getMediaList?secret={}",
+        host, port, secret
+    );
 
     let check_resp = client
         .get(&check_url)
@@ -236,7 +267,10 @@ async fn test_zlmediakit_pull(
         .map_err(|e| format!("解析检查响应失败: {}", e))?;
 
     // 关闭测试流
-    let close_url = format!("http://{}:{}/index/api/close_streams?secret={}", host, port, secret);
+    let close_url = format!(
+        "http://{}:{}/index/api/close_streams?secret={}",
+        host, port, secret
+    );
     client
         .post(&close_url)
         .json(&serde_json::json!({
@@ -267,7 +301,10 @@ pub async fn try_multiple_rtsp_templates(
     ip: &str,
     brand: Option<&str>,
 ) -> Option<String> {
-    println!("[RTSP验证] 开始尝试多个 RTSP 地址模板，IP: {}, 品牌: {:?}", ip, brand);
+    println!(
+        "[RTSP验证] 开始尝试多个 RTSP 地址模板，IP: {}, 品牌: {:?}",
+        ip, brand
+    );
 
     // 确定要尝试的模板列表
     let templates_to_try = if let Some(brand_name) = brand {
@@ -276,10 +313,18 @@ pub async fn try_multiple_rtsp_templates(
             .iter()
             .find(|(name, _)| *name == brand_name)
             .map(|(_, urls)| urls.to_vec())
-            .unwrap_or_else(|| BRAND_RTSP_TEMPLATES.iter().flat_map(|(_, urls)| urls.to_vec()).collect())
+            .unwrap_or_else(|| {
+                BRAND_RTSP_TEMPLATES
+                    .iter()
+                    .flat_map(|(_, urls)| urls.to_vec())
+                    .collect()
+            })
     } else {
         // 否则尝试所有模板
-        BRAND_RTSP_TEMPLATES.iter().flat_map(|(_, urls)| urls.to_vec()).collect()
+        BRAND_RTSP_TEMPLATES
+            .iter()
+            .flat_map(|(_, urls)| urls.to_vec())
+            .collect()
     };
 
     // 逐个尝试
@@ -293,13 +338,21 @@ pub async fn try_multiple_rtsp_templates(
             zlmediakit_port,
             zlmediakit_secret,
             &rtsp_url,
-        ).await;
+        )
+        .await;
 
         if result.is_valid {
-            println!("[RTSP验证] ✅ 找到有效地址: {} (耗时: {}ms)", rtsp_url, result.response_time_ms);
+            println!(
+                "[RTSP验证] ✅ 找到有效地址: {} (耗时: {}ms)",
+                rtsp_url, result.response_time_ms
+            );
             return Some(rtsp_url);
         } else {
-            println!("[RTSP验证] ❌ 地址无效: {} - {}", rtsp_url, result.error_message.unwrap_or_default());
+            println!(
+                "[RTSP验证] ❌ 地址无效: {} - {}",
+                rtsp_url,
+                result.error_message.unwrap_or_default()
+            );
         }
     }
 
@@ -359,9 +412,15 @@ pub async fn validate_rtsp_address(
     let result = validate_rtsp_url(client, host, port, secret, &rtsp_url).await;
 
     if result.is_valid {
-        println!("[RTSP验证] ✅ 地址有效: {} (耗时: {}ms)", result.url, result.response_time_ms);
+        println!(
+            "[RTSP验证] ✅ 地址有效: {} (耗时: {}ms)",
+            result.url, result.response_time_ms
+        );
     } else {
-        println!("[RTSP验证] ❌ 地址无效: {} - {:?}", result.url, result.error_message);
+        println!(
+            "[RTSP验证] ❌ 地址无效: {} - {:?}",
+            result.url, result.error_message
+        );
     }
 
     Ok(result)
@@ -380,16 +439,13 @@ pub async fn try_multiple_rtsp_templates_cmd(
     let port = state.zlmediakit_port;
     let secret = &state.zlmediakit_secret;
 
-    println!("[RTSP验证] 开始智能尝试 RTSP 模板，IP: {}, 品牌: {:?}", ip, brand);
+    println!(
+        "[RTSP验证] 开始智能尝试 RTSP 模板，IP: {}, 品牌: {:?}",
+        ip, brand
+    );
 
-    let result = try_multiple_rtsp_templates(
-        client,
-        host,
-        port,
-        secret,
-        &ip,
-        brand.as_deref(),
-    ).await;
+    let result =
+        try_multiple_rtsp_templates(client, host, port, secret, &ip, brand.as_deref()).await;
 
     match &result {
         Some(url) => println!("[RTSP验证] ✅ 找到有效地址: {}", url),

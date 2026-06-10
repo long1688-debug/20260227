@@ -24,6 +24,7 @@
       @resize="handleResizeSource"
       @context-menu="handleContextMenu"
       @fullscreen="handleFullscreen"
+      @ptz-click="handlePtzClick"
     />
 
     <!-- 全屏模式下的控制栏 -->
@@ -83,13 +84,18 @@
 <script setup>
 import { computed, ref, reactive, onMounted, onUnmounted } from 'vue';
 import { ElMessage } from 'element-plus';
+import { invoke } from '@tauri-apps/api/core';
 import { FullScreen, ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
 import { useCanvasStore } from '@/stores/canvasStore';
+import { useSourceDrag } from '@/composables/useSourceDrag';
 import CanvasSourceItem from './CanvasSourceItem.vue';
 import ContextMenu from './CanvasContextMenu.vue';
 import SourcePropertiesDialog from './SourcePropertiesDialog.vue';
 
 const canvasStore = useCanvasStore();
+
+// 拖拽管理
+const { isDraggingSource, resolveDraggedSource } = useSourceDrag();
 
 // 属性面板引用
 const propertiesDialogRef = ref(null);
@@ -99,6 +105,10 @@ const isDragOver = ref(false);
 
 // 全屏状态
 const fullscreenSource = ref(null);
+
+// PTZ 控制相关状态
+const ptzBusy = ref(false);
+const ptzZoomLevel = ref(3.0);
 
 // 文档类型标识
 const documentTypes = ['ppt', 'word', 'pdf', 'mindmap', 'webpage', 'document', 'text', 'image'];
@@ -214,20 +224,23 @@ const handleDrop = (e) => {
   isDragOver.value = false;
 
   try {
-    // 尝试从 dataTransfer 获取信号源数据
-    const jsonData = e.dataTransfer.getData('application/json');
-    const sourceType = e.dataTransfer.getData('sourceType');
-    const sourceId = e.dataTransfer.getData('sourceId');
-
     let source = null;
 
-    // 优先解析 JSON 数据
-    if (jsonData) {
-      try {
-        source = JSON.parse(jsonData);
-        console.log('[FreeCanvas] 从 JSON 数据添加信号源:', source.name);
-      } catch (parseError) {
-        console.error('[FreeCanvas] 解析 JSON 失败:', parseError);
+    // 1. 尝试从自定义拖拽状态获取（优先处理预览区域拖拽）
+    if (isDraggingSource.value) {
+      source = resolveDraggedSource(e, null);
+      console.log('[FreeCanvas] 从自定义拖拽添加信号源:', source?.name);
+    }
+    // 2. 尝试从 HTML5 dataTransfer 获取（兼容标准拖拽）
+    else {
+      const jsonData = e.dataTransfer.getData('application/json');
+      if (jsonData) {
+        try {
+          source = JSON.parse(jsonData);
+          console.log('[FreeCanvas] 从 JSON 数据添加信号源:', source.name);
+        } catch (parseError) {
+          console.error('[FreeCanvas] 解析 JSON 失败:', parseError);
+        }
       }
     }
 
@@ -260,13 +273,16 @@ const handleDrop = (e) => {
           url: source.url,
           streamUrl: source.streamUrl,
           rtspUrl: source.rtspUrl,
+          deviceId: source.deviceId || source.device?.deviceId || source.properties?.deviceId,
           file: source.file,
           // 🎯 传递视频状态，实现预览状态克隆
           videoState: videoState
         }
       });
 
-      ElMessage.success(`已添加 ${source.name} 到自由画布（已克隆预览状态）`);
+      ElMessage.success(`已添加 ${source.name} 到自由画布`);
+    } else {
+      ElMessage.warning('无法识别拖拽的信号源');
     }
   } catch (error) {
     console.error('[FreeCanvas] 拖放处理失败:', error);
@@ -297,6 +313,7 @@ const mapToCanvasSourceType = (sourceType) => {
     'camera': 'localCamera',           // 兼容旧类型 camera
     'usb': 'localCamera',              // 兼容旧类型 usb
     'localDevice': 'localCamera',      // 兼容旧类型 localDevice
+    'mobileScreen': 'localCamera',     // 📱 手机投屏 -> 本地摄像头类型（视频流）
   };
   return typeMap[sourceType] || sourceType; // 🎯 默认返回原始类型，确保兼容性
 };
@@ -432,6 +449,55 @@ const exitFullscreen = () => {
 const showPropertiesPanel = (source) => {
   if (propertiesDialogRef.value) {
     propertiesDialogRef.value.open(source.id);
+  }
+};
+
+/**
+ * 处理 PTZ 云台点击事件
+ * 当用户在画布中点击云台摄像机画面时，发送绝对位置移动指令
+ */
+const handlePtzClick = async (data) => {
+  if (ptzBusy.value) return;
+
+  const { clickX, clickY, source } = data;
+  if (clickX === undefined || clickY === undefined) return;
+
+  // 尝试多种方式获取 PTZ 设备 ID
+  const deviceId = source?.ptzDeviceId
+    || source?.deviceId
+    || source?.properties?.ptzDeviceId
+    || source?.properties?.deviceId
+    || source?.id
+    || '';
+
+  if (!deviceId) {
+    console.warn('[FreeCanvas] PTZ 点击无法获取设备 ID, source:', source);
+    ElMessage.warning('无法获取云台设备信息');
+    return;
+  }
+
+  ptzBusy.value = true;
+  try {
+    console.log(`[FreeCanvas] PTZ 点击控制: deviceId=${deviceId}, x=${clickX.toFixed(3)}, y=${clickY.toFixed(3)}, zoom=${ptzZoomLevel.value}`);
+
+    await invoke('ptz_move_absolute', {
+      deviceId: deviceId,
+      clickX: clickX,
+      clickY: clickY,
+      zoom: ptzZoomLevel.value,
+      hfov: 120.0,
+      vfov: 90.0
+    });
+
+    console.log('[FreeCanvas] PTZ 控制指令已发送');
+  } catch (err) {
+    console.error('[FreeCanvas] PTZ 控制失败:', err);
+    ElMessage.warning('云台控制失败: ' + (err?.message || err));
+  } finally {
+    // 硬件防抖 600ms
+    setTimeout(() => {
+      ptzBusy.value = false;
+    }, 600);
   }
 };
 </script>

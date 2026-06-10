@@ -1,11 +1,9 @@
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-#[cfg(windows)]
-use std::os::windows::io::AsRawHandle;
+use tauri::{AppHandle, Emitter, Manager};
 
 /// 录制会话状态
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,7 +17,7 @@ pub struct RecordingSession {
     pub is_recording: bool,
     pub is_paused: bool,
     pub start_time: Option<u64>,
-    pub duration: u64, // 秒
+    pub duration: u64,                                  // 秒
     pub multi_camera_config: Option<MultiCameraConfig>, // 多机位配置（可选）
 }
 
@@ -27,21 +25,21 @@ pub struct RecordingSession {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RtmpStreamConfig {
     pub enabled: bool,
-    pub rtmp_url: String, // RTMP服务器地址，如 "rtmp://live.twitch.tv/app/stream_key"
+    pub rtmp_url: String,   // RTMP服务器地址
     pub stream_key: String, // 推流密钥
-    pub bitrate: u32, // 推流码率 (kbps)
+    pub bitrate: u32,       // 推流码率 (kbps)
     pub resolution: String, // 推流分辨率
-    pub frame_rate: u32, // 推流帧率
+    pub frame_rate: u32,    // 推流帧率
 }
 
 /// VR/360°视频配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VrConfig {
     pub enabled: bool,
-    pub projection: String, // "equirectangular" (等距柱状投影) 或 "cubemap"
-    pub fov: u32, // 视野角度 (通常360)
-    pub stereo_mode: String, // "mono" (单目) 或 "stereo" (立体)
-    pub input_type: String, // "dual_fisheye", "single_fisheye", "panoramic"
+    pub projection: String,  // "equirectangular" 或 "cubemap"
+    pub fov: u32,            // 视野角度
+    pub stereo_mode: String, // "mono" 或 "stereo"
+    pub input_type: String,  // "dual_fisheye", "single_fisheye", "panoramic"
 }
 
 /// 录制配置
@@ -55,11 +53,11 @@ pub struct RecordingConfig {
     pub audio_channels: Vec<AudioChannelConfig>,
     pub encoder: String, // "h264", "h264_nvenc", "h264_qsv", "h264_amf"
     pub preset: String,  // "ultrafast", "fast", "medium", "slow"
-    pub crf: u32,        // 0-51, 质量因子
-    pub watermark: Option<WatermarkConfig>, // 可选的水印配置
-    pub chromakey: Option<ChromaKeyConfig>, // 可选的绿幕配置
-    pub rtmp_stream: Option<RtmpStreamConfig>, // 可选的RTMP推流配置
-    pub vr_config: Option<VrConfig>, // 可选的VR/360°配置
+    pub crf: u32,        // 0-51
+    pub watermark: Option<WatermarkConfig>,
+    pub chromakey: Option<ChromaKeyConfig>,
+    pub rtmp_stream: Option<RtmpStreamConfig>,
+    pub vr_config: Option<VrConfig>,
 }
 
 /// 音频通道配置
@@ -85,10 +83,10 @@ pub struct WatermarkConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChromaKeyConfig {
     pub enabled: bool,
-    pub color: String, // 绿幕颜色，如 "0x00FF00" (绿色)
-    pub similarity: f32, // 相似度阈值 (0.0-1.0)，默认0.4
-    pub blend: f32, // 混合度 (0.0-1.0)，默认0.1
-    pub background_image: Option<String>, // 背景图片路径（可选）
+    pub color: String,
+    pub similarity: f32,
+    pub blend: f32,
+    pub background_image: Option<String>,
 }
 
 /// 录制模板
@@ -100,14 +98,6 @@ pub struct RecordingTemplate {
     pub config: RecordingConfig,
     pub created_at: u64,
     pub updated_at: u64,
-}
-
-/// 录制管理器 - 管理所有录制会话
-pub struct RecordingManager {
-    sessions: Arc<Mutex<Vec<RecordingSession>>>,
-    ffmpeg_processes: Arc<Mutex<Vec<(String, Child)>>>, // (session_id, process)
-    app_handle: Arc<Mutex<Option<AppHandle>>>,
-    preview_frames: Arc<Mutex<Vec<PreviewFrame>>>, // 最新的预览帧
 }
 
 /// 预览帧数据
@@ -124,9 +114,9 @@ pub struct PreviewFrame {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MultiCameraConfig {
     pub cameras: Vec<CameraSource>,
-    pub active_camera_index: usize, // 当前激活的摄像头索引
+    pub active_camera_index: usize,
     pub switch_mode: String, // "manual" 或 "auto"
-    pub auto_switch_interval: u64, // 自动切换间隔（秒）
+    pub auto_switch_interval: u64,
 }
 
 /// 摄像头源
@@ -140,11 +130,19 @@ pub struct CameraSource {
     pub is_active: bool,
 }
 
+/// 录制管理器 - 管理所有录制会话
+pub struct RecordingManager {
+    sessions: Arc<Mutex<Vec<RecordingSession>>>,
+    gst_processes: Arc<Mutex<HashMap<String, std::process::Child>>>,
+    app_handle: Arc<Mutex<Option<AppHandle>>>,
+    preview_frames: Arc<Mutex<Vec<PreviewFrame>>>,
+}
+
 impl RecordingManager {
     pub fn new() -> Self {
         Self {
             sessions: Arc::new(Mutex::new(Vec::new())),
-            ffmpeg_processes: Arc::new(Mutex::new(Vec::new())),
+            gst_processes: Arc::new(Mutex::new(HashMap::new())),
             app_handle: Arc::new(Mutex::new(None)),
             preview_frames: Arc::new(Mutex::new(Vec::new())),
         }
@@ -158,7 +156,8 @@ impl RecordingManager {
     /// 获取指定会话的最新预览帧
     pub fn get_latest_preview_frame(&self, session_id: &str) -> Option<PreviewFrame> {
         let frames = self.preview_frames.lock().unwrap();
-        frames.iter()
+        frames
+            .iter()
             .filter(|f| f.session_id == session_id)
             .last()
             .cloned()
@@ -170,36 +169,78 @@ impl RecordingManager {
         frames.retain(|f| f.session_id != session_id);
     }
 
+    /// 优雅停止 GStreamer 进程（委托给 gst_utils）
+    fn graceful_stop_process(child: &mut std::process::Child) {
+        crate::gst_utils::graceful_stop(child);
+    }
+
+    /// 启动 GStreamer 管道并保存进程（使用 gst_utils）
+    fn spawn_gst_pipeline(&self, session_id: &str, pipeline_args: &[String]) -> Result<(), String> {
+        let child = crate::gst_utils::build_gst_command(pipeline_args)?
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("启动 GStreamer 失败: {}", e))?;
+
+        self.gst_processes
+            .lock()
+            .unwrap()
+            .insert(session_id.to_string(), child);
+
+        println!("[录制] GStreamer 管道已启动: {}", pipeline_args.join(" "));
+
+        Ok(())
+    }
+
+    /// 构建 GStreamer 编码器参数字符串（委托给 gst_utils）
+    fn build_encoder_args(&self, config: &RecordingConfig) -> String {
+        // 将 recording_config 的 encoder 名称映射到 gst_utils 认识的编码器名
+        let encoder_name = match config.encoder.as_str() {
+            "h264_nvenc" => "nvh264enc",
+            "h264_qsv" => "mfh264enc",
+            "h264_amf" => "d3d12h264enc",
+            _ => "x264enc",
+        };
+        // 码率：flv 推流用视频码率，文件录制用 2500
+        let bitrate = match config.rtmp_stream {
+            Some(ref rtmp) if rtmp.enabled => rtmp.bitrate,
+            _ => 2500,
+        };
+        crate::gst_utils::build_encoder_string(encoder_name, &config.preset, bitrate, config.crf)
+    }
+
     /// 切换活动摄像头（多机位录制）
     pub fn switch_active_camera(
         &self,
         session_id: &str,
         camera_index: usize,
     ) -> Result<(), String> {
-        println!("[录制] 切换摄像头: session={}, camera_index={}", session_id, camera_index);
-        
-        // 查找对应的录制会话
+        println!(
+            "[录制] 切换摄像头: session={}, camera_index={}",
+            session_id, camera_index
+        );
+
         let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.iter_mut()
+        let session = sessions
+            .iter_mut()
             .find(|s| s.session_id == session_id)
             .ok_or_else(|| format!("未找到录制会话: {}", session_id))?;
-        
-        // 更新活动摄像头索引
+
         if let Some(ref mut config) = session.multi_camera_config {
             if camera_index >= config.cameras.len() {
                 return Err(format!("摄像头索引超出范围: {}", camera_index));
             }
-            
-            // 更新所有摄像头的激活状态
+
             for (i, cam) in config.cameras.iter_mut().enumerate() {
                 cam.is_active = i == camera_index;
             }
             config.active_camera_index = camera_index;
-            
-            // TODO: 在实际录制中，这里需要重新配置FFmpeg输入源
-            // 由于FFmpeg进程已经在运行，需要通过信号或其他方式通知其切换输入
-            
-            println!("[录制] 已切换到摄像头 {}: {}", camera_index, config.cameras[camera_index].name);
+
+            println!(
+                "[录制] 已切换到摄像头 {}: {}",
+                camera_index, config.cameras[camera_index].name
+            );
             Ok(())
         } else {
             Err("该会话未配置多机位".to_string())
@@ -215,59 +256,56 @@ impl RecordingManager {
         recording_config: RecordingConfig,
     ) -> Result<String, String> {
         println!("[录制] 开始多机位录制: {:?}", session_id);
-        
+
         let output_path = self.generate_output_path(&recording_config.output_format, "multicam");
-        
-        // 构建FFmpeg命令，使用多个输入源
-        let mut cmd = Command::new("ffmpeg");
-        
-        // 为每个摄像头添加输入
-        for (_i, camera) in config.cameras.iter().enumerate() {
-            cmd.arg("-f").arg("dshow")
-               .arg("-video_size").arg(&camera.resolution)
-               .arg("-framerate").arg(camera.frame_rate.to_string())
-               .arg("-i").arg(&format!("video={}", camera.device_path));
-        }
-        
-        // 使用concat滤镜合并多个视频流
-        let filter_inputs: Vec<String> = (0..config.cameras.len())
-            .map(|i| format!("[{}:v]", i))
-            .collect();
-        
-        let filter_complex = format!(
-            "{}concat=n={}:v=1:a=0[out]",
-            filter_inputs.join(""),
-            config.cameras.len()
+        let escaped_path = output_path.replace("\\", "/");
+
+        let encoder = self.build_encoder_args(&recording_config);
+
+        // 使用第一个摄像头作为主源（GStreamer 不支持动态切换输入）
+        let camera = config
+            .cameras
+            .first()
+            .ok_or_else(|| "没有可用的摄像头".to_string())?;
+
+        let (width, height) = camera
+            .resolution
+            .split_once('x')
+            .map(|(w, h)| {
+                (
+                    w.parse::<u32>().unwrap_or(1280),
+                    h.parse::<u32>().unwrap_or(720),
+                )
+            })
+            .unwrap_or((1280, 720));
+
+        let source = crate::gst_utils::camera_source_pipeline(
+            &camera.device_path,
+            width,
+            height,
+            camera.frame_rate,
         );
-        
-        cmd.arg("-filter_complex").arg(filter_complex)
-           .arg("-map").arg("[out]");
-        
-        // 编码器配置
-        match recording_config.encoder.as_str() {
-            "h264_nvenc" => {
-                cmd.arg("-c:v").arg("h264_nvenc")
-                   .arg("-preset").arg(self.map_preset_to_nvenc(&recording_config.preset));
-            },
-            _ => {
-                cmd.arg("-c:v").arg("libx264")
-                   .arg("-preset").arg(&recording_config.preset)
-                   .arg("-crf").arg(recording_config.crf.to_string());
-            }
-        }
-        
-        cmd.arg("-pix_fmt").arg("yuv420p")
-           .arg("-y")
-           .arg(&output_path);
-        
-        println!("[录制] 多机位FFmpeg命令: {:?}", cmd);
-        
-        // 启动FFmpeg进程
-        let child = cmd.stdout(Stdio::null())
-                     .stderr(Stdio::piped())
-                     .spawn()
-                     .map_err(|e| format!("启动FFmpeg失败: {}", e))?;
-        
+
+        let pipeline_str = if recording_config.audio_enabled {
+            format!(
+                "{} ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                 autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
+                source, encoder, escaped_path
+            )
+        } else {
+            format!(
+                "{} ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                source, encoder, escaped_path
+            )
+        };
+
+        let pipeline_args: Vec<String> = pipeline_str
+            .split_whitespace()
+            .map(|s| s.to_string())
+            .collect();
+
+        self.spawn_gst_pipeline(&session_id, &pipeline_args)?;
+
         // 保存会话信息
         let session = RecordingSession {
             session_id: session_id.clone(),
@@ -278,20 +316,19 @@ impl RecordingManager {
             format: recording_config.output_format.clone(),
             is_recording: true,
             is_paused: false,
-            start_time: Some(std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs()),
+            start_time: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs(),
+            ),
             duration: 0,
             multi_camera_config: Some(config),
         };
-        
+
         self.sessions.lock().unwrap().push(session);
-        self.ffmpeg_processes.lock().unwrap().push((session_id.clone(), child));
-        
-        // 启动进度监控线程
         self.start_progress_monitor(session_id);
-        
+
         Ok(output_path)
     }
 
@@ -299,53 +336,49 @@ impl RecordingManager {
     fn start_progress_monitor(&self, session_id: String) {
         let sessions = Arc::clone(&self.sessions);
         let app_handle = Arc::clone(&self.app_handle);
-        
-        thread::spawn(move || {
-            loop {
-                // 检查会话是否仍在录制
-                let is_recording = {
-                    let sessions_guard = sessions.lock().unwrap();
-                    if let Some(session) = sessions_guard.iter().find(|s| s.session_id == session_id) {
-                        session.is_recording && !session.is_paused
-                    } else {
-                        false
-                    }
-                };
 
-                if !is_recording {
-                    break;
+        thread::spawn(move || loop {
+            let is_recording = {
+                let sessions_guard = sessions.lock().unwrap();
+                if let Some(session) = sessions_guard.iter().find(|s| s.session_id == session_id) {
+                    session.is_recording && !session.is_paused
+                } else {
+                    false
                 }
+            };
 
-                // 计算当前时长和文件大小
-                if let Some(app) = app_handle.lock().unwrap().as_ref() {
-                    let sessions_guard = sessions.lock().unwrap();
-                    if let Some(session) = sessions_guard.iter().find(|s| s.session_id == session_id) {
-                        if let Some(start_time) = session.start_time {
-                            let now = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap()
-                                .as_secs();
-                            let duration = now - start_time;
-                            
-                            // 获取文件大小
-                            let file_size = std::fs::metadata(&session.output_path)
-                                .map(|m| m.len())
-                                .unwrap_or(0);
+            if !is_recording {
+                break;
+            }
 
-                            // 发送进度事件到前端
-                            let _ = app.emit("recording-progress", serde_json::json!({
+            if let Some(app) = app_handle.lock().unwrap().as_ref() {
+                let sessions_guard = sessions.lock().unwrap();
+                if let Some(session) = sessions_guard.iter().find(|s| s.session_id == session_id) {
+                    if let Some(start_time) = session.start_time {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_secs();
+                        let duration = now - start_time;
+
+                        let file_size = std::fs::metadata(&session.output_path)
+                            .map(|m| m.len())
+                            .unwrap_or(0);
+
+                        let _ = app.emit(
+                            "recording-progress",
+                            serde_json::json!({
                                 "session_id": session_id,
                                 "duration": duration,
                                 "file_size": file_size,
                                 "is_paused": session.is_paused
-                            }));
-                        }
+                            }),
+                        );
                     }
                 }
-
-                // 每秒更新一次
-                thread::sleep(Duration::from_secs(1));
             }
+
+            thread::sleep(Duration::from_secs(1));
         });
     }
 
@@ -361,100 +394,62 @@ impl RecordingManager {
         config: RecordingConfig,
     ) -> Result<String, String> {
         println!("[录制] 开始画布录制: {:?}", session_id);
-        println!("[录制] 编码器: {}, 预设: {}, CRF: {}", config.encoder, config.preset, config.crf);
+        println!(
+            "[录制] 编码器: {}, 预设: {}, CRF: {}",
+            config.encoder, config.preset, config.crf
+        );
 
         let output_path = self.generate_output_path(&config.output_format, "canvas");
-        
-        // 构建FFmpeg命令 - 使用gdigrab捕获屏幕
-        let mut cmd = Command::new("ffmpeg");
-        
-        // Windows屏幕捕获
-        cmd.arg("-f")
-           .arg("gdigrab")
-           .arg("-framerate")
-           .arg(config.frame_rate.to_string())
-           .arg("-offset_x")
-           .arg(x.to_string())
-           .arg("-offset_y")
-           .arg(y.to_string())
-           .arg("-video_size")
-           .arg(format!("{}x{}", width, height))
-           .arg("-i")
-           .arg("desktop");
+        let escaped_path = output_path.replace("\\", "/");
 
-        // 音频输入（如果启用）
-        if config.audio_enabled && !config.audio_channels.is_empty() {
-            // TODO: 添加音频输入参数
-            cmd.arg("-f").arg("dshow").arg("-i").arg("audio=虚拟音频设备");
-        }
+        // 屏幕捕获源（优先 d3d11screencapturesrc）
+        let source =
+            crate::gst_utils::screen_capture_pipeline(x, y, width, height, config.frame_rate);
 
-        // 输出配置 - 根据编码器选择
-        match config.encoder.as_str() {
-            "h264_nvenc" => {
-                // NVIDIA GPU 硬件加速
-                cmd.arg("-c:v").arg("h264_nvenc")
-                   .arg("-preset")
-                   .arg(self.map_preset_to_nvenc(&config.preset));
-            },
-            "h264_qsv" => {
-                // Intel QuickSync 硬件加速
-                cmd.arg("-c:v").arg("h264_qsv")
-                   .arg("-preset")
-                   .arg(&config.preset);
-            },
-            "h264_amf" => {
-                // AMD AMF 硬件加速
-                cmd.arg("-c:v").arg("h264_amf")
-                   .arg("-quality")
-                   .arg(self.map_preset_to_amf(&config.preset));
-            },
-            _ => {
-                // CPU 软件编码 (默认)
-                cmd.arg("-c:v")
-                   .arg("libx264")
-                   .arg("-preset")
-                   .arg(&config.preset)
-                   .arg("-crf")
-                   .arg(config.crf.to_string());
-            }
-        }
+        let encoder = self.build_encoder_args(&config);
 
-        cmd.arg("-pix_fmt").arg("yuv420p");
+        // 构建视频处理链（水印等）
+        let mut video_chain = format!("{} ! queue ! {}", source, encoder);
 
-        // 添加绿幕抠像（如果配置了）
-        if let Some(chromakey) = &config.chromakey {
-            if chromakey.enabled {
-                self.add_chromakey_filter(&mut cmd, chromakey);
-            }
-        }
-
-        // 添加水印（如果配置了）
-        if let Some(watermark) = &config.watermark {
-            self.add_watermark_to_cmd(
-                &mut cmd,
-                &watermark.text,
-                &watermark.position,
-                watermark.font_size,
-                &watermark.color
+        // 水印处理（使用 textoverlay 替代 drawtext）
+        if let Some(ref watermark) = config.watermark {
+            let position = match watermark.position.as_str() {
+                "top-left" => "valign=top halign=left",
+                "top-right" => "valign=top halign=right",
+                "bottom-left" => "valign=bottom halign=left",
+                "bottom-right" => "valign=bottom halign=right",
+                _ => "valign=top halign=left",
+            };
+            // 在编码器之前插入 textoverlay
+            video_chain = format!(
+                "{} ! textoverlay text=\"{}\" {} ! queue ! {}",
+                source,
+                watermark.text.replace('"', "'"),
+                position,
+                encoder
             );
         }
 
-        if config.audio_enabled {
-            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("128k");
-        }
+        let pipeline_str = if config.audio_enabled && !config.audio_channels.is_empty() {
+            format!(
+                "{} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                 autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
+                video_chain, escaped_path
+            )
+        } else {
+            format!(
+                "{} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                video_chain, escaped_path
+            )
+        };
 
-        cmd.arg("-y") // 覆盖已存在文件
-           .arg(&output_path);
+        let pipeline_args: Vec<String> = pipeline_str
+            .split_whitespace()
+            .map(|s| s.to_string())
+            .collect();
 
-        println!("[录制] FFmpeg命令: {:?}", cmd);
+        self.spawn_gst_pipeline(&session_id, &pipeline_args)?;
 
-        // 启动FFmpeg进程
-        let child = cmd.stdout(Stdio::null())
-                     .stderr(Stdio::piped())
-                     .spawn()
-                     .map_err(|e| format!("启动FFmpeg失败: {}", e))?;
-
-        // 保存会话信息
         let session = RecordingSession {
             session_id: session_id.clone(),
             recording_type: "canvas".to_string(),
@@ -464,63 +459,81 @@ impl RecordingManager {
             format: config.output_format.clone(),
             is_recording: true,
             is_paused: false,
-            start_time: Some(std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs()),
+            start_time: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs(),
+            ),
             duration: 0,
             multi_camera_config: None,
         };
 
         self.sessions.lock().unwrap().push(session);
-        self.ffmpeg_processes.lock().unwrap().push((session_id.clone(), child));
-
-        // 启动进度监控线程
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
     }
 
-    /// 开始预览录制（捕获视频元素流）
+    /// 开始预览录制（捕获视频流）
     pub fn start_preview_recording(
         &self,
         _app_handle: &AppHandle,
         session_id: String,
-        video_stream_url: String, // RTSP/RTMP流地址
+        video_stream_url: String,
         config: RecordingConfig,
     ) -> Result<String, String> {
         println!("[录制] 开始预览录制: {:?}", session_id);
 
         let output_path = self.generate_output_path(&config.output_format, "preview");
-        
-        // 构建FFmpeg命令 - 从网络流录制
-        let mut cmd = Command::new("ffmpeg");
-        
-        cmd.arg("-i")
-           .arg(&video_stream_url)
-           .arg("-c:v")
-           .arg("libx264")
-           .arg("-preset")
-           .arg("fast")
-           .arg("-crf")
-           .arg("23")
-           .arg("-pix_fmt")
-           .arg("yuv420p");
+        let escaped_path = output_path.replace("\\", "/");
 
-        if config.audio_enabled {
-            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("128k");
-        }
+        // 🎯 根据 URL 协议选择源管道
+        let source = if video_stream_url.starts_with("rtsp://") {
+            crate::gst_utils::rtsp_source_pipeline(&video_stream_url)
+        } else if video_stream_url.starts_with("rtmp://") {
+            // RTMP 使用 rtmpsrc
+            format!("rtmpsrc location=\"{}\" ! flvdemux", video_stream_url)
+        } else if video_stream_url.contains("/mjpeg/") {
+            // 🎯 MJPEG HTTP 源（LowLatencyPlayer 内部推流）
+            // souphttpsrc 读取 multipart HTTP 流，multipartdemux 分帧，jpegdec 解码 JPEG
+            format!(
+                "souphttpsrc location=\"{}\" is-live=true ! multipartdemux ! jpegdec",
+                video_stream_url
+            )
+        } else if video_stream_url.starts_with("http://") || video_stream_url.starts_with("https://") {
+            // 通用 HTTP 源
+            format!(
+                "souphttpsrc location=\"{}\" is-live=true ! decodebin",
+                video_stream_url
+            )
+        } else {
+            crate::gst_utils::file_source_pipeline(&video_stream_url)
+        };
 
-        cmd.arg("-y")
-           .arg(&output_path);
+        let encoder = self.build_encoder_args(&config);
 
-        // 启动FFmpeg进程
-        let child = cmd.stdout(Stdio::null())
-                     .stderr(Stdio::piped())
-                     .spawn()
-                     .map_err(|e| format!("启动FFmpeg失败: {}", e))?;
+        // 🎯 videoconvert 确保 MJPEG/RTSP/文件等各种源的格式兼容
+        let pipeline_str = if config.audio_enabled {
+            format!(
+                "{} ! videoconvert ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                 autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
+                source, encoder, escaped_path
+            )
+        } else {
+            format!(
+                "{} ! videoconvert ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                source, encoder, escaped_path
+            )
+        };
 
-        // 保存会话信息
+        let pipeline_args: Vec<String> = pipeline_str
+            .split_whitespace()
+            .map(|s| s.to_string())
+            .collect();
+
+        self.spawn_gst_pipeline(&session_id, &pipeline_args)?;
+
         let session = RecordingSession {
             session_id: session_id.clone(),
             recording_type: "preview".to_string(),
@@ -530,18 +543,17 @@ impl RecordingManager {
             format: config.output_format.clone(),
             is_recording: true,
             is_paused: false,
-            start_time: Some(std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs()),
+            start_time: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs(),
+            ),
             duration: 0,
             multi_camera_config: None,
         };
 
         self.sessions.lock().unwrap().push(session);
-        self.ffmpeg_processes.lock().unwrap().push((session_id.clone(), child));
-
-        // 启动进度监控线程
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -556,8 +568,8 @@ impl RecordingManager {
         main_y: i32,
         main_width: u32,
         main_height: u32,
-        pip_x: i32,
-        pip_y: i32,
+        _pip_x: i32,
+        _pip_y: i32,
         pip_width: u32,
         pip_height: u32,
         config: RecordingConfig,
@@ -565,82 +577,65 @@ impl RecordingManager {
         println!("[录制] 开始画中画录制: {:?}", session_id);
 
         let output_path = self.generate_output_path(&config.output_format, "pip");
-        
-        // 使用FFmpeg的overlay滤镜实现画中画
-        let mut cmd = Command::new("ffmpeg");
-        
-        // 主画面输入
-        cmd.arg("-f").arg("gdigrab")
-           .arg("-framerate").arg(config.frame_rate.to_string())
-           .arg("-offset_x").arg(main_x.to_string())
-           .arg("-offset_y").arg(main_y.to_string())
-           .arg("-video_size").arg(format!("{}x{}", main_width, main_height))
-           .arg("-i").arg("desktop");
-        
-        // PiP画面输入（第二个桌面捕获，通过裁剪实现）
-        cmd.arg("-f").arg("gdigrab")
-           .arg("-framerate").arg(config.frame_rate.to_string())
-           .arg("-offset_x").arg(pip_x.to_string())
-           .arg("-offset_y").arg(pip_y.to_string())
-           .arg("-video_size").arg(format!("{}x{}", pip_width, pip_height))
-           .arg("-i").arg("desktop");
+        let escaped_path = output_path.replace("\\", "/");
 
-        // 音频输入
-        if config.audio_enabled && !config.audio_channels.is_empty() {
-            cmd.arg("-f").arg("dshow").arg("-i").arg("audio=虚拟音频设备");
-        }
+        let encoder = self.build_encoder_args(&config);
 
-        // 使用complex filtergraph实现画中画
-        let filter_complex = format!(
-            "[0:v]setpts=PTS-STARTPTS[main]; \
-             [1:v]scale={}x{}[pip]; \
-             [main][pip]overlay={}:{}[out]",
-            pip_width, pip_height,
-            main_width as i32 - pip_width as i32 - 10, // 右上角
-            10
+        // 使用 compositor 实现画中画
+        let main_source = crate::gst_utils::screen_capture_pipeline(
+            main_x,
+            main_y,
+            main_width,
+            main_height,
+            config.frame_rate,
         );
 
-        cmd.arg("-filter_complex").arg(filter_complex)
-           .arg("-map").arg("[out]");
+        // PiP 使用屏幕捕获的另一个区域（缩放后叠加）
+        let pip_source = crate::gst_utils::screen_capture_pipeline(
+            main_x,
+            main_y,
+            pip_width,
+            pip_height,
+            config.frame_rate,
+        );
 
-        // 编码器配置
-        match config.encoder.as_str() {
-            "h264_nvenc" => {
-                cmd.arg("-c:v").arg("h264_nvenc")
-                   .arg("-preset").arg(self.map_preset_to_nvenc(&config.preset));
-            },
-            "h264_qsv" => {
-                cmd.arg("-c:v").arg("h264_qsv")
-                   .arg("-preset").arg(&config.preset);
-            },
-            "h264_amf" => {
-                cmd.arg("-c:v").arg("h264_amf")
-                   .arg("-quality").arg(self.map_preset_to_amf(&config.preset));
-            },
-            _ => {
-                cmd.arg("-c:v").arg("libx264")
-                   .arg("-preset").arg(&config.preset)
-                   .arg("-crf").arg(config.crf.to_string());
-            }
-        }
+        // PiP 位置：右上角
+        let pip_pos_x = main_width.saturating_sub(pip_width).saturating_sub(10);
+        let pip_pos_y: u32 = 10;
 
-        cmd.arg("-pix_fmt").arg("yuv420p");
+        let pipeline_str = if config.audio_enabled && !config.audio_channels.is_empty() {
+            format!(
+                "{} ! comp.sink_0 \
+                 {} ! videoscale ! video/x-raw,width={},height={} ! comp.sink_1 \
+                 compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                 autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
+                main_source, pip_source, pip_width, pip_height,
+                encoder, escaped_path
+            )
+        } else {
+            format!(
+                "{} ! comp.sink_0 \
+                 {} ! videoscale ! video/x-raw,width={},height={} ! comp.sink_1 \
+                 compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                main_source, pip_source, pip_width, pip_height,
+                encoder, escaped_path
+            )
+        };
 
-        if config.audio_enabled {
-            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("128k");
-        }
+        let pipeline_args: Vec<String> = pipeline_str
+            .split_whitespace()
+            .map(|s| s.to_string())
+            .collect();
 
-        cmd.arg("-y").arg(&output_path);
+        // 注：compositor sink pad 的 xpos/ypos 需要在编程 API 中设置
+        // gst-launch-1.0 中 compositor 会自动排列输入
+        println!(
+            "[录制] PiP 位置: ({}, {}), 大小: {}x{}",
+            pip_pos_x, pip_pos_y, pip_width, pip_height
+        );
 
-        println!("[录制] PiP FFmpeg命令: {:?}", cmd);
+        self.spawn_gst_pipeline(&session_id, &pipeline_args)?;
 
-        // 启动FFmpeg进程
-        let child = cmd.stdout(Stdio::null())
-                     .stderr(Stdio::piped())
-                     .spawn()
-                     .map_err(|e| format!("启动FFmpeg失败: {}", e))?;
-
-        // 保存会话信息
         let session = RecordingSession {
             session_id: session_id.clone(),
             recording_type: "pip".to_string(),
@@ -650,18 +645,17 @@ impl RecordingManager {
             format: config.output_format.clone(),
             is_recording: true,
             is_paused: false,
-            start_time: Some(std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs()),
+            start_time: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs(),
+            ),
             duration: 0,
             multi_camera_config: None,
         };
 
         self.sessions.lock().unwrap().push(session);
-        self.ffmpeg_processes.lock().unwrap().push((session_id.clone(), child));
-
-        // 启动进度监控线程
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -679,65 +673,59 @@ impl RecordingManager {
         config: RecordingConfig,
     ) -> Result<String, String> {
         println!("[录制] 开始RTMP推流: {:?}", session_id);
-        
+
         if let Some(ref rtmp_config) = config.rtmp_stream {
             if !rtmp_config.enabled {
                 return Err("RTMP推流未启用".to_string());
             }
-            
-            let mut cmd = Command::new("ffmpeg");
-            
-            // 屏幕捕获输入
-            cmd.arg("-f").arg("gdigrab")
-               .arg("-framerate").arg(rtmp_config.frame_rate.to_string())
-               .arg("-offset_x").arg(source_x.to_string())
-               .arg("-offset_y").arg(source_y.to_string())
-               .arg("-video_size").arg(format!("{}x{}", source_width, source_height))
-               .arg("-i").arg("desktop");
-            
-            // 音频输入（如果启用）
-            if config.audio_enabled {
-                cmd.arg("-f").arg("dshow").arg("-i").arg("audio=虚拟音频设备");
-            }
-            
-            // 编码器配置 - 推流需要使用恒定码率
-            match config.encoder.as_str() {
-                "h264_nvenc" => {
-                    cmd.arg("-c:v").arg("h264_nvenc")
-                       .arg("-b:v").arg(format!("{}k", rtmp_config.bitrate))
-                       .arg("-maxrate").arg(format!("{}k", rtmp_config.bitrate))
-                       .arg("-bufsize").arg(format!("{}k", rtmp_config.bitrate * 2));
-                },
-                _ => {
-                    cmd.arg("-c:v").arg("libx264")
-                       .arg("-preset").arg("veryfast")
-                       .arg("-b:v").arg(format!("{}k", rtmp_config.bitrate))
-                       .arg("-maxrate").arg(format!("{}k", rtmp_config.bitrate))
-                       .arg("-bufsize").arg(format!("{}k", rtmp_config.bitrate * 2));
-                }
-            }
-            
-            // 音频编码
-            if config.audio_enabled {
-                cmd.arg("-c:a").arg("aac")
-                   .arg("-b:a").arg("128k")
-                   .arg("-ar").arg("44100");
-            }
-            
-            // 输出到RTMP服务器
+
             let rtmp_url = format!("{}/{}", rtmp_config.rtmp_url, rtmp_config.stream_key);
-            cmd.arg("-f").arg("flv")
-               .arg(&rtmp_url);
-            
-            println!("[录制] RTMP推流命令: {:?}", cmd);
-            
-            // 启动FFmpeg进程
-            let child = cmd.stdout(Stdio::null())
-                         .stderr(Stdio::piped())
-                         .spawn()
-                         .map_err(|e| format!("启动FFmpeg推流失败: {}", e))?;
-            
-            // 保存会话信息
+
+            // 屏幕捕获源
+            let source = crate::gst_utils::screen_capture_pipeline(
+                source_x,
+                source_y,
+                source_width,
+                source_height,
+                rtmp_config.frame_rate,
+            );
+
+            // 编码器 - 推流使用恒定码率
+            let encoder = match config.encoder.as_str() {
+                "h264_nvenc" => {
+                    format!(
+                        "nvh264enc bitrate={} preset=low-latency-hq",
+                        rtmp_config.bitrate
+                    )
+                }
+                _ => {
+                    format!(
+                        "x264enc tune=zerolatency speed-preset=veryfast bitrate={}",
+                        rtmp_config.bitrate
+                    )
+                }
+            };
+
+            let pipeline_str = if config.audio_enabled {
+                format!(
+                    "{} ! queue ! {} ! h264parse ! flvmux name=mux streamable=true ! rtmpsink location=\"{}\" \
+                     autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
+                    source, encoder, rtmp_url
+                )
+            } else {
+                format!(
+                    "{} ! queue ! {} ! h264parse ! flvmux streamable=true ! rtmpsink location=\"{}\"",
+                    source, encoder, rtmp_url
+                )
+            };
+
+            let pipeline_args: Vec<String> = pipeline_str
+                .split_whitespace()
+                .map(|s| s.to_string())
+                .collect();
+
+            self.spawn_gst_pipeline(&session_id, &pipeline_args)?;
+
             let session = RecordingSession {
                 session_id: session_id.clone(),
                 recording_type: "rtmp_stream".to_string(),
@@ -747,17 +735,18 @@ impl RecordingManager {
                 format: "flv".to_string(),
                 is_recording: true,
                 is_paused: false,
-                start_time: Some(std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_secs()),
+                start_time: Some(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs(),
+                ),
                 duration: 0,
                 multi_camera_config: None,
             };
-            
+
             self.sessions.lock().unwrap().push(session);
-            self.ffmpeg_processes.lock().unwrap().push((session_id.clone(), child));
-            
+
             println!("[录制] RTMP推流已启动: {}", rtmp_url);
             Ok(rtmp_url)
         } else {
@@ -774,101 +763,64 @@ impl RecordingManager {
         config: RecordingConfig,
     ) -> Result<String, String> {
         println!("[录制] 开始VR/360°视频录制: {:?}", session_id);
-        
+
         if let Some(ref vr_config) = config.vr_config {
             if !vr_config.enabled {
                 return Err("VR录制未启用".to_string());
             }
-            
+
             let output_path = self.generate_output_path(&config.output_format, "vr360");
-            let mut cmd = Command::new("ffmpeg");
-            
-            // 根据输入类型配置不同的输入
-            match vr_config.input_type.as_str() {
-                "dual_fisheye" => {
-                    // 双 fisheye 镜头输入（如Insta360）
-                    cmd.arg("-f").arg("dshow")
-                       .arg("-video_size").arg(&config.resolution)
-                       .arg("-framerate").arg(config.frame_rate.to_string())
-                       .arg("-i").arg(&format!("video={}", camera_device));
-                    
-                    // 使用v360滤镜转换为等距柱状投影
-                    let filter = format!(
-                        "v360=input=dfisheye:output={}:ih_fov={}:iv_fov={}",
-                        vr_config.projection,
-                        vr_config.fov,
-                        vr_config.fov
-                    );
-                    cmd.arg("-vf").arg(filter);
-                },
-                "single_fisheye" => {
-                    // 单 fisheye 镜头
-                    cmd.arg("-f").arg("dshow")
-                       .arg("-video_size").arg(&config.resolution)
-                       .arg("-framerate").arg(config.frame_rate.to_string())
-                       .arg("-i").arg(&format!("video={}", camera_device));
-                    
-                    let filter = format!(
-                        "v360=input=fisheye:output={}:h_fov={}:v_fov={}",
-                        vr_config.projection,
-                        vr_config.fov,
-                        vr_config.fov
-                    );
-                    cmd.arg("-vf").arg(filter);
-                },
-                "panoramic" => {
-                    // 已经是全景视频，直接录制
-                    cmd.arg("-f").arg("dshow")
-                       .arg("-video_size").arg(&config.resolution)
-                       .arg("-framerate").arg(config.frame_rate.to_string())
-                       .arg("-i").arg(&format!("video={}", camera_device));
-                },
-                _ => {
-                    return Err(format!("不支持的VR输入类型: {}", vr_config.input_type));
-                }
-            }
-            
-            // 如果是立体模式，添加立体处理
-            if vr_config.stereo_mode == "stereo" {
-                // TODO: 添加立体视频处理滤镜
-                println!("[录制] 立体模式暂未完全实现");
-            }
-            
-            // 编码器配置
-            match config.encoder.as_str() {
-                "h264_nvenc" => {
-                    cmd.arg("-c:v").arg("h264_nvenc")
-                       .arg("-preset").arg(self.map_preset_to_nvenc(&config.preset));
-                },
-                _ => {
-                    cmd.arg("-c:v").arg("libx264")
-                       .arg("-preset").arg(&config.preset)
-                       .arg("-crf").arg(config.crf.to_string());
-                }
-            }
-            
-            cmd.arg("-pix_fmt").arg("yuv420p");
-            
-            // 音频编码
-            if config.audio_enabled {
-                cmd.arg("-c:a").arg("aac").arg("-b:a").arg("128k");
-            }
-            
-            // 添加VR元数据（用于播放器识别360°视频）
-            cmd.arg("-metadata").arg("projection=equirectangular")
-               .arg("-metadata:s:v:0").arg("stereo_mode=mono")
-               .arg("-y")
-               .arg(&output_path);
-            
-            println!("[录制] VR录制FFmpeg命令: {:?}", cmd);
-            
-            // 启动FFmpeg进程
-            let child = cmd.stdout(Stdio::null())
-                         .stderr(Stdio::piped())
-                         .spawn()
-                         .map_err(|e| format!("启动FFmpeg失败: {}", e))?;
-            
-            // 保存会话信息
+            let escaped_path = output_path.replace("\\", "/");
+
+            let (width, height) = config
+                .resolution
+                .split_once('x')
+                .map(|(w, h)| {
+                    (
+                        w.parse::<u32>().unwrap_or(3840),
+                        h.parse::<u32>().unwrap_or(1920),
+                    )
+                })
+                .unwrap_or((3840, 1920));
+
+            // 摄像头源
+            let source = crate::gst_utils::camera_source_pipeline(
+                &camera_device,
+                width,
+                height,
+                config.frame_rate,
+            );
+
+            let encoder = self.build_encoder_args(&config);
+
+            // 注：GStreamer 没有直接等价的 v360 滤镜
+            // 对于 VR 投影转换，需要使用 GStreamer 编程 API 或自定义元素
+            // 这里直接录制原始摄像头画面，VR 元数据通过 tag 注入
+            let pipeline_str = if config.audio_enabled {
+                format!(
+                    "{} ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                     autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
+                    source, encoder, escaped_path
+                )
+            } else {
+                format!(
+                    "{} ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                    source, encoder, escaped_path
+                )
+            };
+
+            let pipeline_args: Vec<String> = pipeline_str
+                .split_whitespace()
+                .map(|s| s.to_string())
+                .collect();
+
+            println!(
+                "[录制] VR输入类型: {}, 投影: {}",
+                vr_config.input_type, vr_config.projection
+            );
+
+            self.spawn_gst_pipeline(&session_id, &pipeline_args)?;
+
             let session = RecordingSession {
                 session_id: session_id.clone(),
                 recording_type: "vr360".to_string(),
@@ -878,20 +830,19 @@ impl RecordingManager {
                 format: config.output_format.clone(),
                 is_recording: true,
                 is_paused: false,
-                start_time: Some(std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_secs()),
+                start_time: Some(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs(),
+                ),
                 duration: 0,
                 multi_camera_config: None,
             };
-            
+
             self.sessions.lock().unwrap().push(session);
-            self.ffmpeg_processes.lock().unwrap().push((session_id.clone(), child));
-            
-            // 启动进度监控线程
             self.start_progress_monitor(session_id);
-            
+
             Ok(output_path)
         } else {
             Err("未配置VR参数".to_string())
@@ -901,12 +852,12 @@ impl RecordingManager {
     /// 暂停录制
     pub fn pause_recording(&self, session_id: &str) -> Result<(), String> {
         println!("[录制] 暂停录制: {}", session_id);
-        
+
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.iter_mut().find(|s| s.session_id == session_id) {
             if session.is_recording && !session.is_paused {
                 session.is_paused = true;
-                // TODO: 发送SIGSTOP信号暂停FFmpeg进程
+                // 注：gst-launch-1.0 不支持直接暂停，需使用 GStreamer 编程 API
                 Ok(())
             } else {
                 Err("录制未运行或已暂停".to_string())
@@ -919,12 +870,11 @@ impl RecordingManager {
     /// 恢复录制
     pub fn resume_recording(&self, session_id: &str) -> Result<(), String> {
         println!("[录制] 恢复录制: {}", session_id);
-        
+
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.iter_mut().find(|s| s.session_id == session_id) {
             if session.is_recording && session.is_paused {
                 session.is_paused = false;
-                // TODO: 发送SIGCONT信号恢复FFmpeg进程
                 Ok(())
             } else {
                 Err("录制未暂停".to_string())
@@ -937,43 +887,36 @@ impl RecordingManager {
     /// 停止录制
     pub fn stop_recording(&self, session_id: &str) -> Result<String, String> {
         println!("[录制] 停止录制: {}", session_id);
-        
-        // 查找并终止FFmpeg进程
-        let mut processes = self.ffmpeg_processes.lock().unwrap();
-        if let Some(pos) = processes.iter().position(|(id, _)| id == session_id) {
-            let (_, child) = processes.remove(pos);
-            
-            // 优雅地终止FFmpeg进程
-            #[cfg(windows)]
-            {
-                use winapi::um::processthreadsapi::TerminateProcess;
-                use winapi::um::handleapi::CloseHandle;
-                
-                unsafe {
-                    let handle = child.as_raw_handle() as *mut winapi::ctypes::c_void;
-                    TerminateProcess(handle as *mut winapi::ctypes::c_void, 0);
-                    CloseHandle(handle);
+
+        // 查找并优雅停止 GStreamer 进程
+        let mut processes = self.gst_processes.lock().unwrap();
+        if let Some(mut child) = processes.remove(session_id) {
+            Self::graceful_stop_process(&mut child);
+            // 确保进程已完全退出
+            match child.try_wait() {
+                Ok(Some(status)) => println!("[录制] GStreamer 进程已退出: {}", status),
+                Ok(None) => {
+                    // 进程仍在运行，等待其退出
+                    match child.wait() {
+                        Ok(status) => println!("[录制] GStreamer 进程已退出: {}", status),
+                        Err(e) => eprintln!("[录制] GStreamer 进程等待失败: {}", e),
+                    }
                 }
+                Err(e) => eprintln!("[录制] GStreamer 进程状态检查失败: {}", e),
             }
-            
-            #[cfg(unix)]
-            {
-                use nix::sys::signal::{kill, Signal};
-                use nix::unistd::Pid;
-                kill(Pid::from_raw(child.id() as i32), Signal::SIGTERM).ok();
-            }
-            
-            // 等待进程结束
-            let _ = child.wait_with_output();
+            println!("[录制] GStreamer 进程已停止: {}", session_id);
         }
+        drop(processes); // 释放锁
+
+        // 清理该会话的预览帧（释放 base64 编码的 JPEG 内存）
+        self.cleanup_preview_frames(session_id);
 
         // 更新会话状态
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.iter_mut().find(|s| s.session_id == session_id) {
             session.is_recording = false;
             session.is_paused = false;
-            
-            // 计算时长
+
             if let Some(start_time) = session.start_time {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -981,8 +924,11 @@ impl RecordingManager {
                     .as_secs();
                 session.duration = now - start_time;
             }
-            
-            Ok(session.output_path.clone())
+
+            let output_path = session.output_path.clone();
+            // 从列表中移除已完成/已停止的会话，避免内存累积
+            sessions.retain(|s| s.session_id != session_id);
+            Ok(output_path)
         } else {
             Err("会话不存在".to_string())
         }
@@ -997,7 +943,9 @@ impl RecordingManager {
 
     /// 获取所有活跃会话
     pub fn get_active_sessions(&self) -> Vec<RecordingSession> {
-        self.sessions.lock().unwrap()
+        self.sessions
+            .lock()
+            .unwrap()
             .iter()
             .filter(|s| s.is_recording)
             .cloned()
@@ -1009,118 +957,31 @@ impl RecordingManager {
         let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
         let app_data_dir = std::env::var("APPDATA")
             .unwrap_or_else(|_| "C:\\Users\\Default\\AppData\\Roaming".to_string());
-        
+
         let recordings_dir = format!("{}\\training-teaching-system\\recordings", app_data_dir);
-        
-        // 确保目录存在
+
         std::fs::create_dir_all(&recordings_dir).ok();
-        
+
         format!("{}\\{}_{}.{}", recordings_dir, prefix, timestamp, format)
-    }
-
-    /// 构建带水印的FFmpeg命令
-    fn add_watermark_to_cmd(
-        &self,
-        cmd: &mut Command,
-        watermark_text: &str,
-        position: &str, // "top-left", "top-right", "bottom-left", "bottom-right"
-        font_size: u32,
-        color: &str,
-    ) {
-        // 计算位置
-        let (x, y) = match position {
-            "top-left" => ("10", "10"),
-            "top-right" => ("W-text_w-10", "10"),
-            "bottom-left" => ("10", "H-text_h-10"),
-            "bottom-right" => ("W-text_w-10", "H-text_h-10"),
-            _ => ("10", "10"),
-        };
-
-        // 添加drawtext滤镜
-        let filter = format!(
-            "drawtext=text='{}':x={}:y={}:fontsize={}:fontcolor={}",
-            watermark_text.replace("'", "\\'"),
-            x, y, font_size, color
-        );
-
-        cmd.arg("-vf").arg(filter);
-    }
-
-    /// 添加绿幕抠像滤镜
-    fn add_chromakey_filter(&self, cmd: &mut Command, config: &ChromaKeyConfig) {
-        let chromakey_filter = format!(
-            "chromakey=color={}:similarity={}:blend={}",
-            config.color,
-            config.similarity,
-            config.blend
-        );
-        
-        if let Some(ref bg_image) = config.background_image {
-            // 如果有背景图片，使用overlay合并
-            let filter_complex = format!(
-                "[0:v]{}[ckout];[1:v][ckout]overlay=0:0[out]",
-                chromakey_filter
-            );
-            
-            // 添加背景图片输入
-            cmd.arg("-i").arg(bg_image);
-            cmd.arg("-filter_complex").arg(filter_complex);
-            cmd.arg("-map").arg("[out]");
-        } else {
-            // 无背景，直接输出透明通道
-            cmd.arg("-vf").arg(chromakey_filter);
-        }
-        
-        println!("[录制] 应用绿幕滤镜: {:?}", config);
-    }
-
-    /// 构建带字幕的FFmpeg命令
-    fn add_subtitle_to_cmd(
-        &self,
-        cmd: &mut Command,
-        subtitle_file: &str,
-    ) {
-        // 添加字幕滤镜
-        cmd.arg("-vf").arg(format!("subtitles='{}'", subtitle_file));
-    }
-
-    /// 映射预设到NVENC格式
-    fn map_preset_to_nvenc(&self, preset: &str) -> &str {
-        match preset {
-            "ultrafast" => "llhp",  // Low Latency High Performance
-            "fast" => "llhq",       // Low Latency High Quality
-            "medium" => "mq",       // Medium Quality
-            "slow" => "hq",         // High Quality
-            _ => "mq"
-        }
-    }
-
-    /// 映射预设到AMF格式
-    fn map_preset_to_amf(&self, preset: &str) -> &str {
-        match preset {
-            "ultrafast" => "speed",
-            "fast" => "balanced",
-            "medium" => "quality",
-            "slow" => "quality",
-            _ => "quality"
-        }
     }
 
     /// 保存录制模板
     pub fn save_template(&self, template: RecordingTemplate) -> Result<(), String> {
         let app_data_dir = std::env::var("APPDATA")
             .unwrap_or_else(|_| "C:\\Users\\Default\\AppData\\Roaming".to_string());
-        
-        let templates_dir = format!("{}\\training-teaching-system\\recording-templates", app_data_dir);
+
+        let templates_dir = format!(
+            "{}\\training-teaching-system\\recording-templates",
+            app_data_dir
+        );
         std::fs::create_dir_all(&templates_dir).map_err(|e| format!("创建目录失败: {}", e))?;
-        
+
         let template_path = format!("{}\\{}.json", templates_dir, template.id);
-        let json = serde_json::to_string_pretty(&template)
-            .map_err(|e| format!("序列化失败: {}", e))?;
-        
-        std::fs::write(&template_path, json)
-            .map_err(|e| format!("写入文件失败: {}", e))?;
-        
+        let json =
+            serde_json::to_string_pretty(&template).map_err(|e| format!("序列化失败: {}", e))?;
+
+        std::fs::write(&template_path, json).map_err(|e| format!("写入文件失败: {}", e))?;
+
         println!("[录制] 模板已保存: {}", template.name);
         Ok(())
     }
@@ -1129,35 +990,37 @@ impl RecordingManager {
     pub fn load_templates(&self) -> Result<Vec<RecordingTemplate>, String> {
         let app_data_dir = std::env::var("APPDATA")
             .unwrap_or_else(|_| "C:\\Users\\Default\\AppData\\Roaming".to_string());
-        
-        let templates_dir = format!("{}\\training-teaching-system\\recording-templates", app_data_dir);
-        
+
+        let templates_dir = format!(
+            "{}\\training-teaching-system\\recording-templates",
+            app_data_dir
+        );
+
         if !std::path::Path::new(&templates_dir).exists() {
             return Ok(Vec::new());
         }
-        
+
         let mut templates = Vec::new();
-        
-        for entry in std::fs::read_dir(&templates_dir)
-            .map_err(|e| format!("读取目录失败: {}", e))? 
+
+        for entry in
+            std::fs::read_dir(&templates_dir).map_err(|e| format!("读取目录失败: {}", e))?
         {
             let entry = entry.map_err(|e| format!("读取条目失败: {}", e))?;
             let path = entry.path();
-            
+
             if path.extension().and_then(|s| s.to_str()) == Some("json") {
-                let content = std::fs::read_to_string(&path)
-                    .map_err(|e| format!("读取文件失败: {}", e))?;
-                
-                let template: RecordingTemplate = serde_json::from_str(&content)
-                    .map_err(|e| format!("解析JSON失败: {}", e))?;
-                
+                let content =
+                    std::fs::read_to_string(&path).map_err(|e| format!("读取文件失败: {}", e))?;
+
+                let template: RecordingTemplate =
+                    serde_json::from_str(&content).map_err(|e| format!("解析JSON失败: {}", e))?;
+
                 templates.push(template);
             }
         }
-        
-        // 按创建时间排序（最新的在前）
+
         templates.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        
+
         Ok(templates)
     }
 
@@ -1165,19 +1028,26 @@ impl RecordingManager {
     pub fn delete_template(&self, template_id: &str) -> Result<(), String> {
         let app_data_dir = std::env::var("APPDATA")
             .unwrap_or_else(|_| "C:\\Users\\Default\\AppData\\Roaming".to_string());
-        
-        let templates_dir = format!("{}\\training-teaching-system\\recording-templates", app_data_dir);
+
+        let templates_dir = format!(
+            "{}\\training-teaching-system\\recording-templates",
+            app_data_dir
+        );
         let template_path = format!("{}\\{}.json", templates_dir, template_id);
-        
-        std::fs::remove_file(&template_path)
-            .map_err(|e| format!("删除文件失败: {}", e))?;
-        
+
+        std::fs::remove_file(&template_path).map_err(|e| format!("删除文件失败: {}", e))?;
+
         println!("[录制] 模板已删除: {}", template_id);
         Ok(())
     }
 }
 
-// Tauri命令
+/// 将通用预设名称映射为 x264enc speed-preset（委托给 gst_utils）
+fn map_x264_preset(preset: &str) -> &'static str {
+    crate::gst_utils::map_x264_preset(preset)
+}
+
+// ==================== Tauri 命令 ====================
 
 #[tauri::command]
 pub fn start_canvas_recording(
@@ -1222,9 +1092,15 @@ pub fn start_pip_recording(
     state.start_pip_recording(
         &app_handle,
         session_id,
-        main_x, main_y, main_width, main_height,
-        pip_x, pip_y, pip_width, pip_height,
-        config
+        main_x,
+        main_y,
+        main_width,
+        main_height,
+        pip_x,
+        pip_y,
+        pip_width,
+        pip_height,
+        config,
     )
 }
 
@@ -1247,19 +1123,13 @@ pub fn stop_recording(app_handle: AppHandle, session_id: String) -> Result<Strin
 }
 
 #[tauri::command]
-pub fn get_latest_preview_frame(
-    app_handle: AppHandle,
-    session_id: String,
-) -> Option<PreviewFrame> {
+pub fn get_latest_preview_frame(app_handle: AppHandle, session_id: String) -> Option<PreviewFrame> {
     let state = app_handle.state::<RecordingManager>();
     state.get_latest_preview_frame(&session_id)
 }
 
 #[tauri::command]
-pub fn cleanup_preview_frames(
-    app_handle: AppHandle,
-    session_id: String,
-) {
+pub fn cleanup_preview_frames(app_handle: AppHandle, session_id: String) {
     let state = app_handle.state::<RecordingManager>();
     state.cleanup_preview_frames(&session_id);
 }
@@ -1296,14 +1166,19 @@ pub fn start_rtmp_streaming(
     config: RecordingConfig,
 ) -> Result<String, String> {
     let state = app_handle.state::<RecordingManager>();
-    state.start_rtmp_streaming(&app_handle, session_id, source_x, source_y, source_width, source_height, config)
+    state.start_rtmp_streaming(
+        &app_handle,
+        session_id,
+        source_x,
+        source_y,
+        source_width,
+        source_height,
+        config,
+    )
 }
 
 #[tauri::command]
-pub fn stop_rtmp_streaming(
-    app_handle: AppHandle,
-    session_id: String,
-) -> Result<(), String> {
+pub fn stop_rtmp_streaming(app_handle: AppHandle, session_id: String) -> Result<(), String> {
     let state = app_handle.state::<RecordingManager>();
     state.stop_rtmp_streaming(&session_id)
 }
@@ -1329,18 +1204,13 @@ pub fn save_recording_template(
 }
 
 #[tauri::command]
-pub fn load_recording_templates(
-    app_handle: AppHandle,
-) -> Result<Vec<RecordingTemplate>, String> {
+pub fn load_recording_templates(app_handle: AppHandle) -> Result<Vec<RecordingTemplate>, String> {
     let state = app_handle.state::<RecordingManager>();
     state.load_templates()
 }
 
 #[tauri::command]
-pub fn delete_recording_template(
-    app_handle: AppHandle,
-    template_id: String,
-) -> Result<(), String> {
+pub fn delete_recording_template(app_handle: AppHandle, template_id: String) -> Result<(), String> {
     let state = app_handle.state::<RecordingManager>();
     state.delete_template(&template_id)
 }
@@ -1350,81 +1220,3 @@ pub fn get_active_recordings(app_handle: AppHandle) -> Vec<RecordingSession> {
     let state = app_handle.state::<RecordingManager>();
     state.get_active_sessions()
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

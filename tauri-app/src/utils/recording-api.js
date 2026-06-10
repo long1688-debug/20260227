@@ -25,12 +25,27 @@ export function onRecordingFrame(callback) {
 }
 
 /**
+ * 规范化 Tauri 录制命令参数名
+ */
+function normalizeRecordingCommandArgs(params = {}) {
+  return {
+    sessionId: params.sessionId ?? params.session_id,
+    videoStreamUrl: params.videoStreamUrl ?? params.video_stream_url,
+    x: params.x,
+    y: params.y,
+    width: params.width,
+    height: params.height,
+    config: params.config
+  };
+}
+
+/**
  * 开始画布录制
  */
 export async function startCanvasRecording(params) {
   try {
     console.log('[Tauri API] startCanvasRecording 调用, 参数:', params);
-    const result = await invoke('start_canvas_recording', params);
+    const result = await invoke('start_canvas_recording', normalizeRecordingCommandArgs(params));
     console.log('[Tauri API] startCanvasRecording 成功:', result);
     return result;
   } catch (error) {
@@ -45,7 +60,7 @@ export async function startCanvasRecording(params) {
 export async function startPreviewRecording(params) {
   try {
     console.log('[Tauri API] startPreviewRecording 调用, 参数:', params);
-    const result = await invoke('start_preview_recording', params);
+    const result = await invoke('start_preview_recording', normalizeRecordingCommandArgs(params));
     console.log('[Tauri API] startPreviewRecording 成功:', result);
     return result;
   } catch (error) {

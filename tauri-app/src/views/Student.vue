@@ -4,6 +4,11 @@
     <forced-live-player
       v-if="showForcedLive"
       :teacher-url="liveUrl"
+      :flv-url="liveFlvUrl"
+      :ws-flv-url="liveWsFlvUrl"
+      :webrtc-url="liveWebrtcUrl"
+      :mjpeg-url="liveMjpegUrl"
+      :live-mode="liveMode"
       :teacher-name="teacherInfo.name"
       :live-title="liveTitle"
       :exit-credentials="exitCredentials"
@@ -380,6 +385,11 @@ const newMessage = ref('');
 // 强制直播相关
 const showForcedLive = ref(false);
 const liveUrl = ref('');
+const liveFlvUrl = ref('');
+const liveWsFlvUrl = ref('');
+const liveWebrtcUrl = ref('');
+const liveMjpegUrl = ref('');
+const liveMode = ref('');  // tcp / rtmp / auto
 const liveTitle = ref('');
 const teacherInfo = reactive({
   name: '',
@@ -398,7 +408,16 @@ const recordingCameraTime = ref(0);
 let recordingLiveInterval = null;
 let recordingCameraInterval = null;
 
-// 远程桌面相关
+// 远程桌面相关方法
+const generatePassword = () => {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let password = '';
+  for (let i = 0; i < 8; i++) {
+    password += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return password;
+};
+
 const remoteSettings = reactive({
   desktopEnabled: false,
   cameraEnabled: false,
@@ -502,16 +521,6 @@ const getScoreType = (score) => {
   if (score >= 90) return 'success';
   if (score >= 80) return 'warning';
   return 'danger';
-};
-
-// 远程桌面相关方法
-const generatePassword = () => {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let password = '';
-  for (let i = 0; i < 8; i++) {
-    password += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return password;
 };
 
 const onRemoteDesktopToggle = (enabled) => {
@@ -647,36 +656,156 @@ const handleConnect = async () => {
   connecting.value = true;
 
   try {
-    setTimeout(() => {
-      isConnected.value = !isConnected.value;
-
-      if (isConnected.value) {
-        showForcedLive.value = true;
-        liveUrl.value = `ws://${connection.serverIP}:${connection.serverPort}/live`;
-        liveTitle.value = '教师直播';
-        teacherInfo.name = '教师';
-        teacherInfo.id = 'T2024001';
-        ElMessage.success('连接成功');
-      } else {
-        ElMessage.info('已断开连接');
+    // 🎯 从服务端获取直播流信息
+    const serverBaseUrl = `http://${connection.serverIP}:${connection.serverPort || 8080}`;
+    let streamInfo = null;
+    
+    try {
+      const resp = await fetch(`${serverBaseUrl}/api/live/status`);
+      const data = await resp.json();
+      if (data.isLive && data.streamInfo) {
+        streamInfo = data.streamInfo;
+        console.log('[学生端] 获取到直播流信息:', streamInfo);
       }
+    } catch (e) {
+      console.warn('[学生端] 无法从服务端获取流信息，使用默认地址:', e.message);
+    }
 
-      connecting.value = false;
-    }, 1000);
+    isConnected.value = true;
+    showForcedLive.value = true;
+    liveUrl.value = `ws://${connection.serverIP}:${connection.serverPort || 8080}/live`;
+
+    if (streamInfo) {
+      // 服务端返回了真实流地址，直接使用
+      const mode = streamInfo.mode || data.mode || '';
+      liveMode.value = mode;
+      liveFlvUrl.value = streamInfo.flv_url || '';
+      liveWsFlvUrl.value = streamInfo.ws_flv_url || '';
+      liveWebrtcUrl.value = streamInfo.webrtc_url || '';
+      // TCP/MJPEG 地址
+      liveMjpegUrl.value = streamInfo.mjpeg_url || '';
+      
+      // 如果是 TCP 模式，使用教师端返回的地址
+      if (mode === 'tcp' && streamInfo.teacher_ip && streamInfo.port) {
+        const ip = streamInfo.teacher_ip;
+        const port = streamInfo.port;
+        liveMjpegUrl.value = `http://${ip}:${port}/live/canvas.mjpeg`;
+        console.log('[学生端] TCP 模式，MJPEG 地址:', liveMjpegUrl.value);
+      }
+    } else {
+      // 服务端未返回流信息，使用 ZLMediaKit 默认地址（流 ID = canvas，HTTP端口80）
+      const zlmPort = 80;
+      liveFlvUrl.value = `http://${connection.serverIP}:${zlmPort}/live/canvas.live.flv`;
+      liveWsFlvUrl.value = `ws://${connection.serverIP}:${zlmPort}/live/canvas.live.flv`;
+      liveWebrtcUrl.value = `http://${connection.serverIP}:${zlmPort}/index/api/webrtc?app=live&stream=canvas&type=play`;
+    }
+    
+    liveTitle.value = '教师直播';
+    teacherInfo.name = '教师';
+    teacherInfo.id = 'T2024001';
+    
+    // 🎯 启动信令 WebSocket（监听教师端直播开始/停止）
+    connectToSignalingServer();
+    
+    ElMessage.success('连接成功');
+    connecting.value = false;
   } catch (error) {
     console.error('连接失败:', error);
     connecting.value = false;
+    isConnected.value = false;
     ElMessage.error('连接失败');
   }
 };
 
 onMounted(() => {
+  // 🎯 监听 WebSocket 广播的直播流状态变化
+  connectToSignalingServer();
+  
   return () => {
     stopRecordingTimer('live');
     stopRecordingTimer('camera');
     stopConnectionTimer();
+    disconnectFromSignalingServer();
   };
 });
+
+// ============================================
+// 信令服务器连接（接收教师端直播流信息）
+// ============================================
+let signalingWs = null;
+
+const connectToSignalingServer = () => {
+  // 延迟连接，等组件完全挂载后
+  setTimeout(() => {
+    try {
+      const wsUrl = `ws://${connection.serverIP}:${connection.serverPort || 8082}/ws`;
+      signalingWs = new WebSocket(wsUrl);
+      
+      signalingWs.onopen = () => {
+        console.log('[学生端] 信令服务器已连接');
+      };
+      
+      signalingWs.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          
+          if (data.type === 'live_stream_started' && data.streamInfo) {
+            // 教师端开始直播，更新流地址
+            console.log('[学生端] 收到直播流信息:', data.streamInfo);
+            const mode = data.mode || data.streamInfo.mode || '';
+            liveMode.value = mode;
+            liveFlvUrl.value = data.streamInfo.flv_url || '';
+            liveWsFlvUrl.value = data.streamInfo.ws_flv_url || '';
+            liveWebrtcUrl.value = data.streamInfo.webrtc_url || '';
+            // TCP/MJPEG 地址
+            liveMjpegUrl.value = data.streamInfo.mjpeg_url || '';
+            
+            // TCP 模式：使用教师端 IP 和端口构建 MJPEG 地址
+            if (mode === 'tcp' && data.streamInfo.teacher_ip && data.streamInfo.port) {
+              const ip = data.streamInfo.teacher_ip;
+              const port = data.streamInfo.port;
+              liveMjpegUrl.value = `http://${ip}:${port}/live/canvas.mjpeg`;
+              console.log('[学生端] TCP 模式，MJPEG 地址:', liveMjpegUrl.value);
+            }
+            
+            // 如果还没显示强制直播层，显示它
+            if (!showForcedLive.value && isConnected.value) {
+              showForcedLive.value = true;
+            }
+          } else if (data.type === 'live_stream_stopped') {
+            // 教师端停止直播
+            console.log('[学生端] 教师端已停止直播');
+            showForcedLive.value = false;
+          }
+        } catch (e) {
+          // 忽略非 JSON 消息
+        }
+      };
+      
+      signalingWs.onerror = (error) => {
+        console.warn('[学生端] 信令服务器连接失败（不影响主要功能）:', error.message);
+      };
+      
+      signalingWs.onclose = () => {
+        // 3 秒后尝试重连
+        setTimeout(() => {
+          if (!signalingWs || signalingWs.readyState === WebSocket.CLOSED) {
+            connectToSignalingServer();
+          }
+        }, 3000);
+      };
+    } catch (error) {
+      console.warn('[学生端] 信令服务器连接异常:', error.message);
+    }
+  }, 2000);
+};
+
+const disconnectFromSignalingServer = () => {
+  if (signalingWs) {
+    signalingWs.close();
+    signalingWs = null;
+  }
+};
 </script>
 
 <style lang="scss" scoped>

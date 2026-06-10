@@ -1,8 +1,8 @@
 // Tauri Commands - 主命令模块
-use tauri::{AppHandle, Manager, Runtime, Window};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use anyhow::Result;
+use tauri::{AppHandle, Manager, Runtime, Window};
 
 // ==================== 窗口控制 ====================
 
@@ -57,10 +57,8 @@ pub fn get_settings(app_handle: AppHandle) -> Result<AppSettings, String> {
         .join("settings.json");
 
     if settings_path.exists() {
-        let content = std::fs::read_to_string(&settings_path)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_str(&content)
-            .map_err(|e| e.to_string())
+        let content = std::fs::read_to_string(&settings_path).map_err(|e| e.to_string())?;
+        serde_json::from_str(&content).map_err(|e| e.to_string())
     } else {
         let settings = AppSettings::default();
         // 保存默认设置
@@ -87,14 +85,12 @@ pub fn save_settings(app_handle: AppHandle, settings: AppSettings) -> Result<boo
     let settings_path = app_data_dir.join("settings.json");
     println!("[设置] 保存设置到: {:?}", settings_path);
 
-    let content = serde_json::to_string_pretty(&settings)
-        .map_err(|e| e.to_string())?;
+    let content = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
 
-    std::fs::write(&settings_path, content)
-        .map_err(|e| {
-            println!("[设置] 写入文件失败: {}", e);
-            e.to_string()
-        })?;
+    std::fs::write(&settings_path, content).map_err(|e| {
+        println!("[设置] 写入文件失败: {}", e);
+        e.to_string()
+    })?;
 
     println!("[设置] ✅ 设置保存成功");
     Ok(true)
@@ -111,25 +107,22 @@ pub fn get_default_recording_path() -> Result<String, String> {
 pub async fn select_directory<R: Runtime>(
     window: Window<R>,
 ) -> Result<tauri_plugin_dialog::FilePath, String> {
-    use tauri_plugin_dialog::DialogExt;
     use std::sync::Arc;
+    use tauri_plugin_dialog::DialogExt;
     use tokio::sync::{oneshot, Mutex};
 
     let (tx, rx) = oneshot::channel::<Option<tauri_plugin_dialog::FilePath>>();
     let tx = Arc::new(Mutex::new(Some(tx)));
 
-    window
-        .dialog()
-        .file()
-        .pick_folder(move |path| {
-            // 使用 spawn 来处理异步操作
-            let tx_clone = tx.clone();
-            tokio::spawn(async move {
-                if let Some(tx) = tx_clone.lock().await.take() {
-                    let _ = tx.send(path);
-                }
-            });
+    window.dialog().file().pick_folder(move |path| {
+        // 使用 spawn 来处理异步操作
+        let tx_clone = tx.clone();
+        tokio::spawn(async move {
+            if let Some(tx) = tx_clone.lock().await.take() {
+                let _ = tx.send(path);
+            }
         });
+    });
 
     rx.await
         .map_err(|_| "Dialog cancelled".to_string())?
@@ -179,14 +172,12 @@ pub fn check_port_available(port: u16) -> Result<bool, String> {
 
 #[tauri::command]
 pub fn read_file(path: PathBuf) -> Result<String, String> {
-    std::fs::read_to_string(&path)
-        .map_err(|e| format!("Failed to read file: {}", e))
+    std::fs::read_to_string(&path).map_err(|e| format!("Failed to read file: {}", e))
 }
 
 #[tauri::command]
 pub fn write_file(path: PathBuf, content: String) -> Result<(), String> {
-    std::fs::write(&path, content)
-        .map_err(|e| format!("Failed to write file: {}", e))
+    std::fs::write(&path, content).map_err(|e| format!("Failed to write file: {}", e))
 }
 
 #[tauri::command]
@@ -196,7 +187,5 @@ pub fn file_exists(path: PathBuf) -> bool {
 
 #[tauri::command]
 pub fn create_dir(path: PathBuf) -> Result<(), String> {
-    std::fs::create_dir_all(&path)
-        .map_err(|e| format!("Failed to create directory: {}", e))
+    std::fs::create_dir_all(&path).map_err(|e| format!("Failed to create directory: {}", e))
 }
-

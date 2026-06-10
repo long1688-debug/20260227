@@ -106,9 +106,9 @@ import {
   cleanupWhisper,
   getWhisperStatus,
   type WhisperConfig,
-  type WhisperResult,
   type WhisperSegment
 } from '@/utils/whisper'
+import { OfflineSpeechRecognitionService } from '@/services/offlineSpeechRecognition'
 
 // ==================== 状态管理 ====================
 
@@ -137,6 +137,10 @@ let mediaStream: MediaStream | null = null
 let mediaRecorder: MediaRecorder | null = null
 let audioChunks: BlobPart[] = []
 
+// 离线识别服务（Web Worker 方案，作为 fallback）
+let offlineRecognition: OfflineSpeechRecognitionService | null = null
+let useOfflineMode = false
+
 // ==================== 生命周期 ====================
 
 onMounted(async () => {
@@ -145,7 +149,12 @@ onMounted(async () => {
 
 onUnmounted(() => {
   stopRecording()
-  cleanupWhisper().catch(console.error)
+  if (useOfflineMode && offlineRecognition) {
+    offlineRecognition.destroy()
+    offlineRecognition = null
+  } else {
+    cleanupWhisper().catch(console.error)
+  }
 })
 
 // ==================== 核心功能 ====================
@@ -161,24 +170,87 @@ async function initializeWhisper() {
     const status = await getWhisperStatus()
     if (status.initialized) {
       whisperReady.value = true
-      ElMessage.success('Whisper 已就绪')
       return
     }
 
-    // 初始化
+    // 如果 Rust 后端已禁用，尝试使用 Web Worker 离线方案
+    if (status.disabled) {
+      console.log('[WhisperVoiceInput] Rust 后端 Whisper 未启用，尝试 Web Worker 离线方案...')
+      await initOfflineRecognition()
+      return
+    }
+
+    // 初始化 Rust 后端
     await initWhisper(config)
     whisperReady.value = true
-
-    ElMessage.success(`Whisper 初始化成功 (${config.modelType} 模型)`)
-  } catch (error) {
-    console.error('[WhisperVoiceInput] 初始化失败:', error)
-    ElMessage.error({
-      message: 'Whisper 初始化失败，请确保已安装 Python 和 openai-whisper',
-      duration: 5000,
-      showClose: true
-    })
+  } catch (error: any) {
+    // 如果 Rust 后端不可用，尝试 fallback 到离线方案
+    const errMsg = error?.toString() || ''
+    if (errMsg.includes('whisper-feature') || errMsg.includes('暂未启用')) {
+      console.log('[WhisperVoiceInput] Rust 后端不可用，尝试 Web Worker 离线方案...')
+      try {
+        await initOfflineRecognition()
+      } catch (offlineError) {
+        console.error('[WhisperVoiceInput] 离线方案也失败:', offlineError)
+      }
+    } else {
+      console.error('[WhisperVoiceInput] 初始化失败:', error)
+    }
   } finally {
     isProcessing.value = false
+  }
+}
+
+/**
+ * 初始化离线语音识别（Web Worker 方案）
+ */
+async function initOfflineRecognition() {
+  try {
+    ElMessage.info('正在加载 Whisper 语音识别模型，首次加载可能需要下载模型文件...')
+
+    offlineRecognition = new OfflineSpeechRecognitionService({
+      model: config.modelType || 'base',
+      lang: config.language || 'zh',
+      onResult: (result: any) => {
+        currentText.value = result.final
+        if (result.segments) {
+          historySegments.value = [...result.segments, ...historySegments.value].slice(0, 50)
+        }
+        subtitleStatus.value = 'completed'
+        emit('recognized', {
+          text: result.final,
+          segments: result.segments || [],
+          duration: 0
+        })
+      },
+      onError: (error: any) => {
+        console.error('[WhisperVoiceInput] 离线识别错误:', error)
+        ElMessage.error('语音识别失败: ' + error.message)
+        isProcessing.value = false
+      },
+      onEnd: () => {
+        console.log('[WhisperVoiceInput] 离线识别结束')
+        isProcessing.value = false
+      },
+      onProgress: (progress: any) => {
+        console.log('[WhisperVoiceInput] 模型加载进度:', progress)
+        if (progress.message) {
+          ElMessage.info(progress.message)
+        }
+      }
+    })
+
+    // 真正初始化 Worker 并加载模型
+    await offlineRecognition.init()
+
+    useOfflineMode = true
+    whisperReady.value = true
+    ElMessage.success('离线语音识别已就绪')
+    console.log('[WhisperVoiceInput] ✅ 离线语音识别（Web Worker）已就绪')
+  } catch (error: any) {
+    console.error('[WhisperVoiceInput] 离线方案初始化失败:', error)
+    ElMessage.error('离线语音识别初始化失败: ' + (error?.message || '未知错误'))
+    throw error
   }
 }
 
@@ -242,7 +314,6 @@ async function startRecording() {
 
   } catch (error) {
     console.error('[WhisperVoiceInput] 录音失败:', error)
-    ElMessage.error('无法访问麦克风，请检查权限设置')
   }
 }
 
@@ -285,41 +356,43 @@ async function processAudio() {
     // 提取单声道数据
     const channelData = audioBuffer.getChannelData(0)
 
-    // 调用 Whisper 识别
-    const result = await recognizeAudio(channelData)
-
-    // 更新显示
-    currentText.value = result.fullText
-    historySegments.value = [...result.segments, ...historySegments.value].slice(0, 50) // 最多保留50条
-    subtitleStatus.value = 'completed'
-
-    // 显示结果
-    if (result.fullText.trim()) {
-      ElMessage.success({
-        message: `识别成功 (${result.processingTimeMs}ms)`,
-        duration: 2000
-      })
-
-      // 触发事件，供父组件使用
-      emit('recognized', {
-        text: result.fullText,
-        segments: result.segments,
-        duration: result.processingTimeMs
-      })
+    if (useOfflineMode && offlineRecognition) {
+      // 使用离线 Web Worker 方案
+      await offlineRecognition.start(channelData)
     } else {
-      ElMessage.warning('未识别到有效内容')
-    }
+      // 使用 Rust 后端方案
+      const result = await recognizeAudio(channelData)
 
+      // 更新显示
+      currentText.value = result.fullText
+      historySegments.value = [...result.segments, ...historySegments.value].slice(0, 50)
+      subtitleStatus.value = 'completed'
+
+      // 显示结果
+      if (result.fullText.trim()) {
+        ElMessage.success({
+          message: `识别成功 (${result.processingTimeMs}ms)`,
+          duration: 2000
+        })
+
+        // 触发事件，供父组件使用
+        emit('recognized', {
+          text: result.fullText,
+          segments: result.segments,
+          duration: result.processingTimeMs
+        })
+      } else {
+        ElMessage.info('未识别到有效语音')
+      }
+      return
+    }
   } catch (error) {
     console.error('[WhisperVoiceInput] 识别失败:', error)
-    ElMessage.error({
-      message: '语音识别失败: ' + (error as Error).message,
-      duration: 5000,
-      showClose: true
-    })
+    ElMessage.error('语音识别失败: ' + error)
   } finally {
     isProcessing.value = false
     audioChunks = []
+    subtitleStatus.value = 'completed'
   }
 }
 
@@ -329,7 +402,14 @@ async function processAudio() {
  * 重新初始化 Whisper
  */
 async function reinitialize() {
-  await cleanupWhisper()
+  if (useOfflineMode && offlineRecognition) {
+    offlineRecognition.destroy()
+    offlineRecognition = null
+    useOfflineMode = false
+    whisperReady.value = false
+  } else {
+    await cleanupWhisper().catch(console.error)
+  }
   await initializeWhisper()
 }
 

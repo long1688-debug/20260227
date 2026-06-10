@@ -4,7 +4,6 @@
  * 提供平台信息、触摸能力、硬件加速等检测功能，
  * 支持 Windows/Android/Linux 多平台。
  */
-
 use serde::{Deserialize, Serialize};
 use std::env;
 
@@ -144,9 +143,7 @@ fn windows_version() -> Result<String, String> {
         .output()
         .map_err(|e| format!("Failed to get Windows version: {}", e))?;
 
-    let version = String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .to_string();
+    let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
 
     Ok(if version.is_empty() {
         "Windows".to_string()
@@ -186,17 +183,12 @@ fn windows_device_model() -> String {
     use std::process::Command;
 
     let output = Command::new("powershell")
-        .args(&[
-            "-Command",
-            "(Get-WmiObject Win32_ComputerSystem).Model"
-        ])
+        .args(&["-Command", "(Get-WmiObject Win32_ComputerSystem).Model"])
         .output();
 
     match output {
         Ok(output) => {
-            let model = String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .to_string();
+            let model = String::from_utf8_lossy(&output.stdout).trim().to_string();
             if model.is_empty() {
                 "Windows PC".to_string()
             } else {
@@ -285,9 +277,7 @@ fn check_windows_gpu_encoders() -> bool {
     use std::process::Command;
 
     // 检查 NVIDIA NVENC
-    let nvidia = Command::new("nvidia-smi")
-        .output()
-        .is_ok();
+    let nvidia = Command::new("nvidia-smi").output().is_ok();
 
     if nvidia {
         return true;
@@ -295,7 +285,10 @@ fn check_windows_gpu_encoders() -> bool {
 
     // 检查 Intel QuickSync
     let intel = Command::new("powershell")
-        .args(&["-Command", "Get-CimInstance Win32_VideoController | Where-Object {$_.Name -like '*Intel*'}"])
+        .args(&[
+            "-Command",
+            "Get-CimInstance Win32_VideoController | Where-Object {$_.Name -like '*Intel*'}",
+        ])
         .output()
         .is_ok();
 
@@ -307,18 +300,14 @@ fn check_linux_gpu_encoders() -> bool {
     use std::process::Command;
 
     // 检查 VAAPI
-    let vaapi = Command::new("vainfo")
-        .output()
-        .is_ok();
+    let vaapi = Command::new("vainfo").output().is_ok();
 
     if vaapi {
         return true;
     }
 
     // 检查 NVIDIA
-    let nvidia = Command::new("nvidia-smi")
-        .output()
-        .is_ok();
+    let nvidia = Command::new("nvidia-smi").output().is_ok();
 
     nvidia
 }

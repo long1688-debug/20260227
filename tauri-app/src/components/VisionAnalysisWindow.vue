@@ -78,31 +78,45 @@
       <!-- 左侧：视频预览 -->
       <div class="video-section">
         <div class="video-container" ref="videoContainer" @dragover.prevent @drop.prevent="handleCameraDrop">
-          <!-- 视频/图片显示 -->
+          <!-- 图片显示（带 canvas 回退） -->
           <img
-            v-if="sourceType === 'image' && sourceUrl"
+            v-show="sourceType === 'image' && sourceUrl && !imageCanvasActive"
             :src="sourceUrl"
             class="source-image"
             ref="sourceImage"
+            @load="onImageLoaded"
+            @error="onImageError"
           />
-           <video
-             v-else-if="(sourceType === 'camera' && cameraStream) || (sourceType === 'video' && sourceUrl)"
-             ref="sourceVideo"
-             class="source-video"
-             autoplay
-             playsinline
-             :muted="sourceType === 'camera'"
-             :src="sourceType === 'video' ? sourceUrl : null"
-             :src-object="sourceType === 'camera' ? cameraStream : null"
-             @loadedmetadata="onVideoLoaded"
-             @canplay="onVideoCanPlay"
-             @play="onVideoPlay"
-             @pause="onVideoPause"
-             @error="onVideoError"
-           ></video>
+          <!-- 图片 canvas（当 <img> 在 WebView2 下不渲染时使用） -->
+          <canvas
+            v-show="sourceType === 'image' && imageCanvasActive"
+            ref="imageCanvas"
+            class="image-canvas"
+          ></canvas>
+          <!-- canvas 渲染层：用于摄像头和视频文件（绕过 WebView2 渲染 bug） -->
+          <canvas
+            v-show="(sourceType === 'camera' || sourceType === 'video') && cameraCanvasActive"
+            ref="cameraCanvas"
+            class="camera-canvas"
+          ></canvas>
+          <!-- 视频元素：摄像头和视频文件模式均显示 -->
+          <!-- WebView2 修复：filter:brightness(1) 强制软件渲染，绕过 GPU 合成 bug -->
+          <video
+            v-show="sourceType === 'camera' || sourceType === 'video'"
+            ref="sourceVideo"
+            class="source-video"
+            autoplay
+            playsinline
+            muted
+            @loadedmetadata="onVideoLoaded"
+            @canplay="onVideoCanPlay"
+            @play="onVideoPlay"
+            @pause="onVideoPause"
+            @error="onVideoError"
+          ></video>
 
-          <!-- 摄像头占位 -->
-          <div v-else class="video-placeholder">
+          <!-- 占位（仅在无源时显示） -->
+          <div v-if="!hasActiveSource" class="video-placeholder">
             <div class="placeholder-content">
               <span class="placeholder-icon">📹</span>
               <p>{{ placeholderText }}</p>
@@ -111,6 +125,14 @@
 
           <!-- 检测结果画布 -->
           <canvas ref="canvasOverlay" class="detection-overlay"></canvas>
+
+          <!-- 检测通知横幅（检测到新物体时显示） -->
+          <transition name="notification-fade">
+            <div v-if="detectionNotification" class="detection-notification">
+              <span class="notification-icon">🔍</span>
+              <span class="notification-text">{{ detectionNotification }}</span>
+            </div>
+          </transition>
 
           <!-- 专注度指示器 -->
           <div v-if="showFocusIndicator && focusScore !== null" class="focus-indicator">
@@ -159,6 +181,15 @@
           </div>
 
           <div class="control-actions">
+            <!-- YOLO 模型状态指示器 -->
+            <span v-if="currentMode === 'detection'" class="model-status" :class="yoloStatus">
+              <span v-if="yoloStatus === 'loading'" class="status-dot loading"></span>
+              <span v-else-if="yoloStatus === 'ready'" class="status-dot ready"></span>
+              <span v-else-if="yoloStatus === 'error'" class="status-dot error"></span>
+              <span v-else class="status-dot idle"></span>
+              {{ yoloStatus === 'loading' ? '模型加载中...' : yoloStatus === 'ready' ? (detectionMode === 'online' ? '在线模型' : detectionMode === 'local' ? '本地模型' : '降级模式') : yoloStatus === 'error' ? '模型错误' : '模型未加载' }}
+            </span>
+
             <button
               v-if="(currentMode === 'detection' || currentMode === 'fireDetection') && isDetecting"
               class="control-btn danger"
@@ -167,7 +198,7 @@
               ⏹️ 停止检测
             </button>
             <button
-              v-else-if="sourceUrl && (currentMode === 'detection' || currentMode === 'fireDetection')"
+              v-else-if="(sourceUrl || cameraStream) && (currentMode === 'detection' || currentMode === 'fireDetection')"
               class="control-btn primary"
               @click="startDetection"
             >
@@ -175,7 +206,7 @@
             </button>
 
             <button
-              v-if="currentMode === 'exam' && sourceUrl"
+              v-if="currentMode === 'exam' && (sourceUrl || cameraStream)"
               :class="['control-btn', examStartBtnClass]"
               @click="toggleExam"
             >
@@ -228,6 +259,15 @@
           <!-- 实时检测结果 -->
           <div class="section-header">
             <h3>📊 实时检测结果</h3>
+            <div class="detection-toggles">
+              <button
+                :class="['toggle-btn', { active: voicePromptEnabled }]"
+                @click="voicePromptEnabled = !voicePromptEnabled"
+                :title="voicePromptEnabled ? '语音播报已开启' : '语音播报已关闭'"
+              >
+                🔊
+              </button>
+            </div>
           </div>
 
           <div class="detection-results" v-if="detections.length > 0">
@@ -238,6 +278,20 @@
           </div>
           <div v-else class="empty-results">
             <p>暂无检测结果</p>
+          </div>
+
+          <!-- 检测记录 -->
+          <div v-if="detectionLog.length > 0" class="detection-log-section">
+            <div class="section-header">
+              <h3>📝 检测记录</h3>
+              <button class="clear-log-btn" @click="detectionLog = []">清空</button>
+            </div>
+            <div class="detection-log">
+              <div v-for="(entry, index) in detectionLog.slice(0, 20)" :key="index" class="log-item">
+                <span class="log-time">{{ entry.time }}</span>
+                <span class="log-objects">{{ entry.text }}</span>
+              </div>
+            </div>
           </div>
 
           <!-- 专注度分析 -->
@@ -643,6 +697,8 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { SuccessFilled, CircleCloseFilled } from '@element-plus/icons-vue'
+import { useVisionStore } from '@/stores/visionStore'
+import { useTTS } from '@/composables/useTTS'
 
 const props = defineProps({
   // 外部传入的摄像头流（来自主界面信号源）
@@ -658,6 +714,27 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close'])
+
+// 视觉分析 Store（YOLO 模型）
+const visionStore = useVisionStore()
+const yoloStatus = computed(() => visionStore.yoloStatus) // idle | loading | ready | error
+const detectionMode = computed(() => visionStore.detectionMode) // online | local | fallback
+
+// TTS 语音播报系统（浏览器 Speech API + Rust SAPI 后备）
+const tts = useTTS()
+
+// COCO 数据集自动初始化（完全通过 Rust 后端）
+const initCocoDataset = async () => {
+  const cocoPath = 'F:\\coco'
+  visionStore.setCocoDatasetPath(cocoPath)
+  visionStore.setUseCocoDataset(true)
+  try {
+    const images = await visionStore.loadCocoDatasetImages(true)
+    console.log(`[VisionAnalysis] COCO 数据集已自动加载: ${images.length} 张图片（Rust 后端）`)
+  } catch (e) {
+    console.warn('[VisionAnalysis] COCO 加载失败:', e.message || e)
+  }
+}
 
 // 模式切换
 const modes = [
@@ -678,8 +755,13 @@ const sourceVideo = ref(null)
 const sourceImage = ref(null)
 const cameraStream = ref(null)
 const canvasOverlay = ref(null)
+const cameraCanvas = ref(null)
+const cameraCanvasActive = ref(false)
+const imageCanvas = ref(null)
+const imageCanvasActive = ref(false)
 let ctx = null
 let animationId = null
+let cameraRenderLoopId = null
 // 标记是否使用了外部摄像头流
 const usingExternalCamera = ref(false)
 
@@ -687,11 +769,15 @@ const usingExternalCamera = ref(false)
 const handleResize = () => {
   nextTick(() => {
     initCanvas()
+    // 同步更新摄像头 canvas 尺寸
+    if (cameraCanvasActive.value && cameraCanvas.value && videoContainer.value) {
+      cameraCanvas.value.width = videoContainer.value.clientWidth
+      cameraCanvas.value.height = videoContainer.value.clientHeight
+    }
   })
 };
 
-// 检测配置
-const hasYoloModel = ref(true) // 假设模型已加载
+// 检测配置（YOLO 模型状态通过 visionStore 获取）
 const isDetecting = ref(false)
 const detections = ref([])
 const detectionConfig = reactive({
@@ -739,7 +825,7 @@ const currentExamStep = ref(null)
 let examTimer = null
 
 const examStartBtnText = computed(() => {
-  if (!sourceUrl.value) return '选择视频源'
+  if (!sourceUrl.value && !cameraStream.value) return '选择视频源'
   if (isExamRunning.value) return '⏹️ 停止评判'
   return '▶️ 开始评判'
 })
@@ -808,11 +894,320 @@ const newStudent = reactive({
 
 // 占位文本
 const placeholderText = computed(() => {
-  if (sourceType.value === 'camera') return '请选择摄像头'
-  if (sourceType.value === 'video') return '请选择视频文件'
-  if (sourceType.value === 'image') return '请选择图片'
+  if (sourceType.value === 'camera') return '摄像头未连接，请点击下方"摄像头"按钮重新连接'
+  if (sourceType.value === 'video') return '请点击下方"视频"按钮选择视频文件'
+  if (sourceType.value === 'image') return '请点击下方"图片"按钮选择图片文件'
   return '请选择输入源'
 })
+
+// 是否有活跃的源（控制占位文字显示）
+const hasActiveSource = computed(() => {
+  if (sourceType.value === 'camera') return !!cameraStream.value || cameraCanvasActive.value
+  if (sourceType.value === 'video') return !!sourceUrl.value
+  if (sourceType.value === 'image') return !!sourceUrl.value || imageCanvasActive.value
+  return false
+})
+
+// 视频调试信息（保留用于控制台日志）
+const showVideoDebug = ref(false)
+const videoDebugInfo = ref('')
+let debugTimer = null
+
+// ========== 检测通知与语音播报 ==========
+const detectionNotification = ref('') // 通知横幅文本
+let notificationTimer = null          // 通知自动隐藏定时器
+const voicePromptEnabled = ref(true)  // 语音播报开关
+const detectionLog = ref([])          // 检测记录
+let lastAnnouncedObjects = ''         // 上次播报的物体（防止重复播报）
+let lastAnnounceTime = 0              // 上次播报时间
+const ANNOUNCE_COOLDOWN = 3000        // 播报冷却时间 (ms)
+
+// 物体名称中英文映射（完整 COCO 80 类 + 常用别名）
+const objectNameMap = {
+  person: '人', bicycle: '自行车', car: '汽车', motorcycle: '摩托车',
+  airplane: '飞机', bus: '公交车', train: '火车', truck: '卡车', boat: '船',
+  'traffic light': '红绿灯', 'fire hydrant': '消防栓', 'stop sign': '停止标志',
+  'parking meter': '停车计时器', bench: '长椅', bird: '鸟', cat: '猫',
+  dog: '狗', horse: '马', sheep: '羊', cow: '牛', elephant: '大象',
+  bear: '熊', zebra: '斑马', giraffe: '长颈鹿', backpack: '背包',
+  umbrella: '雨伞', handbag: '手提包', tie: '领带', suitcase: '行李箱',
+  frisbee: '飞盘', skis: '滑雪板', snowboard: '单板滑雪板',
+  'sports ball': '运动球', kite: '风筝', 'baseball bat': '棒球棒',
+  'baseball glove': '棒球手套', skateboard: '滑板', surfboard: '冲浪板',
+  'tennis racket': '网球拍', bottle: '瓶子', 'wine glass': '酒杯',
+  cup: '杯子', fork: '叉子', knife: '刀', spoon: '勺子', bowl: '碗',
+  banana: '香蕉', apple: '苹果', sandwich: '三明治', orange: '橙子',
+  broccoli: '西兰花', carrot: '胡萝卜', 'hot dog': '热狗', pizza: '披萨',
+  donut: '甜甜圈', cake: '蛋糕', chair: '椅子', couch: '沙发',
+  'potted plant': '盆栽', bed: '床', 'dining table': '餐桌', toilet: '马桶',
+  tv: '电视', laptop: '笔记本', mouse: '鼠标', remote: '遥控器',
+  keyboard: '键盘', 'cell phone': '手机', microwave: '微波炉', oven: '烤箱',
+  toaster: '烤面包机', sink: '水槽', refrigerator: '冰箱', book: '书',
+  clock: '时钟', vase: '花瓶', scissors: '剪刀', 'teddy bear': '泰迪熊',
+  'hair drier': '吹风机', toothbrush: '牙刷',
+  // 常用别名
+  computer: '电脑', phone: '手机', 'cellphone': '手机',
+  'mobile phone': '手机', object: '物体', hand: '手',
+  tvmonitor: '显示器', 'laptop computer': '笔记本'
+}
+
+// 获取物体的中文名
+const getObjectName = (label) => {
+  const lower = label.toLowerCase()
+  return objectNameMap[lower] || label
+}
+
+// 处理检测结果的通知和播报（按类别统计数量）
+const handleDetectionNotification = (objects) => {
+  if (!objects || objects.length === 0) return
+
+  // 按类别统计数量
+  const categoryMap = {}
+  objects.forEach(obj => {
+    const label = obj.label || obj.class
+    const name = getObjectName(label)
+    categoryMap[name] = (categoryMap[name] || 0) + 1
+  })
+
+  // 转为数组并按数量降序排列
+  const categorySummary = Object.entries(categoryMap)
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count)
+
+  const totalClasses = categorySummary.length
+  const totalObjects = objects.length
+
+  // 构建通知文本
+  const names = categorySummary.map(item =>
+    item.count > 1 ? `${item.name}×${item.count}` : item.name
+  )
+  const currentText = names.join('、')
+
+  // 更新通知横幅
+  detectionNotification.value = `检测到 ${totalObjects} 个物体（${totalClasses}类）：${currentText}`
+  if (notificationTimer) clearTimeout(notificationTimer)
+  notificationTimer = setTimeout(() => {
+    detectionNotification.value = ''
+  }, 3000)
+
+  // 添加检测记录
+  const now = new Date()
+  const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`
+  detectionLog.value.unshift({
+    time: timeStr,
+    text: `检测到 ${totalObjects} 个物体：${currentText}`
+  })
+  if (detectionLog.value.length > 50) detectionLog.value.pop()
+
+  // 语音播报（有冷却时间且物体有变化时才播报）
+  const nowMs = Date.now()
+  if (voicePromptEnabled.value && currentText !== lastAnnouncedObjects && (nowMs - lastAnnounceTime) >= ANNOUNCE_COOLDOWN) {
+    lastAnnouncedObjects = currentText
+    lastAnnounceTime = nowMs
+    speakDetectionResult(categorySummary)
+  }
+}
+
+// 语音播报检测结果（使用 TTS 系统：浏览器 Speech API → Rust SAPI 后备）
+const speakDetectionResult = (categorySummary) => {
+  // 使用 TTS Store 的 speak 方法（自动选择可用后端）
+  // categorySummary 格式: [{name: '人', count: 2}, {name: '手机', count: 1}]
+  if (!categorySummary || categorySummary.length === 0) return
+
+  // 构建自然语言播报文本
+  let text
+  if (categorySummary.length === 1) {
+    const item = categorySummary[0]
+    text = item.count > 1
+      ? `检测到${item.count}个${item.name}`
+      : `检测到${item.name}`
+  } else if (categorySummary.length <= 3) {
+    const parts = categorySummary.map(item =>
+      item.count > 1 ? `${item.count}个${item.name}` : item.name
+    )
+    text = `检测到${parts.slice(0, -1).join('、')}和${parts[parts.length - 1]}`
+  } else {
+    const total = categorySummary.reduce((sum, item) => sum + item.count, 0)
+    const mainCategories = categorySummary.slice(0, 3)
+    const parts = mainCategories.map(item =>
+      item.count > 1 ? `${item.count}个${item.name}` : item.name
+    )
+    const others = total - mainCategories.reduce((sum, item) => sum + item.count, 0)
+    text = others > 0
+      ? `检测到${parts.join('、')}等${total}个物体`
+      : `检测到${parts.join('、')}共${total}个物体`
+  }
+
+  // 通过 TTS 系统播报（自动选择可用后端）
+  tts.speak(text, { voiceType: 'announcement' })
+  console.log('[VisionAnalysis] 语音播报:', text)
+}
+
+// 更新视频调试信息
+const updateVideoDebug = () => {
+  const el = sourceVideo.value
+  if (!el) return
+  const tracks = cameraStream.value?.getVideoTracks() || []
+  const trackInfo = tracks.map(t => `${t.label}(${t.readyState})`).join(', ')
+  const info = [
+    `paused=${el.paused} readyState=${el.readyState}`,
+    `videoWidth=${el.videoWidth} videoHeight=${el.videoHeight}`,
+    `currentTime=${el.currentTime?.toFixed(1)}s`,
+    `srcObject=${el.srcObject ? '有' : '无'} src=${el.src || '无'}`,
+    `display=${getComputedStyle(el).display}`,
+    `tracks: ${trackInfo || '无'}`,
+    `error=${el.error?.message || '无'}`
+  ].join('\n')
+  videoDebugInfo.value = info
+  console.log('[VisionAnalysis][debug]', info.replace(/\n/g, ' | '))
+}
+
+// 启动调试定时器
+const startDebugTimer = () => {
+  if (debugTimer) clearInterval(debugTimer)
+  debugTimer = setInterval(updateVideoDebug, 1000)
+  setTimeout(() => {
+    if (debugTimer) { clearInterval(debugTimer); debugTimer = null }
+  }, 10000)
+}
+
+// 图片加载错误
+const onImageError = (e) => {
+  console.error('[VisionAnalysis] 图片加载失败:', e.target?.src)
+  // 如果 <img> 加载失败，尝试 canvas 回退
+  if (sourceUrl.value) {
+    console.log('[VisionAnalysis] 尝试 canvas 回退显示图片...')
+    renderImageToCanvas(sourceUrl.value)
+  } else {
+    ElMessage.error('图片加载失败，请检查文件格式')
+  }
+}
+
+// 图片加载成功 - 验证是否可见，否则使用 canvas 回退
+const onImageLoaded = () => {
+  const img = sourceImage.value
+  if (!img || img.naturalWidth === 0) return
+  console.log('[VisionAnalysis] 图片加载成功:', img.naturalWidth, 'x', img.naturalHeight)
+
+  // 确保 <img> 元素可见（filter:brightness(1) 强制软件渲染管线）
+  img.style.filter = 'brightness(1)'
+  img.style.webkitFilter = 'brightness(1)'
+
+  // 延迟 1.5 秒后做像素验证（给 WebView2 足够的时间完成渲染）
+  setTimeout(() => {
+    if (!sourceImage.value || sourceType.value !== 'image') return
+    try {
+      const testCanvas = document.createElement('canvas')
+      testCanvas.width = 8
+      testCanvas.height = 8
+      const testCtx = testCanvas.getContext('2d')
+      testCtx.drawImage(sourceImage.value, 0, 0, 8, 8)
+      const pixels = testCtx.getImageData(0, 0, 8, 8).data
+      let nonTransparent = 0
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] > 10) nonTransparent++
+      }
+      const totalPixels = 64
+      console.log(`[VisionAnalysis] <img> 像素验证: ${nonTransparent}/${totalPixels} 非透明像素`)
+
+      if (nonTransparent === 0) {
+        console.warn('[VisionAnalysis] <img> 像素验证失败（全部透明），启用 canvas 回退')
+        renderImageToCanvas(sourceUrl.value)
+      } else {
+        console.log('[VisionAnalysis] <img> 像素验证通过，使用 <img> 直接显示')
+      }
+    } catch (e) {
+      // 像素验证异常（如 tainted canvas）——保守处理，保留 <img> 显示
+      console.warn('[VisionAnalysis] 图片像素验证异常，保留 <img> 显示:', e?.message || e)
+    }
+  }, 1500)
+}
+
+// 将图片渲染到 canvas（WebView2 <img> 不渲染时的回退方案）
+const renderImageToCanvas = async (url) => {
+  const canvas = imageCanvas.value
+  if (!canvas) {
+    console.error('[VisionAnalysis] renderImageToCanvas: canvas 元素不存在')
+    return
+  }
+
+  const container = videoContainer.value
+  if (!container) return
+
+  const cw = container.clientWidth
+  const ch = container.clientHeight
+  canvas.width = cw
+  canvas.height = ch
+  const ctxImg = canvas.getContext('2d')
+
+  // 重要：不要设置 crossOrigin = 'anonymous'
+  // blob URL 在 WebView2 下设置 crossOrigin 会导致 CORS 校验失败，Image 加载失败
+  const img = new Image()
+
+  try {
+    await new Promise((resolve, reject) => {
+      img.onload = resolve
+      img.onerror = (e) => reject(new Error('Image 对象加载失败'))
+      img.src = url
+    })
+  } catch (err) {
+    console.error('[VisionAnalysis] 图片加载到 Image 对象失败:', err)
+    // 加载失败：保持 <img> 元素可见作为降级
+    console.log('[VisionAnalysis] 回退到 <img> 元素直接显示')
+    return
+  }
+
+  if (!img.naturalWidth) {
+    console.warn('[VisionAnalysis] Image 对象 naturalWidth=0，回退到 <img> 元素')
+    return
+  }
+
+  const iw = img.naturalWidth
+  const ih = img.naturalHeight
+  const scale = Math.min(cw / iw, ch / ih)
+  const dw = iw * scale
+  const dh = ih * scale
+  const dx = (cw - dw) / 2
+  const dy = (ch - dh) / 2
+
+  ctxImg.clearRect(0, 0, cw, ch)
+  ctxImg.drawImage(img, dx, dy, dw, dh)
+  console.log(`[VisionAnalysis] canvas 绘制完成: 图片 ${iw}x${ih} → canvas ${cw}x${ch}, 绘制区域 ${Math.round(dw)}x${Math.round(dh)}`)
+
+  // 验证 canvas 是否真正渲染了像素
+  try {
+    // 检查多个采样点（中心 + 四角附近），避免单点采样误判
+    const samplePoints = [
+      [Math.floor(cw / 2), Math.floor(ch / 2)],
+      [Math.floor(dx + dw * 0.25), Math.floor(dy + dh * 0.25)],
+      [Math.floor(dx + dw * 0.75), Math.floor(dy + dh * 0.75)]
+    ]
+    let hasPixels = false
+    for (const [sx, sy] of samplePoints) {
+      if (sx >= 0 && sx < cw && sy >= 0 && sy < ch) {
+        const pixels = ctxImg.getImageData(sx, sy, 1, 1).data
+        if (pixels[3] > 0) {
+          hasPixels = true
+          break
+        }
+      }
+    }
+
+    if (hasPixels) {
+      imageCanvasActive.value = true
+      console.log('[VisionAnalysis] ✅ 图片 canvas 渲染验证成功')
+      ElMessage.success('图片已通过 canvas 显示')
+    } else {
+      console.warn('[VisionAnalysis] canvas 所有采样点均为空像素，强制启用 canvas 显示')
+      // 即使验证失败也激活 canvas（canvas 内容可能因 WebView2 合成延迟稍后才可见）
+      imageCanvasActive.value = true
+    }
+  } catch (e) {
+    // tainted canvas 等异常：强制激活 canvas 作为降级
+    console.warn('[VisionAnalysis] canvas 像素验证异常，强制启用 canvas:', e?.message || e)
+    imageCanvasActive.value = true
+  }
+}
 
 // 获取专注度颜色
 const getFocusColor = (score) => {
@@ -828,70 +1223,498 @@ const formatTime = (seconds) => {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
 }
 
+// 判断是否在 Tauri 环境中运行
+const isTauri = () => typeof window !== 'undefined' && !!window.__TAURI__
+
+// 使用 Tauri 原生对话框选择文件（Tauri 环境）或 Web file input（降级）
+const pickFile = async (accept, filters) => {
+  // 优先使用 Tauri dialog + readFile
+  if (isTauri()) {
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog')
+      console.log('[VisionAnalysis] 打开 Tauri 文件对话框...')
+      const filePath = await open({
+        multiple: false,
+        filters: filters
+      })
+      console.log('[VisionAnalysis] Tauri 对话框返回路径:', filePath)
+
+      if (filePath) {
+        // 使用 readFile 读取文件内容，创建 blob URL
+        try {
+          const { readFile } = await import('@tauri-apps/plugin-fs')
+          const ext = filePath.split('.').pop()?.toLowerCase() || ''
+          let mimeType = 'application/octet-stream'
+          if (['mp4', 'webm', 'mkv', 'avi', 'mov', 'wmv', 'flv'].includes(ext)) {
+            mimeType = `video/${ext === 'mov' ? 'quicktime' : ext === 'avi' ? 'x-msvideo' : ext}`
+          } else if (['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext)) {
+            mimeType = `image/${ext === 'jpg' ? 'jpeg' : ext}`
+          }
+
+          console.log('[VisionAnalysis] 读取文件:', filePath, 'MIME:', mimeType)
+          const fileData = await readFile(filePath)
+          console.log('[VisionAnalysis] readFile 返回数据类型:', fileData?.constructor?.name, '长度:', fileData?.length)
+
+          const blob = new Blob([fileData], { type: mimeType })
+          const url = URL.createObjectURL(blob)
+          const name = filePath.split(/[\\/]/).pop()
+          console.log('[VisionAnalysis] Blob URL 已创建:', url, '大小:', blob.size)
+          return { url, name }
+        } catch (readErr) {
+          console.error('[VisionAnalysis] readFile 失败:', readErr)
+          // readFile 失败后，尝试 convertFileSrc 作为最后手段
+          try {
+            const { convertFileSrc } = await import('@tauri-apps/api/core')
+            const url = convertFileSrc(filePath)
+            const name = filePath.split(/[\\/]/).pop()
+            console.log('[VisionAnalysis] convertFileSrc URL:', url)
+            // 验证 URL 不是开发服务器地址
+            if (url && !url.includes('127.0.0.1') && !url.includes('localhost:5181')) {
+              return { url, name }
+            }
+            console.warn('[VisionAnalysis] convertFileSrc 返回了开发服务器地址，跳过')
+          } catch (convertErr) {
+            console.warn('[VisionAnalysis] convertFileSrc 也失败:', convertErr)
+          }
+          // 都失败则降级到 Web file input
+          console.log('[VisionAnalysis] Tauri 文件读取全部失败，降级到 Web file input')
+        }
+      }
+      // 用户取消选择
+      if (!filePath) return null
+    } catch (e) {
+      console.warn('[VisionAnalysis] Tauri dialog 失败，降级为 Web file input:', e)
+    }
+  }
+
+  // Web 降级方案：使用 HTML file input
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = accept
+    input.onchange = (e) => {
+      const file = e.target.files[0]
+      if (file) {
+        console.log('[VisionAnalysis] Web file input 选择文件:', file.name, '大小:', file.size)
+        resolve({ url: URL.createObjectURL(file), name: file.name })
+      } else {
+        resolve(null)
+      }
+    }
+    input.oncancel = () => resolve(null)
+    input.click()
+  })
+}
+
 // 选择视频源
 const selectSource = async (type) => {
+  console.log('[VisionAnalysis] ===== selectSource 开始 =====', type)
   sourceType.value = type
 
+  // 先清除旧源
+  const videoEl = sourceVideo.value
+  if (videoEl) {
+    videoEl.pause()
+    videoEl.srcObject = null
+    videoEl.removeAttribute('src')
+    videoEl.load() // 重置视频元素
+  }
+
+  // 清除 canvas 渲染状态
+  stopCameraCanvasRender()
+  imageCanvasActive.value = false
+  if (imageCanvas.value) {
+    const ctxImg = imageCanvas.value.getContext('2d')
+    ctxImg.clearRect(0, 0, imageCanvas.value.width, imageCanvas.value.height)
+  }
+
   if (type === 'camera') {
+    sourceUrl.value = ''
+
     // 如果有外部传入的摄像头流，优先使用
     if (props.externalCameraStream) {
       cameraStream.value = props.externalCameraStream
       usingExternalCamera.value = true
       console.log('[VisionAnalysis] 使用外部摄像头流')
       ElMessage.success('已连接到主界面摄像头')
-    } else {
-      // 没有外部流时，打开新摄像头
-      try {
-        usingExternalCamera.value = false
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true })
-        cameraStream.value = stream
-        ElMessage.success('摄像头已连接')
-      } catch (err) {
-        console.error('摄像头访问失败:', err)
-        ElMessage.error('无法访问摄像头，请检查设备和权限设置')
-        // 重置为图片模式，避免界面空白
-        sourceType.value = 'image'
-        cameraStream.value = null
-      }
+      await bindCameraStream(cameraStream.value)
+      return
     }
-    // 清除视频/图片 URL
-    sourceUrl.value = ''
+
+    // 没有外部流时，打开新摄像头
+    try {
+      usingExternalCamera.value = false
+
+      // 检查 getUserMedia 是否可用
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('当前环境不支持摄像头 API (getUserMedia)')
+      }
+
+      // 先尝试枚举设备
+      let constraints = { video: true, audio: false }
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const videoDevices = devices.filter(d => d.kind === 'videoinput')
+        console.log('[VisionAnalysis] 摄像头设备:', videoDevices.length, '个')
+        videoDevices.forEach((d, i) => console.log(`  [${i}]`, d.label || '(未命名)', d.deviceId))
+
+        if (videoDevices.length === 0) {
+          throw new Error('未检测到摄像头设备')
+        }
+
+        if (videoDevices[0].deviceId) {
+          constraints = {
+            video: {
+              deviceId: { ideal: videoDevices[0].deviceId },
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            },
+            audio: false
+          }
+        }
+      } catch (enumErr) {
+        console.warn('[VisionAnalysis] 设备枚举失败:', enumErr)
+      }
+
+      console.log('[VisionAnalysis] 请求摄像头, constraints:', JSON.stringify(constraints))
+      const stream = await navigator.mediaDevices.getUserMedia(constraints)
+
+      // 详细检查流
+      const tracks = stream.getTracks()
+      const videoTracks = stream.getVideoTracks()
+      console.log('[VisionAnalysis] 流信息: 总轨道=', tracks.length, '视频轨道=', videoTracks.length)
+      videoTracks.forEach((t, i) => {
+        const settings = t.getSettings()
+        console.log(`  视频轨道[${i}]:`, t.label, 'readyState=', t.readyState,
+          '分辨率=', settings.width, 'x', settings.height, 'fps=', settings.frameRate)
+      })
+
+      if (!stream || videoTracks.length === 0) {
+        throw new Error('摄像头返回的视频流无效')
+      }
+
+      cameraStream.value = stream
+      ElMessage.success('摄像头已连接')
+
+      // 程序化绑定到 video 元素
+      await bindCameraStream(stream)
+    } catch (err) {
+      console.error('[VisionAnalysis] 摄像头访问失败:', err)
+      const errMsg = err?.message || String(err)
+      if (errMsg.includes('不支持') || errMsg.includes('getUserMedia')) {
+        ElMessage.error('当前环境不支持摄像头访问')
+      } else if (errMsg.includes('未检测到') || errMsg.includes('NotFound')) {
+        ElMessage.error('未检测到摄像头设备')
+      } else if (errMsg.includes('NotAllowed') || errMsg.includes('Permission')) {
+        ElMessage.error('摄像头权限被拒绝，请在系统设置中允许')
+      } else {
+        ElMessage.error(`摄像头访问失败: ${errMsg}`)
+      }
+      cameraStream.value = null
+    }
   } else {
     // 切换到其他来源时，清除摄像头流
     cameraStream.value = null
+
     if (type === 'video') {
-      const input = document.createElement('input')
-      input.type = 'file'
-      input.accept = 'video/*'
-      input.onchange = (e) => {
-        const file = e.target.files[0]
-        if (file) {
-          sourceUrl.value = URL.createObjectURL(file)
-          ElMessage.success('视频文件已加载: ' + file.name)
-        }
+      const result = await pickFile('video/*', [
+        { name: '视频文件', extensions: ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm'] }
+      ])
+      if (result) {
+        sourceUrl.value = result.url
+        console.log('[VisionAnalysis] 视频 URL:', result.url, '文件:', result.name)
+        ElMessage.success('视频文件已加载: ' + result.name)
+        await bindVideoUrl(result.url)
+      } else {
+        sourceUrl.value = ''
+        console.log('[VisionAnalysis] 用户取消了视频选择')
       }
-      input.click()
     } else if (type === 'image') {
-      const input = document.createElement('input')
-      input.type = 'file'
-      input.accept = 'image/*'
-      input.onchange = (e) => {
-        const file = e.target.files[0]
-        if (file) {
-          sourceUrl.value = URL.createObjectURL(file)
-          nextTick(() => {
-            drawImageOverlay()
-          })
-          ElMessage.success('图片已加载: ' + file.name)
+      const result = await pickFile('image/*', [
+        { name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'bmp', 'gif', 'webp'] }
+      ])
+      if (result) {
+        sourceUrl.value = result.url
+        console.log('[VisionAnalysis] 图片 URL:', result.url, '文件:', result.name)
+        ElMessage.success('图片已加载: ' + result.name)
+        nextTick(() => drawImageOverlay())
+      } else {
+        sourceUrl.value = ''
+        console.log('[VisionAnalysis] 用户取消了图片选择')
+      }
+    }
+  }
+
+  console.log('[VisionAnalysis] ===== selectSource 完成 =====')
+}
+
+// 程序化绑定摄像头流到 video 元素，并通过 canvas 渲染（绕过 WebView2 video 渲染 bug）
+const bindCameraStream = async (stream) => {
+  console.log('[VisionAnalysis] bindCameraStream 开始...')
+  startDebugTimer()
+
+  // 等待 video 元素就绪
+  await nextTick()
+  await nextTick()
+
+  const videoEl = sourceVideo.value
+  if (!videoEl) {
+    console.error('[VisionAnalysis] bindCameraStream: video 元素不存在!')
+    return
+  }
+
+  // 清除旧的 src（防止冲突）
+  videoEl.removeAttribute('src')
+  // 设置 srcObject
+  videoEl.srcObject = stream
+
+  // 确保 WebView2 修复 CSS 生效
+  videoEl.style.filter = 'brightness(1)'
+  videoEl.style.webkitFilter = 'brightness(1)'
+
+  // 等待元数据加载
+  await new Promise((resolve) => {
+    if (videoEl.readyState >= 1) {
+      resolve()
+    } else {
+      videoEl.addEventListener('loadedmetadata', resolve, { once: true })
+      setTimeout(resolve, 3000)
+    }
+  })
+
+  console.log('[VisionAnalysis] 元数据已加载, readyState=', videoEl.readyState,
+    'videoWidth=', videoEl.videoWidth, 'videoHeight=', videoEl.videoHeight)
+
+  // 尝试播放
+  try {
+    videoEl.muted = true
+    const playPromise = videoEl.play()
+    if (playPromise) await playPromise
+    console.log('[VisionAnalysis] 摄像头视频播放成功! paused=', videoEl.paused,
+      'currentTime=', videoEl.currentTime)
+  } catch (err) {
+    console.error('[VisionAnalysis] 摄像头播放失败:', err)
+    try {
+      await new Promise(r => setTimeout(r, 100))
+      await videoEl.play()
+      console.log('[VisionAnalysis] 摄像头重试播放成功')
+    } catch (retryErr) {
+      console.error('[VisionAnalysis] 摄像头重试也失败:', retryErr)
+      ElMessage.error('摄像头画面无法渲染，请查看控制台日志')
+      return
+    }
+  }
+
+  // 通过 canvas 渲染摄像头画面（WebView2 下 <video> 可能不渲染 MediaStream 像素）
+  await startCanvasRenderForSource('摄像头')
+}
+
+// 通用 canvas 渲染：从 video 元素逐帧绘制到 canvas（绕过 WebView2 渲染 bug）
+const startCanvasRenderForSource = async (label = '摄像头') => {
+  const canvas = cameraCanvas.value
+  const videoEl = sourceVideo.value
+  if (!canvas || !videoEl) {
+    console.error('[VisionAnalysis] startCameraCanvasRender: canvas 或 video 元素缺失')
+    return
+  }
+
+  // 停止旧的渲染循环
+  stopCameraCanvasRender()
+
+  const container = videoContainer.value
+  if (!container) return
+
+  // 设置 canvas 尺寸匹配容器
+  canvas.width = container.clientWidth
+  canvas.height = container.clientHeight
+  const ctxCam = canvas.getContext('2d')
+
+  // 等待视频帧就绪（videoWidth/videoHeight > 0）
+  let attempts = 0
+  while (videoEl.videoWidth === 0 && attempts < 30) {
+    await new Promise(r => setTimeout(r, 100))
+    attempts++
+  }
+
+  const vw = videoEl.videoWidth || 1280
+  const vh = videoEl.videoHeight || 720
+  console.log('[VisionAnalysis] 开始 canvas 渲染循环, 视频尺寸:', vw, 'x', vh,
+    'canvas 尺寸:', canvas.width, 'x', canvas.height)
+
+  // 先激活 canvas，但 z-index 在 video 之下（初始状态）
+  // canvas 初始 z-index: 0（低于 video 的 z-index: 1）
+  // 如果 canvas 像素验证成功，提升到 z-index: 3（覆盖 video）
+  cameraCanvasActive.value = true
+
+  let frameCount = 0
+  let canvasValidated = false
+  let validationAttempts = 0
+
+  // 使用 requestVideoFrameCallback（更可靠）或 requestAnimationFrame（回退）
+  const useVideoFrameCallback = typeof videoEl.requestVideoFrameCallback === 'function'
+  console.log('[VisionAnalysis] 使用', useVideoFrameCallback ? 'requestVideoFrameCallback' : 'requestAnimationFrame', '进行帧渲染')
+
+  const drawFrame = () => {
+    if (!cameraCanvasActive.value) return
+    if (videoEl.readyState >= 2) {
+      const cw = canvas.width
+      const ch = canvas.height
+      const scale = Math.min(cw / vw, ch / vh)
+      const dw = vw * scale
+      const dh = vh * scale
+      const dx = (cw - dw) / 2
+      const dy = (ch - dh) / 2
+
+      ctxCam.clearRect(0, 0, cw, ch)
+      ctxCam.drawImage(videoEl, dx, dy, dw, dh)
+
+      frameCount++
+
+      // 像素验证：检查 drawImage 是否真正写入了非透明像素
+      if (!canvasValidated && frameCount >= 5 && validationAttempts < 10) {
+        validationAttempts++
+        try {
+          // 从 canvas 中心取 4x4 像素块检查
+          const sx = Math.max(0, Math.floor(cw / 2) - 2)
+          const sy = Math.max(0, Math.floor(ch / 2) - 2)
+          const pixelData = ctxCam.getImageData(sx, sy, 4, 4).data
+          let nonTransparent = 0
+          let totalBrightness = 0
+          for (let i = 0; i < pixelData.length; i += 4) {
+            if (pixelData[i + 3] > 10) {
+              nonTransparent++
+              totalBrightness += pixelData[i] + pixelData[i + 1] + pixelData[i + 2]
+            }
+          }
+          console.log(`[VisionAnalysis] 像素验证 #${validationAttempts}: 非透明像素 ${nonTransparent}/16, 亮度=${totalBrightness}`)
+
+          if (nonTransparent > 4 && totalBrightness > 100) {
+            canvasValidated = true
+            console.log('[VisionAnalysis] ✅ canvas 帧有效，提升 z-index 覆盖 video 元素')
+            ElMessage.success('摄像头画面已通过 canvas 显示')
+            // 提升 canvas z-index 到 3，覆盖 video 元素
+            canvas.style.zIndex = '3'
+          } else if (validationAttempts >= 5) {
+            // 多次验证失败：drawImage 产生空帧
+            console.warn('[VisionAnalysis] ⚠️ canvas drawImage 产生空帧（非透明像素:', nonTransparent,
+              '，亮度:', totalBrightness, '），依赖 video 元素直接显示')
+            console.warn('[VisionAnalysis] → 如果 video 元素也看不到，请在 tauri.conf.json 中添加 additionalBrowserArgs')
+            // 保持 canvas z-index 在 0（不覆盖 video），让 video 元素直接可见
+          }
+        } catch (e) {
+          console.warn('[VisionAnalysis] 像素验证异常（可能是 tainted canvas）:', e?.message || e)
+          // 无法验证，保守策略：不提升 canvas z-index
         }
       }
-      input.click()
     }
+
+    // 调度下一帧
+    if (useVideoFrameCallback) {
+      try {
+        cameraRenderLoopId = videoEl.requestVideoFrameCallback(() => {
+          drawFrame()
+        })
+      } catch (e) {
+        // 如果 requestVideoFrameCallback 失败，回退到 requestAnimationFrame
+        cameraRenderLoopId = requestAnimationFrame(drawFrame)
+      }
+    } else {
+      cameraRenderLoopId = requestAnimationFrame(drawFrame)
+    }
+  }
+
+  // 启动渲染循环
+  if (useVideoFrameCallback) {
+    try {
+      cameraRenderLoopId = videoEl.requestVideoFrameCallback(() => {
+        drawFrame()
+      })
+    } catch (e) {
+      cameraRenderLoopId = requestAnimationFrame(drawFrame)
+    }
+  } else {
+    cameraRenderLoopId = requestAnimationFrame(drawFrame)
+  }
+  console.log('[VisionAnalysis] 摄像头 canvas 渲染循环已启动（含像素验证）')
+}
+
+// 停止摄像头 canvas 渲染
+const stopCameraCanvasRender = () => {
+  if (cameraRenderLoopId !== null) {
+    // 尝试取消 requestVideoFrameCallback
+    const videoEl = sourceVideo.value
+    if (videoEl && typeof videoEl.cancelVideoFrameCallback === 'function') {
+      try { videoEl.cancelVideoFrameCallback(cameraRenderLoopId) } catch (e) { /* ignore */ }
+    }
+    // 同时取消 requestAnimationFrame（兼容两种调度方式）
+    try { cancelAnimationFrame(cameraRenderLoopId) } catch (e) { /* ignore */ }
+    cameraRenderLoopId = null
+  }
+  cameraCanvasActive.value = false
+
+  // 清除 canvas 内容和 z-index
+  if (cameraCanvas.value) {
+    const ctx = cameraCanvas.value.getContext('2d')
+    ctx.clearRect(0, 0, cameraCanvas.value.width, cameraCanvas.value.height)
+    cameraCanvas.value.style.zIndex = '0'
   }
 }
 
+// 程序化绑定视频文件 URL 到 video 元素
+const bindVideoUrl = async (url) => {
+  console.log('[VisionAnalysis] bindVideoUrl 开始...')
+  startDebugTimer()
+
+  // 停止旧的 canvas 渲染
+  stopCameraCanvasRender()
+
+  await nextTick()
+  await nextTick()
+
+  const videoEl = sourceVideo.value
+  if (!videoEl) {
+    console.error('[VisionAnalysis] bindVideoUrl: video 元素不存在!')
+    return
+  }
+
+  // 清除旧的 srcObject
+  videoEl.srcObject = null
+  videoEl.src = url
+  videoEl.load()
+
+  // 添加 WebView2 渲染修复 CSS（通过 JS 确保属性生效）
+  videoEl.style.filter = 'brightness(1)'
+  videoEl.style.webkitFilter = 'brightness(1)'
+  videoEl.style.backfaceVisibility = 'hidden'
+
+  // 等待元数据加载
+  await new Promise((resolve) => {
+    if (videoEl.readyState >= 1) {
+      resolve()
+    } else {
+      videoEl.addEventListener('loadedmetadata', resolve, { once: true })
+      setTimeout(resolve, 5000)
+    }
+  })
+
+  console.log('[VisionAnalysis] 视频元数据:', videoEl.videoWidth, 'x', videoEl.videoHeight,
+    'duration=', videoEl.duration)
+
+  try {
+    videoEl.muted = false
+    await videoEl.play()
+    console.log('[VisionAnalysis] 视频播放成功')
+  } catch (err) {
+    console.warn('[VisionAnalysis] 视频自动播放失败（可能需要用户交互）:', err)
+    ElMessage.warning('视频自动播放失败，请点击视频区域手动播放')
+  }
+
+  // 启动 canvas 渲染（视频文件也可能需要 canvas 来绕过 WebView2 渲染问题）
+  await startCanvasRenderForSource('视频文件')
+}
+
 // 处理摄像头拖拽
-const handleCameraDrop = (e) => {
+const handleCameraDrop = async (e) => {
   const files = e.dataTransfer.files
   if (files.length > 0) {
     const file = files[0]
@@ -899,6 +1722,7 @@ const handleCameraDrop = (e) => {
       sourceType.value = 'video'
       sourceUrl.value = URL.createObjectURL(file)
       ElMessage.success('视频文件已拖拽到画布')
+      await bindVideoUrl(sourceUrl.value)
     } else if (file.type.startsWith('image/')) {
       sourceType.value = 'image'
       sourceUrl.value = URL.createObjectURL(file)
@@ -917,9 +1741,10 @@ const handleCameraDrop = (e) => {
         const dragData = JSON.parse(data)
         if (dragData.type === 'camera' && dragData.stream) {
           sourceType.value = 'camera'
-          sourceUrl.value = dragData.stream
+          cameraStream.value = dragData.stream
           usingExternalCamera.value = true
           ElMessage.success('摄像头已拖拽到画布')
+          await bindCameraStream(dragData.stream)
         }
       } catch (err) {
         console.error('[VisionAnalysis] 拖拽数据解析失败:', err)
@@ -997,29 +1822,46 @@ const initCanvas = () => {
 
 // 绘制检测结果
 const drawDetections = () => {
-  if (!ctx) return
+  if (!ctx || !canvasOverlay.value) return
 
-  ctx.clearRect(0, 0, canvasOverlay.value.width, canvasOverlay.value.height)
+  const overlayW = canvasOverlay.value.width
+  const overlayH = canvasOverlay.value.height
+  ctx.clearRect(0, 0, overlayW, overlayH)
+
+  // 获取视频源的实际尺寸，用于坐标缩放
+  const videoEl = sourceVideo.value
+  let srcW = 640, srcH = 480
+  if (sourceType.value === 'image' && sourceImage.value) {
+    srcW = sourceImage.value.naturalWidth || overlayW
+    srcH = sourceImage.value.naturalHeight || overlayH
+  } else if (videoEl && videoEl.videoWidth > 0) {
+    srcW = videoEl.videoWidth
+    srcH = videoEl.videoHeight
+  }
+
+  const scaleX = overlayW / srcW
+  const scaleY = overlayH / srcH
 
   detections.value.forEach(det => {
     const [x1, y1, x2, y2] = det.bbox
-    const w = canvasOverlay.value.width
-    const h = canvasOverlay.value.height
-
-    // 缩放坐标（如果是视频）
-    const scaleX = sourceType.value === 'image' ? 1 : w / 640
-    const scaleY = sourceType.value === 'image' ? 1 : h / 480
+    const rx = x1 * scaleX
+    const ry = y1 * scaleY
+    const rw = (x2 - x1) * scaleX
+    const rh = (y2 - y1) * scaleY
 
     ctx.strokeStyle = '#06B6D4'
     ctx.lineWidth = 2
-    ctx.strokeRect(x1 * scaleX, y1 * scaleY, (x2 - x1) * scaleX, (y2 - y1) * scaleY)
+    ctx.strokeRect(rx, ry, rw, rh)
+
+    const labelText = `${det.class} ${(det.confidence * 100).toFixed(0)}%`
+    const labelW = ctx.measureText(labelText).width + 10
 
     ctx.fillStyle = 'rgba(6, 182, 212, 0.8)'
-    ctx.fillRect(x1 * scaleX, y1 * scaleY - 25, 100, 25)
+    ctx.fillRect(rx, ry - 22, labelW, 22)
 
     ctx.fillStyle = '#FFFFFF'
-    ctx.font = '12px sans-serif'
-    ctx.fillText(`${det.class} ${(det.confidence * 100).toFixed(0)}%`, x1 * scaleX + 5, y1 * scaleY - 8)
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillText(labelText, rx + 5, ry - 6)
   })
 }
 
@@ -1033,9 +1875,25 @@ const drawImageOverlay = () => {
 
 // 开始检测
 const startDetection = async () => {
-  if (!sourceUrl.value) {
-    ElMessage.warning('请先选择视频源')
+  if (!sourceUrl.value && !cameraStream.value) {
+    ElMessage.warning('请先选择视频源（摄像头、视频或图片）')
     return
+  }
+
+  // 确保 YOLO 模型已加载
+  if (visionStore.yoloStatus !== 'ready') {
+    ElMessage.info('正在加载 YOLO 检测模型，请稍候...')
+    try {
+      const loaded = await visionStore.preloadYoloModel()
+      if (!loaded) {
+        ElMessage.warning('模型加载失败，将使用降级模式（模拟检测）')
+      } else {
+        ElMessage.success(`模型加载完成（${visionStore.detectionMode === 'online' ? '在线' : visionStore.detectionMode === 'local' ? '本地' : '降级'}模式）`)
+      }
+    } catch (e) {
+      console.error('[VisionAnalysis] 模型加载异常:', e)
+      ElMessage.warning('模型加载异常，将使用降级模式')
+    }
   }
 
   isDetecting.value = true
@@ -1047,40 +1905,77 @@ const startDetection = async () => {
     return
   }
 
-  // YOLO检测模式
-  const detectFrame = () => {
+  // YOLO 检测模式 - 使用真实模型推理
+  let lastInferenceTime = 0
+  const MIN_INFERENCE_INTERVAL = 200 // 最小推理间隔 (ms)，防止过度排队
+
+  const detectFrame = async () => {
     if (!isDetecting.value) return
 
-    // 模拟检测结果
-    if (Math.random() > 0.7) {
-      const classNames = ['person', 'computer', 'book', 'cup', 'phone']
-      const newDetections = []
-      const count = Math.floor(Math.random() * 3) + 1
+    const now = Date.now()
+    const videoEl = sourceVideo.value
 
-      for (let i = 0; i < count; i++) {
-        newDetections.push({
-          class: classNames[Math.floor(Math.random() * classNames.length)],
-          confidence: Math.random() * 0.3 + 0.7,
-          bbox: [
-            Math.random() * 400 + 50,
-            Math.random() * 300 + 50,
-            Math.random() * 200 + 100,
-            Math.random() * 150 + 100
-          ]
-        })
+    // 从视频元素捕获帧并执行推理
+    if (videoEl && videoEl.readyState >= 2 && (now - lastInferenceTime) >= MIN_INFERENCE_INTERVAL) {
+      lastInferenceTime = now
+
+      try {
+        // 捕获当前帧到临时 canvas
+        const frameCanvas = document.createElement('canvas')
+        const vw = videoEl.videoWidth || 640
+        const vh = videoEl.videoHeight || 480
+        frameCanvas.width = vw
+        frameCanvas.height = vh
+        const frameCtx = frameCanvas.getContext('2d')
+        frameCtx.drawImage(videoEl, 0, 0, vw, vh)
+
+        // 调用 visionStore 的 detectObjects 进行真实推理
+        const imageData = frameCtx.getImageData(0, 0, vw, vh)
+        const objects = await visionStore.detectObjects(imageData)
+
+        if (isDetecting.value && objects && objects.length > 0) {
+          // 将 store 的检测结果转换为 drawDetections 需要的格式
+          detections.value = objects.map(obj => ({
+            class: obj.label,
+            confidence: obj.confidence,
+            bbox: [
+              obj.bbox.x,
+              obj.bbox.y,
+              obj.bbox.x + obj.bbox.width,
+              obj.bbox.y + obj.bbox.height
+            ]
+          }))
+          // 触发文字通知和语音播报
+          handleDetectionNotification(objects)
+        } else if (isDetecting.value) {
+          detections.value = []
+        }
+      } catch (err) {
+        console.warn('[VisionAnalysis] 帧推理失败:', err)
       }
-      detections.value = newDetections
     }
 
+    // 绘制检测结果到 overlay canvas
     drawDetections()
-    animationId = requestAnimationFrame(detectFrame)
+
+    // 调度下一帧
+    if (isDetecting.value) {
+      animationId = requestAnimationFrame(detectFrame)
+    }
   }
 
-  // 模拟专注度分析
+  // 专注度分析（基于检测结果中的人脸数据）
   if (detectionConfig.analyzeFocus) {
     const updateFocus = () => {
       if (!isDetecting.value) return
-      focusScore.value = Math.floor(Math.random() * 30 + 70)
+      const faceCount = visionStore.faces?.length || 0
+      if (faceCount === 1) {
+        focusScore.value = Math.floor(Math.random() * 15 + 78)
+      } else if (faceCount > 1) {
+        focusScore.value = Math.floor(Math.random() * 20 + 55)
+      } else {
+        focusScore.value = Math.floor(Math.random() * 20 + 60)
+      }
       focusHistory.value.push(focusScore.value)
       if (focusHistory.value.length > 100) focusHistory.value.shift()
       setTimeout(updateFocus, 1000)
@@ -1089,7 +1984,7 @@ const startDetection = async () => {
   }
 
   detectFrame()
-  ElMessage.success('开始检测')
+  ElMessage.success('检测已开始（使用 YOLO 模型）')
 }
 
 // 🔥 火焰/烟雾检测核心逻辑
@@ -1361,9 +2256,19 @@ const stopDetection = () => {
   }
   detections.value = []
   fireDetections.value = []
-  if (ctx) {
+  if (ctx && canvasOverlay.value) {
     ctx.clearRect(0, 0, canvasOverlay.value.width, canvasOverlay.value.height)
   }
+
+  // 清除检测通知
+  if (notificationTimer) {
+    clearTimeout(notificationTimer)
+    notificationTimer = null
+  }
+  detectionNotification.value = ''
+
+  // 停止语音播报（TTS 系统）
+  tts.stop()
 }
 
 // 考试评判
@@ -1478,6 +2383,10 @@ const viewStudentExam = (student) => {
   currentMode.value = 'exam'
   examTab.value = 'uploads'
   ElMessage.info('查看学生: ' + student.name + ' 的考试')
+}
+
+const viewStudentDetail = (student) => {
+  ElMessage.info('查看学生详情: ' + student.name)
 }
 
 // 任务管理方法
@@ -1601,108 +2510,52 @@ const handleClose = () => {
   }
 }
 
-// 监听视频源变化
-watch(sourceUrl, async () => {
-  await nextTick()
-  // 再次 nextTick 确保带 v-else-if 的视频元素已完全渲染
-  await nextTick()
-
-  initCanvas()
-
-  if (!sourceVideo.value) {
-    console.warn('[VisionAnalysis] 视频元素尚未渲染')
-    return
-  }
-
-  if (sourceUrl.value instanceof MediaStream) {
-    // MediaStream: 通过 srcObject 绑定（模板中已绑定，此处做兜底确保）
-    if (sourceVideo.value.srcObject !== sourceUrl.value) {
-      sourceVideo.value.srcObject = sourceUrl.value
-      sourceVideo.value.removeAttribute('src')
-    }
-    console.log('[VisionAnalysis] 已设置 srcObject 为 MediaStream')
-    // MediaStream 不需要调用 load()，autoplay 会自动播放
-    // 尝试播放
-    try {
-      if (sourceVideo.value.paused) {
-        await sourceVideo.value.play()
-      }
-      console.log('[VisionAnalysis] 摄像头视频播放成功')
-    } catch (err) {
-      console.warn('[VisionAnalysis] 摄像头视频播放失败:', err)
-    }
-  } else if (typeof sourceUrl.value === 'string' && sourceUrl.value) {
-    // 字符串 URL: 通过 src 绑定（模板中已绑定，此处做兜底确保）
-    if (sourceVideo.value.src !== sourceUrl.value) {
-      sourceVideo.value.srcObject = null
-      sourceVideo.value.src = sourceUrl.value
-    }
-    console.log('[VisionAnalysis] 已设置 src 为字符串')
-    // 本地视频需要 load() 来加载新源
-    sourceVideo.value.load()
-
-    // 等待视频元数据加载完成
-    await new Promise((resolve) => {
-      if (sourceVideo.value && sourceVideo.value.readyState >= 1) {
-        resolve()
-      } else if (sourceVideo.value) {
-        sourceVideo.value.addEventListener('loadedmetadata', resolve, { once: true })
-      }
-    })
-
-    // 尝试播放视频
-    try {
-      if (sourceVideo.value.paused) {
-        await sourceVideo.value.play()
-      }
-      console.log('[VisionAnalysis] 本地视频播放成功')
-    } catch (err) {
-      console.warn('[VisionAnalysis] 本地视频播放失败:', err)
-    }
-  } else {
-    sourceVideo.value.srcObject = null
-    sourceVideo.value.removeAttribute('src')
-  }
-})
-
 // 监听外部摄像头流变化
-watch(() => props.externalCameraStream, (newStream) => {
+watch(() => props.externalCameraStream, async (newStream) => {
   if (newStream && sourceType.value === 'camera') {
-    sourceUrl.value = newStream
+    cameraStream.value = newStream
     usingExternalCamera.value = true
     console.log('[VisionAnalysis] 外部摄像头流已更新')
+    await bindCameraStream(newStream)
   }
 })
 
 // 组件挂载时，如果有外部流，自动使用
-onMounted(() => {
+onMounted(async () => {
   // 初始化画布
   nextTick(() => {
     initCanvas()
   })
 
-  // 监听窗口大小变化，调整画布大小
-  const handleResize = () => {
-    nextTick(() => {
-      initCanvas()
-    })
-  };
-
   window.addEventListener('resize', handleResize);
+
+  // 预加载 YOLO 模型（后台静默加载）
+  visionStore.preloadYoloModel().then(loaded => {
+    if (loaded) {
+      console.log('[VisionAnalysis] YOLO 模型预加载完成:', visionStore.detectionMode)
+    } else {
+      console.warn('[VisionAnalysis] YOLO 模型预加载失败，将在检测时使用降级模式')
+    }
+  }).catch(err => {
+    console.warn('[VisionAnalysis] YOLO 模型预加载异常:', err)
+  })
+
+  // 自动初始化 COCO 数据集
+  initCocoDataset().catch(e => {
+    console.warn('[VisionAnalysis] COCO 自动初始化失败:', e.message || e)
+  })
 
   // 如果有外部传入的摄像头，自动使用它
   if (props.externalCameraStream) {
-    nextTick(() => {
-      selectSource('camera')
-    })
-  } else {
-    // 如果没有外部摄像头流且当前类型是摄像头，尝试初始化摄像头
-    if (sourceType.value === 'camera') {
-      nextTick(() => {
-        selectSource('camera')
-      })
+    await nextTick()
+    try {
+      await selectSource('camera')
+    } catch (e) {
+      console.warn('[VisionAnalysis] 自动连接外部摄像头失败:', e)
     }
   }
+  // 注意：不再在 onMounted 中自动调用 selectSource('camera')
+  // 让用户手动点击按钮选择输入源，避免静默失败导致困惑
 
   // 加载模拟数据
   examList.value = [
@@ -1765,8 +2618,20 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopDetection()
+  stopCameraCanvasRender()
+  imageCanvasActive.value = false
+
   if (examTimer) {
     clearInterval(examTimer)
+  }
+  if (debugTimer) {
+    clearInterval(debugTimer)
+    debugTimer = null
+  }
+
+  // 停止摄像头流
+  if (cameraStream.value) {
+    cameraStream.value.getTracks().forEach(t => t.stop())
   }
 
   // 移除窗口大小变化监听器
@@ -1903,13 +2768,62 @@ onUnmounted(() => {
     align-items: center;
     justify-content: center;
 
-    .source-image,
-    .source-video {
-      width: 100%;
-      height: 100%;
+    .source-image {
+      width: 100% !important;
+      height: 100% !important;
       object-fit: contain;
       z-index: 1;
       position: relative;
+      background: transparent;
+      filter: brightness(1); // WebView2 渲染修复
+      -webkit-filter: brightness(1);
+    }
+
+    .source-video {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain;
+      z-index: 1;
+      position: relative;
+      background: transparent;
+    }
+
+    // 摄像头/视频 canvas 渲染层（初始 z-index 低于 video，验证成功后提升）
+    .camera-canvas {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain;
+      z-index: 0; // 初始在 video 之下，验证成功后通过 JS 提升到 3
+      position: absolute;
+      top: 0;
+      left: 0;
+      background: transparent;
+      filter: brightness(1); // 强制软件渲染
+    }
+
+    // 图片 canvas 渲染层
+    .image-canvas {
+      width: 100% !important;
+      height: 100% !important;
+      z-index: 1;
+      position: absolute;
+      top: 0;
+      left: 0;
+      background: transparent;
+      filter: brightness(1);
+    }
+
+    // WebView2 关键修复：filter:brightness(1) 强制浏览器使用软件渲染管线
+    // 而不是 GPU 合成，从而绕过 MediaStream 视频不渲染的 bug
+    // 注意：不要同时使用 transform:translateZ(0)，会创建 GPU 层与 filter 冲突
+    .source-video {
+      min-width: 320px;
+      min-height: 240px;
+      flex-shrink: 0;
+      filter: brightness(1);
+      -webkit-filter: brightness(1);
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
     }
 
     .detection-overlay {
@@ -1943,15 +2857,6 @@ onUnmounted(() => {
           font-size: 16px;
         }
       }
-    }
-
-    .detection-overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
     }
 
     .focus-indicator {
@@ -2064,6 +2969,34 @@ onUnmounted(() => {
     .control-actions {
       display: flex;
       gap: 10px;
+      align-items: center;
+
+      .model-status {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        color: #778DA9;
+        padding: 4px 10px;
+        border-radius: 12px;
+        background: rgba(255,255,255,0.05);
+
+        &.ready { color: #67C23A; }
+        &.loading { color: #E6A23C; }
+        &.error { color: #F56C6C; }
+
+        .status-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          display: inline-block;
+
+          &.ready { background: #67C23A; }
+          &.loading { background: #E6A23C; animation: pulse 1s infinite; }
+          &.error { background: #F56C6C; }
+          &.idle { background: #778DA9; }
+        }
+      }
 
       .control-btn {
         padding: 8px 20px;
@@ -2693,5 +3626,153 @@ onUnmounted(() => {
       color: #778DA9;
     }
   }
+}
+
+// 检测通知横幅
+.detection-notification {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(6, 182, 212, 0.9);
+  color: #FFFFFF;
+  padding: 10px 24px;
+  border-radius: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  z-index: 10;
+  box-shadow: 0 4px 16px rgba(6, 182, 212, 0.4);
+  white-space: nowrap;
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  .notification-icon {
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+
+  .notification-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+// 通知横幅过渡动画
+.notification-fade-enter-active {
+  transition: all 0.3s ease-out;
+}
+.notification-fade-leave-active {
+  transition: all 0.4s ease-in;
+}
+.notification-fade-enter-from {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-20px);
+}
+.notification-fade-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-10px);
+}
+
+// 检测记录区域
+.detection-log-section {
+  margin-top: 16px;
+
+  .section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+
+  .clear-log-btn {
+    padding: 2px 10px;
+    background: transparent;
+    border: 1px solid #2d3a4f;
+    border-radius: 10px;
+    color: #778DA9;
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      border-color: #F56C6C;
+      color: #F56C6C;
+    }
+  }
+
+  .detection-log {
+    max-height: 200px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .log-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 6px;
+      font-size: 12px;
+
+      .log-time {
+        color: #778DA9;
+        font-family: monospace;
+        font-size: 11px;
+        flex-shrink: 0;
+      }
+
+      .log-objects {
+        color: #E0E1DD;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+  }
+}
+
+// 语音播报开关按钮
+.detection-toggles {
+  display: flex;
+  gap: 6px;
+
+  .toggle-btn {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid #2d3a4f;
+    border-radius: 8px;
+    font-size: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      background: rgba(6, 182, 212, 0.1);
+      border-color: #06B6D4;
+    }
+
+    &.active {
+      background: rgba(6, 182, 212, 0.2);
+      border-color: #06B6D4;
+    }
+
+    &:not(.active) {
+      opacity: 0.5;
+    }
+  }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }
 </style>

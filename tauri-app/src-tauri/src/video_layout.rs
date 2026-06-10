@@ -51,8 +51,7 @@ fn get_layout_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
     let layout_dir = app_dir.join("layouts");
 
     if !layout_dir.exists() {
-        fs::create_dir_all(&layout_dir)
-            .map_err(|e| format!("创建布局目录失败: {}", e))?;
+        fs::create_dir_all(&layout_dir).map_err(|e| format!("创建布局目录失败: {}", e))?;
     }
 
     Ok(layout_dir)
@@ -60,14 +59,10 @@ fn get_layout_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
 
 /// 保存布局配置
 #[tauri::command]
-pub async fn save_layout(
-    app_handle: AppHandle,
-    payload: LayoutPayload,
-) -> Result<String, String> {
+pub async fn save_layout(app_handle: AppHandle, payload: LayoutPayload) -> Result<String, String> {
     println!(
         "[Rust] 保存布局: {} (索引: {})",
-        payload.name,
-        payload.index
+        payload.name, payload.index
     );
 
     let layout_dir = get_layout_dir(&app_handle)?;
@@ -81,11 +76,10 @@ pub async fn save_layout(
 
     let file_path = layout_dir.join(format!("layout_{}.json", payload.index));
 
-    let json = serde_json::to_string_pretty(&config)
-        .map_err(|e| format!("序列化布局配置失败: {}", e))?;
+    let json =
+        serde_json::to_string_pretty(&config).map_err(|e| format!("序列化布局配置失败: {}", e))?;
 
-    fs::write(&file_path, json)
-        .map_err(|e| format!("写入布局文件失败: {}", e))?;
+    fs::write(&file_path, json).map_err(|e| format!("写入布局文件失败: {}", e))?;
 
     println!("[Rust] 布局已保存到: {:?}", file_path);
 
@@ -94,10 +88,7 @@ pub async fn save_layout(
 
 /// 加载布局配置
 #[tauri::command]
-pub async fn load_layout(
-    app_handle: AppHandle,
-    index: u8,
-) -> Result<Vec<CellDto>, String> {
+pub async fn load_layout(app_handle: AppHandle, index: u8) -> Result<Vec<CellDto>, String> {
     println!("[Rust] 加载布局: 索引 {}", index);
 
     let layout_dir = get_layout_dir(&app_handle)?;
@@ -108,11 +99,10 @@ pub async fn load_layout(
         return Ok(vec![]);
     }
 
-    let json = fs::read_to_string(&file_path)
-        .map_err(|e| format!("读取布局文件失败: {}", e))?;
+    let json = fs::read_to_string(&file_path).map_err(|e| format!("读取布局文件失败: {}", e))?;
 
-    let config: LayoutConfig = serde_json::from_str(&json)
-        .map_err(|e| format!("解析布局配置失败: {}", e))?;
+    let config: LayoutConfig =
+        serde_json::from_str(&json).map_err(|e| format!("解析布局配置失败: {}", e))?;
 
     println!(
         "[Rust] 布局已加载: {} ({} 个单元格)",
@@ -125,9 +115,7 @@ pub async fn load_layout(
 
 /// 获取所有已保存的布局列表
 #[tauri::command]
-pub async fn list_saved_layouts(
-    app_handle: AppHandle,
-) -> Result<Vec<LayoutConfig>, String> {
+pub async fn list_saved_layouts(app_handle: AppHandle) -> Result<Vec<LayoutConfig>, String> {
     let layout_dir = get_layout_dir(&app_handle)?;
 
     let mut layouts = Vec::new();
@@ -153,16 +141,12 @@ pub async fn list_saved_layouts(
 
 /// 删除指定的布局配置
 #[tauri::command]
-pub async fn delete_layout(
-    app_handle: AppHandle,
-    index: u8,
-) -> Result<String, String> {
+pub async fn delete_layout(app_handle: AppHandle, index: u8) -> Result<String, String> {
     let layout_dir = get_layout_dir(&app_handle)?;
     let file_path = layout_dir.join(format!("layout_{}.json", index));
 
     if file_path.exists() {
-        fs::remove_file(&file_path)
-            .map_err(|e| format!("删除布局文件失败: {}", e))?;
+        fs::remove_file(&file_path).map_err(|e| format!("删除布局文件失败: {}", e))?;
         println!("[Rust] 布局已删除: {:?}", file_path);
     }
 
@@ -183,11 +167,10 @@ pub async fn export_layout(
         timestamp: chrono::Utc::now().timestamp_millis(),
     };
 
-    let json = serde_json::to_string_pretty(&config)
-        .map_err(|e| format!("序列化布局配置失败: {}", e))?;
+    let json =
+        serde_json::to_string_pretty(&config).map_err(|e| format!("序列化布局配置失败: {}", e))?;
 
-    fs::write(&export_path, json)
-        .map_err(|e| format!("导出布局文件失败: {}", e))?;
+    fs::write(&export_path, json).map_err(|e| format!("导出布局文件失败: {}", e))?;
 
     println!("[Rust] 布局已导出到: {}", export_path);
 
@@ -200,11 +183,10 @@ pub async fn import_layout(
     app_handle: AppHandle,
     import_path: String,
 ) -> Result<LayoutPayload, String> {
-    let json = fs::read_to_string(&import_path)
-        .map_err(|e| format!("读取布局文件失败: {}", e))?;
+    let json = fs::read_to_string(&import_path).map_err(|e| format!("读取布局文件失败: {}", e))?;
 
-    let config: LayoutConfig = serde_json::from_str(&json)
-        .map_err(|e| format!("解析布局配置失败: {}", e))?;
+    let config: LayoutConfig =
+        serde_json::from_str(&json).map_err(|e| format!("解析布局配置失败: {}", e))?;
 
     let payload = LayoutPayload {
         index: config.index,
@@ -217,5 +199,3 @@ pub async fn import_layout(
 
     Ok(payload)
 }
-
-

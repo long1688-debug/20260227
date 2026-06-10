@@ -1,32 +1,64 @@
-use tauri::State;
-use crate::ptz::PtzDeviceManager;
+use crate::ai_tracker::AiTracker;
 use crate::ptz::discovery::DiscoveredOnvifDevice;
 use crate::ptz::onvif::{OnvifCamera, StreamUri};
+use crate::ptz::PtzDeviceManager;
 use crate::rtsp_resolver::{resolve_rtsp, RtspResolveRequest};
-use std::time::Duration;
-use tokio::io::{AsyncWriteExt, AsyncReadExt};
 use roxmltree::Document;
+use std::time::Duration;
+use tauri::{Manager, State};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// 绝对位置移动（点击画面控制）
+/// pan: 水平位置，范围 [-1.0, 1.0]，-1为最左，1为最右
+/// tilt: 垂直位置，范围 [-1.0, 1.0]，1为最上，-1为最下
+/// zoom: 变焦倍数，范围 [1.0, 10.0]
 #[tauri::command]
 pub async fn ptz_move_absolute(
     device_id: String,
-    click_x: f64,
-    click_y: f64,
+    pan: f64,
+    tilt: f64,
+    zoom: f64,
+    hfov: Option<f64>,
+    vfov: Option<f64>,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    match manager.absolute_move(&device_id, pan, tilt, zoom).await {
+        Ok(_) => Ok(serde_json::json!({
+            "success": true,
+            "message": "云台已响应",
+            "pan": pan,
+            "tilt": tilt,
+            "zoom": zoom
+        })),
+        Err(e) => {
+            log::error!("PTZ绝对移动失败: {} - {}", device_id, e);
+            Err(format!("PTZ控制失败: {}", e))
+        }
+    }
+}
+
+/// 画框区域变焦（拖动选择区域后自动计算目标位置和变焦倍数）
+/// pan: 水平位置，范围 [-1.0, 1.0]，-1为最左，1为最右
+/// tilt: 垂直位置，范围 [-1.0, 1.0]，1为最上，-1为最下
+/// zoom: 归一化变焦值，范围 [0.0, 1.0]，0为最小，1为最大
+#[tauri::command]
+pub async fn ptz_zoom_to_region(
+    device_id: String,
+    pan: f64,
+    tilt: f64,
     zoom: f64,
     hfov: Option<f64>,
     vfov: Option<f64>,
     manager: State<'_, PtzDeviceManager>,
 ) -> Result<String, String> {
-    // hfov/vfov 为镜头水平/垂直视场角，默认广角 120°/90°，可配置
-    let h = hfov.unwrap_or(120.0);
-    let v = vfov.unwrap_or(90.0);
+    let normalized_zoom = zoom.clamp(0.0, 1.0);
+    let zoom_value = 1.0 + normalized_zoom * 9.0;
 
     manager
-        .control_click(&device_id, click_x, click_y, zoom, h, v)
+        .absolute_move(&device_id, pan, tilt, zoom_value)
         .await
-        .map(|_| "云台已响应".into())
-        .map_err(|e| format!("PTZ控制失败: {}", e))
+        .map(|_| format!("云台已变焦到 {}x", zoom_value))
+        .map_err(|e| format!("PTZ变焦失败: {}", e))
 }
 
 /// 相对移动
@@ -71,7 +103,10 @@ pub async fn ptz_continuous_move(
 
 /// 停止移动
 #[tauri::command]
-pub async fn ptz_stop(device_id: String, manager: State<'_, PtzDeviceManager>) -> Result<String, String> {
+pub async fn ptz_stop(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
     let cam = manager
         .get(&device_id)
         .await
@@ -118,24 +153,124 @@ pub async fn ptz_register_device(
     username: String,
     password: String,
     name: Option<String>,
+    port: Option<u16>,
+    path: Option<String>,
     manager: State<'_, PtzDeviceManager>,
 ) -> Result<String, String> {
+    let onvif_port = port.unwrap_or(2000);
+    let onvif_path = path.unwrap_or_else(|| "/onvif/device_service".to_string());
     let dev = DiscoveredOnvifDevice {
         ip: ip.clone(),
-        xaddr: format!("http://{}/onvif/device_service", ip),
+        xaddr: format!("http://{}:{}{}", ip, onvif_port, onvif_path),
         name: name.unwrap_or_else(|| format!("ONVIF_{}", ip)),
         hardware_id: "Generic".to_string(),
     };
 
     manager
-        .register_discovered(&dev, &username, &password)
+        .register_discovered(&dev, &username, &password, port, None)
         .await
+}
+
+/// 获取指定设备的预置位列表
+#[tauri::command]
+pub async fn ptz_get_presets(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<Vec<crate::ptz::onvif::PresetInfo>, String> {
+    manager
+        .get_presets(&device_id)
+        .await
+        .map_err(|e| format!("获取预置位失败: {}", e))
+}
+
+/// 设置预置位
+#[tauri::command]
+pub async fn ptz_set_preset(
+    device_id: String,
+    preset_name: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .set_preset(&device_id, &preset_name)
+        .await
+        .map_err(|e| format!("设置预置位失败: {}", e))
+}
+
+/// 删除预置位
+#[tauri::command]
+pub async fn ptz_remove_preset(
+    device_id: String,
+    preset_token: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .remove_preset(&device_id, &preset_token)
+        .await
+        .map(|_| format!("删除预置位成功: {}", preset_token))
+        .map_err(|e| format!("删除预置位失败: {}", e))
+}
+
+/// 设置云台速度
+#[tauri::command]
+pub async fn ptz_set_speed(
+    device_id: String,
+    speed: f64,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .set_ptz_speed(&device_id, speed)
+        .await
+        .map(|_| format!("云台速度已设置为 {}", speed))
+        .map_err(|e| format!("设置云台速度失败: {}", e))
+}
+
+/// 设置 Tilt 方向反转
+/// 部分设备的 Tilt 坐标系与标准相反，需要开启此选项
+#[tauri::command]
+pub async fn ptz_set_invert_tilt(
+    device_id: String,
+    invert: bool,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .set_invert_tilt(&device_id, invert)
+        .await
+        .map(|_| format!("Tilt方向反转已设置为 {}", invert))
+        .map_err(|e| format!("设置Tilt方向反转失败: {}", e))
 }
 
 /// 列出所有已注册设备
 #[tauri::command]
 pub async fn ptz_list_devices(manager: State<'_, PtzDeviceManager>) -> Result<Vec<String>, String> {
     Ok(manager.list_devices().await)
+}
+
+/// 检测设备是否支持 PTZ 云台功能
+/// 返回 { device_id, has_ptz: bool, ptz_service_url?: string }
+#[tauri::command]
+pub async fn check_ptz_capability(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let has_ptz = manager
+        .check_ptz_capability(&device_id)
+        .await
+        .map_err(|e| format!("PTZ 能力检测失败: {}", e))?;
+
+    let cam = manager
+        .get(&device_id)
+        .await
+        .ok_or_else(|| format!("设备未注册: {}", device_id))?;
+
+    let ptz_url = cam
+        .ptz_service_url()
+        .cloned();
+
+    Ok(serde_json::json!({
+        "device_id": device_id,
+        "has_ptz": has_ptz,
+        "ptz_service_url": ptz_url,
+    }))
 }
 
 /// 🎯 更新摄像机配置参数（支持注册新设备或更新已注册设备）
@@ -229,7 +364,9 @@ pub async fn get_camera_details(
     device_id: String,
     manager: State<'_, PtzDeviceManager>,
 ) -> Result<serde_json::Value, String> {
-    let camera = manager.get(&device_id).await
+    let camera = manager
+        .get(&device_id)
+        .await
         .ok_or_else(|| format!("设备未找到: {}", device_id))?;
 
     let rtsp_url = manager.get_rtsp_url(&device_id).await;
@@ -247,7 +384,11 @@ pub async fn get_camera_details(
 
 /// 扫描网络摄像机（端口扫描）
 #[tauri::command]
-pub async fn scan_network_cameras(ips: Vec<String>, ports: Vec<u16>, timeout_secs: u64) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
+pub async fn scan_network_cameras(
+    ips: Vec<String>,
+    ports: Vec<u16>,
+    timeout_secs: u64,
+) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
     let discovery = crate::camera_discovery::CameraDiscovery::new();
     let result = discovery.scan_ports(ips, ports, timeout_secs).await;
     Ok(result)
@@ -255,7 +396,9 @@ pub async fn scan_network_cameras(ips: Vec<String>, ports: Vec<u16>, timeout_sec
 
 /// 自动扫描本地子网（使用优化后的并发扫描）
 #[tauri::command]
-pub async fn scan_local_subnet(timeout_secs: u64) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
+pub async fn scan_local_subnet(
+    timeout_secs: u64,
+) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
     log::info!("开始自动子网扫描，超时时间: {}秒", timeout_secs);
 
     let discovery = crate::camera_discovery::CameraDiscovery::new();
@@ -267,7 +410,9 @@ pub async fn scan_local_subnet(timeout_secs: u64) -> Result<Vec<crate::camera_di
 
 /// 综合发现（ONVIF + SSDP + 子网扫描）
 #[tauri::command]
-pub async fn discover_all_cameras(timeout_secs: u64) -> Result<crate::camera_discovery::ScanResult, String> {
+pub async fn discover_all_cameras(
+    timeout_secs: u64,
+) -> Result<crate::camera_discovery::ScanResult, String> {
     log::info!("开始综合设备发现，超时时间: {}秒", timeout_secs);
 
     let discovery = crate::camera_discovery::CameraDiscovery::new();
@@ -280,20 +425,21 @@ pub async fn discover_all_cameras(timeout_secs: u64) -> Result<crate::camera_dis
 /// 获取本地 IP 地址
 #[tauri::command]
 pub fn get_local_ip() -> Result<String, String> {
-    crate::camera_discovery::get_local_ip()
-        .ok_or_else(|| "Failed to get local IP".to_string())
+    crate::camera_discovery::get_local_ip().ok_or_else(|| "Failed to get local IP".to_string())
 }
 
 /// 扫描本地子网（带实时进度）
 #[tauri::command]
 pub async fn scan_local_subnet_with_progress(
     timeout_secs: u64,
-    app_handle: tauri::AppHandle
+    app_handle: tauri::AppHandle,
 ) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
     log::info!("开始带进度的子网扫描，超时时间: {}秒", timeout_secs);
 
     let discovery = crate::camera_discovery::CameraDiscovery::new();
-    let result = discovery.scan_local_subnet_with_progress(timeout_secs, &app_handle).await;
+    let result = discovery
+        .scan_local_subnet_with_progress(timeout_secs, &app_handle)
+        .await;
 
     log::info!("子网扫描完成，发现 {} 个设备", result.len());
     Ok(result)
@@ -303,7 +449,7 @@ pub async fn scan_local_subnet_with_progress(
 #[tauri::command]
 pub async fn scan_all_network_interfaces(
     timeout_secs: u64,
-    app_handle: tauri::AppHandle
+    app_handle: tauri::AppHandle,
 ) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
     log::info!("🔍 开始扫描所有网络接口，超时时间: {}秒", timeout_secs);
 
@@ -314,8 +460,13 @@ pub async fn scan_all_network_interfaces(
 
     log::info!("📡 检测到 {} 个有效网络接口:", interfaces.len());
     for iface in &interfaces {
-        log::info!("   - {}: {} ({}) [主网卡: {}]",
-            iface.name, iface.ip, iface.subnet, iface.is_primary);
+        log::info!(
+            "   - {}: {} ({}) [主网卡: {}]",
+            iface.name,
+            iface.ip,
+            iface.subnet,
+            iface.is_primary
+        );
     }
 
     if interfaces.is_empty() {
@@ -324,17 +475,20 @@ pub async fn scan_all_network_interfaces(
     }
 
     // 发送接口列表到前端
-    let _ = app_handle.emit("network-interfaces", serde_json::json!({
-        "interfaces": interfaces.iter().map(|iface| {
-            serde_json::json!({
-                "name": iface.name,
-                "ip": iface.ip,
-                "subnet": iface.subnet,
-                "is_primary": iface.is_primary
-            })
-        }).collect::<Vec<_>>(),
-        "count": interfaces.len()
-    }));
+    let _ = app_handle.emit(
+        "network-interfaces",
+        serde_json::json!({
+            "interfaces": interfaces.iter().map(|iface| {
+                serde_json::json!({
+                    "name": iface.name,
+                    "ip": iface.ip,
+                    "subnet": iface.subnet,
+                    "is_primary": iface.is_primary
+                })
+            }).collect::<Vec<_>>(),
+            "count": interfaces.len()
+        }),
+    );
 
     log::info!("🚀 开始并发扫描所有网卡...");
     let discovery = crate::camera_discovery::CameraDiscovery::new();
@@ -350,7 +504,11 @@ pub async fn scan_specific_subnets(
     subnets: Vec<String>,
     timeout_secs: u64,
 ) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
-    log::info!("🚀 开始扫描指定网段，数量: {}, 超时时间: {}秒", subnets.len(), timeout_secs);
+    log::info!(
+        "🚀 开始扫描指定网段，数量: {}, 超时时间: {}秒",
+        subnets.len(),
+        timeout_secs
+    );
 
     if subnets.is_empty() {
         return Err("请提供至少一个目标网段".to_string());
@@ -379,8 +537,13 @@ pub fn get_network_interfaces_info() -> Result<serde_json::Value, String> {
 
     log::info!("📡 网络接口信息:");
     for iface in &interfaces {
-        log::info!("   - {}: {} ({}) [主网卡: {}]",
-            iface.name, iface.ip, iface.subnet, iface.is_primary);
+        log::info!(
+            "   - {}: {} ({}) [主网卡: {}]",
+            iface.name,
+            iface.ip,
+            iface.subnet,
+            iface.is_primary
+        );
     }
 
     Ok(serde_json::json!({
@@ -406,7 +569,9 @@ pub async fn start_rtsp_stream(
     use crate::rtsp_stream::RtspStreamManager;
 
     let manager = RtspStreamManager::new();
-    let (session_id, stream_url) = manager.start_rtsp_stream(rtsp_url, username, password).await?;
+    let (session_id, stream_url) = manager
+        .start_rtsp_stream(rtsp_url, username, password)
+        .await?;
 
     Ok(serde_json::json!({
         "sessionId": session_id,
@@ -432,79 +597,163 @@ pub fn get_active_rtsp_sessions() -> Vec<serde_json::Value> {
     use crate::rtsp_stream::RtspStreamManager;
 
     let manager = RtspStreamManager::new();
-    manager.get_active_sessions()
+    manager
+        .get_active_sessions()
         .iter()
-        .map(|s| serde_json::json!({
-            "id": s.id,
-            "rtspUrl": s.rtsp_url,
-            "streamUrl": s.output_path,
-            "port": s.http_port,
-            "status": format!("{:?}", s.status),
-            "startTime": s.start_time.to_rfc3339()
-        }))
+        .map(|s| {
+            serde_json::json!({
+                "id": s.id,
+                "rtspUrl": s.rtsp_url,
+                "streamUrl": s.output_path,
+                "port": s.http_port,
+                "status": format!("{:?}", s.status),
+                "startTime": s.start_time.to_rfc3339()
+            })
+        })
         .collect()
 }
 
-/// 🎯 通过 ONVIF 协议获取摄像机的 RTSP 流地址（基于已注册设备）
-/// 支持多种 RTSP 路径格式，自动适配不同品牌摄像机
+/// 🎯 通过 ONVIF 协议获取摄像机的 RTSP 流地址
+/// 支持两种模式：
+/// 1. 设备模式：通过device_id使用已注册的设备
+/// 2. 直接模式：通过ip、port、username、password直接连接
 #[tauri::command]
 pub async fn get_onvif_stream_uri(
-    device_id: String,
+    device_id: Option<String>,
+    ip: Option<String>,
+    port: Option<u16>,
+    username: Option<String>,
+    password: Option<String>,
     manager: State<'_, PtzDeviceManager>,
 ) -> Result<StreamUri, String> {
-    log::info!("🚀 [设备模式] 尝试获取设备 {} 的 RTSP 地址", device_id);
+    if let Some(device_id) = device_id {
+        // 设备模式：使用已注册的设备
+        log::info!("🚀 [设备模式] 尝试获取设备 {} 的 RTSP 地址", device_id);
 
-    // 从设备管理器获取已注册的设备
-    let camera = manager
-        .get(&device_id)
-        .await
-        .ok_or_else(|| format!("设备未注册: {}", device_id))?;
+        // 从设备管理器获取已注册的设备
+        let camera = manager
+            .get(&device_id)
+            .await
+            .ok_or_else(|| format!("设备未注册: {}", device_id))?;
 
-    // 使用设备内部的IP、端口、用户名和密码信息
-    log::info!("🔍 [设备模式] 使用设备信息 - IP: {}, 端口: {}, 用户名: {}",
-               camera.ip(), camera.port(), camera.username());
+        // 使用设备内部的IP、端口、用户名和密码信息
+        log::info!(
+            "🔍 [设备模式] 使用设备信息 - IP: {}, 端口: {}, 用户名: {}",
+            camera.ip(),
+            camera.port(),
+            camera.username()
+        );
 
-    // 直接调用设备的get_stream_uri方法
-    match camera.get_stream_uri().await {
-        Ok(mut uri) => {
-            // 标准化URI，确保IP和端口正确
-            uri.uri = camera.normalize_rtsp_uri(&uri.uri);
+        // 直接调用设备的get_stream_uri方法
+        match camera.get_stream_uri().await {
+            Ok(mut uri) => {
+                // 标准化URI，确保IP和端口正确
+                uri.uri = camera.normalize_rtsp_uri(&uri.uri);
 
-            log::info!("✅ [设备模式] 成功获取RTSP地址: {}", uri.uri);
-            Ok(uri)
-        }
-        Err(e) => {
-            log::error!("❌ [设备模式] 获取RTSP地址失败: {}", e);
-            log::info!("🔄 尝试使用 RTSP 解析备选方案...");
+                log::info!("✅ [设备模式] 成功获取RTSP地址: {}", uri.uri);
+                Ok(uri)
+            }
+            Err(e) => {
+                log::error!("❌ [设备模式] 获取RTSP地址失败: {}", e);
+                log::info!("🔄 尝试使用 RTSP 解析备选方案...");
 
-            let resolve_req = RtspResolveRequest {
-                manufacturer: "".to_string(),
-                host: camera.ip().to_string(),
-                port: camera.port(),
-                username: camera.username().to_string(),
-                password: camera.password().to_string(),
-                onvif_uri: None,
-                onvif_port: Some(camera.port()),
-                scan_mode: false,
-            };
+                let resolve_req = RtspResolveRequest {
+                    manufacturer: "".to_string(),
+                    host: camera.ip().to_string(),
+                    port: camera.port(),
+                    username: camera.username().to_string(),
+                    password: camera.password().to_string(),
+                    onvif_uri: None,
+                    onvif_port: Some(camera.port()),
+                    scan_mode: false,
+                };
 
-            match resolve_rtsp(resolve_req).await {
-                Ok(resolved) => {
-                    let resolved_uri = camera.normalize_rtsp_uri(&resolved.uri);
-                    log::info!("✅ [设备模式] ONVIF 失败，RTSP 解析备选成功: {}", resolved_uri);
-                    Ok(StreamUri {
-                        uri: resolved_uri,
-                        protocol: "rtsp".to_string(),
-                        timeout: "0".to_string(),
-                        media_urls: resolved.media_urls,
-                    })
-                }
-                Err(resolve_err) => {
-                    log::error!("❌ [设备模式] RTSP 解析备选方案失败: {}", resolve_err);
-                    Err(format!("获取RTSP地址失败: {}; 备选解析失败: {}", e, resolve_err))
+                match resolve_rtsp(resolve_req).await {
+                    Ok(resolved) => {
+                        let resolved_uri = camera.normalize_rtsp_uri(&resolved.uri);
+                        log::info!(
+                            "✅ [设备模式] ONVIF 失败，RTSP 解析备选成功: {}",
+                            resolved_uri
+                        );
+                        Ok(StreamUri {
+                            uri: resolved_uri,
+                            protocol: "rtsp".to_string(),
+                            timeout: "0".to_string(),
+                            media_urls: resolved.media_urls,
+                        })
+                    }
+                    Err(resolve_err) => {
+                        log::error!("❌ [设备模式] RTSP 解析备选方案失败: {}", resolve_err);
+                        Err(format!(
+                            "获取RTSP地址失败: {}; 备选解析失败: {}",
+                            e, resolve_err
+                        ))
+                    }
                 }
             }
         }
+    } else if let (Some(ip), Some(port), Some(username), Some(password)) =
+        (ip, port, username, password)
+    {
+        // 直接模式：使用提供的IP和端口直接连接
+        log::info!("🚀 [直接模式] 尝试获取 {}:{} 的 RTSP 地址", ip, port);
+
+        // 创建临时OnvifCamera实例
+        let camera = OnvifCamera::new(
+            &format!("temp_{}", ip),
+            &ip,
+            port,
+            &username,
+            &password,
+            &"default", // 使用默认profile token
+        );
+
+        match camera.get_stream_uri().await {
+            Ok(uri) => {
+                log::info!("✅ [直接模式] 成功获取RTSP地址: {}", uri.uri);
+                Ok(uri)
+            }
+            Err(e) => {
+                log::error!("❌ [直接模式] 获取RTSP地址失败: {}", e);
+                log::info!("🔄 尝试使用 RTSP 解析备选方案...");
+
+                let resolve_req = RtspResolveRequest {
+                    manufacturer: "".to_string(),
+                    host: ip,
+                    port,
+                    username,
+                    password,
+                    onvif_uri: None,
+                    onvif_port: Some(port),
+                    scan_mode: false,
+                };
+
+                match resolve_rtsp(resolve_req).await {
+                    Ok(resolved) => {
+                        log::info!(
+                            "✅ [直接模式] ONVIF 失败，RTSP 解析备选成功: {}",
+                            resolved.uri
+                        );
+                        Ok(StreamUri {
+                            uri: resolved.uri,
+                            protocol: "rtsp".to_string(),
+                            timeout: "0".to_string(),
+                            media_urls: resolved.media_urls,
+                        })
+                    }
+                    Err(resolve_err) => {
+                        log::error!("❌ [直接模式] RTSP 解析备选方案失败: {}", resolve_err);
+                        Err(format!(
+                            "获取RTSP地址失败: {}; 备选解析失败: {}",
+                            e, resolve_err
+                        ))
+                    }
+                }
+            }
+        }
+    } else {
+        // 参数错误
+        Err("参数错误：必须提供device_id，或者同时提供ip、port、username和password".to_string())
     }
 }
 
@@ -538,7 +787,13 @@ pub async fn try_common_rtsp_templates(
 }
 
 /// 生成常见的RTSP URL模板
-fn generate_rtsp_templates(ip: &str, port: u16, _brand: &Option<String>, username: &str, password: &str) -> Vec<String> {
+fn generate_rtsp_templates(
+    ip: &str,
+    port: u16,
+    _brand: &Option<String>,
+    username: &str,
+    password: &str,
+) -> Vec<String> {
     let mut templates = Vec::new();
 
     // 🎯 优先尝试已验证的成功格式 (参考 192.168.5.165)
@@ -562,14 +817,26 @@ fn generate_rtsp_templates(ip: &str, port: u16, _brand: &Option<String>, usernam
         templates.push(format!("rtsp://{}:{}/video.mp4", ip, try_port));
 
         //  海康威视 (Hikvision)
-        templates.push(format!("rtsp://{}:{}/h264/ch1/main/av_stream", ip, try_port));
+        templates.push(format!(
+            "rtsp://{}:{}/h264/ch1/main/av_stream",
+            ip, try_port
+        ));
         templates.push(format!("rtsp://{}:{}/Streaming/Channels/101", ip, try_port));
         templates.push(format!("rtsp://{}:{}/Streaming/Channels/102", ip, try_port)); // 子码流
 
         // 🎯 大华 (Dahua)
-        templates.push(format!("rtsp://{}:{}/cam/realmonitor?channel=1&subtype=0", ip, try_port));
-        templates.push(format!("rtsp://{}:{}/cam/realmonitor?channel=1&subtype=1", ip, try_port)); // 子码流
-        templates.push(format!("rtsp://{}:{}/cgi-bin/mjpeg?channel=1&subtype=0", ip, try_port));
+        templates.push(format!(
+            "rtsp://{}:{}/cam/realmonitor?channel=1&subtype=0",
+            ip, try_port
+        ));
+        templates.push(format!(
+            "rtsp://{}:{}/cam/realmonitor?channel=1&subtype=1",
+            ip, try_port
+        )); // 子码流
+        templates.push(format!(
+            "rtsp://{}:{}/cgi-bin/mjpeg?channel=1&subtype=0",
+            ip, try_port
+        ));
 
         // 🎯 宇视 (Uniview)
         templates.push(format!("rtsp://{}:{}/media/video1", ip, try_port));
@@ -577,7 +844,10 @@ fn generate_rtsp_templates(ip: &str, port: u16, _brand: &Option<String>, usernam
 
         // 🎯 Axis
         templates.push(format!("rtsp://{}:{}/axis-media/media.amp", ip, try_port));
-        templates.push(format!("rtsp://{}:{}/axis-media/media.amp?videocodec=h264", ip, try_port));
+        templates.push(format!(
+            "rtsp://{}:{}/axis-media/media.amp?videocodec=h264",
+            ip, try_port
+        ));
 
         // 🎯 其他常见格式
         templates.push(format!("rtsp://{}:{}/mpeg4", ip, try_port));
@@ -589,7 +859,9 @@ fn generate_rtsp_templates(ip: &str, port: u16, _brand: &Option<String>, usernam
         let mut auth_templates = Vec::new();
         for template in &templates {
             if !template.contains('@') {
-                auth_templates.push(template.replace("rtsp://", &format!("rtsp://{}:{}@", username, password)));
+                auth_templates.push(
+                    template.replace("rtsp://", &format!("rtsp://{}:{}@", username, password)),
+                );
             }
         }
         templates.extend(auth_templates);
@@ -611,7 +883,10 @@ async fn test_rtsp_connection_simple(url: &str) -> bool {
     let (host, port) = if let Some(rest) = url_lower.strip_prefix("rtsp://") {
         let parts: Vec<&str> = rest.split('/').next().unwrap_or("").split(':').collect();
         let host = parts.first().unwrap_or(&"").to_string();
-        let port = parts.get(1).and_then(|p| p.parse::<u16>().ok()).unwrap_or(554);
+        let port = parts
+            .get(1)
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(554);
         (host, port)
     } else {
         // 不合法的URL，返回 false
@@ -627,7 +902,11 @@ async fn test_rtsp_connection_simple(url: &str) -> bool {
     //  关键修复：先验证RTSP端口是否开放（只检查554、8554等标准RTSP端口）
     // 如果端口是2000（ONVIF HTTP端口），直接跳过，因为HTTP端口不会响应RTSP协议
     if port == 2000 || port == 80 || port == 443 || port == 8080 {
-        log::info!("ℹ️ 跳过非RTSP端口: {}:{} (HTTP端口不响应RTSP协议)", host, port);
+        log::info!(
+            "ℹ️ 跳过非RTSP端口: {}:{} (HTTP端口不响应RTSP协议)",
+            host,
+            port
+        );
         return false;
     }
 
@@ -647,20 +926,24 @@ async fn test_rtsp_connection_simple(url: &str) -> bool {
 /// 🎯 轻量级 RTSP 探测 - 使用 OPTIONS 请求验证连接
 /// 这是一个轻量级的验证方式，不会真正拉流，只是验证地址是否有效
 #[tauri::command]
-pub async fn probe_rtsp_connection(
-    uri: String,
-    timeout: Option<f64>,
-) -> Result<bool, String> {
+pub async fn probe_rtsp_connection(uri: String, timeout: Option<f64>) -> Result<bool, String> {
     let timeout_duration = Duration::from_secs_f64(timeout.unwrap_or(3.0));
 
-    log::info!("🔍 开始 RTSP 探测: {}, 超时: {}s", uri, timeout_duration.as_secs_f64());
+    log::info!(
+        "🔍 开始 RTSP 探测: {}, 超时: {}s",
+        uri,
+        timeout_duration.as_secs_f64()
+    );
 
     // 解析 URL
     let url_lower = uri.to_lowercase();
     let (host, port) = if let Some(rest) = url_lower.strip_prefix("rtsp://") {
         let parts: Vec<&str> = rest.split('/').next().unwrap_or("").split(':').collect();
         let host = parts.first().unwrap_or(&"").to_string();
-        let port = parts.get(1).and_then(|p| p.parse::<u16>().ok()).unwrap_or(554);
+        let port = parts
+            .get(1)
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(554);
         (host, port)
     } else {
         return Err("无效的 RTSP URL，必须以 rtsp:// 开头".to_string());
@@ -724,7 +1007,8 @@ pub async fn probe_rtsp_connection(
             log::warn!("❌ RTSP 响应不是 200 或 401");
             false
         }
-    }).await;
+    })
+    .await;
 
     match result {
         Ok(success) => Ok(success),
@@ -742,7 +1026,7 @@ pub struct OnvifDeviceConfig {
     pub port: u16,
     pub username: String,
     pub password: String,
-    pub device_info: Option<OnvifDeviceInfo>,  // 🎯 新增：设备信息
+    pub device_info: Option<OnvifDeviceInfo>, // 🎯 新增：设备信息
     pub device_service_url: Option<String>,
     pub media_service_url: Option<String>,
     pub profiles: Vec<String>,
@@ -806,7 +1090,11 @@ pub async fn detect_onvif_services(
     let device_info = get_device_info(&client, &ip, port, &username, &password).await;
 
     if let Some(ref info) = device_info {
-        log::info!("✅ [ONVIF检测] 设备验证成功: {} {}", info.manufacturer, info.model);
+        log::info!(
+            "✅ [ONVIF检测] 设备验证成功: {} {}",
+            info.manufacturer,
+            info.model
+        );
     } else {
         log::warn!("⚠️ [ONVIF检测] 设备验证失败，继续尝试后续步骤");
     }
@@ -868,7 +1156,8 @@ pub async fn detect_onvif_services(
   <s:Body>
     <tds:GetCapabilities/>
   </s:Body>
-</s:Envelope>"#.to_string()
+</s:Envelope>"#
+                    .to_string()
             } else {
                 format!(
                     r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -894,7 +1183,10 @@ pub async fn detect_onvif_services(
             match client
                 .post(&url)
                 .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header("SOAPAction", "\"http://www.onvif.org/ver10/device/wsdl/GetCapabilities\"")
+                .header(
+                    "SOAPAction",
+                    "\"http://www.onvif.org/ver10/device/wsdl/GetCapabilities\"",
+                )
                 .body(soap.clone())
                 .send()
                 .await
@@ -952,7 +1244,11 @@ pub async fn detect_onvif_services(
                     service_tests.push(OnvifServiceTestResult {
                         path: path.to_string(),
                         protocol: protocol.to_string(),
-                        status: if e.is_timeout() { "timeout".to_string() } else { "failed".to_string() },
+                        status: if e.is_timeout() {
+                            "timeout".to_string()
+                        } else {
+                            "failed".to_string()
+                        },
                         status_code: None,
                         response_time_ms: elapsed,
                         is_device_service: true,
@@ -980,7 +1276,8 @@ pub async fn detect_onvif_services(
   <s:Body>
     <trt:GetProfiles />
   </s:Body>
-</s:Envelope>"#.to_string()
+</s:Envelope>"#
+                        .to_string()
                 } else {
                     format!(
                         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -1006,7 +1303,10 @@ pub async fn detect_onvif_services(
                 match client
                     .post(&url)
                     .header("Content-Type", "application/soap+xml; charset=utf-8")
-                    .header("SOAPAction", "\"http://www.onvif.org/ver10/media/wsdl/GetProfiles\"")
+                    .header(
+                        "SOAPAction",
+                        "\"http://www.onvif.org/ver10/media/wsdl/GetProfiles\"",
+                    )
                     .body(soap.clone())
                     .send()
                     .await
@@ -1023,7 +1323,11 @@ pub async fn detect_onvif_services(
                             let parsed_profiles = parse_profile_tokens_from_xml(&body);
                             if !parsed_profiles.is_empty() {
                                 profiles = parsed_profiles;
-                                log::info!("📋 [ONVIF检测] 解析到 {} 个Profile: {:?}", profiles.len(), profiles);
+                                log::info!(
+                                    "📋 [ONVIF检测] 解析到 {} 个Profile: {:?}",
+                                    profiles.len(),
+                                    profiles
+                                );
                             }
 
                             if media_service_url.is_none() {
@@ -1059,7 +1363,11 @@ pub async fn detect_onvif_services(
                         service_tests.push(OnvifServiceTestResult {
                             path: path.to_string(),
                             protocol: protocol.to_string(),
-                            status: if e.is_timeout() { "timeout".to_string() } else { "failed".to_string() },
+                            status: if e.is_timeout() {
+                                "timeout".to_string()
+                            } else {
+                                "failed".to_string()
+                            },
                             status_code: None,
                             response_time_ms: elapsed,
                             is_device_service: false,
@@ -1083,10 +1391,13 @@ pub async fn detect_onvif_services(
                 port,
                 &username,
                 &password,
-                &profiles[0]
+                &profiles[0],
             );
 
-            match camera.get_stream_uri_with_url(media_url, &profiles[0]).await {
+            match camera
+                .get_stream_uri_with_url(media_url, &profiles[0])
+                .await
+            {
                 Ok(stream_uri) => {
                     log::info!("✅ [ONVIF检测] 成功获取RTSP流地址: {}", stream_uri.uri);
                     rtsp_stream_url = Some(stream_uri.uri);
@@ -1103,7 +1414,7 @@ pub async fn detect_onvif_services(
         &device_service_url,
         &media_service_url,
         &profiles,
-        &service_tests
+        &service_tests,
     );
 
     // 如果 ONVIF 没有获取到 RTSP 地址，直接尝试常见 RTSP 模板
@@ -1127,7 +1438,7 @@ pub async fn detect_onvif_services(
         port,
         username,
         password,
-        device_info,  // 🎯 新增：包含设备信息
+        device_info, // 🎯 新增：包含设备信息
         device_service_url,
         media_service_url,
         profiles,
@@ -1188,10 +1499,26 @@ fn parse_media_service_url_from_xml_fallback(xml: &str) -> Option<String> {
     let namespace_prefixes = ["tt", "trt", "wsnt", "ns1", "ns2", "tan", "tas", ""];
 
     for prefix in &namespace_prefixes {
-        let media_start_tag = if prefix.is_empty() { "<Media>".to_string() } else { format!("<{}:Media>", prefix) };
-        let media_end_tag = if prefix.is_empty() { "</Media>".to_string() } else { format!("</{}:Media>", prefix) };
-        let xaddr_start_tag = if prefix.is_empty() { "<XAddr>".to_string() } else { format!("<{}:XAddr>", prefix) };
-        let xaddr_end_tag = if prefix.is_empty() { "</XAddr>".to_string() } else { format!("</{}:XAddr>", prefix) };
+        let media_start_tag = if prefix.is_empty() {
+            "<Media>".to_string()
+        } else {
+            format!("<{}:Media>", prefix)
+        };
+        let media_end_tag = if prefix.is_empty() {
+            "</Media>".to_string()
+        } else {
+            format!("</{}:Media>", prefix)
+        };
+        let xaddr_start_tag = if prefix.is_empty() {
+            "<XAddr>".to_string()
+        } else {
+            format!("<{}:XAddr>", prefix)
+        };
+        let xaddr_end_tag = if prefix.is_empty() {
+            "</XAddr>".to_string()
+        } else {
+            format!("</{}:XAddr>", prefix)
+        };
 
         if let Some(media_start) = xml.find(&media_start_tag) {
             if let Some(media_end) = xml[media_start..].find(&media_end_tag) {
@@ -1199,7 +1526,9 @@ fn parse_media_service_url_from_xml_fallback(xml: &str) -> Option<String> {
 
                 if let Some(xaddr_start) = media_block.find(&xaddr_start_tag) {
                     if let Some(xaddr_end) = media_block[xaddr_start..].find(&xaddr_end_tag) {
-                        let url = media_block[xaddr_start + xaddr_start_tag.len()..xaddr_start + xaddr_end].trim();
+                        let url = media_block
+                            [xaddr_start + xaddr_start_tag.len()..xaddr_start + xaddr_end]
+                            .trim();
                         if !url.is_empty() && url.starts_with("http") {
                             return Some(url.to_string());
                         }
@@ -1273,7 +1602,8 @@ fn parse_profile_tokens_from_xml_fallback(xml: &str) -> Vec<String> {
 
     // 备选：匹配 ProfileToken 标签
     if tokens.is_empty() {
-        let tag_pattern = regex::Regex::new(r"<[^>]*:ProfileToken[^>]*>([^<]+)</[^>]*:ProfileToken>").unwrap();
+        let tag_pattern =
+            regex::Regex::new(r"<[^>]*:ProfileToken[^>]*>([^<]+)</[^>]*:ProfileToken>").unwrap();
         for cap in tag_pattern.captures_iter(xml) {
             if let Some(t) = cap.get(1) {
                 let token = t.as_str().to_string();
@@ -1295,11 +1625,23 @@ fn determine_recommended_config(
     _service_tests: &[OnvifServiceTestResult],
 ) -> OnvifRecommendedConfig {
     // 提取路径
-    let device_path = device_service_url.as_ref()
+    let device_path = device_service_url
+        .as_ref()
         .map(|url| {
-            url.split(&format!("{}:{}",
-                url.split("://").nth(1).unwrap_or("").split(':').next().unwrap_or(""),
-                url.split("://").nth(1).unwrap_or("").split(':').nth(1).unwrap_or("80")
+            url.split(&format!(
+                "{}:{}",
+                url.split("://")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split(':')
+                    .next()
+                    .unwrap_or(""),
+                url.split("://")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split(':')
+                    .nth(1)
+                    .unwrap_or("80")
             ))
             .nth(1)
             .unwrap_or("/onvif/device_service")
@@ -1307,11 +1649,23 @@ fn determine_recommended_config(
         })
         .unwrap_or_else(|| "/onvif/device_service".to_string());
 
-    let media_path = media_service_url.as_ref()
+    let media_path = media_service_url
+        .as_ref()
         .map(|url| {
-            url.split(&format!("{}:{}",
-                url.split("://").nth(1).unwrap_or("").split(':').next().unwrap_or(""),
-                url.split("://").nth(1).unwrap_or("").split(':').nth(1).unwrap_or("80")
+            url.split(&format!(
+                "{}:{}",
+                url.split("://")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split(':')
+                    .next()
+                    .unwrap_or(""),
+                url.split("://")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split(':')
+                    .nth(1)
+                    .unwrap_or("80")
             ))
             .nth(1)
             .unwrap_or("/onvif/Media")
@@ -1319,18 +1673,20 @@ fn determine_recommended_config(
         })
         .unwrap_or_else(|| "/onvif/Media".to_string());
 
-    let profile_token = profiles.first()
+    let profile_token = profiles
+        .first()
         .cloned()
         .unwrap_or_else(|| "Profile_1".to_string());
 
     // 确定置信度
-    let confidence = if device_service_url.is_some() && media_service_url.is_some() && !profiles.is_empty() {
-        "high".to_string()
-    } else if device_service_url.is_some() || media_service_url.is_some() {
-        "medium".to_string()
-    } else {
-        "low".to_string()
-    };
+    let confidence =
+        if device_service_url.is_some() && media_service_url.is_some() && !profiles.is_empty() {
+            "high".to_string()
+        } else if device_service_url.is_some() || media_service_url.is_some() {
+            "medium".to_string()
+        } else {
+            "low".to_string()
+        };
 
     OnvifRecommendedConfig {
         device_service_path: device_path,
@@ -1404,7 +1760,10 @@ pub async fn diagnose_onvif_flow(
     match client
         .post(&device_url)
         .header("Content-Type", "application/soap+xml; charset=utf-8")
-        .header("SOAPAction", "\"http://www.onvif.org/ver10/device/wsdl/GetCapabilities\"")
+        .header(
+            "SOAPAction",
+            "\"http://www.onvif.org/ver10/device/wsdl/GetCapabilities\"",
+        )
         .body(soap_with_auth)
         .send()
         .await
@@ -1414,19 +1773,25 @@ pub async fn diagnose_onvif_flow(
             let body = res.text().await.unwrap_or_default();
 
             log::info!("📥 [步骤1] 响应状态: {}", status.as_u16());
-            log::info!("📄 [步骤1] 响应内容 (前1000字符):\n{}", &body[..body.len().min(1000)]);
+            log::info!(
+                "📄 [步骤1] 响应内容 (前1000字符):\n{}",
+                &body[..body.len().min(1000)]
+            );
 
             if status.is_success() {
                 // 尝试解析 Media URL
                 let media_url = parse_media_service_url_from_xml(&body);
                 if let Some(url) = media_url {
                     log::info!("✅ [步骤1] 成功解析 Media URL: {}", url);
-                    diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
-                        "step": 1,
-                        "name": "GetCapabilities",
-                        "success": true,
-                        "media_service_url": url
-                    }));
+                    diagnostics["steps"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(serde_json::json!({
+                            "step": 1,
+                            "name": "GetCapabilities",
+                            "success": true,
+                            "media_service_url": url
+                        }));
                     diagnostics["media_service_url"] = serde_json::json!(url);
 
                     // 继续步骤 2
@@ -1586,31 +1951,40 @@ pub async fn diagnose_onvif_flow(
                     }
                 } else {
                     log::warn!("⚠️ [步骤1] 无法解析 Media URL");
-                    diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
-                        "step": 1,
-                        "name": "GetCapabilities",
-                        "success": false,
-                        "error": "无法从响应中解析 Media URL"
-                    }));
+                    diagnostics["steps"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(serde_json::json!({
+                            "step": 1,
+                            "name": "GetCapabilities",
+                            "success": false,
+                            "error": "无法从响应中解析 Media URL"
+                        }));
                 }
             } else {
                 log::warn!("⚠️ [步骤1] GetCapabilities 返回错误: {}", status.as_u16());
-                diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
-                    "step": 1,
-                    "name": "GetCapabilities",
-                    "success": false,
-                    "error": format!("HTTP {}", status.as_u16())
-                }));
+                diagnostics["steps"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({
+                        "step": 1,
+                        "name": "GetCapabilities",
+                        "success": false,
+                        "error": format!("HTTP {}", status.as_u16())
+                    }));
             }
         }
         Err(e) => {
             log::error!("❌ [步骤1] 请求失败: {}", e);
-            diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
-                "step": 1,
-                "name": "GetCapabilities",
-                "success": false,
-                "error": e.to_string()
-            }));
+            diagnostics["steps"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                    "step": 1,
+                    "name": "GetCapabilities",
+                    "success": false,
+                    "error": e.to_string()
+                }));
         }
     }
 
@@ -1633,7 +2007,9 @@ fn parse_stream_uri_from_xml(xml: &str) -> Option<String> {
                 if node.has_tag_name("Uri") {
                     if let Some(uri_str) = node.text() {
                         let uri = uri_str.trim().to_string();
-                        if !uri.is_empty() && (uri.starts_with("rtsp://") || uri.starts_with("rtsps://")) {
+                        if !uri.is_empty()
+                            && (uri.starts_with("rtsp://") || uri.starts_with("rtsps://"))
+                        {
                             log::info!("✅ 成功解析 Stream URI: {}", uri);
                             return Some(uri);
                         }
@@ -1670,7 +2046,8 @@ fn parse_stream_uri_from_xml_fallback(xml: &str) -> Option<String> {
     }
 
     if let Some(start) = xml.find("rtsp://") {
-        let end = xml[start..].find(|c| c == '"' || c == '<' || c == ' ' || c == '\n')
+        let end = xml[start..]
+            .find(|c| c == '"' || c == '<' || c == ' ' || c == '\n')
             .unwrap_or(xml.len() - start);
         let uri = xml[start..start + end].trim().to_string();
         if uri.starts_with("rtsp://") {
@@ -1689,7 +2066,8 @@ pub async fn test_onvif_connection(
     password: String,
 ) -> Result<String, String> {
     log::info!("🔍 测试 ONVIF 连接: {}:{}", ip, port);
-    log::info!("🔐 认证信息: username='{}', password='{}'",
+    log::info!(
+        "🔐 认证信息: username='{}', password='{}'",
         if username.is_empty() { "空" } else { "***" },
         if password.is_empty() { "空" } else { "***" }
     );
@@ -1716,7 +2094,10 @@ pub async fn test_onvif_connection(
     match client
         .post(&url)
         .header("Content-Type", "application/soap+xml; charset=utf-8")
-        .header("SOAPAction", "\"http://www.onvif.org/ver10/device/wsdl/GetCapabilities\"")
+        .header(
+            "SOAPAction",
+            "\"http://www.onvif.org/ver10/device/wsdl/GetCapabilities\"",
+        )
         .body(soap)
         .send()
         .await
@@ -1724,10 +2105,18 @@ pub async fn test_onvif_connection(
         Ok(res) => {
             let status = res.status();
             let body = res.text().await.unwrap_or_default();
-            log::info!("📥 收到响应: 状态码={}, 长度={}", status.as_u16(), body.len());
+            log::info!(
+                "📥 收到响应: 状态码={}, 长度={}",
+                status.as_u16(),
+                body.len()
+            );
             log::info!("📄 响应内容: {}", &body[..body.len().min(500)]);
 
-            Ok(format!("状态码: {}\n响应: {}", status.as_u16(), &body[..body.len().min(1000)]))
+            Ok(format!(
+                "状态码: {}\n响应: {}",
+                status.as_u16(),
+                &body[..body.len().min(1000)]
+            ))
         }
         Err(e) => {
             log::error!("❌ 连接失败: {}", e);
@@ -1743,14 +2132,16 @@ pub async fn test_tcp_connection(
     port: u16,
     timeout: Option<u64>,
 ) -> Result<serde_json::Value, String> {
-    let timeout_secs = timeout.unwrap_or(2);  // 默认2秒超时
+    let timeout_secs = timeout.unwrap_or(2); // 默认2秒超时
 
     log::info!("🔍 测试 TCP 连接: {}:{}", host, port);
 
     match tokio::time::timeout(
         Duration::from_secs(timeout_secs),
-        tokio::net::TcpStream::connect(format!("{}:{}", host, port))
-    ).await {
+        tokio::net::TcpStream::connect(format!("{}:{}", host, port)),
+    )
+    .await
+    {
         Ok(Ok(_stream)) => {
             log::info!("✅ TCP 连接成功: {}:{}", host, port);
             Ok(serde_json::json!({
@@ -1817,7 +2208,10 @@ async fn get_device_info(
         match client
             .post(&url)
             .header("Content-Type", "application/soap+xml; charset=utf-8")
-            .header("SOAPAction", "\"http://www.onvif.org/ver10/device/wsdl/GetDeviceInformation\"")
+            .header(
+                "SOAPAction",
+                "\"http://www.onvif.org/ver10/device/wsdl/GetDeviceInformation\"",
+            )
             .body(soap)
             .send()
             .await
@@ -1944,11 +2338,42 @@ pub async fn register_onvif_device_with_rtsp(
     profile_token: Option<String>,
     manager: State<'_, PtzDeviceManager>,
 ) -> Result<serde_json::Value, String> {
-    log::info!("🚀 开始注册ONVIF设备并获取RTSP地址: {} ({})", device_name, ip);
+    log::info!(
+        "🚀 开始注册ONVIF设备并获取RTSP地址: {} ({})",
+        device_name,
+        ip
+    );
+
+    // 🎯 先验证端口可达性，避免用不可达端口注册设备
+    let port_open = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        tokio::net::TcpStream::connect((&ip[..], port)),
+    )
+    .await;
+
+    match port_open {
+        Ok(Ok(_stream)) => {
+            log::info!("✅ 端口 {} 可达 ({}), 继续注册", port, ip);
+        }
+        Ok(Err(e)) => {
+            log::warn!("❌ 端口 {} 不可达 ({}): {}", port, ip, e);
+            return Err(format!(
+                "端口 {} 不可达 ({}): {}，请检查 ONVIF 端口配置",
+                port, ip, e
+            ));
+        }
+        Err(_) => {
+            log::warn!("❌ 端口 {} 连接超时 ({})", port, ip);
+            return Err(format!(
+                "端口 {} 连接超时 ({})，请检查 ONVIF 端口配置",
+                port, ip
+            ));
+        }
+    }
 
     // 创建ONVIF相机实例
     let profile_token = profile_token.unwrap_or_else(|| "profile_1".to_string());
-    let camera = OnvifCamera::new(
+    let mut camera = OnvifCamera::new(
         &device_name,
         &ip,
         port,
@@ -1966,7 +2391,31 @@ pub async fn register_onvif_device_with_rtsp(
         }
         Err(e) => {
             // 仅记录警告，不阻塞注册流程。后续会尝试通过 ONVIF/GetStreamUri 或 RTSP 解析获取流地址。
-            log::warn!("⚠️ ONVIF 设备信息获取失败: {}（继续注册，后续尝试获取RTSP地址）", e);
+            log::warn!(
+                "⚠️ ONVIF 设备信息获取失败: {}（继续注册，后续尝试获取RTSP地址）",
+                e
+            );
+        }
+    }
+
+    // 🎯 注册前先获取 PTZ 服务地址，确保后续 PTZ 命令能定位到正确端点
+    match camera.get_ptz_service_url().await {
+        Ok(ptz_url) => {
+            log::info!("✅ [{}] 获取到 PTZ 服务地址: {}", device_name, ptz_url);
+        }
+        Err(e) => {
+            log::warn!("⚠️ [{}] 获取 PTZ 服务地址失败: {}（将使用标准路径猜测）", device_name, e);
+        }
+    }
+
+    // 🎯 自动检测并设置正确的 Profile Token
+    // 关键：设备的 Profile Token 通常不是 "profile_1"，必须通过 GetProfiles 获取
+    match camera.detect_and_set_profile_token().await {
+        Ok(()) => {
+            log::info!("✅ [{}] Profile Token: {}", device_name, camera.profile_token());
+        }
+        Err(e) => {
+            log::warn!("⚠️ [{}] Profile Token 检测失败: {}（使用默认值 {}）", device_name, e, camera.profile_token());
         }
     }
 
@@ -1981,13 +2430,16 @@ pub async fn register_onvif_device_with_rtsp(
                     let normalized_uri = camera_ref.normalize_rtsp_uri(&stream_uri.uri);
 
                     // 保存RTSP地址到管理器
-                    if let Err(e) = manager.set_rtsp_url(&device_id, normalized_uri.clone()).await {
+                    if let Err(e) = manager
+                        .set_rtsp_url(&device_id, normalized_uri.clone())
+                        .await
+                    {
                         log::warn!("⚠️ 保存RTSP地址失败: {}", e);
                     }
 
                     log::info!("✅ 成功获取RTSP地址: {}", normalized_uri);
                     Some(normalized_uri)
-                },
+                }
                 Err(e) => {
                     log::warn!("⚠️ 通过ONVIF获取RTSP地址失败: {}", e);
 
@@ -2008,13 +2460,16 @@ pub async fn register_onvif_device_with_rtsp(
                             let normalized_uri = camera_ref.normalize_rtsp_uri(&resolved.uri);
 
                             // 保存RTSP地址到管理器
-                            if let Err(e) = manager.set_rtsp_url(&device_id, normalized_uri.clone()).await {
+                            if let Err(e) = manager
+                                .set_rtsp_url(&device_id, normalized_uri.clone())
+                                .await
+                            {
                                 log::warn!("⚠️ 保存RTSP地址失败: {}", e);
                             }
 
                             log::info!("✅ 通过RTSP解析备选方案获取地址: {}", normalized_uri);
                             Some(normalized_uri)
-                        },
+                        }
                         Err(resolve_err) => {
                             log::warn!("⚠️ RTSP解析备选方案也失败: {}", resolve_err);
                             None
@@ -2022,7 +2477,7 @@ pub async fn register_onvif_device_with_rtsp(
                     }
                 }
             }
-        },
+        }
         None => {
             log::error!("❌ 获取已注册设备失败");
             None
@@ -2041,3 +2496,379 @@ pub async fn register_onvif_device_with_rtsp(
     }))
 }
 
+// ========== 巡航控制命令 ==========
+
+/// 获取当前云台位置
+#[tauri::command]
+pub async fn ptz_get_current_position(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let pos = manager
+        .get_current_position(&device_id)
+        .await
+        .map_err(|e| format!("获取位置失败: {}", e))?;
+
+    Ok(serde_json::json!({
+        "pan": pos.pan,
+        "tilt": pos.tilt,
+        "zoom": pos.zoom
+    }))
+}
+
+/// 开始巡航
+#[tauri::command]
+pub async fn ptz_start_cruise(
+    device_id: String,
+    cruise_name: String,
+    cruise_path: Vec<String>,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .start_cruise(&device_id, &cruise_name, &cruise_path)
+        .await
+        .map(|_| format!("巡航 '{}' 已开始", cruise_name))
+        .map_err(|e| format!("开始巡航失败: {}", e))
+}
+
+/// 停止巡航
+#[tauri::command]
+pub async fn ptz_stop_cruise(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .stop_cruise(&device_id)
+        .await
+        .map(|_| "巡航已停止".into())
+        .map_err(|e| format!("停止巡航失败: {}", e))
+}
+
+// ========== AI 自动跟踪命令 ==========
+
+/// 启用AI自动跟踪
+#[tauri::command]
+pub async fn ptz_start_ai_tracking(
+    device_id: String,
+    target_type: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .start_ai_tracking(&device_id, &target_type)
+        .await
+        .map(|_| format!("AI跟踪已启用，目标类型: {}", target_type))
+        .map_err(|e| format!("启用AI跟踪失败: {}", e))
+}
+
+/// 停止AI自动跟踪
+#[tauri::command]
+pub async fn ptz_stop_ai_tracking(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .stop_ai_tracking(&device_id)
+        .await
+        .map(|_| "AI跟踪已停止".into())
+        .map_err(|e| format!("停止AI跟踪失败: {}", e))
+}
+
+/// 设置AI跟踪区域
+#[tauri::command]
+pub async fn ptz_set_ai_tracking_region(
+    device_id: String,
+    region: serde_json::Value,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    let x = region.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let y = region.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let width = region.get("width").and_then(|v| v.as_f64()).unwrap_or(100.0);
+    let height = region.get("height").and_then(|v| v.as_f64()).unwrap_or(100.0);
+
+    manager
+        .set_ai_tracking_region(&device_id, x, y, width, height)
+        .await
+        .map(|_| "跟踪区域已设置".into())
+        .map_err(|e| format!("设置跟踪区域失败: {}", e))
+}
+
+/// 更新AI跟踪目标类型
+#[tauri::command]
+pub async fn ptz_update_ai_target(
+    device_id: String,
+    target_type: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .update_ai_target(&device_id, &target_type)
+        .await
+        .map(|_| format!("跟踪目标已更新为: {}", target_type))
+        .map_err(|e| format!("更新跟踪目标失败: {}", e))
+}
+
+// ========== 调试工具命令 ==========
+
+/// 获取PTZ设备调试信息
+#[tauri::command]
+pub async fn ptz_get_debug_info(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let cam = manager
+        .get(&device_id)
+        .await
+        .ok_or_else(|| "设备未注册".to_string())?;
+
+    Ok(serde_json::json!({
+        "device_id": cam.id,
+        "ip": cam.ip(),
+        "port": cam.port(),
+        "username": cam.username(),
+        "profile_token": cam.profile_token(),
+        "ptz_speed": cam.get_ptz_speed(),
+    }))
+}
+
+/// 获取所有PTZ设备诊断摘要
+#[tauri::command]
+pub async fn ptz_get_all_debug_info(
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let devices = manager.list_devices().await;
+    let mut device_infos = Vec::new();
+
+    for device_id in &devices {
+        if let Some(cam) = manager.get(device_id).await {
+            device_infos.push(serde_json::json!({
+                "device_id": cam.id,
+                "ip": cam.ip(),
+                "port": cam.port(),
+                "username": cam.username(),
+                "profile_token": cam.profile_token(),
+                "ptz_speed": cam.get_ptz_speed(),
+            }));
+        }
+    }
+
+    Ok(serde_json::json!({
+        "total_devices": devices.len(),
+        "devices": device_infos
+    }))
+}
+
+/// 下载日志文件
+#[tauri::command]
+pub async fn ptz_download_logs() -> Result<serde_json::Value, String> {
+    let log_path = std::path::Path::new("logs/tauri_app.log");
+
+    if !log_path.exists() {
+        return Ok(serde_json::json!({
+            "exists": false,
+            "message": "日志文件不存在"
+        }));
+    }
+
+    match std::fs::read_to_string(log_path) {
+        Ok(content) => {
+            // 返回最后 5000 行日志（避免过大）
+            let lines: Vec<&str> = content.lines().rev().take(5000).collect();
+            let trimmed: String = lines.into_iter().rev().collect::<Vec<&str>>().join("\n");
+
+            Ok(serde_json::json!({
+                "exists": true,
+                "size_bytes": content.len(),
+                "lines_returned": trimmed.lines().count(),
+                "content": trimmed
+            }))
+        }
+        Err(e) => Err(format!("读取日志文件失败: {}", e)),
+    }
+}
+
+/// 获取PTZ系统诊断报告
+#[tauri::command]
+pub async fn ptz_system_diagnostic(
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let devices = manager.list_devices().await;
+    let mut diagnostics = Vec::new();
+
+    for device_id in &devices {
+        let mut diag = serde_json::json!({
+            "device_id": device_id,
+        });
+
+        // 检查PTZ能力
+        match manager.check_ptz_capability(device_id).await {
+            Ok(has_ptz) => {
+                diag["ptz_capability"] = serde_json::json!(has_ptz);
+            }
+            Err(e) => {
+                diag["ptz_capability"] = serde_json::json!({
+                    "error": format!("{}", e)
+                });
+            }
+        }
+
+        // 检查RTSP地址
+        if let Some(rtsp_url) = manager.get_rtsp_url(device_id).await {
+            diag["rtsp_url"] = serde_json::json!(rtsp_url);
+        } else {
+            diag["rtsp_url"] = serde_json::Value::Null;
+        }
+
+        diagnostics.push(diag);
+    }
+
+    Ok(serde_json::json!({
+        "timestamp": chrono::Utc::now().to_rfc3339(),
+        "total_devices": devices.len(),
+        "device_diagnostics": diagnostics,
+        "system_info": {
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+        }
+    }))
+}
+
+// ========== 应用层 AI 跟踪命令（VisionAI）==========
+
+/// 加载AI目标检测模型
+#[tauri::command]
+pub async fn ai_load_model(
+    model_path: String,
+    tracker: State<'_, AiTracker>,
+) -> Result<String, String> {
+    tracker.load_model(&model_path).await
+}
+
+/// 自动查找并加载 YOLOv8 模型（无需用户选择路径）
+/// 查找顺序：1) Tauri 资源目录（打包后）
+///           2) 从可执行文件路径向上遍历 models/ 目录
+///           3) tauri-app/models/ 目录（开发环境）
+///           4) app_data_dir/models/
+#[tauri::command]
+pub async fn ai_auto_load_model(
+    app_handle: tauri::AppHandle,
+    tracker: State<'_, AiTracker>,
+) -> Result<String, String> {
+    const MODEL_NAME: &str = "yolov8n.onnx";
+
+    // 1. 从 Tauri 资源目录查找（打包后使用）
+    if let Ok(resource_path) = app_handle.path().resource_dir() {
+        let model_path = resource_path.join(MODEL_NAME);
+        if model_path.exists() {
+            let path = model_path.to_string_lossy().to_string();
+            log::info!("[AI跟踪] 使用 Tauri 资源目录模型: {}", path);
+            return tracker.load_model(&path).await;
+        }
+    }
+
+    // 2. 从可执行文件路径向上遍历查找 models/ 目录
+    if let Some(path) = find_yolo_model_path(MODEL_NAME) {
+        log::info!("[AI跟踪] 使用项目目录模型: {}", path);
+        return tracker.load_model(&path).await;
+    }
+
+    // 3. 从 tauri-app/models/ 目录查找（开发环境）
+    if let Some(path) = find_tauri_app_models(MODEL_NAME) {
+        log::info!("[AI跟踪] 使用 tauri-app 目录模型: {}", path);
+        return tracker.load_model(&path).await;
+    }
+
+    // 4. 从 app_data_dir/models/ 查找
+    if let Ok(app_data) = app_handle.path().app_data_dir() {
+        let candidate = app_data.join("models").join(MODEL_NAME);
+        if candidate.exists() {
+            let path = candidate.to_string_lossy().to_string();
+            log::info!("[AI跟踪] 使用应用数据目录模型: {}", path);
+            return tracker.load_model(&path).await;
+        }
+    }
+
+    Err(format!(
+        "未找到 {} 模型文件。请将模型放入 tauri-app/models/ 目录下。",
+        MODEL_NAME
+    ))
+}
+
+/// 从可执行文件路径向上遍历查找 models/ 目录中的指定模型
+fn find_yolo_model_path(model_name: &str) -> Option<String> {
+    let exe_path = std::env::current_exe().ok()?;
+    let mut dir = exe_path.parent()?;
+
+    for _ in 0..8 {
+        let candidate = dir.join("models").join(model_name);
+        if candidate.exists() {
+            let meta = std::fs::metadata(&candidate).ok()?;
+            if meta.len() > 100_000 {
+                return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+        dir = dir.parent()?;
+    }
+    None
+}
+
+/// 查找 tauri-app/models/ 目录中的模型（开发环境使用）
+fn find_tauri_app_models(model_name: &str) -> Option<String> {
+    let exe_path = std::env::current_exe().ok()?;
+    let mut dir = exe_path.parent()?;
+
+    for _ in 0..10 {
+        let candidate = dir.join("tauri-app").join("models").join(model_name);
+        if candidate.exists() {
+            let meta = std::fs::metadata(&candidate).ok()?;
+            if meta.len() > 100_000 {
+                return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+        let candidate = dir.join("models").join(model_name);
+        if candidate.exists() {
+            let meta = std::fs::metadata(&candidate).ok()?;
+            if meta.len() > 100_000 {
+                return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+        dir = dir.parent()?;
+    }
+    None
+}
+
+/// 启用应用层AI跟踪（基于视频帧分析）
+#[tauri::command]
+pub async fn ai_start_tracking(
+    device_id: String,
+    target_type: String,
+    tracker: State<'_, AiTracker>,
+) -> Result<String, String> {
+    tracker.set_target_device(&device_id);
+    tracker.set_target_type(&target_type);
+    tracker.set_tracking_enabled(true);
+    Ok(format!("应用层AI跟踪已启用，目标类型: {}, 设备: {}", target_type, device_id))
+}
+
+/// 停止应用层AI跟踪
+#[tauri::command]
+pub async fn ai_stop_tracking(
+    tracker: State<'_, AiTracker>,
+) -> Result<String, String> {
+    tracker.set_tracking_enabled(false);
+    Ok("应用层AI跟踪已停止".to_string())
+}
+
+/// 获取AI跟踪状态
+#[tauri::command]
+pub async fn ai_get_tracking_status(
+    tracker: State<'_, AiTracker>,
+) -> Result<serde_json::Value, String> {
+    let status = tracker.get_status();
+    Ok(serde_json::json!({
+        "is_tracking": status.is_tracking,
+        "target_label": status.target_label,
+        "target_confidence": status.target_confidence,
+        "frame_count": status.frame_count,
+        "detection_count": status.detection_count,
+        "model_loaded": tracker.is_model_loaded()
+    }))
+}

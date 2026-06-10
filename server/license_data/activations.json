@@ -1,0 +1,74 @@
+[
+  {
+    "id": 1774791311490,
+    "timestamp": "2026-03-29T13:35:11.490Z",
+    "codeId": 1774791288825,
+    "machineCode": "TEACHER-DEVICE-001",
+    "registrationCode": "TRNG-PRO-MNBSWQUX-87ZSZCOS-0C0E",
+    "action": "activate",
+    "result": "success",
+    "userName": "测试教师"
+  },
+  {
+    "id": 1778118426799,
+    "codeId": 1778118426796,
+    "machineCode": "TEST-1234-5678-9012",
+    "source": "local",
+    "action": "verify",
+    "result": "success",
+    "timestamp": "2026-05-07T01:47:06.799Z",
+    "details": {
+      "registrationCode": "TEST-TRL-S7RKEYJP-LDGFN5QI-9TYB"
+    }
+  },
+  {
+    "id": 1778118490429,
+    "codeId": 1778118490427,
+    "machineCode": "TEST-1234-5678-9012",
+    "source": "local",
+    "action": "verify",
+    "result": "success",
+    "timestamp": "2026-05-07T01:48:10.429Z",
+    "details": {
+      "registrationCode": "TEST-TRL-UFSZDL94-L4EMILFO-2UYG"
+    }
+  },
+  {
+    "id": 1778118560162,
+    "codeId": 1778118560160,
+    "machineCode": "TEST-1234-5678-9012",
+    "source": "local",
+    "action": "verify",
+    "result": "success",
+    "timestamp": "2026-05-07T01:49:20.162Z",
+    "details": {
+      "registrationCode": "TEST-TRL-4LGEMQNK-UD7ZXY40-PF81"
+    }
+  },
+  {
+    "id": 1778118560165,
+    "codeId": 1778118560160,
+    "machineCode": "TEST-1234-5678-9012",
+    "source": "local",
+    "action": "activate",
+    "result": "success",
+    "timestamp": "2026-05-07T01:49:20.165Z",
+    "details": {
+      "registrationCode": "TEST-TRL-4LGEMQNK-UD7ZXY40-PF81",
+      "userName": "测试用户",
+      "deviceInfo": "测试设备"
+    }
+  },
+  {
+    "id": 1778118560167,
+    "codeId": null,
+    "machineCode": "TEST-1234-5678-9012",
+    "source": "local",
+    "action": "activate",
+    "result": "failed",
+    "timestamp": "2026-05-07T01:49:20.167Z",
+    "details": {
+      "registrationCode": "TEST-TRL-4LGEMQNK-UD7ZXY40-PF81"
+    }
+  }
+]

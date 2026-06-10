@@ -346,19 +346,11 @@ class SyncStateReplicator {
 
     for (const [canvasId, slave] of slaves.entries()) {
       if (canvasId !== sourceCanvasId && slave.syncEnabled) {
-        // 🎯 竞态条件保护：检查视频元素是否正在初始化
-        // 如果有 FLV 播放器且正在播放，避免中断
-        const hasFlvPlayer = slave.video._flvPlayer && typeof slave.video._flvPlayer.destroy === 'function';
-        const isFlvPlaying = hasFlvPlayer && slave.video._flvPlayer.isPlaying === true;
-
         if (eventType === 'play') {
           slave.video.play().catch(e => console.error(`从属播放失败: ${e.message}`));
         } else if (eventType === 'pause') {
-          // 🎯 只有当没有 FLV 播放器或 FLV 播放器不在播放状态时才暂停
-          if (!hasFlvPlayer || !isFlvPlaying) {
+          if (!slave.video.paused) {
             slave.video.pause();
-          } else {
-            console.log(`[严格同步器] ⚠️ FLV播放器正在播放，跳过暂停: ${canvasId}`);
           }
         }
       }
@@ -379,43 +371,20 @@ class SyncStateReplicator {
     // 🎯 竞态条件保护：检查视频元素是否存在
     if (!slave.video) return;
 
-    // 🎯 同步播放/暂停状态
-    const hasFlvPlayer = slave.video._flvPlayer && typeof slave.video._flvPlayer.destroy === 'function';
-    const isFlvPlaying = hasFlvPlayer && slave.video._flvPlayer.isPlaying === true;
-    const hasWebrtcPlayer = slave.video._webrtcPlayer && typeof slave.video._webrtcPlayer.destroy === 'function';
-
     if (master.video.paused !== slave.video.paused) {
       if (master.video.paused) {
-        // 🎯 只有当没有 FLV/WebRTC 播放器或播放器不在播放状态时才暂停
-        if (!hasFlvPlayer && !hasWebrtcPlayer) {
-          slave.video.pause();
-        } else {
-          console.log(`[严格同步器] ⚠️ 播放器正在播放，跳过暂停同步: ${canvasId} -> ${sourceId}`);
-        }
+        slave.video.pause();
       } else {
-        // 🎯 关键修复：检查视频是否有有效源才能播放
-        const hasValidSource = (slave.video.src || slave.video.srcObject) || hasFlvPlayer || hasWebrtcPlayer;
-        if (hasValidSource) {
-          slave.video.play().catch(e => {
-            // 🎯 忽略 AbortError（由暂停触发）
-            if (e.name !== 'AbortError') {
-              console.error(`[严格同步器] 从属播放失败: ${e.message}`);
-            }
-            slave.errorCount++;
-            if (slave.errorCount >= this.maxErrorsBeforeDisable) {
-              console.warn(`[严格同步器] 从属错误过多，禁用同步: ${canvasId} -> ${sourceId}`);
-              slave.syncEnabled = false;
-            }
-          });
-        }
-      }
-    }
-
-    // 🎯 同步播放时间（仅在有有效源时进行）
-    if (hasFlvPlayer || hasWebrtcPlayer) {
-      const timeDiff = Math.abs(master.video.currentTime - slave.video.currentTime);
-      if (timeDiff > this.syncThreshold) {
-        console.log(`[严格同步器] ⏱️ FLV/WebRTC播放器时间保持主从一致: ${slave.video.currentTime.toFixed(2)}s`);
+        slave.video.play().catch(e => {
+          if (e.name !== 'AbortError') {
+            console.error(`[严格同步器] 从属播放失败: ${e.message}`);
+          }
+          slave.errorCount++;
+          if (slave.errorCount >= this.maxErrorsBeforeDisable) {
+            console.warn(`[严格同步器] 从属错误过多，禁用同步: ${canvasId} -> ${sourceId}`);
+            slave.syncEnabled = false;
+          }
+        });
       }
     }
   }
@@ -440,65 +409,43 @@ class SyncStateReplicator {
       // 🎯 检查视频元素是否存在
       if (!slave.video) continue;
 
-      // 🎯 检查是否为FLV/WebRTC播放器（这些播放器无需时间同步）
-      const hasFlvPlayer = slave.video._flvPlayer && typeof slave.video._flvPlayer.destroy === 'function';
-      const hasWebrtcPlayer = slave.video._webrtcPlayer && typeof slave.video._webrtcPlayer.destroy === 'function';
-      const isFlvWebrtcStream = hasFlvPlayer || hasWebrtcPlayer;
-
-      // 🎯 如果指定了事件类型，则执行相应操作
       if (eventType === 'play') {
-        if (isFlvWebrtcStream) {
-          // FLV/WebRTC播放器由播放器本身控制播放，无需调用video.play()
-          console.log(`[严格同步器] ℹ️ ${canvasId} 为 FLV/WebRTC 播放器，跳过 video.play() 调用`);
-        } else {
-          slave.video.play().catch(e => {
-            if (e.name !== 'AbortError') {
-              console.error(`[严格同步器] 从属播放失败: ${e.message}`);
-            }
-          });
-        }
+        slave.video.play().catch(e => {
+          if (e.name !== 'AbortError') {
+            console.error(`[严格同步器] 从属播放失败: ${e.message}`);
+          }
+        });
       } else if (eventType === 'pause') {
-        if (!isFlvWebrtcStream) {
+        if (!slave.video.paused) {
           slave.video.pause();
         }
       } else {
         // 🎯 同步播放/暂停状态
         if (master.video.paused !== slave.video.paused) {
           if (master.video.paused) {
-            if (!isFlvWebrtcStream) {
-              slave.video.pause();
-            }
+            slave.video.pause();
           } else {
-            if (isFlvWebrtcStream) {
-              // FLV/WebRTC播放器由播放器本身控制播放
-              console.log(`[严格同步器] ℹ️ ${canvasId} 为 FLV/WebRTC 播放器，等待播放器自行播放`);
-            } else {
-              slave.video.play().catch(e => {
-                if (e.name !== 'AbortError') {
-                  console.error(`[严格同步器] 从属播放失败: ${e.message}`);
-                }
-                slave.errorCount++;
-                if (slave.errorCount >= this.maxErrorsBeforeDisable) {
-                  console.warn(`[严格同步器] 从属错误过多，禁用同步: ${canvasId} -> ${sourceId}`);
-                  slave.syncEnabled = false;
-                }
-              });
-            }
+            slave.video.play().catch(e => {
+              if (e.name !== 'AbortError') {
+                console.error(`[严格同步器] 从属播放失败: ${e.message}`);
+              }
+              slave.errorCount++;
+              if (slave.errorCount >= this.maxErrorsBeforeDisable) {
+                console.warn(`[严格同步器] 从属错误过多，禁用同步: ${canvasId} -> ${sourceId}`);
+                slave.syncEnabled = false;
+              }
+            });
           }
         }
 
-        // 🎯 同步播放时间（仅对非FLV/WebRTC流进行时间同步）
-        if (!isFlvWebrtcStream) {
+        if (!slave.video._lowLatencyPlayer) {
           const timeDiff = Math.abs(master.video.currentTime - slave.video.currentTime);
           const currentThreshold = isRealTimeSource ? 0.1 : this.syncThreshold;
 
           if (timeDiff > currentThreshold) {
-            // 🎯 对于大偏差，使用平滑seek
             if (timeDiff > 1.0) {
-              // 大偏差直接跳转
               slave.video.currentTime = master.video.currentTime;
             } else {
-              // 小偏差逐步调整
               const adjustment = timeDiff > 0 ? 0.05 : -0.05;
               slave.video.currentTime = Math.max(0, slave.video.currentTime + adjustment);
             }
@@ -528,12 +475,13 @@ class SyncStateReplicator {
    * @returns {string|undefined} 对应的 sourceId，未找到返回 undefined
    */
   getSlaveSourceId(canvasId) {
-    for (const [sourceId, slaves] of this.slaveGroups.entries()) {
-      if (slaves.has(canvasId)) {
-        return sourceId;
+    let found = undefined;
+    this.slaveGroups.forEach((slaves, sourceId) => {
+      if (!found && slaves.has(canvasId)) {
+        found = sourceId;
       }
-    }
-    return undefined;
+    });
+    return found;
   }
 
   /**
@@ -546,7 +494,7 @@ class SyncStateReplicator {
 
     const slaves = this.slaveGroups.get(sourceId);
     if (!slaves) {
-      console.warn(`[状态复制器] ⚠️ 未找到要移除的从属: ${canvasId}`);
+      console.log(`[状态复制器] ℹ️ 从属组不存在，跳过移除: ${canvasId} -> ${sourceId}`);
       return;
     }
 
@@ -554,7 +502,7 @@ class SyncStateReplicator {
       slaves.delete(canvasId);
       console.log(`[状态复制器] ✅ 已从 ${sourceId} 组移除: ${canvasId}`);
     } else {
-      console.warn(`[状态复制器] ⚠️ 未找到要移除的从属: ${canvasId}`);
+      console.log(`[状态复制器] ℹ️ 从属不存在，跳过移除: ${canvasId} -> ${sourceId}`);
     }
 
     // 🎯 如果该组没有从属了，删除整个组
@@ -721,40 +669,19 @@ class SyncStateReplicator {
 
         console.log(`[严格同步器] 🔄 Slave 横向同步: ${excludeCanvasId} -> ${targetCanvasId} (${action})`);
 
-        // 🎯 检查是否为FLV/WebRTC播放器
-        const hasFlvPlayer = slaveVideo._flvPlayer && typeof slaveVideo._flvPlayer.destroy === 'function';
-        const hasWebrtcPlayer = slaveVideo._webrtcPlayer && typeof slaveVideo._webrtcPlayer.destroy === 'function';
-        const isFlvWebrtcStream = hasFlvPlayer || hasWebrtcPlayer;
-
-        // 根据动作类型执行同步
-        if (action === 'seeked') {
-          // 跳转：同步时间点（仅对非FLV/WebRTC流）
-          if (!isFlvWebrtcStream) {
-            slaveVideo.currentTime = masterVideo.currentTime;
-            slave.lastSyncedTime = masterVideo.currentTime;
-          }
+        if (action === 'seeked' && !slaveVideo._lowLatencyPlayer) {
+          slaveVideo.currentTime = masterVideo.currentTime;
+          slave.lastSyncedTime = masterVideo.currentTime;
         } else if (action === 'play') {
-          // 播放：检查是否有有效源
-          const hasValidSource = (slaveVideo.src || slaveVideo.srcObject) &&
-            slaveVideo.readyState >= 2 &&
-            slaveVideo.networkState !== 3 &&
-            slaveVideo.error === null;
-
-          if (isFlvWebrtcStream) {
-            // FLV/WebRTC播放器由播放器自身控制，无需调用 video.play()
-            console.log(`[严格同步器] ℹ️ ${targetCanvasId} 为 FLV/WebRTC 播放器，等待播放器自行播放`);
-          } else if (hasValidSource && slaveVideo.paused) {
+          if (!slaveVideo.paused) {
             slaveVideo.play().catch(err => {
               if (err.name !== 'AbortError') {
                 console.warn(`[严格同步器] ⚠️ Slave 横向播放失败: ${targetCanvasId}`, err);
               }
             });
           }
-        } else if (action === 'pause') {
-          // 暂停（仅对非FLV/WebRTC流）
-          if (!isFlvWebrtcStream && !slaveVideo.paused) {
-            slaveVideo.pause();
-          }
+        } else if (action === 'pause' && !slaveVideo.paused) {
+          slaveVideo.pause();
         }
 
         // 同步播放速率
@@ -802,46 +729,30 @@ class SyncStateReplicator {
     const slaveVideo = slave.video;
     const masterVideo = master.video;
 
-    // 🎯 检查是否为FLV/WebRTC播放器（这些播放器无需时间同步）
-    const hasFlvPlayer = slaveVideo._flvPlayer && typeof slaveVideo._flvPlayer.destroy === 'function';
-    const hasWebrtcPlayer = slaveVideo._webrtcPlayer && typeof slaveVideo._webrtcPlayer.destroy === 'function';
-    const isFlvWebrtcStream = hasFlvPlayer || hasWebrtcPlayer;
-
     try {
-      // 1. 同步时间点（仅对非FLV/WebRTC流进行时间同步）
-      if (!isFlvWebrtcStream) {
+      if (!slaveVideo._lowLatencyPlayer) {
         const timeDiff = Math.abs(slaveVideo.currentTime - masterVideo.currentTime);
         if (timeDiff > this.syncThreshold) {
           slaveVideo.currentTime = masterVideo.currentTime;
           slave.lastSyncedTime = masterVideo.currentTime;
           console.log(`[严格同步器] ⏱️ 同步时间: ${canvasId} -> ${sourceId}, 偏差=${timeDiff.toFixed(2)}s`);
         }
-      } else {
-        console.log(`[严格同步器] ℹ️ ${canvasId} 为 FLV/WebRTC 播放器，跳过时间同步`);
       }
 
-      // 2. 同步播放状态
       if (masterVideo.paused && !slaveVideo.paused) {
-        if (!isFlvWebrtcStream) {
-          slaveVideo.pause();
-          console.log(`[严格同步器] ⏸️ 同步暂停: ${canvasId} -> ${sourceId}`);
-        }
+        slaveVideo.pause();
+        console.log(`[严格同步器] ⏸️ 同步暂停: ${canvasId} -> ${sourceId}`);
       } else if (!masterVideo.paused && slaveVideo.paused) {
-        // 🎯 关键修复：严格检查视频元素是否已挂载且有有效源
         const hasValidSource = (slaveVideo.src || slaveVideo.srcObject) &&
           slaveVideo.readyState >= 2 &&
-          slaveVideo.networkState !== 3 && // NETWORK_NO_SOURCE
+          slaveVideo.networkState !== 3 &&
           slaveVideo.error === null;
 
-        if (isFlvWebrtcStream) {
-          // FLV/WebRTC播放器由播放器自身控制播放，无需调用 video.play()
-          console.log(`[严格同步器] ℹ️ FLV/WebRTC 播放器等待自行播放: ${canvasId}`);
-        } else if (hasValidSource) {
+        if (hasValidSource) {
           slaveVideo.play().catch(err => {
             if (err.name !== 'AbortError') {
               console.warn(`[严格同步器] ⚠️ Slave 播放失败: ${canvasId}`, err);
             }
-            // 🎯 如果播放失败是因为没有有效源，解除注册避免持续尝试
             if (err.name === 'NotSupportedError' || err.name === 'NotAllowedError') {
               console.log(`[严格同步器] 🗑️ 移除无效从属: ${canvasId} -> ${sourceId}`);
               this.removeSlave(canvasId, sourceId);
@@ -849,13 +760,7 @@ class SyncStateReplicator {
           });
           console.log(`[严格同步器] ▶️ 同步播放: ${canvasId} -> ${sourceId}`);
         } else {
-          console.log(`[严格同步器] ⚠️ Slave ${canvasId} 无有效源，跳过播放: ${sourceId}`, {
-            hasSrc: !!slaveVideo.src,
-            hasSrcObject: !!slaveVideo.srcObject,
-            readyState: slaveVideo.readyState,
-            networkState: slaveVideo.networkState,
-            hasError: !!slaveVideo.error
-          });
+          console.log(`[严格同步器] ⚠️ Slave ${canvasId} 无有效源，跳过播放: ${sourceId}`);
         }
       }
 
@@ -907,13 +812,7 @@ class SyncStateReplicator {
     const slaveVideo = slave.video;
     const masterVideo = master.video;
 
-    // 🎯 检查是否为FLV/WebRTC播放器（这些播放器无需时间同步）
-    const hasFlvPlayer = slaveVideo._flvPlayer && typeof slaveVideo._flvPlayer.destroy === 'function';
-    const hasWebrtcPlayer = slaveVideo._webrtcPlayer && typeof slaveVideo._webrtcPlayer.destroy === 'function';
-    const isFlvWebrtcStream = hasFlvPlayer || hasWebrtcPlayer;
-
-    // 🎯 关键修复：检查Master是否已就绪
-    if (masterVideo.readyState < 2 && !isFlvWebrtcStream) {
+    if (slaveVideo.readyState < 2 && !slaveVideo._lowLatencyPlayer) {
       console.log(`[严格同步器] ⚠️ Master未就绪，延迟同步: ${sourceId}`);
       setTimeout(() => this.forceReplicateTo(canvasId, sourceId), 200);
       return;
@@ -923,13 +822,12 @@ class SyncStateReplicator {
 
     try {
       // 🎯 关键修复：检查视频元素是否已就绪
-      if (slaveVideo.readyState < 1 && !isFlvWebrtcStream) {
+      if (slaveVideo.readyState < 1 && !slaveVideo._lowLatencyPlayer) {
         console.log(`[严格同步器] ⚠️ Slave ${canvasId} 未就绪，延迟同步`);
         setTimeout(() => this.forceReplicateTo(canvasId, sourceId), 100);
         return;
       }
 
-      // 强制跳转（仅对非FLV/WebRTC流）
       if (!isFlvWebrtcStream) {
         slaveVideo.currentTime = masterVideo.currentTime;
         slave.lastSyncedTime = masterVideo.currentTime;
@@ -941,15 +839,12 @@ class SyncStateReplicator {
           slaveVideo.pause();
         }
       } else if (!masterVideo.paused && slaveVideo.paused) {
-        // 🎯 关键修复：严格检查视频元素是否已挂载且有有效源
         const hasValidSource = (slaveVideo.src || slaveVideo.srcObject) &&
           slaveVideo.readyState >= 2 &&
           slaveVideo.networkState !== 3 &&
           slaveVideo.error === null;
 
         if (isFlvWebrtcStream) {
-          // FLV/WebRTC播放器由播放器自身控制播放
-          console.log(`[严格同步器] ℹ️ FLV/WebRTC 播放器等待自行播放: ${canvasId}`);
         } else if (hasValidSource) {
           slaveVideo.play().catch(err => {
             if (err.name !== 'AbortError') {
@@ -1764,6 +1659,30 @@ export function useVideoSync() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
+  const normalizeSyncSourceId = (source, sourceId) => {
+    if (typeof source === 'object' && source !== null) {
+      if (source.originalStreamId) {
+        return source.originalStreamId;
+      }
+
+      if (source.isClone && source.id && source.id.includes('_canvas_')) {
+        return source.id.split('_canvas_')[0];
+      }
+
+      if ((source.type === 'networkCamera' || source.type === 'camera') && !source.isClone) {
+        const idParts = sourceId.split('_');
+        const lastPart = idParts[idParts.length - 1];
+        return `camera_${lastPart}`;
+      }
+    } else if (typeof sourceId === 'string' && sourceId.startsWith('source_') && sourceId.split('_').length >= 3) {
+      const idParts = sourceId.split('_');
+      const lastPart = idParts[idParts.length - 1];
+      return `camera_${lastPart}`;
+    }
+
+    return sourceId;
+  };
+
   /**
    * 注册主控视频 (预览区域)
    */
@@ -1809,50 +1728,8 @@ export function useVideoSync() {
     // 🎯 兼容两种调用方式：传入 source 对象或 sourceId 字符串
     let sourceId = typeof source === 'string' ? source : (source?.id || source);
 
-    // 🎯 关键修复：处理克隆源 - 使用原始源ID进行同步
-    // 当source是克隆对象时（通过拖拽创建），需要使用原始源ID来查找Master
-    // 克隆源的ID格式为: originalId_canvas_timestamp
-    // 我们需要提取原始ID用于同步，同时保持克隆ID用于音频路由
-    let syncSourceId = sourceId; // 用于同步的源ID（找到Master）
-    let audioSourceId = sourceId; // 用于音频路由的源ID
-
-    if (typeof source === 'object' && source !== null) {
-      // 优先使用 originalStreamId（如果存在）
-      if (source.originalStreamId) {
-        syncSourceId = source.originalStreamId;
-        console.log(`[useVideoSync] 检测到克隆源，使用原始StreamId进行同步: ${syncSourceId}`);
-      }
-      // 其次检查是否为克隆（isClone标记）
-      else if (source.isClone && source.id && source.id.includes('_canvas_')) {
-        // 从ID中提取原始部分：originalId_canvas_timestamp -> originalId
-        syncSourceId = source.id.split('_canvas_')[0];
-        console.log(`[useVideoSync] 检测到克隆源，从ID提取原始ID进行同步: ${syncSourceId}`);
-      }
-
-      // 🎯 关键修复：处理网络摄像头类型 - 需要转换为streamId格式
-      // 网络摄像头的streamId格式是: camera_xxx (xxx是源ID的最后一部分)
-      // 如果源类型是网络摄像头，需要将源ID转换为streamId格式
-      // 🎯 修复：克隆源情况下不覆盖已提取的原始ID，避免与Master注册键不一致
-      if ((source.type === 'networkCamera' || source.type === 'camera') && !source.isClone) {
-        const idParts = syncSourceId.split('_');
-        const lastPart = idParts[idParts.length - 1];
-        const streamId = `camera_${lastPart}`;
-        console.log(`[useVideoSync] 检测到网络摄像头，转换为streamId格式: ${streamId}`);
-        syncSourceId = streamId;
-      }
-    } else if (typeof sourceId === 'string') {
-      // 🎯 处理字符串形式的网络摄像头ID
-      // 如果源ID以 'source_' 开头且长度足够，尝试转换为streamId格式
-      if (sourceId.startsWith('source_') && sourceId.split('_').length >= 3) {
-        const idParts = sourceId.split('_');
-        const lastPart = idParts[idParts.length - 1];
-        const streamId = `camera_${lastPart}`;
-        console.log(`[useVideoSync] 字符串形式的网络摄像头ID，转换为streamId格式: ${streamId}`);
-        syncSourceId = streamId;
-      }
-    }
-
-    // 🎯 从属视频默认静音（audioEnabled=false）
+    const syncSourceId = normalizeSyncSourceId(source, sourceId);
+    const audioSourceId = sourceId;
     const audioEnabled = typeof source === 'object' && source !== null
       ? (source.audioEnabled !== undefined ? source.audioEnabled : false)
       : false;
@@ -1881,30 +1758,9 @@ export function useVideoSync() {
     // 🎯 兼容两种调用方式：传入 source 对象或 sourceId 字符串
     let sourceId = typeof source === 'string' ? source : (source?.id || source);
 
-    // 🎯 关键修复：处理克隆源 - 使用原始源ID进行移除
-    if (typeof source === 'object' && source !== null) {
-      if (source.originalStreamId) {
-        sourceId = source.originalStreamId;
-      } else if (source.isClone && source.id && source.id.includes('_canvas_')) {
-        sourceId = source.id.split('_canvas_')[0];
-      }
+    const syncSourceId = normalizeSyncSourceId(source, sourceId);
 
-      // 🎯 关键修复：处理网络摄像头类型 - 需要转换为streamId格式
-      if (source.type === 'networkCamera' || source.type === 'camera') {
-        const idParts = sourceId.split('_');
-        const lastPart = idParts[idParts.length - 1];
-        sourceId = `camera_${lastPart}`;
-      }
-    } else if (typeof sourceId === 'string') {
-      // 🎯 处理字符串形式的网络摄像头ID
-      if (sourceId.startsWith('source_') && sourceId.split('_').length >= 3) {
-        const idParts = sourceId.split('_');
-        const lastPart = idParts[idParts.length - 1];
-        sourceId = `camera_${lastPart}`;
-      }
-    }
-
-    stateReplicator.removeSlave(canvasId, sourceId);
+    stateReplicator.removeSlave(canvasId, syncSourceId);
   };
 
   /**

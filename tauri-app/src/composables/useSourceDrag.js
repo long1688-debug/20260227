@@ -1,5 +1,18 @@
-import { ref, nextTick } from 'vue';
+import { ref } from 'vue';
 import { ElMessage } from 'element-plus';
+import { useSourceStore } from '../stores/sourceStore';
+import streamRegistry from '../utils/streamRegistry.js';
+import { extractFromDragData, normalizeStoreSource } from '../types/camera.js';
+
+export { streamRegistry };
+
+/**
+ * 检查 MediaStream 是否可用（有活跃的视频轨道）
+ */
+const isUsableStream = (mediaStream) => {
+  if (!mediaStream || typeof mediaStream.getVideoTracks !== 'function') return false;
+  return mediaStream.getVideoTracks().some(track => track.readyState === 'live');
+};
 
 /**
  * 🎯 新增：克隆 MediaStream 以支持同一摄像头在多个格子上显示
@@ -24,6 +37,21 @@ const cloneMediaStream = (stream, suffix = '') => {
   }
 };
 
+const copyLowLatencyPlayerProperties = (target, source) => {
+  if (!target || !source) return;
+
+  for (const key of ['_lowLatencyPlayer', '_llpSessionId']) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) {
+      Object.defineProperty(target, key, {
+        value: source[key],
+        writable: true,
+        enumerable: false,
+        configurable: true
+      });
+    }
+  }
+};
+
 /**
  * 信号源拖拽管理 Composable
  * 处理信号源从列表拖拽到画布网格的逻辑
@@ -43,6 +71,9 @@ export function useSourceDrag(options = {}) {
     // 🎯 其他依赖
   } = options
 
+  // 暴露给外部使用的拖拽状态
+  const isDraggingSource = ref(null);
+
   const getCurrentLayoutValue = () => {
     if (currentLayout && typeof currentLayout === 'object' && 'value' in currentLayout) {
       return currentLayout.value;
@@ -52,8 +83,7 @@ export function useSourceDrag(options = {}) {
 
   // 拖拽状态
   const dragOverIndex = ref(null);
-  const draggedSourceType = ref(null);
-  const isDraggingSource = ref(null);
+  // isDraggingSource 已在第75行声明
   const currentSelectedSource = ref(null);
 
   // 🎯 缓存：存储已克隆的摄像头流，key 为 source.id，value 为克隆的流
@@ -70,15 +100,23 @@ export function useSourceDrag(options = {}) {
   };
 
   // 🎯 方案A：统一的拖拽信号源解析函数
+  // 🎯 阶段3重构：统一的拖拽信号源解析函数
   // 从不同的拖拽事件中提取实际拖拽的信号源
   const resolveDraggedSource = (event, fallbackSource = null) => {
-    // 1. 优先从 HTML5 dataTransfer 获取
+    // 1. 优先从 HTML5 dataTransfer 获取（使用统一格式）
     if (event?.dataTransfer) {
       const jsonData = event.dataTransfer.getData('application/json');
       if (jsonData) {
         try {
           const parsed = JSON.parse(jsonData);
-          console.log('[resolveDraggedSource] 从 HTML5 拖拽解析:', parsed.name, 'type:', parsed.type, 'id:', parsed.id);
+          // 尝试从统一拖拽格式中提取
+          const extracted = extractFromDragData(parsed);
+          if (extracted) {
+            console.log('[resolveDraggedSource] 从统一拖拽格式解析:', extracted.name, 'type:', extracted.type, 'id:', extracted.id);
+            return extracted;
+          }
+          // 兼容旧格式
+          console.log('[resolveDraggedSource] 从 HTML5 拖拽解析(旧格式):', parsed.name, 'type:', parsed.type, 'id:', parsed.id);
           return parsed;
         } catch (e) {
           console.error('[resolveDraggedSource] JSON 解析失败:', e);
@@ -111,7 +149,7 @@ export function useSourceDrag(options = {}) {
     }
 
     // 🎯 关键修复：保留原始streamId，让预览和画布共享同一个RTSP代理流
-    const originalStreamId = source.streamId || (source.id ? `camera_${source.id.split('_').pop()}` : null);
+    const originalStreamId = source.streamId || source.id;
 
     // 创建克隆
     const newId = `${source.id}_canvas_${Date.now()}`;
@@ -122,20 +160,83 @@ export function useSourceDrag(options = {}) {
       isClone: true, // 标记为克隆
       addedToPreview: false, // 🎯 关键修复:克隆源不应显示在预览区域
       originalStreamId: originalStreamId, // 🎯 保留原始streamId，用于复用RTSP代理
+      // 🎯 确保本地摄像头设备 ID 不丢失（兼容多种属性路径）
+      deviceId: source.deviceId || source.device?.deviceId || source.properties?.deviceId || '',
     };
 
-    // 如果是摄像头流,需要特殊处理
-    if (source.hasStream && source.stream) {
-      // 检查缓存中是否有对应的克隆流
-      if (clonedStreamsCache.has(source.id)) {
-        clonedSource.stream = clonedStreamsCache.get(source.id);
-      } else {
-        // 克隆流并存入缓存
-        const clonedStream = cloneMediaStream(source.stream, `${source.name}_${canvasIndex}`);
-        if (clonedStream) {
-          clonedStreamsCache.set(source.id, clonedStream);
-          clonedSource.stream = clonedStream;
+    console.log(`[cloneSourceForCanvas] 克隆源属性: id=${newId}, type=${source.type}, deviceId=${clonedSource.deviceId}, hasStream=${!!source.stream}`);
+
+    const sourceStore = useSourceStore();
+    const sourceId = source.streamId || source.id;
+    const originalSource = sourceStore.sources.find(s => s.id === sourceId || s.streamId === sourceId);
+    const lowLatencySource = originalSource || source;
+    if (lowLatencySource?.type === 'networkCamera') {
+      copyLowLatencyPlayerProperties(clonedSource, lowLatencySource);
+    }
+
+    // 🎯 阶段3重构：使用统一数据格式处理网络摄像机
+    if (source.type === 'networkCamera') {
+      const normalized = normalizeStoreSource(source);
+      Object.assign(clonedSource, {
+        rtspUrl: normalized.rtspUrl,
+        onvifUrl: normalized.onvifUrl,
+        username: normalized.username,
+        password: normalized.password,
+        protocol: normalized.protocol || 'rtsp',
+        capabilities: normalized.capabilities
+      });
+    }
+
+    // Tauri 环境适配
+    const isTauriEnv = typeof window !== 'undefined' && window.__TAURI__ !== undefined;
+    if (isTauriEnv) {
+      // 处理本地文件路径
+      if (source.type === 'localVideo' && source.filePath) {
+        clonedSource.url = `tauri://localhost/${source.filePath}`;
+      }
+      // 网络摄像头 - 保留原始分辨率和解码会话
+      if (source.type === 'networkCamera') {
+        if (source.originalWidth) clonedSource.originalWidth = source.originalWidth;
+        if (source.originalHeight) clonedSource.originalHeight = source.originalHeight;
+        // 复用预览区的解码会话（不可枚举属性，需显式复制）
+        if (source._lowLatencyPlayer) {
+          Object.defineProperty(clonedSource, '_lowLatencyPlayer', {
+            value: source._lowLatencyPlayer,
+            writable: true,
+            enumerable: false,
+            configurable: true
+          });
         }
+        if (source._llpSessionId) {
+          Object.defineProperty(clonedSource, '_llpSessionId', {
+            value: source._llpSessionId,
+            writable: true,
+            enumerable: false,
+            configurable: true
+          });
+        }
+      }
+    }
+
+    if (source.stream && isUsableStream(source.stream)) {
+      // 🎯 每次拖入都重新克隆，不复用旧缓存（旧缓存中的 track 可能已 ended）
+      const clonedStream = cloneMediaStream(source.stream, `${source.name}_${canvasIndex}`);
+      if (clonedStream) {
+        clonedSource.stream = clonedStream;
+      } else {
+        clonedSource.stream = source.stream;
+      }
+    } else if (source.streamId) {
+      // 从 streamRegistry 恢复（JSON 序列化会丢失 MediaStream）
+      const cached = streamRegistry.get(source.streamId);
+      if (cached && isUsableStream(cached)) {
+        const cs = cloneMediaStream(cached, `${source.name}_${canvasIndex}`);
+        if (cs) {
+          clonedSource.stream = cs;
+        }
+      } else if (source.stream) {
+        // 降级：使用 source.stream（可能已失效）
+        clonedSource.stream = source.stream;
       }
     }
 
@@ -148,9 +249,6 @@ export function useSourceDrag(options = {}) {
     console.log(`[cloneSourceForCanvas] 克隆成功: ${source.name} type: ${source.type} hasStream: ${!!source.stream} newId: ${newId}`);
     return clonedSource;
   };
-
-  // 🎯 需求8：实时流性能优化 - 拖拽时暂停渲染
-  const pausedVideos = new Map(); // 存储暂停的视频元素及其状态
 
   // 🎯 性能优化：暂停/恢复视频渲染
   const pauseVideoRendering = () => {
@@ -184,29 +282,6 @@ export function useSourceDrag(options = {}) {
   // 🎯 为触摸拖拽添加的别名函数
   const pauseAllVideosForDrag = pauseVideoRendering;
   const resumeAllVideosAfterDrag = resumeVideoRendering;
-
-  /**
-   * 获取或创建视频文件的 blob URL
-   * 如果同一文件已经被拖拽过，复用已有的 blob URL
-   */
-  const getOrCreateVideoBlobUrl = (file) => {
-    if (!file) return null;
-
-    // 直接创建新的 blob URL
-    const url = URL.createObjectURL(file);
-    console.log(`[视频拖拽] 创建 blob URL 用于本地视频文件`);
-    return url;
-  };
-
-  /**
-   * 释放视频文件的 blob URL
-   */
-  const releaseVideoBlobUrl = (url) => {
-    if (url && url.startsWith('blob:')) {
-      URL.revokeObjectURL(url);
-      console.log(`[视频拖拽] 释放 blob URL`);
-    }
-  };
 
   /**
    * 创建拖拽的幽灵元素
@@ -264,9 +339,15 @@ export function useSourceDrag(options = {}) {
 
   // 🎯 处理鼠标拖拽开始
   const handleMouseDown = (source, event, isFromPreview = false) => {
+    // 🎯 阻止 HTML5 原生拖拽事件，避免同时触发两条拖拽路径
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+
     console.log(`[鼠标拖拽] 开始拖拽: ${source.name} ${source.type}`);
 
-    // 🎯 更新 isDraggingSource 状态，通知 VideoSection 忽略 HTML5 原生拖拽事件
+    // 🎯 更新 isDraggingSource 状态，通知 VideoSection 和 FreeCanvas 正在拖拽
     isDraggingSource.value = source.id;
 
     mouseDragState = {
@@ -481,7 +562,20 @@ export function useSourceDrag(options = {}) {
 
       if (sourceToDrop) {
         console.log('[鼠标拖拽] 创建克隆源:', sourceToDrop.id, '保留预览区域原始源');
-        handleDropToCanvas(sourceToDrop, dragOverIndex.value);
+
+        // 🎯 关键修复：直接更新 canvasSourceMap 和布局状态，
+        // 而不是调用 handleDropToCanvas（handleDrop 内部会再次 cloneSourceForCanvas，导致重复添加）
+        canvasSourceMap.value[dragOverIndex.value] = sourceToDrop.id;
+
+        const layout = getCurrentLayoutValue();
+        if (typeof assignSource === 'function') {
+          assignSource(dragOverIndex.value, sourceToDrop.id);
+          console.log(`[拖拽] ✅ 已保存到 layoutStates: 布局${layout} 槽位${dragOverIndex.value} -> ${sourceToDrop.id}`);
+        }
+        if (typeof saveLayoutMap === 'function') {
+          saveLayoutMap();
+          console.log(`[拖拽] ✅ 已保存布局状态到 localStorage`);
+        }
       } else {
         console.error('[鼠标拖拽] 克隆源失败');
       }
@@ -495,7 +589,7 @@ export function useSourceDrag(options = {}) {
     mouseDragState.isDragging = false;
     mouseDragState.source = null;  // 🎯 关键修复：清除源引用，防止重复使用
 
-    // 🎯 重置 isDraggingSource 状态，允许 VideoSection 处理 HTML5 原生拖拽事件
+    // 🎯 重置 isDraggingSource 状态，允许 VideoSection 和 FreeCanvas 处理拖拽事件
     isDraggingSource.value = null;
     dragOverIndex.value = null;
     currentSelectedSource.value = null;  // 🎯 清除当前选中源
@@ -627,7 +721,20 @@ export function useSourceDrag(options = {}) {
 
       if (sourceToDrop) {
         console.log('[触摸拖拽] 创建克隆源:', sourceToDrop.id, '保留预览区域原始源');
-        handleDropToCanvas(sourceToDrop, dragOverIndex.value);
+
+        // 🎯 关键修复：直接更新 canvasSourceMap 和布局状态，
+        // 而不是调用 handleDropToCanvas（handleDrop 内部会再次 cloneSourceForCanvas，导致重复添加）
+        canvasSourceMap.value[dragOverIndex.value] = sourceToDrop.id;
+
+        const layout = getCurrentLayoutValue();
+        if (typeof assignSource === 'function') {
+          assignSource(dragOverIndex.value, sourceToDrop.id);
+          console.log(`[拖拽] ✅ 已保存到 layoutStates: 布局${layout} 槽位${dragOverIndex.value} -> ${sourceToDrop.id}`);
+        }
+        if (typeof saveLayoutMap === 'function') {
+          saveLayoutMap();
+          console.log(`[拖拽] ✅ 已保存布局状态到 localStorage`);
+        }
       } else {
         console.error('[触摸拖拽] 克隆源失败');
         ElMessage.error('克隆信号源失败');
@@ -643,123 +750,7 @@ export function useSourceDrag(options = {}) {
     mouseDragState.isFromPreview = false;  // 🎯 重置拖拽来源标志
     dragOverIndex.value = null;
     isDraggingSource.value = null;
-    draggedSourceType.value = null;
     currentSelectedSource.value = null;  // 🎯 清除当前选中源
-  };
-
-  /**
-   * HTML5 拖拽开始（保留作为备用）
-   */
-  const onSourceDragStart = (event, source) => {
-    try {
-      event.dataTransfer.setData('sourceType', source.type);
-      event.dataTransfer.setData('sourceId', source.id);
-      event.dataTransfer.setData('text/plain', source.id);
-      event.dataTransfer.effectAllowed = 'copy';
-
-      if (event.currentTarget) {
-        event.dataTransfer.setDragImage(event.currentTarget, 0, 0);
-      }
-
-      currentSelectedSource.value = source;
-      isDraggingSource.value = source.id;
-
-      console.log('[HTML5拖拽] 开始拖拽信号源:', source.name, '类型:', source.type, 'ID:', source.id);
-    } catch (error) {
-      console.error('[HTML5拖拽] 拖拽开始失败:', error);
-    }
-  };
-
-  /**
-   * HTML5 拖拽中
-   */
-  const onSourceDrag = (event, source) => {
-    // 拖拽过程中的视觉反馈可以在这里处理
-  };
-
-  /**
-   * HTML5 拖拽结束
-   */
-  const onSourceDragEnd = (event) => {
-    console.log('[HTML5拖拽] 拖拽结束，currentSelectedSource:', currentSelectedSource.value);
-  };
-
-  /**
-   * HTML5 拖拽覆盖到画布网格
-   */
-  const onDragOver = (event, index) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
-    dragOverIndex.value = index;
-  };
-
-  /**
-   * HTML5 拖拽离开画布网格
-   */
-  const onDragLeave = (event) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) {
-      dragOverIndex.value = null;
-    }
-  };
-
-  /**
-   * HTML5 拖拽覆盖到画中画窗口
-   */
-  const onDragOverPip = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'copy';
-    dragOverIndex.value = 2;
-  };
-
-  /**
-   * HTML5 拖拽离开画中画窗口
-   */
-  const onDragLeavePip = (event) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) {
-      if (dragOverIndex.value === 2) {
-        dragOverIndex.value = null;
-      }
-    }
-  };
-
-  /**
-   * HTML5 放置到画中画窗口
-   */
-  const onDropPip = (event) => {
-    try {
-      event.preventDefault();
-      event.stopPropagation();
-
-      console.log('[HTML5拖拽] 放置到画中画');
-
-      //  方案A：统一的拖拽信号源解析和克隆
-      const draggedSource = resolveDraggedSource(event);
-      if (!draggedSource) {
-        console.warn('[HTML5拖拽] 未找到有效的信号源数据');
-        ElMessage.warning('拖拽数据无效，请重试');
-        return;
-      }
-
-      // 🎯 关键修复：无论从哪里拖拽，都创建克隆（不从预览区域移除原始源）
-      const clonedSource = cloneSourceForCanvas(draggedSource, 2, true);
-
-      if (!clonedSource) {
-        ElMessage.error('克隆信号源失败');
-        return;
-      }
-
-      console.log('[HTML5拖拽] 放置克隆源到画中画:', clonedSource.name, 'type:', clonedSource.type, '保留预览区域原始源');
-      handleDropToCanvas(clonedSource, 2);
-
-      dragOverIndex.value = null;
-      isDraggingSource.value = null;
-      currentSelectedSource.value = null;  // 🎯 清除当前选中源
-      mouseDragState.source = null;  // 🎯 清除鼠标拖拽状态中的源
-    } catch (error) {
-      console.error('[HTML5拖拽] 放置失败:', error);
-      ElMessage.error('放置失败');
-    }
   };
 
   // 🎯 处理放置事件
@@ -825,201 +816,14 @@ export function useSourceDrag(options = {}) {
     console.log(`[拖拽] 画布已重新渲染`);
   };
 
-  // 🎯 为触摸拖拽和 HTML5 拖拽添加的放置到画布函数（别名）
-  // 必须在 handleDrop 定义之后
+  // 🎯 为触摸拖拽添加的放置到画布函数（别名）
   const handleDropToCanvas = handleDrop;
-
-  /**
-   * 设置视频源（辅助函数）
-   */
-  const setupVideoSource = (videoEl, source) => {
-    console.log('[拖拽] setupVideoSource 被调用，源类型:', source.type);
-
-    // 🎯 关键修复：先停止当前播放，避免 AbortError
-    if (videoEl) {
-      videoEl.pause();
-      // 停止旧的流轨道
-      if (videoEl.srcObject) {
-        const oldTracks = videoEl.srcObject.getTracks();
-        if (oldTracks) {
-          oldTracks.forEach(track => track.stop());
-        }
-      }
-    }
-
-    if (source.url) {
-      videoEl.src = source.url;
-      videoEl.load();
-      // 🎯 关键修复：延迟播放，确保视频已加载
-      videoEl.addEventListener('canplay', () => {
-        videoEl.play().catch(err => {
-          if (err.name !== 'AbortError') {
-            console.error('[拖拽] 视频播放失败:', err);
-          }
-        });
-      }, { once: true });
-    } else if (source.file) {
-      const url = URL.createObjectURL(source.file);
-      videoEl.src = url;
-      videoEl.load();
-      // 🎯 关键修复：延迟播放，确保视频已加载
-      videoEl.addEventListener('canplay', () => {
-        videoEl.play().catch(err => {
-          if (err.name !== 'AbortError') {
-            console.error('[拖拽] 视频播放失败:', err);
-          }
-        });
-      }, { once: true });
-    }
-  };
-
-  /**
-   * HTML5 放置到画布网格
-   */
-  const onDrop = async (event, index) => {
-    try {
-      event.preventDefault();
-
-      console.log('[HTML5拖拽] 放置到画布', index);
-
-      // 处理文件拖拽
-      const files = event.dataTransfer.files;
-      if (files && files.length > 0) {
-        const file = files[0];
-        if (file.type.startsWith('video/')) {
-          const url = URL.createObjectURL(file);
-          const source = {
-            id: 'local_' + Date.now(),
-            type: 'localVideo',
-            name: file.name,
-            url: url,
-            file: file
-          };
-          console.log('[HTML5拖拽] 处理本地视频文件:', source.name);
-          handleDropToCanvas(source, index);
-        } else {
-          ElMessage.error('请拖拽视频文件');
-        }
-        return;
-      }
-
-      //  方案A：统一的拖拽信号源解析和克隆
-      const draggedSource = resolveDraggedSource(event);
-      if (!draggedSource) {
-        console.warn('[HTML5拖拽] 未找到有效的信号源数据');
-        ElMessage.warning('拖拽数据无效，请重试');
-        return;
-      }
-
-      // 🎯 关键修复：无论从哪里拖拽，都创建克隆（不从预览区域移除原始源）
-      const clonedSource = cloneSourceForCanvas(draggedSource, index, true);
-
-      if (!clonedSource) {
-        ElMessage.error('克隆信号源失败');
-        return;
-      }
-
-      console.log('[HTML5拖拽] 放置克隆源到画布:', clonedSource.name, 'type:', clonedSource.type, '保留预览区域原始源');
-      handleDropToCanvas(clonedSource, index);
-
-      dragOverIndex.value = null;
-      isDraggingSource.value = null;
-      currentSelectedSource.value = null;  // 🎯 清除当前选中源
-      mouseDragState.source = null;  // 🎯 清除鼠标拖拽状态中的源
-    } catch (error) {
-      console.error('[HTML5拖拽] 放置失败:', error);
-      ElMessage.error('放置失败');
-    }
-  };
-
-  /**
-   * 处理本地视频文件拖拽
-   */
-  const handleLocalVideoDrop = async (event, index) => {
-    try {
-      const files = event.dataTransfer.files;
-      if (!files || files.length === 0) return;
-
-      const file = files[0];
-      if (!file.type.startsWith('video/')) {
-        ElMessage.error('请拖拽视频文件');
-        return;
-      }
-
-      const url = URL.createObjectURL(file);
-      const source = {
-        id: 'local_' + Date.now(),
-        type: 'localVideo',
-        name: file.name,
-        url: url,
-        file: file
-      };
-
-      handleDropToCanvas(source, index);
-    } catch (error) {
-      console.error('[拖拽] 处理视频文件失败:', error);
-      ElMessage.error('添加视频失败');
-    }
-  };
-
-  /**
-   * 从画布移除源（不释放 Blob URL，因为源可能再次添加）
-   */
-  const removeFromCanvas = (sourceId) => {
-    try {
-      console.log('[拖拽] 从画布移除源:', sourceId);
-
-      // 找到源所在的画布索引
-      const canvasIndex = Object.keys(canvasSourceMap.value).find(index =>
-        canvasSourceMap.value[index] === sourceId
-      );
-
-      if (canvasIndex === undefined) {
-        console.log('[拖拽] 源不在任何画布中:', sourceId);
-        return;
-      }
-
-      // 清除画布源映射
-      canvasSourceMap.value[canvasIndex] = null;
-      console.log(`[拖拽] 已清除画布 ${canvasIndex} 的源映射`);
-
-      // 清除 VideoPreview 组件的内容
-      const previewIndex = parseInt(canvasIndex) - 1;
-      const preview = videoPreviews.value[previewIndex];
-
-      if (preview) {
-        console.log(`[拖拽] 清除 VideoPreview 组件内容，索引: ${previewIndex}`);
-        // 🎯 关键修复：使用 clearVideoSourceWithoutRevoke 不释放 Blob URL
-        // 因为信号源还在 allSources 中，可能再次添加
-        if (typeof preview.clearVideoSourceWithoutRevoke === 'function') {
-          preview.clearVideoSourceWithoutRevoke();
-          console.log('[拖拽] 已调用 clearVideoSourceWithoutRevoke 清空视频（保留 Blob URL）');
-        } else if (typeof preview.clearVideoSource === 'function') {
-          // 备用方案：如果没有 clearVideoSourceWithoutRevoke，使用 clearVideoSource
-          preview.clearVideoSource();
-          console.log('[拖拽] 已调用 clearVideoSource 清空视频');
-        } else if (typeof preview.clearSource === 'function') {
-          preview.clearSource();
-        } else if (typeof preview.setVideoFile === 'function') {
-          // 如果没有 clearVideoSource，尝试设置空值
-          preview.setVideoFile(null, null);
-        }
-      } else {
-        console.warn(`[拖拽] 未找到 VideoPreview 组件，索引: ${previewIndex}`);
-      }
-
-      console.log(`[拖拽] 成功从画布 ${canvasIndex} 移除源: ${sourceId}`);
-    } catch (error) {
-      console.error('[拖拽] 从画布移除源失败:', error);
-    }
-  };
 
   /**
    * 清理拖拽状态
    */
   const cleanupDragState = () => {
     dragOverIndex.value = null;
-    draggedSourceType.value = null;
     isDraggingSource.value = null;
     currentSelectedSource.value = null;
     mouseDragState.isDragging = false;
@@ -1031,30 +835,12 @@ export function useSourceDrag(options = {}) {
     document.removeEventListener('mouseup', onMouseUp);
   };
 
-  /**
-   * 🎯 根据索引获取 RenderBox
-   * 从当前布局中查找对应的 Box
-   */
-  const getRenderBoxByIndex = (index) => {
-    if (!currentLayout || !layoutStates) return null;
-
-    const layoutValue = typeof currentLayout === 'object' && 'value' in currentLayout
-      ? currentLayout.value
-      : currentLayout;
-
-    const layoutState = layoutStates[layoutValue];
-    if (!layoutState || !layoutState.boxes) return null;
-
-    return layoutState.boxes[index] || null;
-  };
-
   // ============================================
   // 返回所有需要的响应式状态和方法
   // ============================================
   return {
     // 响应式状态
     dragOverIndex,
-    draggedSourceType,
     isDraggingSource,
     currentSelectedSource,
     canvasSourceMap,
@@ -1064,19 +850,6 @@ export function useSourceDrag(options = {}) {
     handleMouseDown,
     handleMouseMove,
     handleMouseUp,
-
-    // HTML5 拖拽方法
-    onSourceDragStart,
-    onSourceDrag,
-    onSourceDragEnd,
-    onDragOver,
-    onDragLeave,
-    onDrop,
-
-    // 画中画拖拽方法
-    onDragOverPip,
-    onDragLeavePip,
-    onDropPip,
 
     // 触摸拖拽方法
     onTouchStart,
@@ -1092,13 +865,14 @@ export function useSourceDrag(options = {}) {
     setVideoPreviews: (previews) => {
       videoPreviews.value = previews;
     },
-    setupVideoSource,
-    removeFromCanvas,
     cleanupDragState,
-    getRenderBoxByIndex,
 
     // 性能优化方法
     pauseVideoRendering,
-    resumeVideoRendering
+    resumeVideoRendering,
+
+    // 拖拽解析方法
+    resolveDraggedSource,
+    cloneSourceForCanvas
   };
 }

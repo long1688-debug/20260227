@@ -29,6 +29,41 @@ export async function generateVideoFilename(context, sourceName, extension) {
 }
 
 /**
+ * 保存前端 MediaRecorder 生成的视频 Blob 到录制目录
+ * @param {Blob} blob - 视频 Blob 数据
+ * @param {string} filename - 目标文件名
+ * @param {string} source - 来源标识，如 "mediarecorder"
+ * @param {number} durationSec - 录制时长（秒）
+ * @returns {Promise<Object>} 视频元数据
+ */
+export async function savePreviewVideoBlob(blob, filename, source, durationSec) {
+  try {
+    console.log('[Video Policy API] 保存预览视频 Blob:', { filename, source, durationSec, size: blob.size });
+
+    // 将 Blob 转为 base64
+    const base64Data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+
+    const metadata = await invoke('save_preview_video_blob', {
+      base64Data,
+      filename,
+      source,
+      durationSec
+    });
+
+    console.log('[Video Policy API] 预览视频保存成功:', metadata);
+    return metadata;
+  } catch (error) {
+    console.error('[Video Policy API] 保存预览视频失败:', error);
+    throw error;
+  }
+}
+
+/**
  * 获取录制目录路径
  * @returns {Promise<string>} 录制目录的绝对路径
  */

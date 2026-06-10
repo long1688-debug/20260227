@@ -1,137 +1,188 @@
-// Whisper Web Worker
-// 完全本地运行，无需联网
+/**
+ * Whisper Web Worker - 离线语音识别
+ * 使用 @xenova/transformers (ONNX Runtime Web) 实现纯浏览器端语音识别
+ */
 
-self.importScripts('/lib/whisper.wasm.js');
+let transcriber = null
+let isReady = false
+let currentLanguage = 'zh'
 
-let whisper = null;
-let model = null;
+// 动态加载 transformers
+async function loadTransformers() {
+  try {
+    // 在 Worker 中动态导入 @xenova/transformers
+    const { pipeline } = await import('@xenova/transformers')
+    return pipeline
+  } catch (error) {
+    console.error('[WhisperWorker] 加载 transformers 失败:', error)
+    throw new Error('加载失败: ' + error.message)
+  }
+}
 
 // 初始化 Whisper 模型
-async function initWhisper(modelName = 'tiny', language = 'zh') {
+async function initWhisper(modelName = 'base', language = 'zh') {
   try {
-    // 模型文件路径
-    const modelPath = `/models/${modelName}.bin`;
-    
-    // 初始化 Whisper
-    whisper = new Whisper({
-      model: modelPath,
+    currentLanguage = language
+    self.postMessage({
+      type: 'progress',
+      data: { status: 'loading', message: '正在加载 Transformers 库...' }
+    })
+
+    const pipeline = await loadTransformers()
+
+    self.postMessage({
+      type: 'progress',
+      data: { status: 'loading', message: `正在加载 Whisper ${modelName} 模型...` }
+    })
+
+    // 使用 @xenova/transformers 的自动语音识别 pipeline
+    transcriber = await pipeline('automatic-speech-recognition', `Xenova/whisper-${modelName}`, {
       language: language,
       task: 'transcribe',
-      qmode: 0
-    });
+      // 使用 ONNX Runtime Web，支持 WebGPU/WebAssembly
+      quantized: true
+    })
 
-    // 加载模型
-    await whisper.loadModel();
-    
+    isReady = true
     self.postMessage({
       type: 'ready',
       data: { model: modelName, language }
-    });
+    })
 
   } catch (error) {
-    console.error('初始化 Whisper 失败:', error);
+    console.error('[WhisperWorker] 初始化失败:', error)
     self.postMessage({
       type: 'error',
       data: {
         error: 'init_failed',
-        message: '初始化失败: ' + error.message
+        message: 'Whisper 模型初始化失败: ' + error.message
       }
-    });
+    })
   }
 }
 
 // 识别音频
-async function transcribe(audioData, language = 'zh') {
+async function transcribe(audioData) {
   try {
-    if (!whisper) {
-      throw new Error('Whisper 未初始化');
+    if (!transcriber || !isReady) {
+      throw new Error('Whisper 模型未初始化')
     }
 
-    // 执行识别
-    const result = await whisper.transcribe(audioData, {
-      language: language,
-      word_timestamps: true,
-      segment_timestamps: true
-    });
+    self.postMessage({
+      type: 'progress',
+      data: { status: 'transcribing', message: '正在识别语音...' }
+    })
 
-    // 转换为字幕格式
-    const segments = result.segments.map(seg => ({
-      startTime: formatTime(seg.start),
-      endTime: formatTime(seg.end),
-      text: seg.text.trim()
-    }));
+    // 确保音频数据是 Float32Array，采样率 16000
+    let processedAudio
+    if (audioData instanceof Float32Array) {
+      processedAudio = audioData
+    } else if (Array.isArray(audioData)) {
+      processedAudio = new Float32Array(audioData)
+    } else {
+      throw new Error('不支持的音频数据格式')
+    }
+
+    const result = await transcriber(processedAudio, {
+      language: currentLanguage,
+      task: 'transcribe',
+      return_timestamps: true
+    })
+
+    // 格式化结果
+    const segments = []
+    if (result.chunks && result.chunks.length > 0) {
+      for (const chunk of result.chunks) {
+        segments.push({
+          start: chunk.timestamp?.[0] || 0,
+          end: chunk.timestamp?.[1] || 0,
+          text: chunk.text?.trim() || ''
+        })
+      }
+    } else if (result.text) {
+      segments.push({
+        start: 0,
+        end: 0,
+        text: result.text.trim()
+      })
+    }
 
     self.postMessage({
       type: 'result',
       data: {
-        text: result.text,
+        text: result.text || '',
         segments: segments
       }
-    });
+    })
 
   } catch (error) {
-    console.error('识别失败:', error);
+    console.error('[WhisperWorker] 识别失败:', error)
     self.postMessage({
       type: 'error',
       data: {
         error: 'transcribe_failed',
-        message: '识别失败: ' + error.message
+        message: '语音识别失败: ' + error.message
       }
-    });
+    })
   }
 }
 
-// 格式化时间戳
-function formatTime(seconds) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
-  const milliseconds = Math.floor((seconds % 1) * 1000);
+// 设置语言
+function setLanguage(language) {
+  currentLanguage = language
+  if (transcriber && transcriber.model) {
+    // 某些模型支持动态切换语言
+    transcriber.model.config.language = language
+  }
+  self.postMessage({
+    type: 'language_set',
+    data: { language }
+  })
+}
 
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')},${String(milliseconds).padStart(3, '0')}`;
+// 销毁模型
+function destroy() {
+  if (transcriber) {
+    transcriber = null
+  }
+  isReady = false
+  self.postMessage({ type: 'end' })
 }
 
 // 监听主线程消息
 self.onmessage = async (event) => {
-  const { type, data } = event.data;
+  const { type, data } = event.data
 
   switch (type) {
     case 'init':
-      await initWhisper(data.model, data.language);
-      break;
+      await initWhisper(data.model || 'base', data.language || data.lang || 'zh')
+      break
 
     case 'transcribe':
-      await transcribe(data.audio, data.language);
-      break;
+      await transcribe(data.audio)
+      break
 
     case 'stop':
-      // 停止识别
-      if (whisper && whisper.abort) {
-        whisper.abort();
-      }
-      self.postMessage({ type: 'end' });
-      break;
+      destroy()
+      break
 
     case 'set_language':
-      // 设置语言
-      if (whisper) {
-        whisper.setLanguage(data.language);
-      }
-      break;
+      setLanguage(data.language)
+      break
 
     default:
-      console.warn('未知消息类型:', type);
+      console.warn('[WhisperWorker] 未知消息类型:', type)
   }
-};
+}
 
 // 错误处理
 self.onerror = (error) => {
-  console.error('Worker 错误:', error);
+  console.error('[WhisperWorker] Worker 错误:', error)
   self.postMessage({
     type: 'error',
     data: {
       error: 'worker_error',
-      message: error.message
+      message: error.message || 'Worker 未知错误'
     }
-  });
-};
+  })
+}

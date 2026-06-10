@@ -55,7 +55,7 @@ const volume = ref(100);
 const currentTime = ref(0);
 const duration = ref(100);
 // 格式化时间
-const formatTime = (seconds: number): string => {
+const formatTime = (seconds) => {
  if (seconds === Infinity)
  return 'Live';
  const mins = Math.floor(seconds / 60);
@@ -77,12 +77,12 @@ const toggleMute = () => {
  isMuted.value = !isMuted.value;
 };
 // 进度条拖动
-const onSeek = (value: number) => {
+const onSeek = (value) => {
  currentTime.value = value;
  emit('seek', value);
 };
 // 音量变化
-const onVolumeChange = (value: number) => {
+const onVolumeChange = (value) => {
  volume.value = value;
  emit('volume-change', value);
 };

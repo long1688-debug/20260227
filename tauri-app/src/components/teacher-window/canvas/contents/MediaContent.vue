@@ -1,25 +1,36 @@
 <template>
   <div class="media-content-wrapper">
     <!-- 根据媒体类型渲染不同内容 -->
+    <!-- 📹 摄像头类 -->
     <LocalCameraContent v-if="isLocalCamera" :source="source" />
-    <NetworkCameraContent v-else-if="isNetworkCamera" :source="source" />
+    <NetworkCameraContent v-else-if="isNetworkCamera" ref="networkCameraRef" :source="source" @ptz-click="handlePtzClick" />
+
+    <!-- 🎬 视频类 -->
     <LocalVideoContent v-else-if="isLocalVideo" :source="source" />
     <NetworkStreamContent v-else-if="isNetworkStream" :source="source" />
+
+    <!-- 🖼️ 图片类 -->
     <ImageContent v-else-if="isImage" :source="source" />
+
+    <!-- 📄 文档类（支持翻页） -->
     <PdfContent v-else-if="isPdf" :source="source" />
     <PptContent v-else-if="isPpt" :source="source" />
     <WordContent v-else-if="isWord" :source="source" />
     <ExcelContent v-else-if="isExcel" :source="source" />
+
+    <!-- 🌍 其他 -->
     <WebpageContent v-else-if="isWebpage" :source="source" />
     <RemoteDesktopContent v-else-if="isRemoteDesktop" :source="source" />
-    
+    <TextContent v-else-if="isText" :source="source" />
+    <MindmapContent v-else-if="isMindmap" :source="source" />
+
     <!-- 默认占位符 -->
     <DefaultContent v-else :source="source" />
 
     <!-- 通用控制栏（可选） -->
     <div v-if="showControls && hasControls" class="media-controls">
-      <MediaControls 
-        :source="source" 
+      <MediaControls
+        :source="source"
         @play="handlePlay"
         @pause="handlePause"
         @volume-change="handleVolumeChange"
@@ -28,7 +39,7 @@
   </div>
 </template>
 
-<script setup>import { computed } from 'vue';
+<script setup>import { computed, ref } from 'vue';
 import { MEDIA_TYPES } from '@/types/mediaTypes';
 // 导入各类内容组件
 import LocalCameraContent from './LocalCameraContent.vue';
@@ -42,6 +53,8 @@ import WordContent from './WordContent.vue';
 import ExcelContent from './ExcelContent.vue';
 import WebpageContent from './WebpageContent.vue';
 import RemoteDesktopContent from './RemoteDesktopContent.vue';
+import TextContent from './TextContent.vue';
+import MindmapContent from './MindmapContent.vue';
 import DefaultContent from './DefaultContent.vue';
 import MediaControls from './MediaControls.vue';
 const props = defineProps({
@@ -54,7 +67,16 @@ const props = defineProps({
  default: false
  }
 });
-const emit = defineEmits(['play', 'pause', 'volume-change', 'error']);
+const emit = defineEmits(['play', 'pause', 'volume-change', 'error', 'ptz-click']);
+
+// NetworkCameraContent 组件引用
+const networkCameraRef = ref(null);
+
+// 暴露给父组件的方法
+defineExpose({
+  networkCameraRef
+});
+
 // 类型判断计算属性
 const isLocalCamera = computed(() => props.source.type === MEDIA_TYPES.LOCAL_CAMERA);
 const isNetworkCamera = computed(() => props.source.type === MEDIA_TYPES.NETWORK_CAMERA);
@@ -67,6 +89,8 @@ const isWord = computed(() => props.source.type === MEDIA_TYPES.WORD);
 const isExcel = computed(() => props.source.type === MEDIA_TYPES.EXCEL);
 const isWebpage = computed(() => props.source.type === MEDIA_TYPES.WEBPAGE);
 const isRemoteDesktop = computed(() => props.source.type === MEDIA_TYPES.REMOTE_DESKTOP);
+const isText = computed(() => props.source.type === MEDIA_TYPES.TEXT);
+const isMindmap = computed(() => props.source.type === MEDIA_TYPES.MINDMAP);
 // 是否需要显示控制栏
 const hasControls = computed(() => {
  return isLocalVideo.value || isNetworkStream.value || isLocalCamera.value;
@@ -78,8 +102,12 @@ const handlePlay = () => {
 const handlePause = () => {
  emit('pause');
 };
-const handleVolumeChange = (volume: number) => {
+const handleVolumeChange = (volume) => {
  emit('volume-change', volume);
+};
+// PTZ 点击事件转发
+const handlePtzClick = (data) => {
+  emit('ptz-click', data);
 };
 </script>
 

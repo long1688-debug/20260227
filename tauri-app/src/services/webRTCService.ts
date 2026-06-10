@@ -303,10 +303,8 @@ export function checkWebRTCStatus(pc: RTCPeerConnection): string {
 /**
  * 创建手机屏幕投屏流
  *
- * 支持三种连接方式：
- * 1. WiFi局域网：手机通过RTSP/WebRTC推流到ZLMediaKit
- * 2. USB数据线：通过ADB捕获手机屏幕
- * 3. 二维码扫码：生成二维码供手机扫描连接
+ * 使用新版 mobile_screen.rs 的 start_mobile_screen_capture 命令，
+ * 通过 ADB WiFi 连接 + GStreamer 管道推流到 ZLMediaKit。
  *
  * @param streamId 流 ID
  * @param options 投屏选项
@@ -318,23 +316,8 @@ export function checkWebRTCStatus(pc: RTCPeerConnection): string {
  * const meta = await createMobileScreenStream('mobile_001', {
  *   connectionType: 'wifi',
  *   deviceIp: '192.168.1.100',
- *   resolution: '1920x1080',
- *   framerate: 30,
- *   enableAudio: true
- * })
- *
- * // USB模式
- * const meta = await createMobileScreenStream('mobile_002', {
- *   connectionType: 'usb',
- *   adbPort: 5555,
- *   resolution: '1920x1080',
+ *   resolution: '1280x720',
  *   framerate: 30
- * })
- *
- * // 二维码模式
- * const meta = await createMobileScreenStream('mobile_003', {
- *   connectionType: 'qrcode',
- *   resolution: '1920x1080'
  * })
  * ```
  */
@@ -345,15 +328,18 @@ export async function createMobileScreenStream(
   try {
     console.log(`[手机投屏] 创建投屏流: ${streamId}`, options)
 
-    const result = await invoke<WebRTCStreamMeta>('proxy_mobile_screen', {
+    // 使用新版 start_mobile_screen_capture 命令（替代旧版 proxy_mobile_screen）
+    const result = await invoke<WebRTCStreamMeta>('start_mobile_screen_capture', {
       streamId,
       options: {
         connection_type: options.connectionType || 'wifi',
         device_ip: options.deviceIp || null,
         adb_port: options.adbPort || null,
-        resolution: options.resolution || null,
-        framerate: options.framerate || null,
-        enable_audio: options.enableAudio !== undefined ? options.enableAudio : true,
+        resolution: options.resolution || '1280x720',
+        framerate: options.framerate || 30,
+        bitrate: options.bitrate || 4000,
+        enable_audio: options.enableAudio !== undefined ? options.enableAudio : false,
+        capture_type: options.captureType || 'screen',
         app: options.app || null
       }
     })

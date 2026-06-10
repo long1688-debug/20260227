@@ -1,0 +1,341 @@
+
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/ptz) (url: http://192.168.5.163:8080/onvif/ptz)
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/device_service
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/PTZ) (url: http://192.168.5.163:8080/onvif/PTZ)
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/ptz_service
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/ptz_service 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/ptz
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/ptz 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/device_service
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/device_service 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/Media
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/Media 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/media_service
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/media_service 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/Ptz
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/Ptz 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/PTZ_service
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/PTZ_service 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/services
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/device_service) (url: http://192.168.5.163:8080/onvif/device_service)
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/Media
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/services 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/service
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/service 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/soap
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/soap 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/wsdl
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/wsdl 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/v20/PTZ
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/v20/PTZ 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:2000/onvif/v20/Ptz
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:2000/
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:2000/onvif/v20/Ptz 400 Bad Request): <?xml version="1.0" encoding="UTF-8"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:SOAP-ENC="http://www.w3.org/2003/05/soap-encoding" xmlns:xsi="http://www.w3.org
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/ptz_service
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/ptz_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+[Teacher]         </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/ptz_service
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/ptz_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+[Teacher]     </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/PTZ
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/PTZ 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/PTZ
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/PTZ 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/ptz
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/ptz 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+[Teacher]     </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/ptz
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/ptz 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/device_service
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/device_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/device_service
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/device_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/Media
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/Media 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+[Teacher]     
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/Media
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/Media 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+[Teacher]         </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/media_service
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/media_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/media_service
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/media_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/Ptz
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/Ptz 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+[Teacher]         </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/Ptz
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/Ptz 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/PTZ_service
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/PTZ_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/PTZ_service
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/PTZ_service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/services
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/services 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/services
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/services 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/service
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+[Teacher]     
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/service
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/service 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+[Teacher]     
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/soap
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/soap 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/soap
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/soap 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/wsdl
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/wsdl 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/wsdl
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/wsdl 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+[Teacher]     
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/v20/PTZ
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/v20/PTZ 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/v20/PTZ
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/v20/PTZ 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:80/onvif/v20/Ptz
+[Teacher] [2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+Auth) 失败 (http://192.168.5.163:80/onvif/v20/Ptz 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+    
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 Simple+NoAuth: http://192.168.5.163:80/onvif/v20/Ptz
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ AbsoluteMove(Simple+NoAuth) 失败 (http://192.168.5.163:80/onvif/v20/Ptz 404 Not Found): <html>
+        <head><title>Document Error: Not Found</title></head>
+        <body>
+            <h2>Access Error: Not Found</h2>
+        </body>
+    </html>
+[Teacher]     
+    
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/ptz_service
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/media_service) (url: http://192.168.5.163:8080/onvif/media_service)
+[Teacher] [2026-07-01T08:58:00Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/PTZ_service) (url: http://192.168.5.163:8080/onvif/PTZ_service)
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/Ptz
+[2026-07-01T08:58:00Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/services
+[Teacher] [2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[2026-07-01T08:58:00Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:01Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/Ptz) (url: http://192.168.5.163:8080/onvif/Ptz)
+[Teacher] [2026-07-01T08:58:01Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/PTZ_service
+[2026-07-01T08:58:01Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:01Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/services) (url: http://192.168.5.163:8080/onvif/services)
+[2026-07-01T08:58:01Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/service
+[Teacher] [2026-07-01T08:58:01Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:01Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/media_service) (url: http://192.168.5.163:8080/onvif/media_service)
+[2026-07-01T08:58:01Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/Ptz
+[Teacher] [2026-07-01T08:58:01Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:02Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/Media) (url: http://192.168.5.163:8080/onvif/Media)
+[2026-07-01T08:58:02Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/media_service
+[Teacher] [2026-07-01T08:58:02Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:02Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/PTZ_service) (url: http://192.168.5.163:8080/onvif/PTZ_service)
+[2026-07-01T08:58:02Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/services
+[Teacher] [2026-07-01T08:58:02Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:02Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/Ptz) (url: http://192.168.5.163:8080/onvif/Ptz)
+[2026-07-01T08:58:02Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/PTZ_service
+[Teacher] [2026-07-01T08:58:02Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/
+[Teacher] [2026-07-01T08:58:02Z WARN  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] PTZ Simple 连接失败: error sending request for url (http://192.168.5.163:8080/onvif/ptz) (url: http://192.168.5.163:8080/onvif/ptz)
+[2026-07-01T08:58:02Z INFO  training_teaching_system::ptz::onvif] [onvif_192_168_5_163] 尝试 PTZ AbsoluteMove (Simple+Auth): http://192.168.5.163:8080/onvif/device_service
+[Teacher] [2026-07-01T08:58:02Z DEBUG reqwest::connect] starting new connection: http://192.168.5.163:8080/

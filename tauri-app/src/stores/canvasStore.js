@@ -182,6 +182,17 @@ export const useCanvasStore = defineStore('canvas', () => {
         };
         break;
         
+      // ========== 思维导图类型 ==========
+      case SOURCE_TYPES.MINDMAP:
+        typeSpecificDefaults = {
+          properties: {
+            data: null,         // 思维导图数据
+            theme: 'default',   // 主题样式
+            zoom: 1             // 缩放比例
+          }
+        };
+        break;
+        
       // ========== 默认 ==========
       default:
         typeSpecificDefaults = { properties: {} };

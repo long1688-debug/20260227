@@ -1,0 +1,31 @@
+{
+    "configurations": [
+        {
+            "name": "Win32",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "${workspaceFolder}/include",
+                "${workspaceFolder}/src/common/include",
+                "${workspaceFolder}/src/server/include",
+                "${workspaceFolder}/src/teacher/include",
+                "${workspaceFolder}/src/student/include",
+                "C:/SDKs/rapidjson/include",
+                "C:/SDKs/2022/DuiLib_Ultimate",
+                "C:/SDKs/2022/DuiLib_Ultimate/DuiLib",
+                "C:/SDKs/2022/DuiLib_Ultimate/Demos/HiDPITest",
+                "C:/SDKs/ffmpeg/ffmpeg-7.0.1/include"
+            ],
+            "defines": [
+                "_DEBUG",
+                "UNICODE",
+                "_UNICODE"
+            ],
+            "windowsSdkVersion": "10.0.26100.0",
+            "compilerPath": "cl.exe",
+            "cStandard": "c17",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "windows-msvc-x64"
+        }
+    ],
+    "version": 4
+}

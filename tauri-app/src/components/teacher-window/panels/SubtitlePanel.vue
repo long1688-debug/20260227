@@ -15,6 +15,9 @@
 
     <!-- 实时字幕功能 -->
     <div v-if="activeTab === 'realtime'" class="tab-content">
+      <!-- 语音识别 -->
+      <WhisperVoiceInput ref="whisperVoiceRef" @recognized="handleVoiceRecognized" />
+      
       <div class="status-section">
         <div class="status-item">
           <span class="status-label">状态：</span>
@@ -304,6 +307,7 @@ import {
   VideoPlay, VideoPause, VideoStop, Loading, Edit, Delete, Download, Close,
   Microphone, VideoCamera, Document, Grid, Monitor
 } from '@/components/icons';
+import WhisperVoiceInput from '@/components/WhisperVoiceInput.vue';
 
 // 标签页
 const tabs = [
@@ -518,6 +522,18 @@ const clearHistory = () => {
   recentCommands.value = [];
   ElMessage.info('历史记录已清空');
 };
+
+// 语音识别引用
+const whisperVoiceRef = ref(null)
+
+// 语音识别回调
+const handleVoiceRecognized = (data) => {
+  console.log('[SubtitlePanel] 语音识别结果:', data)
+  // 更新当前字幕显示
+  currentSubtitleText.value = data.text
+  subtitleCount.value++
+  totalDuration.value += data.duration / 1000
+}
 
 // 格式化时长
 const formatDuration = (seconds) => {
@@ -1319,5 +1335,37 @@ const formatDuration = (seconds) => {
       }
     }
   }
+}
+
+/* Whisper 语音识别样式 */
+:deep(.whisper-voice-input) {
+  margin-bottom: 16px;
+}
+
+:deep(.whisper-voice-input .voice-input-btn) {
+  width: 100%;
+  height: 40px;
+  font-size: 14px;
+}
+
+:deep(.whisper-voice-input .realtime-subtitle) {
+  margin-top: 10px;
+  max-height: 180px;
+}
+
+:deep(.whisper-voice-input .subtitle-content) {
+  max-height: 150px;
+  padding: 8px;
+}
+
+:deep(.whisper-voice-input .current-text) {
+  font-size: 13px;
+  padding: 8px;
+  min-height: 30px;
+}
+
+:deep(.whisper-voice-input .history-section) {
+  margin-top: 5px;
+  padding-top: 5px;
 }
 </style>

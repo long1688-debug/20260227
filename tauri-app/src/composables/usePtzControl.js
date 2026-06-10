@@ -76,13 +76,13 @@ export function usePtzControl() {
 
   /**
    * 绝对位置移动（点击画面控制）
-   * @param {number} clickX - X坐标 [0, 1]
-   * @param {number} clickY - Y坐标 [0, 1]
+   * @param {number} pan - 水平位置 [-1, 1]，-1为最左，1为最右
+   * @param {number} tilt - 垂直位置 [-1, 1]，1为最上，-1为最下
    * @param {number} zoom - 变焦倍数 [1, 10]
    * @param {number} hfov - 水平视场角（度）
    * @param {number} vfov - 垂直视场角（度）
    */
-  async function moveAbsolute(clickX, clickY, zoom = null, hfov = 120, vfov = 90) {
+  async function moveAbsolute(pan, tilt, zoom = null, hfov = 120, vfov = 90) {
     if (!selectedDevice.value || isBusy.value) {
       throw new Error('设备未选择或正在忙碌')
     }
@@ -91,8 +91,8 @@ export function usePtzControl() {
     try {
       await invoke('ptz_move_absolute', {
         deviceId: selectedDevice.value,
-        clickX,
-        clickY,
+        pan,
+        tilt,
         zoom: zoom || zoomLevel.value,
         hfov,
         vfov
@@ -104,7 +104,41 @@ export function usePtzControl() {
     } finally {
       setTimeout(() => {
         isBusy.value = false
-      }, 600) // 硬件防抖
+      }, 600)
+    }
+  }
+
+  /**
+   * 画框区域变焦
+   * @param {number} pan - 区域中心水平位置 [-1, 1]
+   * @param {number} tilt - 区域中心垂直位置 [-1, 1]
+   * @param {number} zoom - 归一化变焦值 [0, 1]
+   * @param {number} hfov - 水平视场角（度）
+   * @param {number} vfov - 垂直视场角（度）
+   */
+  async function zoomToRegion(pan, tilt, zoom, hfov = 120, vfov = 90) {
+    if (!selectedDevice.value || isBusy.value) {
+      throw new Error('设备未选择或正在忙碌')
+    }
+
+    isBusy.value = true
+    try {
+      await invoke('ptz_zoom_to_region', {
+        deviceId: selectedDevice.value,
+        pan,
+        tilt,
+        zoom,
+        hfov,
+        vfov
+      })
+      showStatus(`云台已变焦`, false)
+    } catch (err) {
+      showStatus('变焦失败: ' + err, true)
+      throw err
+    } finally {
+      setTimeout(() => {
+        isBusy.value = false
+      }, 600)
     }
   }
 
@@ -222,6 +256,21 @@ export function usePtzControl() {
   }
 
   /**
+   * 检测设备是否支持 PTZ 云台功能
+   * @param {string} deviceId - 设备 ID
+   * @returns {Object} { has_ptz: bool, ptz_service_url: string|null }
+   */
+  async function checkPtzCapability(deviceId) {
+    try {
+      const result = await invoke('check_ptz_capability', { deviceId })
+      return result
+    } catch (err) {
+      showStatus('PTZ 能力检测失败: ' + err, true)
+      throw err
+    }
+  }
+
+  /**
    * 清除状态消息
    */
   function clearStatus() {
@@ -244,6 +293,7 @@ export function usePtzControl() {
     discoverDevices,
     registerDevice,
     moveAbsolute,
+    zoomToRegion,
     continuousMove,
     stop,
     relativeMove,
@@ -251,6 +301,7 @@ export function usePtzControl() {
     setDevice,
     setZoom,
     showStatus,
-    clearStatus
+    clearStatus,
+    checkPtzCapability
   }
 }

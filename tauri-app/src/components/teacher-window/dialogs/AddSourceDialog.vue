@@ -464,7 +464,7 @@
                   </el-button>
                 </div>
                 <div class="form-tip text-sm text-gray-500 mt-1">
-                  点击按钮通过ONVIF协议自动从摄像机获取RTSP流地址，或使用“高级检测”查看完整的服务路径信息
+                  点击按钮通过ONVIF协议自动从摄像机获取RTSP流地址，或使用"高级检测"查看完整的服务路径信息
                 </div>
               </el-form-item>
 
@@ -593,11 +593,10 @@
                 :closable="false"
                 class="mb-3"
               >
-                <p>支持以下投屏方式：</p>
+                <p>当前仅支持 WiFi 局域网投屏方式：</p>
                 <ul style="margin: 8px 0; padding-left: 20px;">
-                  <li><strong>WiFi局域网：</strong>手机和电脑在同一局域网，通过RTSP/WebRTC推流</li>
-                  <li><strong>USB数据线：</strong>通过USB连接，使用ADB屏幕捕获</li>
-                  <li><strong>二维码扫码：</strong>扫描App生成的二维码快速连接</li>
+                  <li><strong>WiFi局域网：</strong>手机和电脑在同一局域网，通过 ADB 无线调试连接</li>
+                  <li><strong>USB数据线 / 二维码：</strong>暂不可用，后续版本支持</li>
                 </ul>
               </el-alert>
 
@@ -609,16 +608,16 @@
                       <el-tag size="small" type="success">推荐</el-tag>
                     </div>
                   </el-option>
-                  <el-option label="USB数据线" value="usb">
+                  <el-option label="USB数据线(暂不可用)" value="usb" disabled>
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <span>🔌 USB数据线</span>
-                      <el-tag size="small" type="warning">低延迟</el-tag>
+                      <el-tag size="small" type="info">暂不可用</el-tag>
                     </div>
                   </el-option>
                   <el-option label="二维码扫码" value="qrcode">
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <span>📱 二维码扫码</span>
-                      <el-tag size="small" type="info">便捷</el-tag>
+                      <el-tag size="small" type="success">推荐</el-tag>
                     </div>
                   </el-option>
                 </el-select>
@@ -644,23 +643,27 @@
                 </div>
               </el-form-item>
 
-              <el-form-item v-if="form.mobileConnection === 'qrcode'" label="连接状态">
+              <el-form-item v-if="form.mobileConnection === 'qrcode'" label="扫码投屏">
                 <div class="qrcode-status">
-                  <el-button type="primary" @click="generateQRCode">
-                    <el-icon><Grid /></el-icon> 生成连接二维码
+                  <el-button type="primary" @click="generateCastQrCode" :loading="generatingCastQr">
+                    📱 生成投屏二维码
                   </el-button>
-                  <div v-if="qrCodeUrl" class="qrcode-display mt-2">
-                    <img :src="qrCodeUrl" alt="连接二维码" style="max-width: 200px;" />
-                    <p class="text-sm text-gray-500 mt-1">请使用手机App扫描此二维码</p>
+                  <div v-if="castQrCodeUrl" class="qrcode-display mt-2">
+                    <img :src="castQrCodeUrl" alt="投屏二维码" style="max-width: 200px; border-radius: 8px;" />
+                    <p class="text-sm text-gray-500 mt-1">请用手机浏览器扫描此二维码开始投屏</p>
+                    <p class="text-xs text-gray-400">无需安装应用，手机浏览器直接共享屏幕</p>
+                  </div>
+                  <div v-else class="text-sm text-gray-500 mt-2">
+                    点击按钮生成二维码，手机扫码后即可投屏到教室
                   </div>
                 </div>
               </el-form-item>
 
               <el-form-item label="分辨率" prop="resolution">
                 <el-select v-model="form.resolution" placeholder="请选择分辨率" style="width: 100%">
-                  <el-option label="1920x1080 (1080p)" value="1920x1080" />
                   <el-option label="1280x720 (720p)" value="1280x720" />
-                  <el-option label="自动适配" value="auto" />
+                  <el-option label="1920x1080 (1080p)" value="1920x1080" />
+                  <el-option label="960x540 (540p 低带宽)" value="960x540" />
                 </el-select>
               </el-form-item>
 
@@ -1125,9 +1128,10 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { Refresh, VideoPlay, VideoPause, Edit, Delete, Warning, VideoCamera, Search, InfoFilled, DocumentCopy, Grid } from '@element-plus/icons-vue';
+import { Refresh, VideoPlay, VideoPause, Edit, Delete, Warning, Search, InfoFilled, DocumentCopy, Grid } from '@element-plus/icons-vue';
 import { SOURCE_TYPE_OPTIONS, SOURCE_TYPE_GROUPS, getSourceTypeIcon, getSourceTypeLabel, getSourceTypeTag } from '@/constants/sourceTypes';
 import { ElMessage } from 'element-plus';
+import { normalizeDiscoveredCamera } from '@/types/camera.js';
 
 // ==================== Props & Emits ====================
 
@@ -1171,6 +1175,32 @@ const emit = defineEmits([
 function cleanUrl(url) {
   if (!url) return url;
   return url.trim().replace(/^`\s*/, '').replace(/\s*`$/, '');
+}
+
+/**
+ * 🎯 阶段2新增：根据摄像机设备信息智能推荐RTSP URL
+ * @param {Object} camera - 标准化后的 CameraDevice
+ * @returns {string} 推荐的RTSP URL
+ */
+function getSuggestedRtspUrl(camera) {
+  const port = camera.port || 554;
+  const ip = camera.address;
+
+  const manufacturer = (camera.manufacturer || '').toLowerCase();
+
+  if (manufacturer.includes('hik')) {
+    return `rtsp://${ip}:${port}/h264/ch1/main/av_stream`;
+  } else if (manufacturer.includes('dahua')) {
+    return `rtsp://${ip}:${port}/cam/realmonitor?channel=1&subtype=0`;
+  } else if (manufacturer.includes('tiandy')) {
+    return `rtsp://${ip}:${port}/live/ch1`;
+  } else if (manufacturer.includes('axis')) {
+    return `rtsp://${ip}:${port}/axis-media/media.amp`;
+  } else if (port === 8899) {
+    return `rtsp://${ip}:554/cam/realmonitor?channel=1&subtype=0`;
+  } else {
+    return `rtsp://${ip}:${port}/h264/ch1/main/av_stream`;
+  }
 }
 
 // ==================== State ====================
@@ -1248,11 +1278,12 @@ async function handleQuickScan() {
       result = await invoke('scan_all_network_interfaces', { timeoutSecs: 8 });
     }
 
-    if (result && Array.isArray(result)) {
-      discoveredCameras.value = result;
-    } else if (result && result.cameras && Array.isArray(result.cameras)) {
-      discoveredCameras.value = result.cameras;
-    }
+    // 🎯 统一标准化：无论哪种扫描方式，都使用 normalizeDiscoveredCamera
+    const rawCameras = Array.isArray(result) ? result : (result?.cameras || []);
+    discoveredCameras.value = rawCameras.map(device => normalizeDiscoveredCamera(device, {
+      defaultUsername: 'admin',
+      defaultPassword: 'admin'
+    }));
 
     if (discoveredCameras.value.length === 0) {
       ElMessage.warning('未发现摄像机设备，请检查网络连接或手动添加');
@@ -1685,8 +1716,6 @@ const rules = {
 
 // ==================== Computed ====================
 
-const sourceTypeOptions = computed(() => SOURCE_TYPE_OPTIONS);
-
 // 信号源类型分组（使用常量定义）
 const sourceTypeGroups = computed(() => {
   return SOURCE_TYPE_GROUPS.map(group => ({
@@ -1723,19 +1752,6 @@ function getDeviceCategoryLabel(category) {
 }
 
 // ==================== Methods ====================
-
-// 工具函数（复用常量）
-function getSourceTypeIconWrapper(type) {
-  return getSourceTypeIcon(type);
-}
-
-function getSourceTypeLabelWrapper(type) {
-  return getSourceTypeLabel(type);
-}
-
-function getSourceTypeTagWrapper(type) {
-  return getSourceTypeTag(type);
-}
 
 // 事件处理函数
 function handleClose() {
@@ -1997,14 +2013,11 @@ async function handleScanCameras() {
       }
     }
 
-    // 处理发现的设备
+    // 处理发现的设备 - 使用统一数据格式标准化
     if (found.length > 0) {
-      discoveredCameras.value = found.map(device => ({
-        ...device,
-        // 默认用户名密码（部分摄像机默认配置）
-        username: device.username || 'admin',
-        password: device.password || 'admin',
-        name: device.name || `摄像机_${device.address?.split('.').pop() || '未知'}`
+      discoveredCameras.value = found.map(device => normalizeDiscoveredCamera(device, {
+        defaultUsername: 'admin',
+        defaultPassword: 'admin'
       }));
 
       ElMessage.success(`成功发现 ${discoveredCameras.value.length} 个摄像机设备`);
@@ -2061,78 +2074,34 @@ async function handleScanCameras() {
 function selectDiscoveredCamera(camera) {
   selectedCamera.value = camera;
 
-  // 如果摄像机已经有流地址和协议设置，优先使用
-  if (camera.protocol) {
-    form.value.protocol = camera.protocol.toLowerCase();
-  } else {
-    // 根据发现设备的协议类型自动选择协议
-    // ONVIF发现的设备使用ONVIF协议，其他(端口扫描等)使用RTSP协议
-    if (camera.protocol === 'ONVIF' || camera.protocol?.toLowerCase().includes('onvif')) {
-      form.value.protocol = 'onvif';
-    } else {
-      form.value.protocol = 'rtsp';
-    }
-  }
+
+
+  // 🎯 阶段2重构：使用标准化数据填充表单
+  // camera 已经是 normalizeDiscoveredCamera 处理过的标准格式
+
+  // 设置协议（优先使用 capabilities 判断）
+  const isOnvif = camera.capabilities?.supportsOnvif || camera.protocol === 'onvif';
+  form.value.protocol = isOnvif ? 'onvif' : (camera.protocol || 'rtsp');
 
   // 设置名称
   form.value.name = camera.name || `摄像机_${camera.address?.split('.').pop() || '未知'}`;
 
-  // 处理ONVIF协议
+  // 处理URL：标准化数据中已有 rtspUrl 和 onvifUrl
   if (form.value.protocol === 'onvif') {
-    // ONVIF协议使用服务地址
-    const onvifPort = 2000;
-    const ip = camera.address;
-    form.value.onvifUrl = cleanUrl(camera.streamUrl || `http://${ip}:${onvifPort}/onvif/device_service`);
-    form.value.streamUrl = ''; // ONVIF协议不需要RTSP流地址
-  }
-  // 处理RTSP及其他协议
-  else {
-    // 如果摄像机已经有流地址，直接使用
-    if (camera.streamUrl) {
-      form.value.streamUrl = cleanUrl(camera.streamUrl);
-    } else {
-      // 根据设备类型智能推荐RTSP URL
-      const port = camera.port || 554;
-      const ip = camera.address;
-      let suggestedUrl = `rtsp://${ip}:${port}/stream`;
-
-      // 根据端口和设备信息智能推荐格式
-      if (camera.manufacturer?.toLowerCase().includes('hik')) {
-        suggestedUrl = `rtsp://${ip}:${port}/h264/ch1/main/av_stream`;
-      } else if (camera.manufacturer?.toLowerCase().includes('dahua')) {
-        suggestedUrl = `rtsp://${ip}:${port}/cam/realmonitor?channel=1&subtype=0`;
-      } else if (camera.manufacturer?.toLowerCase().includes('tiandy')) {
-        suggestedUrl = `rtsp://${ip}:${port}/live/ch1`; // 天地伟业格式
-      } else if (camera.manufacturer?.toLowerCase().includes('axis')) {
-        suggestedUrl = `rtsp://${ip}:${port}/axis-media/media.amp`;
-      } else if (port === 554) {
-        suggestedUrl = `rtsp://${ip}:${port}/h264/ch1/main/av_stream`; // 默认海康格式
-      } else if (port === 8899) {
-        suggestedUrl = `rtsp://${ip}:554/cam/realmonitor?channel=1&subtype=0`; // 大华格式
-      }
-
-      form.value.streamUrl = suggestedUrl;
-    }
+    form.value.onvifUrl = cleanUrl(camera.onvifUrl || `http://${camera.address}:2000/onvif/device_service`);
+    form.value.streamUrl = '';
+  } else {
+    // 优先使用标准化的 rtspUrl，否则智能推荐
+    form.value.streamUrl = cleanUrl(camera.rtspUrl || camera.streamUrl || getSuggestedRtspUrl(camera));
   }
 
   // 处理认证信息
-  if (camera.needAuth) {
+  if (camera.needAuth || camera.username || form.value.protocol === 'onvif') {
     form.value.needAuth = true;
     form.value.username = camera.username || 'admin';
     form.value.password = camera.password || 'admin';
-  } else if (camera.username) {
-    form.value.needAuth = true;
-    form.value.username = camera.username;
-    form.value.password = camera.password || 'admin';
   } else {
-    // ONVIF协议默认需要认证
-    if (form.value.protocol === 'onvif') {
-      form.value.needAuth = true;
-      form.value.username = 'admin';
-      form.value.password = 'admin';
-    } else {
-      form.value.needAuth = false;
-    }
+    form.value.needAuth = false;
   }
 
   // 根据协议类型给出相应提示（只在协议改变时显示）
@@ -2191,29 +2160,33 @@ function confirmAddCamera(camera) {
 
 /**
  * 从高级搜索面板选择摄像机
+ * 🎯 阶段2重构：使用统一数据格式
  */
 function handleCameraFromDiscovery(cameraData) {
   console.log('[AddSourceDialog] 从高级搜索面板选择摄像机:', cameraData);
+
+  // 标准化数据（如果来自高级搜索面板可能未经过 normalizeDiscoveredCamera）
+  const normalized = cameraData.type === 'networkCamera' ? cameraData : normalizeDiscoveredCamera(cameraData);
 
   // 切换到手动输入模式，显示表单
   scanMode.value = 'manual_input';
 
   // 填充表单数据
-  form.value.protocol = cameraData.protocol || 'rtsp';
-  form.value.streamUrl = cameraData.streamUrl || `rtsp://${cameraData.address}:554/stream`;
-  form.value.name = cameraData.name || `摄像机_${cameraData.address?.split('.').pop() || '未知'}`;
+  form.value.protocol = normalized.capabilities?.supportsOnvif ? 'onvif' : (normalized.protocol || 'rtsp');
+  form.value.streamUrl = normalized.rtspUrl || normalized.streamUrl || `rtsp://${normalized.address}:554/stream`;
+  form.value.name = normalized.name || `摄像机_${normalized.address?.split('.').pop() || '未知'}`;
 
-  // 如果需要认证
-  if (cameraData.username) {
+  // 认证信息
+  if (normalized.username) {
     form.value.needAuth = true;
-    form.value.username = cameraData.username;
-    form.value.password = cameraData.password || '';
+    form.value.username = normalized.username;
+    form.value.password = normalized.password || '';
   } else {
     form.value.needAuth = false;
   }
 
   ElMessage.success({
-    message: '已从高级搜索面板加载摄像机信息，请确认后点击底部“确定”按钮添加',
+    message: '已从高级搜索面板加载摄像机信息，请确认后点击底部"确定"按钮添加',
     duration: 3000
   });
 
@@ -2522,34 +2495,33 @@ async function autoDetectMobileIp() {
 }
 
 /**
- * 生成连接二维码
+ * 生成投屏二维码（使用新版 generate_cast_qrcode 命令）
  */
-async function generateQRCode() {
+const castQrCodeUrl = ref('')
+const generatingCastQr = ref(false)
+let castQrData = null
+
+async function generateCastQrCode() {
+  generatingCastQr.value = true
   try {
-    // 生成一个唯一的连接ID
-    const connectionId = 'mobile_' + Date.now();
+    const { invoke } = await import('@tauri-apps/api/core')
+    castQrData = await invoke('generate_cast_qrcode', { device_name: null })
 
-    // 构建连接信息
-    const connectionInfo = {
-      id: connectionId,
-      type: 'mobile_screen',
-      timestamp: Date.now(),
-      serverUrl: window.location.origin
-    };
+    // 使用本地库生成二维码图片，替代外部API
+    const qrContent = JSON.stringify({
+      type: castQrData.type,
+      session_id: castQrData.session_id,
+      url: castQrData.cast_page_url
+    })
+    const { generateQrCodeDataUrl } = await import('@/utils/qrcodeGenerator')
+    castQrCodeUrl.value = await generateQrCodeDataUrl(qrContent, 300)
 
-    // 将连接信息转换为JSON字符串
-    const jsonString = JSON.stringify(connectionInfo);
-
-    // 使用第三方库生成二维码（这里使用简单的示例）
-    // 在实际项目中，可以使用 qrcode.js 或其他二维码库
-    const qrCodeApi = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(jsonString)}`;
-
-    qrCodeUrl.value = qrCodeApi;
-
-    ElMessage.success('二维码已生成，请使用手机App扫描');
+    ElMessage.success('二维码已生成，请用手机浏览器扫描')
   } catch (error) {
-    console.error('[生成二维码] 失败:', error);
-    ElMessage.error('生成二维码失败');
+    console.error('[生成投屏二维码] 失败:', error)
+    ElMessage.error('生成二维码失败: ' + error)
+  } finally {
+    generatingCastQr.value = false
   }
 }
 

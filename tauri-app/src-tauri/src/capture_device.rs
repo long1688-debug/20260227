@@ -1,6 +1,5 @@
 /// 视频采集设备管理模块
 /// 支持采集卡、高拍仪等硬件设备的枚举和控制
-
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
@@ -19,7 +18,7 @@ pub struct CaptureDeviceInfo {
 /// 采集设备类型
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum CaptureDeviceType {
-    CaptureCard,    // 采集卡
+    CaptureCard,     // 采集卡
     DocumentScanner, // 高拍仪/文档扫描仪
 }
 
@@ -36,9 +35,9 @@ pub struct ScannerConfig {
 /// 高拍仪扫描模式
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ScannerMode {
-    Single,      // 单页扫描
-    Continuous,  // 连续扫描
-    AutoFocus,   // 自动对焦
+    Single,     // 单页扫描
+    Continuous, // 连续扫描
+    AutoFocus,  // 自动对焦
 }
 
 /// 采集设备状态
@@ -71,63 +70,74 @@ impl CaptureDeviceManager {
 
     /// 刷新设备列表
     pub fn refresh_devices(&self) -> Result<Vec<CaptureDeviceInfo>, String> {
-        let mut state = self.state.lock().map_err(|e| format!("锁定状态失败: {}", e))?;
-        
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|e| format!("锁定状态失败: {}", e))?;
+
         // TODO: 实际实现需要调用系统 API 枚举设备
         // Windows: DirectShow / Media Foundation
         // Linux: V4L2 (Video for Linux 2)
         // macOS: AVFoundation
-        
+
         #[cfg(target_os = "windows")]
         {
             // Windows 平台实现
             state.devices = self.enumerate_windows_devices()?;
         }
-        
+
         #[cfg(target_os = "linux")]
         {
             // Linux 平台实现
             state.devices = self.enumerate_linux_devices()?;
         }
-        
+
         #[cfg(target_os = "macos")]
         {
             // macOS 平台实现
             state.devices = self.enumerate_macos_devices()?;
         }
-        
+
         Ok(state.devices.clone())
     }
 
     /// 启动采集设备
     pub fn start_capture(&self, device_id: &str) -> Result<String, String> {
-        let mut state = self.state.lock().map_err(|e| format!("锁定状态失败: {}", e))?;
-        
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|e| format!("锁定状态失败: {}", e))?;
+
         // 检查设备是否存在
-        let device = state.devices.iter()
+        let device = state
+            .devices
+            .iter()
             .find(|d| d.id == device_id)
             .ok_or_else(|| format!("设备不存在: {}", device_id))?;
-        
+
         if !device.is_available {
             return Err(format!("设备不可用: {}", device.name));
         }
-        
+
         // TODO: 实际启动采集逻辑
         // 返回流 ID 或句柄
         state.active_device_id = Some(device_id.to_string());
-        
+
         Ok(format!("stream_{}", device_id))
     }
 
     /// 停止采集设备
     pub fn stop_capture(&self, device_id: &str) -> Result<(), String> {
-        let mut state = self.state.lock().map_err(|e| format!("锁定状态失败: {}", e))?;
-        
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|e| format!("锁定状态失败: {}", e))?;
+
         if state.active_device_id.as_deref() == Some(device_id) {
             state.active_device_id = None;
             // TODO: 实际停止采集逻辑
         }
-        
+
         Ok(())
     }
 
@@ -135,12 +145,15 @@ impl CaptureDeviceManager {
     pub fn scanner_capture(&self, _config: &ScannerConfig) -> Result<String, String> {
         // TODO: 调用高拍仪 SDK 进行拍照
         // 返回图片文件路径
-        
-        let image_path = format!("/tmp/scanner_capture_{}.jpg", chrono::Utc::now().timestamp());
-        
+
+        let image_path = format!(
+            "/tmp/scanner_capture_{}.jpg",
+            chrono::Utc::now().timestamp()
+        );
+
         // 模拟保存图片
         println!("[高拍仪] 拍照完成: {}", image_path);
-        
+
         Ok(image_path)
     }
 
@@ -185,9 +198,9 @@ impl CaptureDeviceManager {
     fn enumerate_linux_devices(&self) -> Result<Vec<CaptureDeviceInfo>, String> {
         // TODO: 使用 V4L2 枚举设备
         use std::fs;
-        
+
         let mut devices = Vec::new();
-        
+
         // 扫描 /dev/video* 设备
         if let Ok(entries) = fs::read_dir("/dev") {
             for entry in entries {
@@ -208,7 +221,7 @@ impl CaptureDeviceManager {
                 }
             }
         }
-        
+
         Ok(devices)
     }
 
@@ -225,7 +238,9 @@ impl CaptureDeviceManager {
 
 /// 获取采集设备列表
 #[tauri::command]
-pub fn list_capture_devices(manager: tauri::State<CaptureDeviceManager>) -> Result<Vec<CaptureDeviceInfo>, String> {
+pub fn list_capture_devices(
+    manager: tauri::State<CaptureDeviceManager>,
+) -> Result<Vec<CaptureDeviceInfo>, String> {
     manager.refresh_devices()
 }
 

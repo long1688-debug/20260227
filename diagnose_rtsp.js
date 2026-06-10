@@ -16,6 +16,15 @@ const CONFIG = {
   testRtspUrl: 'rtsp://admin:admin@192.168.1.100:554/stream1', // 替换为实际RTSP地址
 };
 
+// RTP 丢包相关配置
+const RTP_CONFIG = {
+  useTcp: true,        // 启用TCP传输避免UDP丢包
+  maxDelay: 500000,    // 最大延迟（微秒）
+  bufferSize: 1024000,  // 缓冲区大小
+  timeoutSec: 10,      // 超时时间
+  bufferMs: 100,       // 缓冲毫秒数
+};
+
 // ==================== 颜色输出 ====================
 const colors = {
   reset: '\x1b[0m',
@@ -128,14 +137,14 @@ async function checkZLMediaKitConfig() {
 }
 
 /**
- * 测试RTSP流代理
+ * 测试RTSP流代理（优化版 - 解决RTP丢包）
  */
 async function testRtspProxy() {
-  log('cyan', '\n🔍 检查3: RTSP流代理测试');
+  log('cyan', '\n🔍 检查3: RTSP流代理测试（TCP优化）');
 
   const streamId = `test_${Date.now()}`;
-  const apiUrl = `http://${CONFIG.zlmHost}:${CONFIG.zlmPort}/index/api/addStreamProxy?secret=${CONFIG.zlmSecret}`;
 
+  // 优化参数：启用TCP传输避免UDP丢包
   const postData = JSON.stringify({
     vhost: '__defaultVhost__',
     app: 'live',
@@ -151,12 +160,12 @@ async function testRtspProxy() {
     h264_enabled: 1,
     audio_enabled: 1,
     retry_count: -1,
-    rtp_type: 1,
-    timeout_sec: 10,
+    rtp_type: RTP_CONFIG.useTcp ? 1 : 0,  // 1=TCP, 0=UDP
+    timeout_sec: RTP_CONFIG.timeoutSec,
     enable_audio: 1,
     auto_close: 0,
     direct_proxy: 1,
-    buffer_ms: 100,
+    buffer_ms: RTP_CONFIG.bufferMs,
     low_latency: 1,
   });
 
@@ -311,6 +320,33 @@ async function testFlvPlayback(streamId) {
 }
 
 /**
+ * RTP丢包专项诊断
+ */
+async function diagnoseRtpPacketLoss() {
+  log('cyan', '\n🔍 检查RTP丢包专项诊断');
+
+  const checks = {
+    tcpMode: RTP_CONFIG.useTcp,
+    lowLatency: true,
+    retryEnabled: true,
+  };
+
+  log('blue', '   RTP传输方案:');
+  log('blue', `     - TCP模式: ${checks.tcpMode ? '✅ 已启用（推荐）' : '❌ 未启用（易丢包）'}`);
+  log('blue', `     - 低延迟: ${checks.lowLatency ? '✅' : '❌'}`);
+  log('blue', `     - 自动重试: ${checks.retryEnabled ? '✅' : '❌'}`);
+
+  log('yellow', '\n   💡 RTP丢包解决方案:');
+  log('green', '   1. 强制使用TCP传输（rtp_type=1）');
+  log('green', '   2. 减小缓冲区延迟（buffer_ms=100）');
+  log('green', '   3. 启用自动重试（retry_count=-1）');
+  log('green', '   4. 使用 FFmpeg 命令强制TCP:');
+  log('cyan', '      ffmpeg -rtsp_transport tcp -max_delay 500000 -i "rtsp://..."');
+
+  return checks.tcpMode;
+}
+
+/**
  * 生成诊断报告
  */
 function generateReport(results) {
@@ -344,21 +380,19 @@ async function main() {
   results.zlmStatus = await checkZLMediaKitStatus();
   results.zlmConfig = await checkZLMediaKitConfig();
 
+  // RTP丢包专项诊断（始终执行）
+  results.rtpConfig = await diagnoseRtpPacketLoss();
+
   if (results.zlmStatus) {
     results.rtspProxy = await testRtspProxy();
-    // 注意：streamId在testRtspProxy中生成，这里需要传递
-    // 为简化，这里只做演示
   }
 
   // 生成报告
   generateReport(results);
 
-  log('cyan', '\n💡 建议:');
-  log('blue', '1. 确保ZLMediaKit服务正在运行');
-  log('blue', '2. 检查网络摄像机RTSP地址是否正确');
-  log('blue', '3. 确认网络摄像机编码格式为H.264');
-  log('blue', '4. 检查网络连接和防火墙设置');
-  log('blue', '5. 查看浏览器控制台错误信息');
+  log('cyan', '\n💡 RTP丢包解决方案总结:');
+  log('red', '问题: RTP missed packets / max delay reached / concealing errors');
+  log('green', '解决: 1) 使用TCP传输 2) 增加缓冲区 3) 降低码率 4) 检查网络');
 }
 
 // 运行诊断

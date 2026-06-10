@@ -2,58 +2,94 @@
   <div class="video-preview" @drop.prevent="onContainerDrop" @dragover.prevent="onContainerDragOver"
     @dragenter.prevent="onContainerDragEnter">
     <!-- 视频预览区域 -->
-    <div class="video-container" @dblclick="onCanvasDoubleClick">
-      <!-- 🎯 ZLMediaKit 流媒体播放 -->
-      <video v-if="!useNativeVideo" ref="videoRef" class="video-element" autoplay playsinline muted
-        @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay"></video>
+    <PtzVideoControl
+      :device-id="ptzDeviceId"
+      :ptz-enabled="isPtzEnabled"
+      :hfov="120"
+      :vfov="90"
+      :min-zoom="1"
+      :max-zoom="10"
+      @ptz-move="handlePtzMove"
+      @ptz-zoom="handlePtzZoom"
+      @error="handlePtzError"
+    >
+      <div class="video-container" @dblclick="onCanvasDoubleClick">
+        <!-- 🎯 ZLMediaKit 流媒体播放 -->
+        <video v-if="!useNativeVideo" ref="videoRef" class="video-element" autoplay playsinline muted
+          @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay"
+          :class="{ 'segmentation-hidden': enableSegmentation }"></video>
 
-      <!-- 🎯 本地视频/摄像头（原生 video 标签） -->
-      <video v-else ref="videoRef" class="video-element" autoplay playsinline muted
-        @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay" @pause="onVideoPause" @error="onVideoError"
-        @canplay="onVideoCanPlay" @waiting="onVideoWaiting" @stalled="onVideoStalled" @ended="onVideoEnded"></video>
+        <!-- 🎯 本地视频/摄像头（原生 video 标签） -->
+        <video v-else ref="videoRef" class="video-element" autoplay playsinline muted
+          @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay" @pause="onVideoPause" @error="onVideoError"
+          @canplay="onVideoCanPlay" @waiting="onVideoWaiting" @stalled="onVideoStalled" @ended="onVideoEnded"
+          :class="{ 'segmentation-hidden': enableSegmentation }"></video>
 
-      <!-- 🎯 视频加载状态指示器 -->
-      <div v-if="videoLoading" class="video-loading">
-        <span class="loading-spinner"></span>
-        <span class="loading-text">加载中...</span>
+        <!-- 🎯 AI 抠像画布（覆盖在视频之上） -->
+        <canvas
+          v-if="enableSegmentation"
+          ref="segmentCanvasRef"
+          class="video-element segmentation-canvas"
+        ></canvas>
+
+        <!-- 🎯 AI 抠像切换按钮（仅摄像头类型显示） -->
+        <div
+          v-if="isCameraType && !videoLoading && !videoError"
+          class="segmentation-toggle-btn"
+        >
+          <el-button
+            size="small"
+            :type="enableSegmentation ? 'primary' : 'default'"
+            @click="toggleSegmentation"
+            :loading="segmentLoading"
+          >
+            {{ enableSegmentation ? '关闭抠像' : '开启抠像' }}
+          </el-button>
+        </div>
+
+        <!-- 🎯 视频加载状态指示器 -->
+        <div v-if="videoLoading" class="video-loading">
+          <span class="loading-spinner"></span>
+          <span class="loading-text">加载中...</span>
+        </div>
+
+        <!-- 🎯 视频错误状态指示器 -->
+        <div v-if="videoError" class="video-error">
+          <span class="error-icon">⚠️</span>
+          <span class="error-text">{{ videoError }}</span>
+        </div>
+
+        <!-- 实时字幕叠加层 - 显示在视频区域内下方 -->
+        <div v-if="showRealtimeSubtitle && (subtitleText || realtimeSubtitleText)" class="subtitle-overlay">
+          <div class="subtitle-text">{{ realtimeSubtitleText || subtitleText }}</div>
+        </div>
+
+        <!-- 🎯 流媒体状态指示器 -->
+        <div v-if="isStreaming" class="streaming-indicator">
+          <span class="stream-dot" :class="{ 'connected': streamConnected }"></span>
+          <span class="stream-text">{{ streamConnected ? '流已连接' : '连接中...' }}</span>
+        </div>
+
+        <!-- 录制指示器 -->
+        <div v-if="isRecording" class="recording-indicator">
+          <span class="rec-dot"></span>
+          <span class="rec-text">录制中 {{ recordingTime }}</span>
+        </div>
+
+        <!-- PTZ 控制按钮（仅网络摄像头显示） -->
+        <div v-if="sourceType === 'networkCamera' && onvifConfig" class="ptz-toggle-btn" @click="togglePtzPanel">
+          <span class="ptz-icon">🎥</span>
+        </div>
+
+        <!-- PTZ 控制面板 -->
+        <PtzControlPanel v-if="showPtzPanel" :visible="showPtzPanel" :device-config="onvifConfig"
+          @close="showPtzPanel = false" />
+
+        <!-- 批注画布 -->
+        <canvas v-if="annotationEnabled" ref="annotationCanvasRef" class="annotation-canvas" @mousedown="startAnnotation"
+          @mousemove="drawAnnotation" @mouseup="stopAnnotation" @mouseleave="stopAnnotation"></canvas>
       </div>
-
-      <!-- 🎯 视频错误状态指示器 -->
-      <div v-if="videoError" class="video-error">
-        <span class="error-icon">⚠️</span>
-        <span class="error-text">{{ videoError }}</span>
-      </div>
-
-      <!-- 实时字幕叠加层 - 显示在视频区域内下方 -->
-      <div v-if="showRealtimeSubtitle && (subtitleText || realtimeSubtitleText)" class="subtitle-overlay">
-        <div class="subtitle-text">{{ realtimeSubtitleText || subtitleText }}</div>
-      </div>
-
-      <!-- 🎯 流媒体状态指示器 -->
-      <div v-if="isStreaming" class="streaming-indicator">
-        <span class="stream-dot" :class="{ 'connected': streamConnected }"></span>
-        <span class="stream-text">{{ streamConnected ? '流已连接' : '连接中...' }}</span>
-      </div>
-
-      <!-- 录制指示器 -->
-      <div v-if="isRecording" class="recording-indicator">
-        <span class="rec-dot"></span>
-        <span class="rec-text">录制中 {{ recordingTime }}</span>
-      </div>
-
-      <!-- PTZ 控制按钮（仅网络摄像头显示） -->
-      <div v-if="sourceType === 'networkCamera' && onvifConfig" class="ptz-toggle-btn" @click="togglePtzPanel">
-        <span class="ptz-icon">🎥</span>
-      </div>
-
-      <!-- PTZ 控制面板 -->
-      <PtzControlPanel v-if="showPtzPanel" :visible="showPtzPanel" :device-config="onvifConfig"
-        @close="showPtzPanel = false" />
-
-      <!-- 批注画布 -->
-      <canvas v-if="annotationEnabled" ref="annotationCanvasRef" class="annotation-canvas" @mousedown="startAnnotation"
-        @mousemove="drawAnnotation" @mouseup="stopAnnotation" @mouseleave="stopAnnotation"></canvas>
-    </div>
+    </PtzVideoControl>
 
     <!-- 控制栏 -->
     <div class="control-bar" v-if="showControls">
@@ -86,13 +122,8 @@
         </el-select>
       </div>
 
-      <!-- 录制控制 -->
+      <!-- 录制控制 - 预览区域统一录制已移至 SourcePreviewBar -->
       <div class="record-controls">
-        <el-button :type="isRecording ? 'danger' : 'primary'" :icon="isRecording ? 'Close' : VideoCamera"
-          @click="toggleRecording">
-          {{ isRecording ? '停止录制' : '开始录制' }}
-        </el-button>
-
         <!-- 实时字幕控制 -->
         <el-button :type="isRecognizing ? 'warning' : 'success'" @click="toggleRealtimeSubtitle">
           {{ isRecognizing ? '停止字幕' : '实时字幕' }}
@@ -103,169 +134,47 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, nextTick, watch, readonly } from 'vue';
 import { ElMessage } from 'element-plus';
-import { VideoCamera } from '@/components/icons';
 import PtzControlPanel from './PtzControlPanel.vue';
+import PtzVideoControl from './PtzVideoControl.vue';
+import { usePtzStore } from '@/composables/usePtzStore';
 import { useVideoSync } from '@/composables/useVideoSync';
-import { useRealtimeSubtitle } from '@/composables/useRealtimeSubtitle';
-import flvjs from 'flv.js'; // 🎯 导入 FLV.js 播放器
-// 🎯 导入视频源管理工具
 import { useVideoSourceManager } from '@/utils/videoSource';
 import { useSourceStore } from '@/stores/sourceStore';
-
-// 🎯 WebRTC 播放器（低延迟）
-import { ZLMediaKitWebRTCPlayer } from '@/utils/zlm-webrtc-player';
-
-// 🎯 动态导入WebRTC播放器（避免全局 window 污染 - 问题4修复）
-let WebRTCPlayerClass = null;
-
-async function loadWebRTCPlayer() {
-  if (!WebRTCPlayerClass) {
-    try {
-      const { ZLMediaKitWebRTCPlayer } = await import('@/utils/zlm-webrtc-player');
-      WebRTCPlayerClass = ZLMediaKitWebRTCPlayer;
-    } catch (e) {
-      console.warn('WebRTC播放器加载失败:', e);
-    }
-  }
-  return WebRTCPlayerClass;
-}
-
-// 🎯 设备配置缓存：记住之前成功的配置
-const deviceConfigCache = new Map();
-
-// 从localStorage加载缓存
-try {
-  const cached = localStorage.getItem('video_device_configs');
-  if (cached) {
-    const parsed = JSON.parse(cached);
-    Object.entries(parsed).forEach(([key, config]) => {
-      deviceConfigCache.set(key, config);
-    });
-  }
-} catch (e) {
-  console.warn('加载设备配置缓存失败:', e);
-}
-
-// 保存缓存到localStorage
-function saveDeviceConfigCache() {
-  try {
-    const obj = {};
-    deviceConfigCache.forEach((value, key) => {
-      obj[key] = value;
-    });
-    localStorage.setItem('video_device_configs', JSON.stringify(obj));
-  } catch (e) {
-    console.warn('保存设备配置缓存失败:', e);
-  }
-}
-
-// 获取缓存的设备配置
-function getCachedDeviceConfig(deviceKey) {
-  return deviceConfigCache.get(deviceKey);
-}
-
-// 设置设备配置到缓存
-function setCachedDeviceConfig(deviceKey, config) {
-  deviceConfigCache.set(deviceKey, config);
-  saveDeviceConfigCache();
-}
-
-// 尝试通用RTSP模板
-async function tryGenericRtspTemplates(ip, sourceData) {
-  console.log('[VideoPreview] 尝试通用RTSP模板...');
-
-  // 常见的RTSP路径模板
-  const rtspTemplates = [
-    `rtsp://${ip}:554/stream`,
-    `rtsp://${ip}:554/live/av0`,
-    `rtsp://${ip}:554/cam/realmonitor?channel=1&subtype=0`,
-    `rtsp://${ip}:554/Streaming/Channels/1`,
-    `rtsp://${ip}:554/Streaming/Channels/101`,
-    `rtsp://${ip}:554/mpeg4`,
-    `rtsp://${ip}:554/1`,
-    `rtsp://${ip}:554/ch0_0.h264`,
-    `rtsp://${ip}:554/videoMain`,
-    `rtsp://${ip}:554/LiveChannel/0`,
-  ];
-
-  // 如果有用户名密码，尝试在每个模板中添加认证
-  const username = sourceData?.username || 'admin';
-  const password = sourceData?.password || '';
-
-  // 先尝试带认证的模板
-  for (const template of rtspTemplates) {
-    let rtspUrlWithAuth = template;
-    if (username && password) {
-      rtspUrlWithAuth = template.replace('rtsp://', `rtsp://${username}:${password}@`);
-    }
-
-    try {
-      console.log(`[VideoPreview] 尝试RTSP模板: ${rtspUrlWithAuth}`);
-      const isValid = await testRtspConnection(rtspUrlWithAuth);
-      if (isValid) {
-        console.log(`[VideoPreview] ✅ 通用模板成功: ${rtspUrlWithAuth}`);
-        return rtspUrlWithAuth;
-      }
-    } catch (e) {
-      console.log(`[VideoPreview] 通用模板失败: ${rtspUrlWithAuth}`, e.message);
-    }
-  }
-
-  // 如果带认证的失败，尝试不带认证的模板
-  for (const template of rtspTemplates) {
-    try {
-      console.log(`[VideoPreview] 尝试RTSP模板(无认证): ${template}`);
-      const isValid = await testRtspConnection(template);
-      if (isValid) {
-        console.log(`[VideoPreview] ✅ 通用模板成功(无认证): ${template}`);
-        return template;
-      }
-    } catch (e) {
-      console.log(`[VideoPreview] 通用模板失败(无认证): ${template}`, e.message);
-    }
-  }
-
-  throw new Error('所有通用RTSP模板均失败');
-}
-
-// PTZ设备注册功能
-async function registerCameraToDeviceManager(cameraConfig) {
-  console.log('[VideoPreview] 注册摄像机到PTZ设备管理器:', cameraConfig);
-
-  try {
-    // 通知父窗口或全局设备管理器注册此摄像机
-    if (typeof window !== 'undefined' && window.parent && window.parent.registerPtzDevice) {
-      await window.parent.registerPtzDevice({
-        id: cameraConfig.id || cameraConfig.ip,
-        ip: cameraConfig.ip,
-        port: cameraConfig.port || 2000, // ONVIF端口
-        rtspUrl: cameraConfig.rtspUrl,
-        username: cameraConfig.username,
-        password: cameraConfig.password,
-        name: cameraConfig.name || `Camera ${cameraConfig.ip}`,
-        capabilities: ['pan', 'tilt', 'zoom', 'focus', 'iris'] // 默认能力
-      });
-      console.log('[VideoPreview] 摄像机已成功注册到PTZ设备管理器');
-    } else {
-      console.log('[VideoPreview] 未找到PTZ设备管理器注册接口');
-    }
-  } catch (e) {
-    console.error('[VideoPreview] 摄像机注册到PTZ设备管理器失败:', e);
-  }
-}
-
-// 导入 store
-import { useSettingsStore } from '@/stores/settings.js';
-
-// 导入 MediaLib 播放器
-import { MediaLibPlayer } from '@/utils/medialib-player.js';
+import { useSettingsStore } from '@/stores/settings';
+import { useRealtimeSubtitle } from '@/composables/useRealtimeSubtitle';
+import {
+  isSharedStreamUsable as isUsableStream,
+  acquireSharedCameraStream,
+  releaseSharedCameraStream,
+  cloneMediaStream
+} from '@/utils/sharedCameraStream';
+import flvjs from 'flv.js';
+import LowLatencyPlayer from '@/utils/low-latency-player.js';
+import {
+  createSegmentedStream,
+  getSegmenterStatus,
+  isSegmenterAvailable
+} from '@/utils/backgroundSegmentation';
 
 // 🎯 初始化视频源管理器
 const videoSourceManager = useVideoSourceManager();
 const sourceStore = useSourceStore();
 const settingsStore = useSettingsStore();
+
+// 🎯 ONVIF 设备配置缓存 — 安全桩定义（防止 ONVIF 探测流程因引用未定义函数而崩溃）
+const deviceConfigCache = new Map();
+const getCachedDeviceConfig = (key) => deviceConfigCache.get(key) || null;
+const setCachedDeviceConfig = (key, config) => { deviceConfigCache.set(key, config); };
+const saveDeviceConfigCache = () => { /* 持久化逻辑待实现 */ };
+const registerCameraToDeviceManager = async (_config) => {
+  console.log('[VideoPreview] registerCameraToDeviceManager (stub):', _config?.ip);
+};
+const tryGenericRtspTemplates = async (_ip, _sourceData) => {
+  console.warn('[VideoPreview] tryGenericRtspTemplates (stub): 未实现通用 RTSP 模板探测');
+  return null;
+};
 
 const props = defineProps({
   index: {
@@ -326,6 +235,63 @@ const props = defineProps({
 const isComponentDestroyed = ref(false);
 // 🎯 调用代数计数器：每次 startNetworkCamera 调用递增，用于检测过期的异步调用
 let cameraGenerationId = 0;
+
+// 🎯 全局 PTZ store（与 PtzControlPanel 共享设备状态）
+const ptzStore = usePtzStore();
+
+// PTZ 控制相关计算属性
+const ptzDeviceId = computed(() => {
+  // 优先使用全局 store 中的活动设备（由 PtzControlPanel 设置）
+  if (ptzStore.activeDeviceId.value) {
+    return ptzStore.activeDeviceId.value;
+  }
+  if (props.onvifConfig?.deviceId) {
+    return props.onvifConfig.deviceId;
+  }
+  if (props.videoSource?.type === 'networkCamera') {
+    const sourceAddr = props.videoSource.address || '';
+    const rtspUrl = props.videoSource.rtspUrl || props.videoSource.streamUrl || '';
+    
+    // 改进的 IP 提取函数，支持带认证信息的 URL
+    const extractIp = (url) => {
+      if (!url) return null;
+      
+      // 先移除认证信息部分（如 admin:password@）
+      const cleanUrl = url.replace(/\/\/[^@]+@/, '//');
+      
+      // 优先匹配标准 IP 格式
+      const ipMatch = cleanUrl.match(/\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+      if (ipMatch) return ipMatch[1];
+      
+      // 再匹配不带协议的 IP
+      const genericMatch = cleanUrl.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+      if (genericMatch) return genericMatch[1];
+      
+      return null;
+    };
+    
+    let ip = null;
+    if (sourceAddr) ip = extractIp(sourceAddr);
+    if (!ip && rtspUrl) ip = extractIp(rtspUrl);
+    
+    if (ip) {
+      return `auto_${ip.replace(/\./g, '_')}`;
+    }
+    
+    const sourceId = props.videoSource.id || '';
+    if (sourceId && !sourceId.includes('canvas')) {
+      return sourceId;
+    }
+  }
+  return '';
+});
+
+const isPtzEnabled = computed(() => {
+  const hasDeviceId = !!ptzDeviceId.value;
+  const isNetworkCamera = props.videoSource?.type === 'networkCamera';
+  const hasOnvif = !!props.onvifConfig;
+  return hasDeviceId && (isNetworkCamera || hasOnvif);
+});
 
 const emit = defineEmits([
   'sourceChanged',
@@ -728,14 +694,405 @@ const videoError = ref(null);
 const sourceType = ref(props.initialSource);
 const showPtzPanel = ref(false);
 
+// ── AI 抠像 ──────────────────────────────────────
+const CAMERA_TYPES = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera', 'networkCamera'];
+const isCameraType = computed(() => {
+  return CAMERA_TYPES.includes(sourceType.value) || CAMERA_TYPES.includes(props.videoSource?.type);
+});
+
+const enableSegmentation = ref(false);
+const segmentLoading = ref(false);
+const segmentCanvasRef = ref(null);
+let segmentationController = null;
+
+const toggleSegmentation = async () => {
+  if (segmentLoading.value) return;
+
+  if (enableSegmentation.value) {
+    // 关闭抠像
+    if (segmentationController) {
+      segmentationController.stop();
+      segmentationController = null;
+    }
+    enableSegmentation.value = false;
+    console.log('[VideoPreview] AI 抠像已关闭');
+  } else {
+    // 开启抠像
+    segmentLoading.value = true;
+    try {
+      const status = getSegmenterStatus();
+      console.log('[VideoPreview] 开始加载 AI 抠像, 模型状态:', status);
+
+      await nextTick();
+
+      if (!videoRef.value) {
+        throw new Error('视频元素未就绪');
+      }
+
+      segmentationController = createSegmentedStream(videoRef.value, {
+        fps: 15,
+        onProgress: () => {},
+        onError: (err) => {
+          console.error('[VideoPreview] 抠像帧处理错误:', err);
+        }
+      });
+
+      await segmentationController.start();
+
+      // 先启用分段标志，使 v-if 渲染 canvas 元素到 DOM
+      enableSegmentation.value = true;
+      await nextTick();
+
+      // 将控制器内部 canvas 每帧绘制到模板 DOM canvas
+      if (segmentCanvasRef.value) {
+        const templateCanvas = segmentCanvasRef.value;
+        const srcCanvas = segmentationController.canvas;
+        const drawCtx = templateCanvas.getContext('2d');
+
+        const drawFrame = () => {
+          if (!enableSegmentation.value || !segmentationController) return;
+          if (srcCanvas.width > 0 && srcCanvas.height > 0) {
+            if (templateCanvas.width !== srcCanvas.width) templateCanvas.width = srcCanvas.width;
+            if (templateCanvas.height !== srcCanvas.height) templateCanvas.height = srcCanvas.height;
+            drawCtx.drawImage(srcCanvas, 0, 0);
+          }
+          requestAnimationFrame(drawFrame);
+        };
+        requestAnimationFrame(drawFrame);
+      } else {
+        console.warn('[VideoPreview] segmentCanvasRef 未就绪，画布无法显示');
+      }
+
+      console.log('[VideoPreview] AI 抠像已启用');
+    } catch (err) {
+      console.error('[VideoPreview] 启用抠像失败:', err);
+      ElMessage.error('启用AI抠像失败: ' + (err instanceof Error ? err.message : '未知错误'));
+    } finally {
+      segmentLoading.value = false;
+    }
+  }
+};
+
+// 监听来自 ChromakeyDialog 的 AI 抠像切换事件
+watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
+  if (!newEvent || !newEvent.timestamp) return;
+  // 只对摄像头类型的源响应
+  if (!isCameraType.value) return;
+  console.log('[VideoPreview] 收到 AI 抠像切换事件:', newEvent);
+  if (newEvent.enabled && !enableSegmentation.value) {
+    toggleSegmentation();
+  } else if (!newEvent.enabled && enableSegmentation.value) {
+    toggleSegmentation();
+  }
+}, { deep: true });
+
 // 切换 PTZ 面板
 const togglePtzPanel = () => {
   showPtzPanel.value = !showPtzPanel.value;
 };
 
+// PTZ 点击移动处理（带自动注册）
+const handlePtzMove = async (event) => {
+  console.log('[VideoPreview] PTZ移动请求: deviceId=', ptzDeviceId.value, ', event=', event);
+  
+  // 🎯 如果没有设备ID，先尝试自动注册
+  if (!ptzDeviceId.value) {
+    console.log('[VideoPreview] PTZ移动: 设备未注册，尝试自动注册...');
+    const registered = await tryRegisterCamera();
+    if (!registered) {
+      ElMessage.warning('PTZ设备未注册，请先在云台控制面板中注册设备');
+      return;
+    }
+  }
+
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    console.log('[VideoPreview] 发送 PTZ 命令: deviceId=', ptzDeviceId.value, ', pan=', event.pan, ', tilt=', event.tilt);
+    await invoke('ptz_move_absolute', {
+      deviceId: ptzDeviceId.value,
+      pan: event.pan,
+      tilt: event.tilt,
+      zoom: 1,
+      hfov: event.hfov || 120.0,
+      vfov: event.vfov || 90.0
+    });
+    console.log('[VideoPreview] PTZ移动成功');
+    ElMessage.success('云台已响应');
+  } catch (err) {
+    console.error('[VideoPreview] PTZ移动失败:', err);
+    const errStr = String(err || '');
+
+    // 🎯 连接失败或设备未注册时，尝试自动重新注册（可能端口变更或首次注册失败）
+    if (errStr.includes('未注册') || errStr.includes('设备未') ||
+        errStr.includes('连接失败') || errStr.includes('HTTP 0') ||
+        errStr.includes('连接超时') || errStr.includes('不可达')) {
+      console.warn('[VideoPreview] PTZ连接失败，尝试自动重新注册...');
+      // 先清除旧的注册状态
+      ptzStore.setActiveDevice('');
+      const registered = await tryRegisterCamera();
+      if (registered) {
+        try {
+          const { invoke } = await import('@tauri-apps/api/core');
+          await invoke('ptz_move_absolute', {
+            deviceId: ptzDeviceId.value,
+            pan: event.pan,
+            tilt: event.tilt,
+            zoom: 1,
+            hfov: event.hfov || 120.0,
+            vfov: event.vfov || 90.0
+          });
+          console.log('[VideoPreview] PTZ移动重试成功');
+          ElMessage.success('云台已响应');
+          return;
+        } catch (retryErr) {
+          console.error('[VideoPreview] PTZ移动重试失败:', retryErr);
+          ElMessage.error('PTZ控制失败: ' + (retryErr || '未知错误'));
+          return;
+        }
+      }
+    }
+    ElMessage.error('PTZ控制失败: ' + (err || '未知错误'));
+  }
+};
+
+// PTZ 画框变焦处理（带自动注册）
+const handlePtzZoom = async (event) => {
+  // 🎯 如果没有设备ID，先尝试自动注册
+  if (!ptzDeviceId.value) {
+    console.log('[VideoPreview] PTZ变焦: 设备未注册，尝试自动注册...');
+    const registered = await tryRegisterCamera();
+    if (!registered) {
+      ElMessage.warning('PTZ设备未注册，无法变焦。请先在云台控制面板中注册设备');
+      return;
+    }
+  }
+
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('ptz_zoom_to_region', {
+      deviceId: ptzDeviceId.value,
+      pan: event.pan,
+      tilt: event.tilt,
+      zoom: event.zoom,
+      hfov: event.hfov || 120.0,
+      vfov: event.vfov || 90.0
+    });
+    console.log('[VideoPreview] PTZ变焦成功:', event);
+    ElMessage.success(`云台变焦: Pan=${event.pan.toFixed(2)}, Tilt=${event.tilt.toFixed(2)}, Zoom=${event.zoom.toFixed(2)}`);
+  } catch (err) {
+    console.error('[VideoPreview] PTZ变焦失败:', err);
+    const errStr = String(err || '');
+
+    // 🎯 连接失败时，尝试自动重新注册（可能端口变更）
+    if (errStr.includes('未注册') || errStr.includes('设备未') ||
+        errStr.includes('连接失败') || errStr.includes('HTTP 0') ||
+        errStr.includes('连接超时') || errStr.includes('不可达')) {
+      console.warn('[VideoPreview] PTZ连接失败，尝试自动重新注册...');
+      ptzStore.setActiveDevice('');
+      const registered = await tryRegisterCamera();
+      if (registered) {
+        try {
+          const { invoke } = await import('@tauri-apps/api/core');
+          await invoke('ptz_zoom_to_region', {
+            deviceId: ptzDeviceId.value,
+            pan: event.pan,
+            tilt: event.tilt,
+            zoom: event.zoom,
+            hfov: event.hfov || 120.0,
+            vfov: event.vfov || 90.0
+          });
+          console.log('[VideoPreview] PTZ变焦重试成功:', event);
+          ElMessage.success(`云台变焦: Pan=${event.pan.toFixed(2)}, Tilt=${event.tilt.toFixed(2)}, Zoom=${event.zoom.toFixed(2)}`);
+          return;
+        } catch (retryErr) {
+          console.error('[VideoPreview] PTZ变焦重试失败:', retryErr);
+          ElMessage.error('PTZ变焦失败: ' + (retryErr || '未知错误'));
+          return;
+        }
+      }
+    }
+    ElMessage.error('PTZ变焦失败: ' + (err || '未知错误'));
+  }
+};
+
+// PTZ 错误处理
+const handlePtzError = (err) => {
+  if (err) {
+    ElMessage.error(err.message);
+  }
+};
+
+// 尝试自动注册摄像机（返回 true 表示注册成功，false 表示失败）
+const tryRegisterCamera = async () => {
+  const src = props.videoSource;
+  if (!src || src.type !== 'networkCamera') return false;
+  
+  try {
+    let ip = '';
+    let user = src.username || 'admin';
+    let pass = src.password || 'admin';
+    
+    // 改进的 IP 提取，支持带认证信息的 URL
+    const extractRealIp = (url) => {
+      if (!url) return '';
+      const cleanUrl = url.replace(/\/\/[^@]+@/, '//');
+      const ipMatch = cleanUrl.match(/\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+      if (ipMatch) return ipMatch[1];
+      const portMatch = cleanUrl.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):\d+/);
+      if (portMatch) return portMatch[1];
+      return '';
+    };
+    
+    ip = extractRealIp(src.address);
+    if (!ip) ip = extractRealIp(src.rtspUrl);
+    if (!ip) ip = extractRealIp(src.streamUrl);
+    
+    if (!ip) {
+      console.warn('[VideoPreview] 无法提取 IP 地址，无法注册设备');
+      return false;
+    }
+    
+    const { invoke } = await import('@tauri-apps/api/core');
+    
+    // 先检查设备是否已注册
+    let existingDevices = [];
+    try {
+      existingDevices = await invoke('ptz_list_devices');
+    } catch (e) {
+      console.warn('[VideoPreview] 获取已注册设备列表失败:', e);
+    }
+    
+    const possibleIds = [
+      `auto_${ip.replace(/\./g, '_')}`,
+      `ONVIF_${ip}`,
+      ip.replace(/\./g, '_')
+    ];
+    
+    // 检查是否已有匹配的设备
+    let existingMatch = false;
+    for (const candidateId of possibleIds) {
+      if (existingDevices.includes(candidateId)) {
+        console.log(`[VideoPreview] 设备已注册: ${candidateId}，将重新验证PTZ配置`);
+        existingMatch = true;
+        break;
+      }
+    }
+    // 模糊匹配
+    const fuzzyMatch = existingDevices.find(d => d.includes(ip));
+    if (fuzzyMatch) {
+      console.log(`[VideoPreview] 模糊匹配到已注册设备: ${fuzzyMatch}，将重新验证PTZ配置`);
+      existingMatch = true;
+    }
+    // 🎯 如果设备已存在，先注销再重新注册，确保 PTZ 配置正确
+    if (existingMatch) {
+      try {
+        await invoke('remove_camera_device', { deviceId: possibleIds[0] });
+        console.log(`[VideoPreview] 已注销旧设备，将重新注册`);
+      } catch (e) {
+        console.warn('[VideoPreview] 注销旧设备失败（可能已被移除）:', String(e));
+      }
+    }
+    
+    const deviceId = `auto_${ip.replace(/\./g, '_')}`;
+    console.log(`[VideoPreview] 尝试自动注册设备: ${deviceId}, ip=${ip}`);
+
+    // 🎯 从 src 或 RTSP URL 中尝试提取端口
+    const extractPort = (url) => {
+      if (!url) return null;
+      const portMatch = url.match(/rtsp:\/\/[^\/]+:(\d+)/);
+      if (portMatch) return parseInt(portMatch[1]);
+      const httpMatch = url.match(/https?:\/\/[^\/]+:(\d+)/);
+      if (httpMatch) return parseInt(httpMatch[1]);
+      return null;
+    };
+    const detectedPort = extractPort(src.address) || extractPort(src.rtspUrl) || extractPort(src.streamUrl);
+    // 🎯 优先使用用户配置的 ONVIF 端口，再尝试检测到的端口，最后降级到常见端口
+    // RTSP 端口 554 不等于 ONVIF HTTP 端口
+    const userPort = src.onvifPort
+      || (src.onvifUrl ? (() => { try { return parseInt(new URL(src.onvifUrl).port) || null } catch { return null } })() : null)
+      || src.port || null;
+    const portsToTry = [];
+    if (userPort) portsToTry.push(parseInt(userPort));
+    if (detectedPort && detectedPort !== 554 && detectedPort !== 8554) portsToTry.push(detectedPort);
+    // 🎯 常见 ONVIF 端口作为兜底
+    // 注意：2000 在 80 之前，因为海康/大华等国产设备 ONVIF 端口通常是 2000
+    // 80 端口虽然是 HTTP 默认端口，但很多摄像头的 80 端口并不提供 ONVIF 服务
+    for (const p of [2000, 80, 8080]) {
+      if (!portsToTry.includes(p)) portsToTry.push(p);
+    }
+
+    // 🎯 优先使用 ptz_register_device（内部 register_discovered 会验证 PTZ 可用性）
+    // 只有 PTZ 验证通过（stop 命令成功）才算注册成功
+    for (const tryPort of portsToTry) {
+      try {
+        console.log(`[VideoPreview] 尝试注册设备: port=${tryPort}`);
+        const result = await invoke('ptz_register_device', {
+          ip: ip,
+          username: user,
+          password: pass,
+          name: deviceId,
+          port: tryPort
+        });
+        if (result) {
+          ptzStore.setActiveDevice(result);
+          ElMessage.success(`设备 ${ip} 已自动注册 (端口 ${tryPort})`);
+          console.log(`[VideoPreview] 自动注册成功: ${result} (port=${tryPort})`);
+          return true;
+        }
+      } catch (e1) {
+        console.warn(`[VideoPreview] 注册失败 (port=${tryPort}):`, String(e1));
+      }
+    }
+    
+    // 方式2: 降级使用 register_onvif_device_with_rtsp
+    for (const tryPort of portsToTry) {
+      try {
+        console.log(`[VideoPreview] 尝试完整注册(降级): port=${tryPort}`);
+        const result = await invoke('register_onvif_device_with_rtsp', {
+          deviceName: deviceId,
+          ip: ip,
+          port: tryPort,
+          username: user,
+          password: pass,
+          profileToken: 'profile_1'
+        });
+        if (result && result.registered) {
+          const regId = result.device_id || deviceId;
+          ptzStore.setActiveDevice(regId);
+          ElMessage.success(`设备 ${ip} 已自动注册 (端口 ${tryPort})`);
+          console.log(`[VideoPreview] 自动注册成功(完整): ${regId}`);
+          return true;
+        }
+      } catch (e2) {
+        console.warn(`[VideoPreview] 完整注册失败 (port=${tryPort}):`, String(e2));
+      }
+    }
+    
+    return false;
+  } catch (err) {
+    console.error('[VideoPreview] 自动注册失败:', err);
+    return false;
+  }
+};
+
 // 生命周期
 onMounted(async () => {
+  console.log(`[VideoPreview.onMounted] index=${props.index}, sourceId=${props.sourceId}, videoSource=`, props.videoSource ? { id: props.videoSource.id, type: props.videoSource.type, name: props.videoSource.name, isClone: props.videoSource.isClone } : 'null');
   await nextTick();
+
+  // 🎯 注册组件实例到全局调试对象
+  if (typeof window !== 'undefined') {
+    window.__videoPreviews = window.__videoPreviews || {};
+    window.__videoPreviews[props.index] = {
+      useNativeVideo: useNativeVideo,
+      isStreaming: isStreaming,
+      streamConnected: streamConnected,
+      streamType: streamType,
+      videoLoading: videoLoading,
+      videoError: videoError,
+      isRecording: isRecording
+    };
+  }
 
   if (videoRef.value) {
     const videoElement = videoRef.value;
@@ -756,14 +1113,18 @@ onMounted(async () => {
   }
 
   if (props.videoSource) {
-    console.log('[VideoPreview.onMounted] 检测到videoSource，准备加载:', props.videoSource.type, props.videoSource.name);
+    console.log('[VideoPreview.onMounted] 检测到videoSource，准备加载:', props.videoSource.type, props.videoSource.name, 'isClone:', props.videoSource.isClone, 'hasStream:', !!props.videoSource.stream);
 
-    const cameraTypes = ['camera', 'usb', 'localCamera'];
+    const cameraTypes = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera'];
     const isCameraSource = cameraTypes.includes(props.videoSource.type);
 
     if (props.videoSource.type === 'localVideo' && props.videoSource.file) {
       console.log('[VideoPreview.onMounted] 加载本地视频文件:', props.videoSource.name);
       await setVideoFile(props.videoSource.file, props.videoSource.url);
+    } else if (props.videoSource.type === 'localVideo' && props.videoSource.url) {
+      // 兼容克隆源（没有 file 字段但有 url）
+      console.log('[VideoPreview.onMounted] 加载本地视频URL:', props.videoSource.url);
+      await setVideoFile(null, props.videoSource.url);
     } else if (props.videoSource.type === 'screen' && props.videoSource.stream) {
       console.log('[VideoPreview.onMounted] 加载屏幕共享流:', props.videoSource.name);
       if (videoRef.value) {
@@ -773,15 +1134,41 @@ onMounted(async () => {
         });
         stream.value = props.videoSource.stream;
       }
+    } else if (isCameraSource && props.videoSource.stream && isUsableStream(props.videoSource.stream)) {
+      // 🎯 修复：摄像头有可用流时直接使用
+      console.log('[VideoPreview.onMounted] 摄像头有可用流，直接使用:', props.videoSource.type);
+      if (videoRef.value) {
+        videoRef.value.srcObject = props.videoSource.stream;
+        videoRef.value.play().catch(err => {
+          if (err?.name !== 'AbortError') {
+            console.warn('[VideoPreview] 摄像头播放失败:', err);
+          }
+        });
+        stream.value = props.videoSource.stream;
+      }
     } else if (isCameraSource) {
-      console.log('[VideoPreview.onMounted] 启动摄像头，类型:', props.videoSource.type);
-      await startUSBCamera();
+      console.log('[VideoPreview.onMounted] 启动摄像头:', props.videoSource.type);
+      await startUSBCamera(props.videoSource);
+    } else if (props.videoSource.type === 'networkCamera') {
+      console.log('[VideoPreview.onMounted] 启动网络摄像头:', props.videoSource.name);
+      await startNetworkCamera(props.videoSource);
     }
   }
 });
 
 onUnmounted(() => {
+  // 清理 AI 抠像
+  if (segmentationController) {
+    segmentationController.stop();
+    segmentationController = null;
+  }
+
   cleanup();
+
+  // 清理全局调试引用
+  if (typeof window !== 'undefined' && window.__videoPreviews) {
+    delete window.__videoPreviews[props.index];
+  }
 
   if (props.index === 0) {
     clearMasterVideo(props.sourceId);
@@ -792,37 +1179,80 @@ onUnmounted(() => {
   }
 });
 
-// 暴露调试函数到window对象
-if (typeof window !== 'undefined') {
-  window.__testOnvifConnection = testOnvifConnection;
-  console.log('[VideoPreview] 调试函数已暴露: window.__testOnvifConnection(ip, port, username, password)');
-}
+// 🎯 记录当前 VideoPreview 持有的共享流 key，用于组件卸载时释放
+let _sharedCameraKey = null;
 
 // 启动 USB 摄像头
 async function startUSBCamera(sourceData = null) {
   try {
-    // 🎯 修复：先停止现有流
+    // 🎯 修复：先停止现有流（但不释放共享流引用）
     if (stream.value) {
       stream.value.getTracks().forEach(track => track.stop());
       stream.value = null;
     }
 
-    // 🎯 修复：添加更详细的摄像头约束
-    const constraints = {
-      video: {
-        width: { ideal: 1920, min: 640 },
-        height: { ideal: 1080, min: 480 },
-        frameRate: { ideal: 30 },
-        facingMode: 'user' // 前置摄像头，如果需要后置可以改为 'environment'
-      },
-      // 🎯 修复：添加音频轨道
-      audio: true
-    };
+    const deviceId = sourceData?.deviceId || sourceData?.device?.deviceId;
+    if (!deviceId) {
+      throw new Error('未指定摄像头设备 ID');
+    }
 
-    console.log('[VideoPreview] 尝试获取摄像头权限，约束:', constraints);
+    // 🎯 使用 Tauri 原生摄像头播放，优化性能
+    console.log('[VideoPreview] 使用 Tauri 原生播放摄像头:', deviceId);
 
-    stream.value = await navigator.mediaDevices.getUserMedia(constraints);
-    console.log('[VideoPreview] 摄像头流获取成功');
+    // 清理旧流
+    if (stream.value) {
+      stream.value.getTracks().forEach(track => track.stop());
+      stream.value = null;
+    }
+
+    // 使用 Tauri 原生低延迟播放器
+    try {
+      cleanupFlvPlayer();
+
+      // 创建容器元素
+      const container = videoRef.value.parentElement;
+
+      // 启动原生播放
+      const player = new LowLatencyPlayer(container);
+      await player.startPlayback(`camera://${deviceId}`, {
+        nativeResolution: true, // 使用摄像头原生分辨率
+        enableHwAccel: true, // 启用硬件加速
+      });
+
+      // 保存播放器引用
+      videoRef.value._nativePlayer = player;
+
+      console.log('[VideoPreview] Tauri 原生摄像头播放启动成功');
+    } catch (error) {
+      console.error('[VideoPreview] Tauri 原生播放失败，回退到 Web API:', error);
+      // 回退到 Web API
+      const sharedStream = await acquireSharedCameraStream(deviceId);
+
+      if (!sharedStream || !isUsableStream(sharedStream)) {
+        throw new Error('无法获取摄像头流');
+      }
+
+      // 释放旧共享流引用
+      if (_sharedCameraKey && _sharedCameraKey !== deviceId) {
+        releaseSharedCameraStream(_sharedCameraKey);
+      }
+      _sharedCameraKey = deviceId;
+
+      // 克隆流用于本组件，避免 track stop 影响其他使用者
+      stream.value = cloneMediaStream(sharedStream) || sharedStream;
+      console.log('[VideoPreview] 摄像头流获取成功（Web API 回退模式）');
+    }
+
+    // Web API 模式下的后续处理
+    if (stream.value) {
+      // 释放旧共享流引用
+      if (_sharedCameraKey && _sharedCameraKey !== deviceId) {
+        releaseSharedCameraStream(_sharedCameraKey);
+      }
+      _sharedCameraKey = deviceId;
+
+      console.log('[VideoPreview] 摄像头流获取成功（共享模式）');
+    }
 
     // 🎯 修复：确保视频元素存在且已准备好
     if (videoRef.value) {
@@ -1128,53 +1558,240 @@ async function startNetworkCamera(sourceData) {
       });
     }
 
-    // 🎯 完全集成 Tauri 原生播放 - 所有环境优先使用 MediaLib
+    const originalStreamId = sourceData.originalStreamId || sourceData.streamId || sourceData.id;
+    const originalSource = originalStreamId
+      ? sourceStore.sources.find(s => s.id === originalStreamId || s.streamId === originalStreamId)
+      : null;
+    if (originalSource && !sourceData._lowLatencyPlayer) {
+      if (originalSource._lowLatencyPlayer) {
+        Object.defineProperty(sourceData, '_lowLatencyPlayer', {
+          value: originalSource._lowLatencyPlayer,
+          writable: true,
+          enumerable: false,
+          configurable: true
+        });
+      }
+      if (originalSource._llpSessionId) {
+        Object.defineProperty(sourceData, '_llpSessionId', {
+          value: originalSource._llpSessionId,
+          writable: true,
+          enumerable: false,
+          configurable: true
+        });
+      }
+    }
+
+    // 🎯 完全集成 Tauri 原生播放 - 使用 LowLatencyPlayer
     try {
-      console.log('[VideoPreview] 尝试使用 MediaLib 原生播放（完全集成模式）');
+      console.log('[VideoPreview] 尝试使用 LowLatencyPlayer 播放 RTSP 流');
 
       // 清理旧播放器
       cleanupFlvPlayer();
 
-      // 初始化 MediaLib 播放器
-      const medialibPlayer = new MediaLibPlayer(videoRef.value);
-      await medialibPlayer.initialize();
+      // 🎯 修复：创建容器 div 供 LowLatencyPlayer 挂载 MJPEG <img> 元素
+      // （LowLatencyPlayer 通过 _attachImage() 在 targetElement 内创建 <img> 来显示 MJPEG 帧，
+      //   之前创建 <canvas> 但未传 targetElement，导致 MJPEG 画面无法渲染）
+      let targetElement = videoRef.value._llp_canvas;
+      if (!targetElement) {
+        targetElement = document.createElement('div');
+        targetElement.style.width = '100%';
+        targetElement.style.height = '100%';
+        targetElement.style.objectFit = 'contain';
+        targetElement.style.backgroundColor = '#000';
+        targetElement.style.position = 'absolute';
+        targetElement.style.top = '0';
+        targetElement.style.left = '0';
+        targetElement.style.zIndex = '10';
+        targetElement.style.pointerEvents = 'none';
 
-      // 🎯 异步操作后检查：组件是否仍然有效
-      if (isStale()) { console.log(`[VideoPreview] gen:${myGeneration} 已过期(MediaLib init后)`); return; }
+        const parentEl = videoRef.value.parentElement;
+        if (parentEl) {
+          const parentStyle = window.getComputedStyle(parentEl);
+          if (parentStyle.position === 'static') {
+            parentEl.style.position = 'relative';
+          }
+          videoRef.value.style.display = 'none';
+          parentEl.insertBefore(targetElement, parentEl.firstChild);
+          videoRef.value._llp_canvas = targetElement;
+        }
+      }
 
-      // 获取系统设置中的分辨率配置
-      const resolution = settingsStore.getResolutionSize(settingsStore.settings.videoResolution);
-      const frameRate = settingsStore.settings.videoFrameRate;
+      // 🎯 关键修复：画布复用预览区已有的解码会话，避免双 RTSP 连接争用
+      // 大多数 IP 摄像头只支持 1-2 个并发 RTSP 连接，
+      // 如果画布和预览区各自创建独立会话，会导致两边都超时。
+      let reusedSession = false;
+      if (sourceData._lowLatencyPlayer && sourceData._llpSessionId) {
+        const mjpegUrl = sourceData._lowLatencyPlayer.getMjpegUrl?.();
+        if (mjpegUrl) {
+          console.log(`[VideoPreview] ✅ 复用预览区解码会话: ${sourceData._llpSessionId}`);
 
-      console.log('[VideoPreview] 使用系统设置的分辨率:', resolution, '帧率:', frameRate);
+          // 创建 <img> 元素加载同一个 MJPEG 流（浏览器原生 multipart 解码，零额外 RTSP 连接）
+          const img = document.createElement('img');
+          img.src = mjpegUrl;
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.objectFit = 'contain';
+          img.style.display = 'block';
+          img.alt = '视频流';
+          img.onerror = () => console.debug('[VideoPreview] 复用 MJPEG img 加载错误，等待自动重连');
+          if (targetElement) {
+            targetElement.innerHTML = '';
+            targetElement.appendChild(img);
+          }
 
-      // 播放 RTSP 流 - 使用系统设置的分辨率
-      const rtspUrl = sourceData.rtspUrl || sourceData.streamUrl || sourceData.url;
-      await medialibPlayer.play(rtspUrl, {
+          // 创建轻量包装器：清理时只移除 img，不停止共享的后端会话
+          const canvasPlayer = {
+            _isReusedSession: true,
+            imgElement: img,
+            async stop() {
+              if (this.imgElement) {
+                this.imgElement.src = '';
+                if (this.imgElement.parentNode) this.imgElement.parentNode.removeChild(this.imgElement);
+                this.imgElement = null;
+              }
+            },
+            async destroy() { await this.stop(); },
+            getMjpegUrl() { return mjpegUrl; },
+            getSessionId() { return sourceData._llpSessionId; },
+            getIsPlaying() { return true; }
+          };
+
+          videoRef.value._lowLatencyPlayer = canvasPlayer;
+          videoLoading.value = false;
+          useNativeVideo.value = false;
+          reusedSession = true;
+        } else {
+          console.log('[VideoPreview] 预览区会话尚无 MJPEG URL，等待...');
+          // 轮询等待 MJPEG URL 就绪（最多 3 秒）
+          for (let attempt = 0; attempt < 15; attempt++) {
+            await new Promise(r => setTimeout(r, 200));
+            if (isComponentDestroyed.value) break;
+            const url = sourceData._lowLatencyPlayer?.getMjpegUrl?.();
+            if (url) {
+              console.log(`[VideoPreview] ✅ MJPEG URL 已就绪 (等待了 ${(attempt + 1) * 200}ms)`);
+              const img = document.createElement('img');
+              img.src = url;
+              img.style.width = '100%';
+              img.style.height = '100%';
+              img.style.objectFit = 'contain';
+              img.style.display = 'block';
+              img.alt = '视频流';
+              img.onerror = () => console.debug('[VideoPreview] 复用 MJPEG img 加载错误，等待自动重连');
+              if (targetElement) {
+                targetElement.innerHTML = '';
+                targetElement.appendChild(img);
+              }
+              const canvasPlayer = {
+                _isReusedSession: true,
+                imgElement: img,
+                async stop() {
+                  if (this.imgElement) {
+                    this.imgElement.src = '';
+                    if (this.imgElement.parentNode) this.imgElement.parentNode.removeChild(this.imgElement);
+                    this.imgElement = null;
+                  }
+                },
+                async destroy() { await this.stop(); },
+                getMjpegUrl() { return url; },
+                getSessionId() { return sourceData._llpSessionId; },
+                getIsPlaying() { return true; }
+              };
+              videoRef.value._lowLatencyPlayer = canvasPlayer;
+              videoLoading.value = false;
+              useNativeVideo.value = false;
+              reusedSession = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (reusedSession) {
+        return; // 复用成功，不创建新会话
+      }
+
+      // 使用 LowLatencyPlayer（无预览区会话可复用时，创建独立解码会话）
+      const { LowLatencyPlayer } = await import('@/utils/low-latency-player');
+      const lowLatencyPlayer = new LowLatencyPlayer();
+
+      // 🎯 调试日志：确认容器播放启动
+      const parentRect = targetElement.parentElement?.getBoundingClientRect();
+      console.log(`[VideoPreview] ✅ LowLatencyPlayer 容器创建: index=${props.index}, parent=${parentRect?.width}x${parentRect?.height}, isClone=${sourceData.isClone}, sourceId=${sourceData.id}`);
+
+      // 🎯 关键修复：把容器引用暴露给 sourceData，便于其他渲染器（如 RenderBox）使用
+      if (sourceData) {
+        sourceData._llp_canvas = targetElement;
+        sourceData._lowLatencyPlayer = lowLatencyPlayer;
+        sourceData._videoElement = videoRef.value;
+      }
+
+      let rtspUrl = sourceData.rtspUrl || sourceData.streamUrl || sourceData.url;
+      // 检测 ONVIF 设备服务端点，阻止将其作为视频流地址传给 GStreamer
+      if (/^https?:\/\/[^/]+\/onvif\//i.test(rtspUrl)) {
+        console.error('[VideoPreview] 检测到 ONVIF 设备服务端点，不是有效的视频流地址:', rtspUrl);
+        throw new Error('ONVIF 设备服务端点不能作为视频流播放，请等待后台解析完成或手动配置 RTSP 地址');
+      }
+      // 🎯 嵌入认证信息到 RTSP URL（rtspsrc 不支持外部传递 username/password）
+      let authRtspUrl = rtspUrl;
+      if (sourceData.username && sourceData.password && rtspUrl.startsWith('rtsp://')) {
+        const urlObj = new URL(rtspUrl);
+        urlObj.username = encodeURIComponent(sourceData.username);
+        urlObj.password = encodeURIComponent(sourceData.password);
+        authRtspUrl = urlObj.toString();
+        console.log('[VideoPreview] 已嵌入认证信息到 RTSP URL');
+      }
+      // 使用探测到的原始分辨率作为画布目标分辨率（上限 1920x1080 以保障 IPC 传输性能）
+      const targetWidth = Math.min(sourceData.originalWidth || 1920, 1920);
+      const targetHeight = Math.min(sourceData.originalHeight || 1080, 1080);
+      console.log(`[VideoPreview] 画布目标分辨率: ${targetWidth}x${targetHeight} (原始: ${sourceData.originalWidth || '未知'}x${sourceData.originalHeight || '未知'})`);
+
+      const sessionId = await lowLatencyPlayer.startPlayback({
+        url: authRtspUrl,
+        targetElement,  // 🎯 关键修复：传入容器元素，让 LowLatencyPlayer 挂载 MJPEG <img>
+        windowLabel: 'main',
+        enableHwAccel: true,
+        videoWidth: targetWidth,
+        videoHeight: targetHeight,
+        frameRate: 30,
+        maxFps: 15,
         username: sourceData.username,
         password: sourceData.password,
-        useTcp: true, // TCP 更稳定，适合低延迟
-        enableHardwareAccel: false, // 禁用硬件加速提高兼容性
-        bufferSize: 100, // 减小缓冲区到100ms
-        maxDelay: 200, // 最大延迟限制为200ms
-        videoWidth: resolution.width, // 使用系统设置的分辨率
-        videoHeight: resolution.height,
-        frameRate: frameRate // 使用系统设置的帧率
+        useTcp: true,
+        bufferSize: 10,
+        maxDelay: 50
       });
 
-      console.log('[VideoPreview] MediaLib 原生播放成功（完全集成模式）');
+      console.log('[VideoPreview] LowLatencyPlayer 播放启动成功:', sessionId);
       videoLoading.value = false;
+      useNativeVideo.value = false;
 
       // 保存播放器引用
-      videoRef.value._medialibPlayer = medialibPlayer;
+      videoRef.value._lowLatencyPlayer = lowLatencyPlayer;
 
-        return;
-      } catch (e) {
-        console.error('[VideoPreview] MediaLib 原生播放失败，回退到其他方案:', e);
+      // 🎯 自动注册 PTZ 设备（在低延迟播放成功后）
+      if (props.videoSource?.type === 'networkCamera' && !ptzDeviceId.value) {
+        console.log('[VideoPreview] 低延迟播放成功，自动尝试注册PTZ设备...');
+        tryRegisterCamera().then(success => {
+          if (success) {
+            console.log('[VideoPreview] PTZ设备自动注册成功，画面手势控制可用');
+          } else {
+            console.log('[VideoPreview] PTZ设备自动注册失败，画面手势控制不可用');
+          }
+        });
       }
+
+      return;
+    } catch (e) {
+      console.error('[VideoPreview] LowLatencyPlayer 播放失败，回退到其他方案:', e);
+    }
 
     // 获取RTSP URL
     let rtspUrl = sourceData?.streamUrl || sourceData?.url;
+    // 检测 ONVIF 设备服务端点
+    if (/^https?:\/\/[^/]+\/onvif\//i.test(rtspUrl)) {
+      console.error('[VideoPreview] 检测到 ONVIF 端点，跳过播放:', rtspUrl);
+      return;
+    }
 
     // 🎯 修复：如果 streamUrl 是 ONVIF 端点但协议是 ONVIF，清空它让它走 ONVIF 获取流程
     if (sourceData?.protocol === 'onvif' && rtspUrl && /^https?:\/\/[^/]+\/onvif\//i.test(rtspUrl)) {
@@ -1227,12 +1844,13 @@ async function startNetworkCamera(sourceData) {
       if (!sourceData?.onvifPort) {
         // 添加其他常见端口，但会在后续步骤中严格验证
         const additionalPorts = [
-          80,    // HTTP默认端口（很多摄像机使用）
+          2000,  // 海康/大华等国产设备常用 ONVIF 端口
+          80,    // HTTP默认端口
           8080,  // 常见替代端口
           8899,  // 常用端口
           5000,  // 常用端口
-          37777, // 常用端口
           8000,  // 其他品牌常用
+          37777, // 常用端口
         ];
         onvifPorts.push(...additionalPorts);
       }
@@ -1512,7 +2130,10 @@ async function startNetworkCamera(sourceData) {
     if (isStale()) { console.log(`[VideoPreview] gen:${myGeneration} 已过期(ONVIF解析后)`); return; }
 
     // 🎯 参考eb4项目：检查连接状态，如果正在后台连接中，等待完成
-    if (sourceData?.loading || sourceData?.connectionStatus === 'connecting') {
+    // 🎯 修复：克隆源（isClone）跳过此检查，因为克隆源有独立的 RTSP 会话，
+    //    不会收到原始源的 reload-preview 事件，等待会导致永久黑屏
+    const isClone = sourceData?.isClone === true;
+    if (!isClone && (sourceData?.loading || sourceData?.connectionStatus === 'connecting')) {
       console.log('[VideoPreview] ⏳ 信号源正在后台连接中，等待ONVIF/RTSP解析完成...')
 
       // 🎯 监听重载事件，自动重新加载
@@ -2006,17 +2627,29 @@ async function startNetworkCamera(sourceData) {
              }
 
              flvPlayer.load();
-             console.log('[VideoPreview] FLV播放器加载完成');
+            console.log('[VideoPreview] FLV播放器加载完成');
 
-             // 🎯 尝试播放并处理 AbortError
-             try {
-               const playPromise = flvPlayer.play();
-               if (playPromise && playPromise.then) {
-                 playPromise.then(() => {
-                   console.log('[VideoPreview] ✅ FLV播放已启动，启动追帧定时器');
-                   // 🎯 播放成功后启动 chase-to-live 和卡顿检测
-                   startChaseToLive(videoRef.value);
-                 }).catch(error => {
+            // 🎯 自动注册 PTZ 设备（在视频加载成功后）
+            if (props.videoSource?.type === 'networkCamera' && !ptzDeviceId.value) {
+              console.log('[VideoPreview] 视频加载成功，自动尝试注册PTZ设备...');
+              tryRegisterCamera().then(success => {
+                if (success) {
+                  console.log('[VideoPreview] PTZ设备自动注册成功，画面手势控制可用');
+                } else {
+                  console.log('[VideoPreview] PTZ设备自动注册失败，画面手势控制不可用');
+                }
+              });
+            }
+
+            // 🎯 尝试播放并处理 AbortError
+            try {
+              const playPromise = flvPlayer.play();
+              if (playPromise && playPromise.then) {
+                playPromise.then(() => {
+                  console.log('[VideoPreview] ✅ FLV播放已启动，启动追帧定时器');
+                  // 🎯 播放成功后启动 chase-to-live 和卡顿检测
+                  startChaseToLive(videoRef.value);
+                }).catch(error => {
                    // 🎯 关键修复：忽略 AbortError（由暂停触发），不记录为错误
                    if (error.name === 'AbortError') {
                      console.log('[VideoPreview] ℹ️ 播放被暂停中断（正常流程）');
@@ -2196,6 +2829,10 @@ async function startNetworkCamera(sourceData) {
 }
 
 // 开始/停止录制
+function sanitizeFileName(name) {
+  return String(name || 'preview').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_').slice(0, 80);
+}
+
 function toggleRecording() {
   if (isRecording.value) {
     stopRecording();
@@ -2245,8 +2882,10 @@ async function startRecording() {
           const blob = new Blob(recordedChunks, { type: 'video/webm' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
+          const sourceName = props.videoSource?.name || sourceType.value || `预览${props.index}`;
+          const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
           a.href = url;
-          a.download = `recording_${props.index}_${Date.now()}.webm`;
+          a.download = `${timestamp}_${sanitizeFileName(sourceName)}.webm`;
           a.click();
           URL.revokeObjectURL(url);
           ElMessage.success('录制已保存');
@@ -2454,12 +3093,26 @@ const saveAnnotation = () => {
 
 // 清理
 function cleanup() {
+  // 🎯 清理帧共享监听器
+  const sd = props.videoSource || {};
+  if (sd._canvasUnlisten) {
+    sd._canvasUnlisten();
+    sd._canvasUnlisten = null;
+    console.log('[VideoPreview] 帧共享监听已清理');
+  }
+
   // 🎯 清理 FLV 播放器
   cleanupFlvPlayer();
 
   // 清理媒体流
   if (stream.value) {
     stream.value.getTracks().forEach(track => track.stop());
+  }
+
+  // 🎯 释放全局共享摄像头流引用
+  if (_sharedCameraKey) {
+    releaseSharedCameraStream(_sharedCameraKey);
+    _sharedCameraKey = null;
   }
 
   // 清理录制
@@ -2479,24 +3132,57 @@ watch(() => props.annotationEnabled, (newVal) => {
   }
 });
 
+// 🎯 记录上一次处理过的源 ID，避免 deep watch 导致的重复加载
+let _lastProcessedSourceId = null;
+let _lastProcessedStreamRef = null; // 用于跟踪 stream 对象引用变化
+
 // 监听 videoSource 变化，根据源的类型加载对应的视频内容
 watch(() => props.videoSource, async (newSource, oldSource) => {
   console.log('[VideoPreview] videoSource 变化:', {
     index: props.index,
     oldSource: oldSource?.id,
     newSource: newSource?.id,
-    type: newSource?.type
+    type: newSource?.type,
+    isClone: newSource?.isClone,
+    hasStream: !!newSource?.stream
   });
 
   if (!newSource) {
     console.log('[VideoPreview] videoSource 为空，跳过处理');
+    _lastProcessedSourceId = null;
+    _lastProcessedStreamRef = null;
     return;
+  }
+
+  const cameraTypes = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera'];
+  const isCameraSource = cameraTypes.includes(newSource.type);
+
+  // 🎯 关键修复：对于摄像头类型，如果源 ID 没变且视频已经在播放同一个流，跳过重复加载
+  // deep watch 会因对象内部属性变化反复触发，必须做去重
+  if (isCameraSource) {
+    const sameSourceId = _lastProcessedSourceId === newSource.id;
+    const sameStreamRef = _lastProcessedStreamRef === newSource.stream;
+    const alreadyPlaying = videoRef.value &&
+      videoRef.value.srcObject === newSource.stream &&
+      !videoRef.value.paused &&
+      isUsableStream(newSource.stream);
+
+    if (sameSourceId && sameStreamRef && alreadyPlaying) {
+      console.log('[VideoPreview] 摄像头源未变化且已在播放，跳过重复加载:', newSource.id);
+      return;
+    }
+
+    _lastProcessedSourceId = newSource.id;
+    _lastProcessedStreamRef = newSource.stream;
   }
 
   // 根据源的类型加载对应的视频内容
   if (newSource.type === 'localVideo' && newSource.file) {
     console.log('[VideoPreview] 加载本地视频文件:', newSource.name);
     await setVideoFile(newSource.file, newSource.url);
+  } else if (newSource.type === 'localVideo' && newSource.url) {
+    console.log('[VideoPreview] 加载本地视频URL:', newSource.url);
+    await setVideoFile(null, newSource.url);
   } else if (newSource.type === 'screen' && newSource.stream) {
     console.log('[VideoPreview] 加载屏幕共享流:', newSource.name);
     if (videoRef.value) {
@@ -2504,7 +3190,23 @@ watch(() => props.videoSource, async (newSource, oldSource) => {
       videoRef.value.play();
       stream.value = newSource.stream;
     }
-  } else if (newSource.type === 'camera' || newSource.type === 'usb' || newSource.type === 'localCamera' || newSource.type === 'localDevice') {
+  } else if (isCameraSource && newSource.stream && isUsableStream(newSource.stream)) {
+    // 🎯 修复：只有流可用时才直接使用
+    console.log('[VideoPreview] 摄像头有可用流直接使用:', newSource.type, newSource.name);
+    if (videoRef.value) {
+      videoRef.value.srcObject = newSource.stream;
+      videoRef.value.play().catch(err => {
+        if (err?.name !== 'AbortError') {
+          console.warn('[VideoPreview] 摄像头播放失败:', err);
+        }
+      });
+      stream.value = newSource.stream;
+    }
+  } else if (isCameraSource && newSource.stream && !isUsableStream(newSource.stream)) {
+    // 🎯 修复：流存在但已失效，重新获取
+    console.log('[VideoPreview] 摄像头流已失效，重新获取:', newSource.type, newSource.name);
+    await startUSBCamera(newSource);
+  } else if (isCameraSource) {
     console.log('[VideoPreview] 启动摄像头:', newSource.type, newSource.name);
     await startUSBCamera(newSource);
   } else if (newSource.type === 'networkCamera') {
@@ -2948,11 +3650,17 @@ function cleanupFlvPlayer() {
   // 🎯 关键修复：清理追帧和卡顿检测定时器
   stopChaseToLive();
 
+  // 🎯 内存优化：清理进度条动画
+  if (progressAnimationId) {
+    cancelAnimationFrame(progressAnimationId);
+    progressAnimationId = null;
+    console.log('[VideoPreview] 清理进度条动画');
+  }
+
   // 清理 videoRef 中的播放器实例
   if (videoRef.value && videoRef.value._flvPlayer) {
     const player = videoRef.value._flvPlayer;
     console.log('[VideoPreview] 清理 videoRef 中的 FLV 播放器');
-    // 🎯 关键修复：每个方法独立 try-catch，防止 flushStashedSamples 阻断后续清理步骤
     safeFlvCall(player, 'stop', 'videoRef');
     safeFlvCall(player, 'pause', 'videoRef');
     safeFlvCall(player, 'unload', 'videoRef');
@@ -2975,15 +3683,60 @@ function cleanupFlvPlayer() {
   isStreaming.value = false;
   streamConnected.value = false;
 
-  // 清理 MediaLib 播放器
-  if (videoRef.value && videoRef.value._medialibPlayer) {
-    console.log('[VideoPreview] 清理 MediaLib 播放器');
+  // 清理 MediaLib/LowLatency 播放器
+  if (videoRef.value && videoRef.value._lowLatencyPlayer) {
+    console.log('[VideoPreview] 清理 LowLatency 播放器');
     try {
-      videoRef.value._medialibPlayer.destroy();
+      videoRef.value._lowLatencyPlayer.destroy();
     } catch (e) {
-      console.warn('[VideoPreview] 清理 MediaLib 播放器失败:', e);
+      console.warn('[VideoPreview] 清理 LowLatency 播放器失败:', e);
     }
-    videoRef.value._medialibPlayer = null;
+    videoRef.value._lowLatencyPlayer = null;
+  }
+
+  // 🎯 修复：清理 LowLatency 容器（div，用于挂载 MJPEG <img>）
+  if (videoRef.value && videoRef.value._llp_canvas) {
+    const container = videoRef.value._llp_canvas;
+    if (container && container.parentNode) {
+      container.parentNode.removeChild(container);
+    }
+    videoRef.value._llp_canvas = null;
+  }
+
+  // 🎯 内存优化：彻底清理 video 元素，防止 Detached HTMLVideoElement 泄漏
+  if (videoRef.value) {
+    console.log('[VideoPreview] 清理 video 元素资源');
+    try {
+      videoRef.value.pause();
+    } catch (e) { /* 忽略暂停错误 */ }
+
+    if (videoRef.value.src) {
+      videoRef.value.src = '';
+    }
+    if (videoRef.value.srcObject) {
+      const srcObj = videoRef.value.srcObject;
+      if (srcObj instanceof MediaStream) {
+        srcObj.getTracks().forEach(track => track.stop());
+      }
+      videoRef.value.srcObject = null;
+    }
+
+    try {
+      videoRef.value.load();
+    } catch (e) { /* 忽略加载错误 */ }
+
+    videoRef.value._llp_canvas = null;
+    videoRef.value._lowLatencyPlayer = null;
+    videoRef.value._videoElement = null;
+  }
+
+  // 🎯 内存优化：清理 sourceData 中的播放器引用
+  if (props.videoSource) {
+    props.videoSource._lowLatencyPlayer = null;
+    props.videoSource._llp_canvas = null;
+    props.videoSource._videoElement = null;
+    props.videoSource._llpSessionId = null;
+    console.log('[VideoPreview] 清理 sourceData 中的播放器引用');
   }
 }
 
@@ -3058,6 +3811,7 @@ function onSyncUpdate(data) {
 
 // 暴露方法
 defineExpose({
+  useNativeVideo: readonly(useNativeVideo),
   refreshCamera: startUSBCamera,
   startRecording,
   stopRecording,
@@ -3133,6 +3887,26 @@ onUnmounted(() => {
     }
   }
 
+  // 清理 LowLatency 播放器
+  if (videoRef.value && videoRef.value._lowLatencyPlayer) {
+    try {
+      videoRef.value._lowLatencyPlayer.destroy();
+    } catch (e) {
+      console.warn('[VideoPreview] 清理LowLatency播放器失败:', e);
+    }
+    videoRef.value._lowLatencyPlayer = null;
+  }
+
+  // 🎯 修复：清理 LowLatency 容器（div）
+  if (videoRef.value && videoRef.value._llp_canvas) {
+    const container = videoRef.value._llp_canvas;
+    if (container && container.parentNode) {
+      container.parentNode.removeChild(container);
+    }
+    videoRef.value._llp_canvas = null;
+    videoRef.value.style.display = '';
+  }
+
   // 停止视频流
   if (videoRef.value && videoRef.value.srcObject) {
     const tracks = videoRef.value.srcObject.getTracks();
@@ -3147,6 +3921,7 @@ onUnmounted(() => {
   flex-direction: column;
   height: 100%;
   width: 100%;
+  min-height: 100px;  // 🎯 修复：避免父容器无高度时画布没画面
   background: #000;
   border-radius: 0;
   overflow: hidden;
@@ -3162,16 +3937,18 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 0;
+  min-height: 100px;  // 🎯 修复：避免父容器无高度时画布没画面
   min-width: 0;
+  width: 100%;
+  height: 100%;
   // 确保能接收拖曳事件
   pointer-events: auto;
 
   .video-element {
+    width: 100%;        // 🎯 修复：使用 100% 填充容器
+    height: 100%;       // 🎯 修复：使用 100% 填充容器
     max-width: 100%;
     max-height: 100%;
-    width: auto;
-    height: auto;
     object-fit: contain;
     display: block;
     // 🎯 修复：确保视频元素有明确的尺寸
@@ -3184,6 +3961,38 @@ onUnmounted(() => {
     // 🎯 修复：优化渲染性能
     transform: translateZ(0);
     will-change: transform;
+  }
+
+  // AI 抠像画布（覆盖视频）
+  .segmentation-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    z-index: 5;
+    pointer-events: none;
+  }
+
+  .segmentation-hidden {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    visibility: hidden;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  // AI 抠像切换按钮
+  .segmentation-toggle-btn {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    z-index: 10;
+    pointer-events: auto;
   }
 
   // 🎯 视频加载状态

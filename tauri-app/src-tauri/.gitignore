@@ -1,0 +1,22 @@
+# Dependencies
+vendor/
+
+# Build outputs
+target/
+*.rs.bk
+Cargo.lock
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+
+# DLLs
+*.dll
+*.dll.lib
+*.pdb

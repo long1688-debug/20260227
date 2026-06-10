@@ -107,8 +107,14 @@
         size="small" 
         :type="isLiveActive ? 'danger' : 'primary'" 
         @click="handleToggleLive"
+        style="min-width: 130px"
       >
-        {{ isLiveActive ? '⏹️ 停止直播' : '📡 开始直播' }}
+        <template v-if="isLiveActive">
+          🔴 {{ liveDurationText }}
+        </template>
+        <template v-else>
+          📡 开始直播
+        </template>
       </el-button>
       <el-button size="small" type="success" @click="showRecordDialog = true">开始录制</el-button>
     </div>
@@ -167,10 +173,11 @@
 </template>
 
 <script setup>
-import { computed, ref, reactive } from 'vue';
+import { computed, ref, reactive, onUnmounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Grid, VideoCamera, Headset, User, List, Notebook, DataAnalysis, Service, Document, VideoPlay } from '@/components/icons';
 import { eventBus, EventTypes } from '@/utils/eventBus';
+import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
 
 const props = defineProps({
   modelValue: {
@@ -186,13 +193,26 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['update:modelValue', 'start-live', 'stop-live', 'start-recording', 'pause-recording', 'stop-recording']);
+const emit = defineEmits(['update:modelValue', 'start-stream', 'stop-stream', 'start-recording', 'pause-recording', 'stop-recording']);
 
 // 🆕 录制对话框状态
 const showRecordDialog = ref(false)
 
-// 🆕 直播状态
-const isLiveActive = ref(false)
+// 🆕 直播状态 - 从 store 读取
+const liveStreamingStore = useLiveStreamingStore()
+const isLiveActive = computed(() => liveStreamingStore.isStreaming)
+
+// 🆕 直播时间显示
+const liveDurationText = computed(() => {
+  const d = liveStreamingStore.duration
+  const h = Math.floor(d / 3600)
+  const m = Math.floor((d % 3600) / 60)
+  const s = d % 60
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+})
 
 // 🆕 录制配置
 const recordConfig = reactive({
@@ -202,24 +222,14 @@ const recordConfig = reactive({
   bitrate: 5000000
 })
 
-// 🆕 切换直播状态 - 直接开始/停止直播，无需配置
+// 🆕 切换直播状态
 const handleToggleLive = () => {
   if (isLiveActive.value) {
     // 停止直播
-    isLiveActive.value = false
-    eventBus.emit(EventTypes.BROADCAST_STOP, {
-      type: 'main',
-      reason: 'user_stopped'
-    })
-    ElMessage.info('主直播已停止')
+    emit('stop-stream')
   } else {
-    // 开始直播 - 直接推流到学生端，无需配置
-    isLiveActive.value = true
-    eventBus.emit(EventTypes.BROADCAST_START, {
-      type: 'main',
-      fps: 30
-    })
-    ElMessage.success('主直播已开始，学生端正在接收')
+    // 开始直播
+    emit('start-stream')
   }
 }
 

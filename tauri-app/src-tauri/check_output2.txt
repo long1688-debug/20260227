@@ -1,0 +1,1354 @@
+﻿cargo : warning: file `F:\20260227\tauri-app\src-tauri\src\main.rs` found to be
+ present in multiple build targets:
+所在位置 行:1 字符: 41
++ & { cd f:\20260227\tauri-app\src-tauri; cargo check 2>&1 | Out-File - ...
++                                         ~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: file `... build targets: 
+   :String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  * `bin` target `training-teaching-license`
+  * `bin` target `training-teaching-server`
+  * `bin` target `training-teaching-student`
+  * `bin` target `training-teaching-system`
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avcodec-6
+1.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avutil-59
+.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avformat-
+61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avfilter-
+10.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swresampl
+e-5.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swscale-8
+.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied FFmpeg dependency DLL: postproc
+-58.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+    Checking training-teaching-system v2.0.0 (F:\20260227\tauri-app\src-tauri)
+warning: unused import: `std::collections::HashMap`
+ --> src\onvif_discovery.rs:9:5
+  |
+9 | use std::collections::HashMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `futures_util::future::join_all`
+ --> src\rtsp_resolver.rs:1:5
+  |
+1 | use futures_util::future::join_all;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `Ordering`
+ --> src\tts_service.rs:7:48
+  |
+7 | use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+  |                                                ^^^^^^^^
+
+warning: unused import: `State`
+ --> src\mobile_screen.rs:9:33
+  |
+9 | use tauri::{AppHandle, Manager, State};
+  |                                 ^^^^^
+
+warning: unused imports: `finalize_video`, `get_video_dir`, and `save_preview_v
+ideo_blob`
+  --> src\main.rs:77:28
+   |
+77 |     delete_recorded_video, finalize_video, get_cleanup_policy, get_video_d
+ir, list_recorded_videos,
+   |                            ^^^^^^^^^^^^^^                      ^^^^^^^^^^^
+^^
+78 |     save_preview_video_blob, set_cleanup_policy, VideoPolicyState,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused imports: `get_onvif_device_info`, `get_onvif_profiles`, and `te
+st_rtsp_connection`
+  --> src\main.rs:89:23
+   |
+89 | use onvif_discovery::{get_onvif_device_info, get_onvif_profiles, test_rtsp
+_connection}; // 馃幆 ONVIF 璁惧鍙戠幇鍜屾祦鍦板潃鎺㈢储
+   |                       ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^  ^^^^^^^^^
+^^^^^^^^^^^
+
+warning: unused import: `rtsp_resolver::*`
+  --> src\main.rs:90:5
+   |
+90 | use rtsp_resolver::*; // 馃幆 RTSP 鍦板潃瑙ｆ瀽鍣?   |     ^^^^^^^^^^^^^^^^
+
+warning: use of deprecated function `base64::decode`: Use Engine::decode
+   --> src\main.rs:466:51
+    |
+466 |                     let jpeg_data = match base64::decode(base64_data) {
+    |                                                   ^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated function `base64::encode`: Use Engine::encode
+   --> src\low_latency_player.rs:584:53
+    |
+584 | ...                   "data": base64::encode(&frame_data_clone),
+    |                                       ^^^^^^
+
+warning: variable does not need to be mutable
+   --> src\speech_recognition.rs:102:25
+    |
+102 |                     let mut guard = whisper_recognizer.lock().await;
+    |                         ----^^^^^
+    |                         |
+    |                         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> src\whisper_wrapper.rs:290:9
+    |
+290 |     let mut guard = state.recognizer.lock().await;
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> src\rtsp_resolver.rs:401:9
+    |
+401 |     let mut candidates = vec![
+    |         ----^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> src\mobile_screen.rs:272:9
+    |
+272 |     let mut gst_stdin = gst_child.stdin.take().ok_or("鏃犳硶鑾峰彇 GStreamer st
+din")?;
+    |         ----^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: unused variable: `hfov`
+  --> src\ptz_commands.rs:21:5
+   |
+21 |     hfov: Option<f64>,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_hfo
+v`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by defaul
+t
+
+warning: unused variable: `vfov`
+  --> src\ptz_commands.rs:22:5
+   |
+22 |     vfov: Option<f64>,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_vfo
+v`
+
+warning: unused variable: `hfov`
+  --> src\ptz_commands.rs:50:5
+   |
+50 |     hfov: Option<f64>,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_hfo
+v`
+
+warning: unused variable: `vfov`
+  --> src\ptz_commands.rs:51:5
+   |
+51 |     vfov: Option<f64>,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_vfo
+v`
+
+warning: unused variable: `audio_len`
+  --> src\speech_recognition.rs:98:21
+   |
+98 |                 let audio_len = audio_data.len();
+   |                     ^^^^^^^^^ help: if this is intentional, prefix it with
+ an underscore: `_audio_len`
+
+warning: unused variable: `encoder_string`
+   --> src\stream_proxy.rs:978:9
+    |
+978 |     let encoder_string = crate::gst_utils::build_encoder_string(&encoder_
+name, "ultrafast", 2500, 23);
+    |         ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an un
+derscore: `_encoder_string`
+
+warning: variable does not need to be mutable
+   --> src\zlmediakit_manager.rs:570:15
+    |
+570 |     if let Ok(mut entries) = std::fs::read_dir(log_dir) {
+    |               ----^^^^^^^
+    |               |
+    |               help: remove this `mut`
+
+warning: unused variable: `app_handle_for_closure`
+   --> src\low_latency_player.rs:524:13
+    |
+524 |         let app_handle_for_closure = app_handle.clone();
+    |             ^^^^^^^^^^^^^^^^^^^^^^ help: if this is intentional, prefix i
+t with an underscore: `_app_handle_for_closure`
+
+warning: unused variable: `host`
+  --> src\rtsp_resolver.rs:44:5
+   |
+44 |     host: String,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_hos
+t`
+
+warning: unused variable: `port`
+  --> src\rtsp_resolver.rs:45:5
+   |
+45 |     port: u16,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_por
+t`
+
+warning: unused variable: `preset`
+   --> src\gst_utils.rs:466:25
+    |
+466 | pub fn get_h264_encoder(preset: &str) -> String {
+    |                         ^^^^^^ help: if this is intentional, prefix it wi
+th an underscore: `_preset`
+
+warning: value assigned to `process_alive` is never read
+   --> src\python_inference_manager.rs:168:29
+    |
+168 |     let mut process_alive = false;
+    |                             ^^^^^ this value is reassigned later and neve
+r used
+...
+175 |                     process_alive = false;
+    |                     --------------------- `process_alive` is overwritten 
+here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by def
+ault
+
+warning: unused variable: `framerate`
+   --> src\mobile_screen.rs:171:5
+    |
+171 |     framerate: u32,
+    |     ^^^^^^^^^ help: if this is intentional, prefix it with an underscore:
+ `_framerate`
+
+warning: unused variable: `pipeline_args`
+   --> src\mobile_screen.rs:218:9
+    |
+218 |     let pipeline_args = vec![
+    |         ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an und
+erscore: `_pipeline_args`
+
+warning: unused variable: `forward_task`
+   --> src\mobile_screen.rs:301:9
+    |
+301 |     let forward_task = tokio::spawn(async move {
+    |         ^^^^^^^^^^^^ help: if this is intentional, prefix it with an unde
+rscore: `_forward_task`
+
+warning: variable does not need to be mutable
+   --> src\main.rs:127:9
+    |
+127 |     let mut builder = tauri::Builder::default()
+    |         ----^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: unused variable: `manager`
+   --> src\main.rs:434:21
+    |
+434 |                 let manager = app_handle.state::<PtzDeviceManager>();
+    |                     ^^^^^^^ help: if this is intentional, prefix it with 
+an underscore: `_manager`
+
+warning: unused variable: `builder`
+   --> src\main.rs:127:9
+    |
+127 |     let mut builder = tauri::Builder::default()
+    |         ^^^^^^^^^^^ help: if this is intentional, prefix it with an under
+score: `_builder`
+
+warning: type `tcp_streaming::SharedFrame` is more private than the item `tcp_s
+treaming::TcpStreamingState::frames`
+   --> src\tcp_streaming.rs:140:5
+    |
+140 |     pub frames: RwLock<HashMap<String, Arc<Mutex<SharedFrame>>>>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `t
+cp_streaming::TcpStreamingState::frames` is reachable at visibility `pub(crate)
+`
+    |
+note: but type `tcp_streaming::SharedFrame` is only usable at visibility `pub(s
+elf)`
+   --> src\tcp_streaming.rs:124:1
+    |
+124 | struct SharedFrame {
+    | ^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: method `len` is never used
+  --> src\audio_capture.rs:50:12
+   |
+18 | impl AudioBuffer {
+   | ---------------- method in this implementation
+...
+50 |     pub fn len(&self) -> usize {
+   |            ^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `current_input_device` and `current_output_device` are never re
+ad
+  --> src\audio_device.rs:23:5
+   |
+21 | pub struct AudioDeviceManager {
+   |            ------------------ fields in this struct
+22 |     host: Host,
+23 |     current_input_device: Option<Device>,
+   |     ^^^^^^^^^^^^^^^^^^^^
+24 |     current_output_device: Option<Device>,
+   |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `set_input_device`, `set_output_device`, `get_current_input_de
+vice`, `get_current_output_device`, `get_default_input_device`, and `get_defaul
+t_output_device` are never used
+   --> src\audio_device.rs:121:12
+    |
+ 27 | impl AudioDeviceManager {
+    | ----------------------- methods in this implementation
+...
+121 |     pub fn set_input_device(&mut self, device_name: &str) -> Result<(), S
+tring> {
+    |            ^^^^^^^^^^^^^^^^
+...
+139 |     pub fn set_output_device(&mut self, device_name: &str) -> Result<(), 
+String> {
+    |            ^^^^^^^^^^^^^^^^^
+...
+157 |     pub fn get_current_input_device(&self) -> Option<&Device> {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+162 |     pub fn get_current_output_device(&self) -> Option<&Device> {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+167 |     pub fn get_default_input_device(&self) -> Result<Device, String> {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+174 |     pub fn get_default_output_device(&self) -> Result<Device, String> {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `manager` is never read
+   --> src\audio_device.rs:189:9
+    |
+188 | pub struct AudioDeviceState {
+    |            ---------------- field in this struct
+189 |     pub manager: Arc<Mutex<AudioDeviceManager>>,
+    |         ^^^^^^^
+
+warning: function `get_output_devices` is never used
+   --> src\audio_device.rs:222:8
+    |
+222 | pub fn get_output_devices() -> Result<Vec<AudioDeviceInfo>, String> {
+    |        ^^^^^^^^^^^^^^^^^^
+
+warning: function `set_audio_device` is never used
+   --> src\audio_device.rs:229:8
+    |
+229 | pub fn set_audio_device(
+    |        ^^^^^^^^^^^^^^^^
+
+warning: function `get_device_info` is never used
+   --> src\audio_device.rs:248:8
+    |
+248 | pub fn get_device_info(device_name: String) -> Result<AudioDeviceInfo, St
+ring> {
+    |        ^^^^^^^^^^^^^^^
+
+warning: method `discover_ssdp` is never used
+   --> src\camera_discovery.rs:220:18
+    |
+ 56 | impl CameraDiscovery {
+    | -------------------- method in this implementation
+...
+220 |     pub async fn discover_ssdp(&self, _timeout_secs: u64) -> Vec<Discover
+edCamera> {
+    |                  ^^^^^^^^^^^^^
+
+warning: method `to_gst_encoder` is never used
+  --> src\media_codec.rs:22:12
+   |
+20 | impl HardwareAcceleration {
+   | ------------------------- method in this implementation
+21 |     /// 鑾峰彇鎺ㄨ崘鐨?GStreamer H.264 缂栫爜鍣ㄥ厓绱犲悕绉?22 |     pub fn to_gst_encoder(
+&self) -> &'static str {
+   |            ^^^^^^^^^^^^^^
+
+warning: fields `sessions`, `processes`, and `performance_stats` are never read
+   --> src\media_codec.rs:127:5
+    |
+126 | pub struct MultiCodecManager {
+    |            ----------------- fields in this struct
+127 |     sessions: Arc<RwLock<HashMap<String, MultiCodecSession>>>,
+    |     ^^^^^^^^
+128 |     processes: Arc<Mutex<HashMap<String, tokio::process::Child>>>,
+    |     ^^^^^^^^^
+129 |     performance_stats: Arc<RwLock<HashMap<String, CodecPerformanceStats>>
+>,
+    |     ^^^^^^^^^^^^^^^^^
+
+warning: multiple methods are never used
+   --> src\media_codec.rs:203:12
+    |
+133 | impl MultiCodecManager {
+    | ---------------------- methods in this implementation
+...
+203 |     pub fn get_recommended_encoder(&self) -> String {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^
+...
+212 |     fn build_video_source(&self, config: &VideoStreamConfig) -> Result<St
+ring, String> {
+    |        ^^^^^^^^^^^^^^^^^^
+...
+233 |     fn build_audio_source(&self, config: &AudioStreamConfig) -> String {
+    |        ^^^^^^^^^^^^^^^^^^
+...
+243 |     fn build_encoder_muxer(
+    |        ^^^^^^^^^^^^^^^^^^^
+...
+257 |     pub async fn start_multi_record(
+    |                  ^^^^^^^^^^^^^^^^^^
+...
+367 |     pub async fn start_mix_recording(
+    |                  ^^^^^^^^^^^^^^^^^^^
+...
+468 |     fn build_compositor_inputs(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^
+...
+527 |     pub async fn stop_session(&self, session_id: &str) -> Result<(), Stri
+ng> {
+    |                  ^^^^^^^^^^^^
+...
+552 |     async fn stop_single_session(&self, session_id: &str) -> Result<(), S
+tring> {
+    |              ^^^^^^^^^^^^^^^^^^^
+...
+579 |     pub async fn pause_session(&self, session_id: &str) -> Result<(), Str
+ing> {
+    |                  ^^^^^^^^^^^^^
+...
+589 |     pub async fn resume_session(&self, session_id: &str) -> Result<(), St
+ring> {
+    |                  ^^^^^^^^^^^^^^
+...
+597 |     pub async fn get_active_sessions(&self) -> Vec<MultiCodecSession> {
+    |                  ^^^^^^^^^^^^^^^^^^^
+...
+608 |     pub async fn get_session_info(&self, session_id: &str) -> Option<Mult
+iCodecSession> {
+    |                  ^^^^^^^^^^^^^^^^
+...
+613 |     pub async fn get_performance_stats(&self, session_id: &str) -> Option
+<CodecPerformanceStats> {
+    |                  ^^^^^^^^^^^^^^^^^^^^^
+...
+618 |     fn start_performance_monitor(&self, session_id: String, app_handle: A
+ppHandle) {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `map_x264_preset` is never used
+   --> src\media_codec.rs:663:4
+    |
+663 | fn map_x264_preset(preset: &str) -> &'static str {
+    |    ^^^^^^^^^^^^^^^
+
+warning: function `start_multi_record` is never used
+   --> src\media_codec.rs:677:14
+    |
+677 | pub async fn start_multi_record(
+    |              ^^^^^^^^^^^^^^^^^^
+
+warning: function `start_mix_recording` is never used
+   --> src\media_codec.rs:697:14
+    |
+697 | pub async fn start_mix_recording(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `stop_codec_session` is never used
+   --> src\media_codec.rs:719:14
+    |
+719 | pub async fn stop_codec_session(
+    |              ^^^^^^^^^^^^^^^^^^
+
+warning: function `pause_codec_session` is never used
+   --> src\media_codec.rs:727:14
+    |
+727 | pub async fn pause_codec_session(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `resume_codec_session` is never used
+   --> src\media_codec.rs:735:14
+    |
+735 | pub async fn resume_codec_session(
+    |              ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_active_codec_sessions` is never used
+   --> src\media_codec.rs:743:14
+    |
+743 | pub async fn get_active_codec_sessions(
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_codec_session_info` is never used
+   --> src\media_codec.rs:750:14
+    |
+750 | pub async fn get_codec_session_info(
+    |              ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_codec_performance` is never used
+   --> src\media_codec.rs:758:14
+    |
+758 | pub async fn get_codec_performance(
+    |              ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `PEOPLE_SEMSEG_MODEL_FILE` is never used
+   --> src\models.rs:158:7
+    |
+158 | const PEOPLE_SEMSEG_MODEL_FILE: &str = "peoplesemsegformer.onnx";
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `PEOPLE_SEMSEG_MODEL_URL` is never used
+   --> src\models.rs:161:7
+    |
+161 | const PEOPLE_SEMSEG_MODEL_URL: &str = "https://hf-mirror.com/NVIDIA/Peopl
+eSemSegFormer/resolve/main/peoplesemsegformer.onnx";
+    |       ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `PEOPLE_SEMSEG_MODEL_MIRROR_URL` is never used
+   --> src\models.rs:164:7
+    |
+164 | const PEOPLE_SEMSEG_MODEL_MIRROR_URL: &str = "https://raw.githubuserconte
+nt.com/NVIDIA/DeepLearningExamples/master/PyTorch/Segmenta...
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `download_peoplesemseg_model` is never used
+   --> src\models.rs:169:14
+    |
+169 | pub async fn download_peoplesemseg_model(app_handle: tauri::AppHandle) ->
+ Result<String, String> {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `find_project_model_path` is never used
+   --> src\models.rs:262:4
+    |
+262 | fn find_project_model_path() -> Option<std::path::PathBuf> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `check_peoplesemseg_model` is never used
+   --> src\models.rs:285:8
+    |
+285 | pub fn check_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result<b
+ool, String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_peoplesemseg_model_path` is never used
+   --> src\models.rs:310:8
+    |
+310 | pub fn get_peoplesemseg_model_path(app_handle: tauri::AppHandle) -> Resul
+t<String, String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_peoplesemseg_model` is never used
+   --> src\models.rs:337:8
+    |
+337 | pub fn read_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result<St
+ring, String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `width` and `height` are never used
+  --> src\ai_tracker.rs:28:12
+   |
+19 | impl Detection {
+   | -------------- methods in this implementation
+...
+28 |     pub fn width(&self) -> f32 {
+   |            ^^^^^
+...
+32 |     pub fn height(&self) -> f32 {
+   |            ^^^^^^
+
+warning: methods `process_frame` and `process_and_track` are never used
+   --> src\ai_tracker.rs:149:12
+    |
+ 60 | impl AiTracker {
+    | -------------- methods in this implementation
+...
+149 |     pub fn process_frame(&self, frame_data: &[u8], width: u32, height: u3
+2) -> Option<Detection> {
+    |            ^^^^^^^^^^^^^
+...
+379 |     pub async fn process_and_track(&self, frame_data: &[u8], width: u32, 
+height: u32) {
+    |                  ^^^^^^^^^^^^^^^^^
+
+warning: function `discover_onvif_lan` is never used
+  --> src\ptz\discovery.rs:16:14
+   |
+16 | pub async fn discover_onvif_lan(timeout_secs: u64) -> Vec<DiscoveredOnvifD
+evice> {
+   |              ^^^^^^^^^^^^^^^^^^
+
+warning: function `is_non_camera_device` is never used
+   --> src\ptz\discovery.rs:122:4
+    |
+122 | fn is_non_camera_device(xml: &str) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `relative_move`, `stop`, `goto_preset`, `discover`, and `set_i
+nvert_tilt` are never used
+   --> src\ptz\manager.rs:366:18
+    |
+ 17 | impl PtzDeviceManager {
+    | --------------------- methods in this implementation
+...
+366 |     pub async fn relative_move(&self, id: &str, pan: f64, tilt: f64, zoom
+: f64) -> Result<(), String> {
+    |                  ^^^^^^^^^^^^^
+...
+376 |     pub async fn stop(&self, id: &str) -> Result<(), String> {
+    |                  ^^^^
+...
+381 |     pub async fn goto_preset(&self, id: &str, token: &str) -> Result<(), 
+String> {
+    |                  ^^^^^^^^^^^
+...
+401 |     pub async fn discover(&self, timeout_secs: u64) -> Vec<DiscoveredOnvi
+fDevice> {
+    |                  ^^^^^^^^
+...
+436 |     pub async fn set_invert_tilt(&self, id: &str, invert: bool) -> Result
+<(), String> {
+    |                  ^^^^^^^^^^^^^^^
+
+warning: struct `DeviceInfo` is never constructed
+   --> src\ptz\onvif.rs:130:12
+    |
+130 | pub struct DeviceInfo {
+    |            ^^^^^^^^^^
+
+warning: fields `auth_mode`, `onvif_port`, and `onvif_path` are never read
+   --> src\ptz\onvif.rs:190:5
+    |
+183 | pub struct OnvifCamera {
+    |            ----------- fields in this struct
+...
+190 |     auth_mode: AuthMode,
+    |     ^^^^^^^^^
+...
+200 |     onvif_port: Option<u16>,
+    |     ^^^^^^^^^^
+201 |     onvif_path: Option<String>,
+    |     ^^^^^^^^^^
+    |
+    = note: `OnvifCamera` has a derived impl for the trait `Clone`, but this is
+ intentionally ignored during dead code analysis
+
+warning: multiple associated items are never used
+    --> src\ptz\onvif.rs:367:12
+     |
+ 211 | impl OnvifCamera {
+     | ---------------- associated items in this implementation
+...
+ 367 |     pub fn has_ptz_capability(&self) -> Option<bool> {
+     |            ^^^^^^^^^^^^^^^^^^
+...
+ 385 |     pub async fn detect_and_set_profile_token(&mut self) -> Result<(), O
+nvifError> {
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 467 |     fn parse_profile_token_for_ptz(xml: &str) -> Option<String> {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 784 |     pub async fn get_ptz_configuration_options(&mut self) -> Result<PtzR
+anges, OnvifError> {
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 841 |     fn parse_ptz_ranges(xml: &str) -> PtzRanges {
+     |        ^^^^^^^^^^^^^^^^
+...
+1245 |     fn get_ptz_url(&self) -> String {
+     |        ^^^^^^^^^^^
+...
+1907 |     async fn get_profiles(&self) -> Result<Vec<String>, OnvifError> {
+     |              ^^^^^^^^^^^^
+...
+1994 |     pub async fn get_device_info(&self) -> Result<DeviceInfo, OnvifError
+> {
+     |                  ^^^^^^^^^^^^^^^
+...
+2081 |     fn parse_device_info(&self, xml: &str) -> Option<DeviceInfo> {
+     |        ^^^^^^^^^^^^^^^^^
+...
+2122 |     fn extract_xml_tag(&self, xml: &str, tag: &str) -> Option<String> {
+     |        ^^^^^^^^^^^^^^^
+...
+2290 |     fn build_get_profiles_soap_no_auth(&self) -> String {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+3210 |     pub fn set_invert_tilt(&mut self, invert: bool) {
+     |            ^^^^^^^^^^^^^^^
+...
+3216 |     pub fn get_invert_tilt(&self) -> bool {
+     |            ^^^^^^^^^^^^^^^
+
+warning: function `onvif_discover_devices` is never used
+   --> src\ptz_commands.rs:141:14
+    |
+141 | pub async fn onvif_discover_devices(
+    |              ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `ptz_set_invert_tilt` is never used
+   --> src\ptz_commands.rs:230:14
+    |
+230 | pub async fn ptz_set_invert_tilt(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `set_device_rtsp_url` is never used
+    --> src\ptz_commands.rs:2287:14
+     |
+2287 | pub async fn set_device_rtsp_url(
+     |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_device_rtsp_url` is never used
+    --> src\ptz_commands.rs:2314:14
+     |
+2314 | pub async fn get_device_rtsp_url(
+     |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `register_onvif_device_with_rtsp` is never used
+    --> src\ptz_commands.rs:2332:14
+     |
+2332 | pub async fn register_onvif_device_with_rtsp(
+     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: methods `set_app_handle`, `start_canvas_recording`, `start_preview_rec
+ording`, and `start_pip_recording` are never used
+   --> src\recording_manager.rs:152:12
+    |
+141 | impl RecordingManager {
+    | --------------------- methods in this implementation
+...
+152 |     pub fn set_app_handle(&self, handle: AppHandle) {
+    |            ^^^^^^^^^^^^^^
+...
+386 |     pub fn start_canvas_recording(
+    |            ^^^^^^^^^^^^^^^^^^^^^^
+...
+479 |     pub fn start_preview_recording(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^
+...
+563 |     pub fn start_pip_recording(
+    |            ^^^^^^^^^^^^^^^^^^^
+
+warning: function `map_x264_preset` is never used
+    --> src\recording_manager.rs:1046:4
+     |
+1046 | fn map_x264_preset(preset: &str) -> &'static str {
+     |    ^^^^^^^^^^^^^^^
+
+warning: function `start_canvas_recording` is never used
+    --> src\recording_manager.rs:1053:8
+     |
+1053 | pub fn start_canvas_recording(
+     |        ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `start_preview_recording` is never used
+    --> src\recording_manager.rs:1067:8
+     |
+1067 | pub fn start_preview_recording(
+     |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `start_pip_recording` is never used
+    --> src\recording_manager.rs:1078:8
+     |
+1078 | pub fn start_pip_recording(
+     |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `start_rtsp_stream` is never used
+   --> src\rtsp_stream.rs:188:14
+    |
+188 | pub async fn start_rtsp_stream(
+    |              ^^^^^^^^^^^^^^^^^
+
+warning: function `stop_rtsp_stream` is never used
+   --> src\rtsp_stream.rs:198:14
+    |
+198 | pub async fn stop_rtsp_stream(
+    |              ^^^^^^^^^^^^^^^^
+
+warning: function `get_active_rtsp_sessions` is never used
+   --> src\rtsp_stream.rs:206:8
+    |
+206 | pub fn get_active_rtsp_sessions(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `process_audio_data` is never used
+   --> src\speech_recognition.rs:155:14
+    |
+155 | pub async fn process_audio_data(
+    |              ^^^^^^^^^^^^^^^^^^
+
+warning: method `stop_all` is never used
+  --> src\stream_proxy.rs:79:18
+   |
+56 | impl StreamState {
+   | ---------------- method in this implementation
+...
+79 |     pub async fn stop_all(&self) {
+   |                  ^^^^^^^^
+
+warning: struct `TeacherWindowCaptureOptions` is never constructed
+   --> src\stream_proxy.rs:909:12
+    |
+909 | pub struct TeacherWindowCaptureOptions {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `capture_window_screenshot` is never used
+   --> src\stream_proxy.rs:922:14
+    |
+922 | pub async fn capture_window_screenshot(
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `proxy_teacher_window_capture` is never used
+   --> src\stream_proxy.rs:941:14
+    |
+941 | pub async fn proxy_teacher_window_capture(
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `stop_all` is never used
+  --> src\live_streaming.rs:48:18
+   |
+37 | impl LiveStreamingState {
+   | ----------------------- method in this implementation
+...
+48 |     pub async fn stop_all(&self) {
+   |                  ^^^^^^^^
+
+warning: constant `DEFAULT_TCP_LIVE_PORT` is never used
+  --> src\tcp_streaming.rs:30:7
+   |
+30 | const DEFAULT_TCP_LIVE_PORT: u16 = 19000;
+   |       ^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `stop_all` is never used
+   --> src\tcp_streaming.rs:159:18
+    |
+147 | impl TcpStreamingState {
+    | ---------------------- method in this implementation
+...
+159 |     pub async fn stop_all(&self) {
+    |                  ^^^^^^^^
+
+warning: function `get_video_dir` is never used
+  --> src\utils\video_policy.rs:40:8
+   |
+40 | pub fn get_video_dir(app: AppHandle) -> Result<String, String> {
+   |        ^^^^^^^^^^^^^
+
+warning: function `finalize_video` is never used
+  --> src\utils\video_policy.rs:56:14
+   |
+56 | pub async fn finalize_video(
+   |              ^^^^^^^^^^^^^^
+
+warning: function `save_video_index` is never used
+   --> src\utils\video_policy.rs:107:10
+    |
+107 | async fn save_video_index(app: &AppHandle, metadata: &VideoMetadata) -> R
+esult<(), String> {
+    |          ^^^^^^^^^^^^^^^^
+
+warning: function `cleanup_old_videos` is never used
+   --> src\utils\video_policy.rs:138:10
+    |
+138 | async fn cleanup_old_videos(
+    |          ^^^^^^^^^^^^^^^^^^
+
+warning: function `save_preview_video_blob` is never used
+   --> src\utils\video_policy.rs:329:14
+    |
+329 | pub async fn save_preview_video_blob(
+    |              ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `base64_decode` is never used
+   --> src\utils\video_policy.rs:392:4
+    |
+392 | fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+    |    ^^^^^^^^^^^^^
+
+warning: struct `VideoSpeechResult` is never constructed
+  --> src\video_subtitle.rs:13:12
+   |
+13 | pub struct VideoSpeechResult {
+   |            ^^^^^^^^^^^^^^^^^
+
+warning: fields `is_capturing` and `video_path` are never read
+  --> src\video_subtitle.rs:21:9
+   |
+20 | pub struct VideoAudioCaptureState {
+   |            ---------------------- fields in this struct
+21 |     pub is_capturing: Arc<Mutex<bool>>,
+   |         ^^^^^^^^^^^^
+22 |     pub video_path: Arc<Mutex<Option<String>>>,
+   |         ^^^^^^^^^^
+   |
+   = note: `VideoAudioCaptureState` has a derived impl for the trait `Clone`, b
+ut this is intentionally ignored during dead code analysis
+
+warning: function `start_video_audio_capture` is never used
+  --> src\video_subtitle.rs:38:14
+   |
+38 | pub async fn start_video_audio_capture(
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `stop_video_audio_capture` is never used
+   --> src\video_subtitle.rs:129:14
+    |
+129 | pub async fn stop_video_audio_capture(
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `recognize_video_audio` is never used
+   --> src\video_subtitle.rs:140:10
+    |
+140 | async fn recognize_video_audio(
+    |          ^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `get_sample_rate` is never used
+   --> src\whisper_wrapper.rs:211:16
+    |
+ 89 |     impl RealWhisperRecognizer {
+    |     -------------------------- method in this implementation
+...
+211 |         pub fn get_sample_rate(&self) -> u32 {
+    |                ^^^^^^^^^^^^^^^
+
+warning: struct `StreamProxyConfig` is never constructed
+   --> src\zlmediakit_manager.rs:264:12
+    |
+264 | pub struct StreamProxyConfig {
+    |            ^^^^^^^^^^^^^^^^^
+
+warning: function `start_camera_stream` is never used
+   --> src\zlmediakit_manager.rs:294:14
+    |
+294 | pub async fn start_camera_stream(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `stop_camera_stream` is never used
+   --> src\zlmediakit_manager.rs:369:14
+    |
+369 | pub async fn stop_camera_stream(
+    |              ^^^^^^^^^^^^^^^^^^
+
+warning: function `get_media_streams` is never used
+   --> src\zlmediakit_manager.rs:410:14
+    |
+410 | pub async fn get_media_streams(app_handle: AppHandle) -> Result<serde_jso
+n::Value, String> {
+    |              ^^^^^^^^^^^^^^^^^
+
+warning: function `get_zlmediakit_info` is never used
+   --> src\zlmediakit_manager.rs:440:14
+    |
+440 | pub async fn get_zlmediakit_info(app_handle: AppHandle) -> Result<serde_j
+son::Value, String> {
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: methods `allocate_port` and `stop_all` are never used
+   --> src\low_latency_player.rs:230:8
+    |
+104 | impl LowLatencyPlayer {
+    | --------------------- methods in this implementation
+...
+230 |     fn allocate_port(&self) -> Result<u16, String> {
+    |        ^^^^^^^^^^^^^
+...
+986 |     pub fn stop_all(&self) {
+    |            ^^^^^^^^
+
+warning: struct `OnvifDeviceInfo` is never constructed
+  --> src\onvif_discovery.rs:16:12
+   |
+16 | pub struct OnvifDeviceInfo {
+   |            ^^^^^^^^^^^^^^^
+
+warning: struct `OnvifProfile` is never constructed
+  --> src\onvif_discovery.rs:27:12
+   |
+27 | pub struct OnvifProfile {
+   |            ^^^^^^^^^^^^
+
+warning: struct `RtspTestResult` is never constructed
+  --> src\onvif_discovery.rs:39:12
+   |
+39 | pub struct RtspTestResult {
+   |            ^^^^^^^^^^^^^^
+
+warning: function `get_onvif_device_info` is never used
+  --> src\onvif_discovery.rs:47:14
+   |
+47 | pub async fn get_onvif_device_info(
+   |              ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_onvif_profiles` is never used
+  --> src\onvif_discovery.rs:77:14
+   |
+77 | pub async fn get_onvif_profiles(
+   |              ^^^^^^^^^^^^^^^^^^
+
+warning: function `test_rtsp_connection` is never used
+   --> src\onvif_discovery.rs:103:14
+    |
+103 | pub async fn test_rtsp_connection(rtsp_url: String, timeout_ms: Option<u6
+4>) -> RtspTestResult {
+    |              ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `fetch_onvif_device_info` is never used
+   --> src\onvif_discovery.rs:143:10
+    |
+143 | async fn fetch_onvif_device_info(
+    |          ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `parse_onvif_device_info` is never used
+   --> src\onvif_discovery.rs:187:4
+    |
+187 | fn parse_onvif_device_info(xml: &str) -> Result<OnvifDeviceInfo, String> 
+{
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `fetch_onvif_profiles` is never used
+   --> src\onvif_discovery.rs:238:10
+    |
+238 | async fn fetch_onvif_profiles(
+    |          ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `parse_onvif_profiles` is never used
+   --> src\onvif_discovery.rs:303:4
+    |
+303 | fn parse_onvif_profiles(xml: &str) -> Result<Vec<OnvifProfile>, String> {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `probe_rtsp` is never used
+   --> src\onvif_discovery.rs:379:10
+    |
+379 | async fn probe_rtsp(uri: &str, timeout_dur: Duration) -> Result<bool, Str
+ing> {
+    |          ^^^^^^^^^^
+
+warning: field `onvif_uri` is never read
+  --> src\rtsp_resolver.rs:18:9
+   |
+11 | pub struct RtspResolveRequest {
+   |            ------------------ field in this struct
+...
+18 |     pub onvif_uri: Option<String>,
+   |         ^^^^^^^^^
+   |
+   = note: `RtspResolveRequest` has derived impls for the traits `Clone` and `D
+ebug`, but these are intentionally ignored during dead code analysis
+
+warning: function `probe_rtsp_candidates` is never used
+  --> src\rtsp_resolver.rs:42:14
+   |
+42 | pub async fn probe_rtsp_candidates(
+   |              ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `probe_rtsp` is never used
+   --> src\rtsp_resolver.rs:516:14
+    |
+516 |     async fn probe_rtsp(uri: &str, username: &str, password: &str) -> boo
+l {
+    |              ^^^^^^^^^^
+
+warning: function `spawn_pipeline` is never used
+   --> src\gst_utils.rs:140:8
+    |
+140 | pub fn spawn_pipeline(pipeline_args: &[String]) -> Result<Child, String> 
+{
+    |        ^^^^^^^^^^^^^^
+
+warning: function `build_h264_file_pipeline` is never used
+   --> src\gst_utils.rs:299:8
+    |
+299 | pub fn build_h264_file_pipeline(encoder_string: &str, output_path: &str, 
+has_audio: bool) -> Vec<String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `build_h264_rtmp_pipeline` is never used
+   --> src\gst_utils.rs:319:8
+    |
+319 | pub fn build_h264_rtmp_pipeline(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `build_rtsp_passthrough_pipeline` is never used
+   --> src\gst_utils.rs:385:8
+    |
+385 | pub fn build_rtsp_passthrough_pipeline(rtsp_url: &str) -> Vec<String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `build_rtsp_flv_pipeline` is never used
+   --> src\gst_utils.rs:409:8
+    |
+409 | pub fn build_rtsp_flv_pipeline(rtsp_url: &str) -> Vec<String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `build_screen_to_encoded_pipeline` is never used
+   --> src\gst_utils.rs:448:8
+    |
+448 | pub fn build_screen_to_encoded_pipeline(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `window_capture_pipeline` is never used
+   --> src\gst_utils.rs:552:8
+    |
+552 | pub fn window_capture_pipeline(window_title: &str, width: u32, height: u3
+2, fps: u32) -> String {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `rtsp_source_pipeline` is never used
+   --> src\gst_utils.rs:572:8
+    |
+572 | pub fn rtsp_source_pipeline(rtsp_url: &str) -> String {
+    |        ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `file_source_pipeline` is never used
+   --> src\gst_utils.rs:580:8
+    |
+580 | pub fn file_source_pipeline(file_path: &str) -> String {
+    |        ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `video_encoder_pipeline` is never used
+   --> src\gst_utils.rs:592:8
+    |
+592 | pub fn video_encoder_pipeline(preset: &str, bitrate_kbps: u32, crf: u32) 
+-> String {
+    |        ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `ObjectsResponse` is never constructed
+  --> src\vision_service.rs:73:8
+   |
+73 | struct ObjectsResponse {
+   |        ^^^^^^^^^^^^^^^
+
+warning: struct `FacesResponse` is never constructed
+  --> src\vision_service.rs:78:8
+   |
+78 | struct FacesResponse {
+   |        ^^^^^^^^^^^^^
+
+warning: struct `EmotionsResponse` is never constructed
+  --> src\vision_service.rs:83:8
+   |
+83 | struct EmotionsResponse {
+   |        ^^^^^^^^^^^^^^^^
+
+warning: function `call_python_detect_objects_api` is never used
+   --> src\vision_service.rs:943:10
+    |
+943 | async fn call_python_detect_objects_api(image_path: &str) -> Result<Vec<D
+etectedObject>, String> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `call_python_detect_faces_api` is never used
+   --> src\vision_service.rs:971:10
+    |
+971 | async fn call_python_detect_faces_api(image_path: &str) -> Result<Vec<Det
+ectedFace>, String> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `call_python_analyze_emotions_api` is never used
+   --> src\vision_service.rs:999:10
+    |
+999 | async fn call_python_analyze_emotions_api(face_count: usize) -> Result<Ve
+c<FaceEmotion>, String> {
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `generate_simulated_emotions` is never used
+    --> src\vision_service.rs:1071:4
+     |
+1071 | fn generate_simulated_emotions(face_count: usize) -> Vec<FaceEmotion> {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: enum `SignalingMessage` is never used
+ --> src\webrtc_service.rs:9:10
+  |
+9 | pub enum SignalingMessage {
+  |          ^^^^^^^^^^^^^^^^
+
+warning: fields `peers` and `created_at` are never read
+  --> src\webrtc_service.rs:49:9
+   |
+48 | pub struct RoomState {
+   |            --------- fields in this struct
+49 |     pub peers: HashMap<String, PeerInfo>,
+   |         ^^^^^
+50 |     pub created_at: u64,
+   |         ^^^^^^^^^^
+
+warning: associated function `new` is never used
+  --> src\webrtc_service.rs:54:8
+   |
+53 | impl RoomState {
+   | -------------- associated function in this implementation
+54 |     fn new() -> Self {
+   |        ^^^
+
+warning: fields `rooms`, `peer_rooms`, and `peer_windows` are never read
+  --> src\webrtc_service.rs:76:9
+   |
+75 | pub struct WebRTCServiceState {
+   |            ------------------ fields in this struct
+76 |     pub rooms: RwLock<HashMap<String, RoomState>>,
+   |         ^^^^^
+77 |     pub peer_rooms: RwLock<HashMap<String, String>>, // peer_id -> room_id
+   |         ^^^^^^^^^^
+78 |     pub peer_windows: RwLock<HashMap<String, String>>, // peer_id -> windo
+w_label
+   |         ^^^^^^^^^^^^
+
+warning: function `webrtc_join_room` is never used
+  --> src\webrtc_service.rs:93:14
+   |
+93 | pub async fn webrtc_join_room(
+   |              ^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_leave_room` is never used
+   --> src\webrtc_service.rs:151:14
+    |
+151 | pub async fn webrtc_leave_room(
+    |              ^^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_send_offer` is never used
+   --> src\webrtc_service.rs:189:14
+    |
+189 | pub async fn webrtc_send_offer(
+    |              ^^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_send_answer` is never used
+   --> src\webrtc_service.rs:227:14
+    |
+227 | pub async fn webrtc_send_answer(
+    |              ^^^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_send_ice_candidate` is never used
+   --> src\webrtc_service.rs:263:14
+    |
+263 | pub async fn webrtc_send_ice_candidate(
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_get_room_peers` is never used
+   --> src\webrtc_service.rs:299:14
+    |
+299 | pub async fn webrtc_get_room_peers(
+    |              ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_check_room` is never used
+   --> src\webrtc_service.rs:320:14
+    |
+320 | pub async fn webrtc_check_room(
+    |              ^^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_get_service_status` is never used
+   --> src\webrtc_service.rs:342:14
+    |
+342 | pub async fn webrtc_get_service_status(app_handle: AppHandle) -> Result<s
+erde_json::Value, String> {
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `webrtc_generate_peer_id` is never used
+   --> src\webrtc_service.rs:369:8
+    |
+369 | pub fn webrtc_generate_peer_id() -> Result<String, String> {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `get_peer_window` is never used
+   --> src\webrtc_service.rs:376:10
+    |
+376 | async fn get_peer_window(state: &WebRTCServiceState, peer_id: &str) -> Op
+tion<String> {
+    |          ^^^^^^^^^^^^^^^
+
+warning: function `broadcast_peer_joined` is never used
+   --> src\webrtc_service.rs:380:10
+    |
+380 | async fn broadcast_peer_joined(app_handle: &AppHandle, room_id: &str, pee
+r_id: &str, name: &str) {
+    |          ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `broadcast_peer_left` is never used
+   --> src\webrtc_service.rs:404:10
+    |
+404 | async fn broadcast_peer_left(app_handle: &AppHandle, room_id: &str, peer_
+id: &str) {
+    |          ^^^^^^^^^^^^^^^^^^^
+
+warning: function `send_to_window` is never used
+   --> src\webrtc_service.rs:427:10
+    |
+427 | async fn send_to_window(app_handle: &AppHandle, window_label: &str, messa
+ge: SignalingMessage) {
+    |          ^^^^^^^^^^^^^^
+
+warning: method `acquire` is never used
+  --> src\gpu_semaphore.rs:25:18
+   |
+15 | impl GpuSemaphoreState {
+   | ---------------------- method in this implementation
+...
+25 |     pub async fn acquire(&self) -> Result<tokio::sync::SemaphorePermit, St
+ring> {
+   |                  ^^^^^^^
+
+warning: structure field `windowTitle` should have a snake case name
+   --> src\stream_proxy.rs:910:9
+    |
+910 |     pub windowTitle: Option<String>,  // 绐楀彛鏍囬锛岄粯璁?"瀹炶鏁欏瀹炶返绯荤粺 - 鏁欏笀绔?
+    |         ^^^^^^^^^^^ help: convert the identifier to snake case: `window_t
+itle`
+    |
+    = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on
+ by default
+
+warning: structure field `enableAudio` should have a snake case name
+   --> src\stream_proxy.rs:913:9
+    |
+913 |     pub enableAudio: Option<bool>,    // 鏄惁鍚敤闊抽
+    |         ^^^^^^^^^^^ help: convert the identifier to snake case: `enable_a
+udio`
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> src\gpu_semaphore.rs:25:26
+   |
+25 |     pub async fn acquire(&self) -> Result<tokio::sync::SemaphorePermit, St
+ring> {
+   |                          ^^^^^            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the
+ same lifetime is hidden here
+   |                          |
+   |                          the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the si
+gnature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+25 |     pub async fn acquire(&self) -> Result<tokio::sync::SemaphorePermit<'_>
+, String> {
+   |                                                                       ++++
+
+warning: `training-teaching-system` (bin "training-teaching-server") generated 
+159 warnings (151 duplicates) (run `cargo fix --bin "training-teaching-server" 
+-p training-teaching-system` to apply 6 suggestions)
+warning: `training-teaching-system` (bin "training-teaching-system") generated 
+159 warnings (20 duplicates) (run `cargo fix --bin "training-teaching-system" -
+p training-teaching-system` to apply 13 suggestions)
+warning: `training-teaching-system` (bin "training-teaching-student") generated
+ 159 warnings (154 duplicates) (run `cargo fix --bin "training-teaching-student
+" -p training-teaching-system` to apply 5 suggestions)
+warning: `training-teaching-system` (bin "training-teaching-license") generated
+ 159 warnings (152 duplicates) (run `cargo fix --bin "training-teaching-license
+" -p training-teaching-system` to apply 5 suggestions)
+    Finished `dev` profile [unoptimized] target(s) in 3m 01s

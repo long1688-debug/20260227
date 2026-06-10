@@ -1,0 +1,18 @@
+# FFmpeg �?GStreamer 环境配置
+
+[env]
+# FFmpeg 7.1 路径（rusty_ffmpeg 链接系统 FFmpeg�?FFMPEG_DIR = "C:\\ffmpeg\\ffmpeg-7.0.2-gyan.dev"
+FFMPEG_INCLUDE_DIR = "C:\\ffmpeg\\ffmpeg-7.0.2-gyan.dev\\include"
+FFMPEG_LIBS_DIR = "C:\\ffmpeg\\ffmpeg-7.0.2-gyan.dev\\lib"
+FFMPEG_DLL_PATH = "C:\\ffmpeg\\ffmpeg-7.0.2-gyan.dev\\bin"
+
+# bindgen 需要的额外参数（Windows MSVC�?BINDGEN_EXTRA_CLANG_ARGS = "--target=x86_64-pc-windows-msvc"
+
+# libclang 路径（bindgen 生成 FFI 绑定需要）
+LIBCLANG_PATH = "C:\\Program Files\\LLVM\\bin"
+
+# GStreamer 路径（可选，需要安�?pkg-config�?# GSTREAMER_ROOT = "C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64"
+# PKG_CONFIG_PATH = "C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\lib\\pkgconfig"
+
+# 确保运行时能找到 FFmpeg DLL（直接运�?exe 时需要）
+PATH = "C:\\ffmpeg\\ffmpeg-7.0.2-gyan.dev\\bin;{PATH}"

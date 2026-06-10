@@ -1,11 +1,11 @@
-use rusqlite::{Connection, OptionalExtension, Result, params};
+use crate::rtsp_resolver;
+use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tokio::time::{interval, Duration};
 use tauri::AppHandle;
 use tauri::Manager;
-use crate::rtsp_resolver; // 用于解析 RTSP 地址（ONVIF + 模板 + 探针）
+use tokio::time::{interval, Duration}; // 用于解析 RTSP 地址（ONVIF + 模板 + 探针）
 
 /// 网络摄像机配置
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -173,7 +173,8 @@ impl CameraDatabase {
     pub fn delete_camera(&self, id: &str) -> Result<usize> {
         let conn = self.conn.lock().unwrap();
 
-        let rows_affected = conn.execute("DELETE FROM network_cameras WHERE id = ?1", params![id])?;
+        let rows_affected =
+            conn.execute("DELETE FROM network_cameras WHERE id = ?1", params![id])?;
 
         Ok(rows_affected)
     }
@@ -240,14 +241,23 @@ pub async fn save_camera_config(
     mut camera: NetworkCameraConfig,
 ) -> Result<(), String> {
     // 如果是 ONVIF 协议且没有有效 RTSP 地址，则尝试通过解析器获取
-    if camera.protocol.to_lowercase() == "onvif" && (camera.stream_url.trim().is_empty() || !camera.stream_url.starts_with("rtsp://")) {
-        log::info!("[CameraDB] 尝试为 ONVIF 设备解析 RTSP 地址: {}", camera.name);
+    if camera.protocol.to_lowercase() == "onvif"
+        && (camera.stream_url.trim().is_empty() || !camera.stream_url.starts_with("rtsp://"))
+    {
+        log::info!(
+            "[CameraDB] 尝试为 ONVIF 设备解析 RTSP 地址: {}",
+            camera.name
+        );
 
         // 提取主机（优先使用 onvif_url，其次使用 stream_url）
         let host = if let Some(onvif) = &camera.onvif_url {
-            extract_host_port(onvif).map(|(h, _)| h).unwrap_or_else(|| onvif.clone())
+            extract_host_port(onvif)
+                .map(|(h, _)| h)
+                .unwrap_or_else(|| onvif.clone())
         } else {
-            extract_host_port(&camera.stream_url).map(|(h, _)| h).unwrap_or_else(|| String::new())
+            extract_host_port(&camera.stream_url)
+                .map(|(h, _)| h)
+                .unwrap_or_else(|| String::new())
         };
 
         if !host.is_empty() {
@@ -351,7 +361,10 @@ pub async fn start_camera_status_monitor(
 ) -> Result<(), String> {
     let interval_secs = check_interval_secs.unwrap_or(30); // 默认30秒检查一次
 
-    println!("[CameraMonitor] 🚀 启动状态监控服务，间隔: {}秒", interval_secs);
+    println!(
+        "[CameraMonitor] 🚀 启动状态监控服务，间隔: {}秒",
+        interval_secs
+    );
 
     let app_handle_clone = app_handle.clone();
 
@@ -365,7 +378,10 @@ pub async fn start_camera_status_monitor(
 
             match check_all_cameras_status(&app_handle_clone).await {
                 Ok(results) => {
-                    println!("[CameraMonitor] ✅ 状态检查完成，共检查 {} 个摄像机", results.len());
+                    println!(
+                        "[CameraMonitor] ✅ 状态检查完成，共检查 {} 个摄像机",
+                        results.len()
+                    );
                     for (id, status) in &results {
                         println!("[CameraMonitor]   - {}: {}", id, status);
                     }
@@ -383,7 +399,9 @@ pub async fn start_camera_status_monitor(
 /// 检查所有摄像机的状态
 async fn check_all_cameras_status(app_handle: &AppHandle) -> Result<Vec<(String, String)>, String> {
     let db = app_handle.state::<CameraDatabase>();
-    let cameras = db.get_all_cameras().map_err(|e| format!("获取摄像机列表失败: {}", e))?;
+    let cameras = db
+        .get_all_cameras()
+        .map_err(|e| format!("获取摄像机列表失败: {}", e))?;
 
     let mut results = Vec::new();
 
@@ -395,7 +413,10 @@ async fn check_all_cameras_status(app_handle: &AppHandle) -> Result<Vec<(String,
             db.update_camera_status(&camera.id, &status)
                 .map_err(|e| format!("更新状态失败: {}", e))?;
 
-            println!("[CameraMonitor] 🔄 {} 状态变更: {} -> {}", camera.name, camera.status, status);
+            println!(
+                "[CameraMonitor] 🔄 {} 状态变更: {} -> {}",
+                camera.name, camera.status, status
+            );
         }
 
         results.push((camera.id, status));
@@ -422,8 +443,10 @@ async fn check_single_camera_status(camera: &NetworkCameraConfig) -> String {
     // 尝试 TCP 连接
     match tokio::time::timeout(
         Duration::from_secs(3),
-        tokio::net::TcpStream::connect(format!("{}:{}", host, port))
-    ).await {
+        tokio::net::TcpStream::connect(format!("{}:{}", host, port)),
+    )
+    .await
+    {
         Ok(Ok(_stream)) => {
             // 连接成功，标记为在线
             "online".to_string()
@@ -473,7 +496,7 @@ fn extract_host_port(url: &str) -> Option<(String, u16)> {
         } else if url.starts_with("https://") {
             443
         } else {
-            554  // 默认 RTSP 端口
+            554 // 默认 RTSP 端口
         };
         Some((host_port.to_string(), default_port))
     }

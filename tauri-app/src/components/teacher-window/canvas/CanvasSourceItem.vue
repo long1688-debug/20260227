@@ -33,7 +33,7 @@
     <!-- 内容区域 -->
     <div class="source-content" :style="{ filter: filterCSS }">
       <!-- 🎯 统一的媒体内容渲染组件 -->
-      <MediaContent :source="source" />
+      <MediaContent ref="mediaContentRef" :source="source" @ptz-click="handlePtzClick" />
     </div>
 
     <!-- 选中边框和控制点 -->
@@ -70,12 +70,16 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['select', 'move', 'resize', 'context-menu', 'fullscreen']);
+const emit = defineEmits(['select', 'move', 'resize', 'context-menu', 'fullscreen', 'ptz-click']);
+
+// MediaContent 组件引用
+const mediaContentRef = ref(null);
 
 // 拖拽状态
 const isDragging = ref(false);
 const dragStart = ref({ x: 0, y: 0 });
 const sourceStart = ref({ x: 0, y: 0 });
+const hasMoved = ref(false); // 标记是否发生了实际移动
 
 // 调整大小状态
 const isResizing = ref(false);
@@ -120,11 +124,15 @@ const handleMouseDown = (e) => {
 
   // 如果点击的是控制点,不触发拖拽
   if (e.target.classList.contains('resize-handle')) return;
+  
+  // 如果点击的是 PTZ 可点击的视频元素，不启动拖拽
+  if (e.target.closest('.ptz-clickable')) return;
 
   e.stopPropagation();
   emit('select', props.source.id);
 
   isDragging.value = true;
+  hasMoved.value = false;
   dragStart.value = { x: e.clientX, y: e.clientY };
   sourceStart.value = { x: props.source.x, y: props.source.y };
 
@@ -141,6 +149,13 @@ const handleMouseMove = (e) => {
 
   const deltaX = e.clientX - dragStart.value.x;
   const deltaY = e.clientY - dragStart.value.y;
+
+  // 判断是否发生了实际移动（超过 3px 才算拖拽）
+  if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
+    hasMoved.value = true;
+  }
+
+  if (!hasMoved.value) return;
 
   // 将像素偏移转换为百分比
   const containerWidth = e.target.parentElement?.offsetWidth || window.innerWidth;
@@ -258,6 +273,14 @@ const handleDoubleClick = () => {
   if (fullscreenableTypes.includes(props.source.type)) {
     emit('fullscreen', props.source);
   }
+};
+
+/**
+ * PTZ 云台点击事件转发
+ * 将网络摄像机画面的点击事件向上冒泡到 FreeCanvas
+ */
+const handlePtzClick = (data) => {
+  emit('ptz-click', { ...data, source: props.source });
 };
 </script>
 

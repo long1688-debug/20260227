@@ -1,26 +1,68 @@
-use std::sync::{Arc, Mutex, RwLock};
-use std::collections::HashMap;
-use std::ptr;
-use tauri::{AppHandle, Runtime};
+use base64;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::env;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, RwLock,
+};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
-// 视频帧格式
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum PixelFormat {
-    RGBA,
-    BGRA,
-    YUV420P,
-    NV12,
+// GStreamer 核心导入
+use gstreamer::prelude::*;
+use gstreamer::ElementFactory;
+use gstreamer::MessageView;
+use gstreamer_app::AppSink;
+
+// ==================== 调试日志支持 ====================
+#[allow(unused)]
+macro_rules! gst_debug {
+    ($($arg:tt)*) => {
+        if cfg!(debug_assertions) || env::var("GST_DEBUG").is_ok() {
+            eprintln!("[GStreamer] {}", format!($($arg)*));
+        }
+    };
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VideoFrame {
-    pub width: u32,
-    pub height: u32,
-    pub stride: u32,
-    pub data: Vec<u8>,
-    pub format: PixelFormat,
+#[allow(unused)]
+macro_rules! gst_trace {
+    ($($arg:tt)*) => {
+        if env::var("GST_DEBUG").map(|v| v.contains("TRACE")).unwrap_or(false) {
+            eprintln!("[GStreamer TRACE] {}", format!($($arg)*));
+        }
+    };
+}
+
+// ==================== 帧传输配置（默认值） ====================
+const DEFAULT_PREVIEW_WIDTH: i32 = 640;
+const DEFAULT_PREVIEW_HEIGHT: i32 = 480;
+const DEFAULT_FRAME_RATE_NUM: i32 = 15;
+const DEFAULT_FRAME_RATE_DEN: i32 = 1;
+
+// MJPEG HTTP 服务端口范围
+const MJPEG_PORT_START: u16 = 18200;
+const MJPEG_PORT_END: u16 = 18299;
+
+fn init_gst_debug() {
+    if env::var("GST_DEBUG").is_ok() {
+        match env::var("GST_DEBUG_DUMP_DOT_DIR") {
+            Ok(dir) => {
+                eprintln!("[GStreamer] 调试模式已启用，DOT 文件将保存到: {}", dir);
+            }
+            Err(_) => {
+                eprintln!("[GStreamer] 调试模式已启用，设置 GST_DEBUG_DUMP_DOT_DIR 环境变量可导出管道图");
+            }
+        }
+    }
+}
+
+/// 播放模式枚举
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum PlayMode {
+    Passthrough,
+    DecodeToMjpeg,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,190 +77,40 @@ pub struct LowLatencySession {
     pub latency_ms: u32,
     pub status: String,
     pub error_message: Option<String>,
+    /// 播放模式
+    pub play_mode: PlayMode,
+    /// MJPEG 推流 URL，前端直接用 <img> 加载
+    pub mjpeg_url: Option<String>,
+}
+
+/// 共享帧缓冲：appsink 写入，HTTP 服务读取
+pub struct SharedFrame {
+    pub data: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub seq: u64,
 }
 
 pub struct LowLatencyPlayer {
-    // 修复 1: 将 tokio::sync::RwLock 改为 std::sync::RwLock，以便在同步回调中使用
     sessions: Arc<RwLock<HashMap<String, LowLatencySession>>>,
-    renderers: Arc<Mutex<HashMap<String, Box<dyn VideoRenderer + Send + Sync>>>>,
+    pipelines: Arc<Mutex<HashMap<String, gstreamer::Pipeline>>>,
     app_handle: Option<AppHandle>,
-}
-
-trait VideoRenderer {
-    fn render_frame(&mut self, frame: &VideoFrame);
-    fn stop(&mut self);
-    fn is_running(&self) -> bool;
-}
-
-// 基于 wry WebView 的直接绘制渲染器
-struct WebViewRenderer {
-    webview_handle: *mut std::ffi::c_void,
-    is_running: bool,
-}
-
-// 修复 2: 手动为包含裸指针的结构体实现 Send 和 Sync
-unsafe impl Send for WebViewRenderer {}
-unsafe impl Sync for WebViewRenderer {}
-
-// 简单的渲染器实现（用于测试）
-struct SimpleRenderer {
-    is_running: bool,
-}
-
-impl SimpleRenderer {
-    fn new() -> Self {
-        SimpleRenderer { is_running: true }
-    }
-}
-
-impl VideoRenderer for SimpleRenderer {
-    fn render_frame(&mut self, frame: &VideoFrame) {
-        // 简单实现：仅打印帧信息
-        println!("[SimpleRenderer] 渲染帧: {}x{}", frame.width, frame.height);
-    }
-
-    fn stop(&mut self) {
-        self.is_running = false;
-    }
-
-    fn is_running(&self) -> bool {
-        self.is_running
-    }
-}
-
-impl WebViewRenderer {
-    fn new<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> Self {
-        // 修复 3: 在 Tauri 2.x 中，hwnd() 方法已被移除
-        // 暂时返回空指针，因为我们现在使用 SimpleRenderer
-        let webview_handle = std::ptr::null_mut();
-
-        WebViewRenderer {
-            webview_handle,
-            is_running: true,
-        }
-    }
-}
-
-impl VideoRenderer for WebViewRenderer {
-    fn render_frame(&mut self, frame: &VideoFrame) {
-        if !self.is_running || self.webview_handle.is_null() {
-            return;
-        }
-        unsafe {
-            self.render_to_webview(frame);
-        }
-    }
-
-    fn stop(&mut self) {
-        self.is_running = false;
-    }
-
-    fn is_running(&self) -> bool {
-        self.is_running
-    }
-}
-
-impl WebViewRenderer {
-    unsafe fn render_to_webview(&self, frame: &VideoFrame) {
-        #[cfg(target_os = "windows")]
-        {
-            self.render_windows(frame);
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.render_macos(frame);
-        }
-        #[cfg(target_os = "linux")]
-        {
-            self.render_linux(frame);
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    unsafe fn render_windows(&self, frame: &VideoFrame) {
-        use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC, CreateCompatibleDC, CreateCompatibleBitmap, SelectObject, StretchBlt, DeleteDC, DeleteObject, SetDIBits, SRCCOPY, BITMAPINFO, BITMAPINFOHEADER};
-        use windows::Win32::Foundation::HWND;
-
-        // 修复 4: 直接使用保存的 webview_handle，不再调用返回空指针的方法
-        let hwnd = self.webview_handle;
-        if hwnd.is_null() {
-            return;
-        }
-
-        // 修复 HWND 类型转换：将 *mut c_void 转换为 isize
-        let hwnd_handle = HWND(hwnd as isize);
-        let hdc = GetDC(hwnd_handle);
-        if hdc.0 == 0 {
-            return;
-        }
-
-        let mem_dc = CreateCompatibleDC(hdc);
-        if mem_dc.0 == 0 {
-            let _ = ReleaseDC(hwnd_handle, hdc);
-            return;
-        }
-
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: frame.width as i32,
-                biHeight: -(frame.height as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: 0,
-                biSizeImage: 0,
-                biXPelsPerMeter: 0,
-                biYPelsPerMeter: 0,
-                biClrUsed: 0,
-                biClrImportant: 0,
-            },
-            bmiColors: [Default::default(); 1],
-        };
-
-        let hbitmap = CreateCompatibleBitmap(hdc, frame.width as i32, frame.height as i32);
-        let old_bitmap = SelectObject(mem_dc, hbitmap);
-
-        let _ = SetDIBits(
-            mem_dc,
-            hbitmap,
-            0,
-            frame.height as u32,
-            frame.data.as_ptr() as *const _,
-            &bmi,
-            windows::Win32::Graphics::Gdi::DIB_USAGE(0),
-        );
-
-        let _ = StretchBlt(
-            hdc,
-            0, 0, frame.width as i32, frame.height as i32,
-            mem_dc,
-            0, 0, frame.width as i32, frame.height as i32,
-            SRCCOPY,
-        );
-
-        let _ = SelectObject(mem_dc, old_bitmap);
-        let _ = DeleteDC(mem_dc);
-        let _ = DeleteObject(hbitmap);
-        let _ = ReleaseDC(hwnd_handle, hdc);
-    }
-
-    #[cfg(target_os = "macos")]
-    unsafe fn render_macos(&self, _frame: &VideoFrame) {
-        // TODO: macOS Core Graphics 实现
-    }
-
-    #[cfg(target_os = "linux")]
-    unsafe fn render_linux(&self, _frame: &VideoFrame) {
-        // TODO: Linux X11/Wayland 实现
-    }
+    frame_tx: Option<broadcast::Sender<String>>,
+    stop_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    /// 每个 session 的最新 JPEG 帧
+    frames: Arc<RwLock<HashMap<String, Arc<Mutex<SharedFrame>>>>>,
 }
 
 impl LowLatencyPlayer {
     pub fn new() -> Self {
+        init_gst_debug();
         LowLatencyPlayer {
             sessions: Arc::new(RwLock::new(HashMap::new())),
-            renderers: Arc::new(Mutex::new(HashMap::new())),
+            pipelines: Arc::new(Mutex::new(HashMap::new())),
             app_handle: None,
+            frame_tx: None,
+            stop_flags: Arc::new(Mutex::new(HashMap::new())),
+            frames: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -226,23 +118,77 @@ impl LowLatencyPlayer {
         self.app_handle = Some(app_handle);
     }
 
-    // 修复 5: 将方法改为同步，避免 MutexGuard 跨越 .await 边界
+    pub fn set_frame_tx(&mut self, frame_tx: broadcast::Sender<String>) {
+        self.frame_tx = Some(frame_tx);
+    }
+
     pub fn start_playback(
         &mut self,
         url: String,
-        window_label: String,
+        _window_label: String,
         enable_hw_accel: bool,
+        preview_width: Option<i32>,
+        preview_height: Option<i32>,
+        fps: Option<i32>,
     ) -> Result<String, String> {
         let session_id = Uuid::new_v4().to_string();
-        let app_handle = self.app_handle.clone().ok_or("应用句柄未设置")?;
 
-        // 在 Tauri 2.x 中，我们需要使用不同的方式获取窗口
-        // 直接创建一个简单的渲染器，不依赖于具体的窗口句柄
-        let renderer = Box::new(SimpleRenderer::new());
-        self.renderers.lock().unwrap().insert(session_id.clone(), renderer);
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        self.stop_flags
+            .lock()
+            .unwrap()
+            .insert(session_id.clone(), stop_flag.clone());
 
-        // 使用 tauri::async_runtime::spawn 启动异步解码任务
-        self.start_decoder_thread(session_id.clone(), url.clone(), enable_hw_accel)?;
+        let w = preview_width.unwrap_or(DEFAULT_PREVIEW_WIDTH);
+        let h = preview_height.unwrap_or(DEFAULT_PREVIEW_HEIGHT);
+        let f = fps.unwrap_or(DEFAULT_FRAME_RATE_NUM);
+
+        let play_mode = Self::detect_play_mode(&url);
+        eprintln!("[LowLatencyPlayer] 检测播放模式: {:?} -> URL: {}", play_mode, url);
+
+        // 创建共享帧缓冲
+        let shared_frame = Arc::new(Mutex::new(SharedFrame {
+            data: Vec::new(),
+            width: 0,
+            height: 0,
+            seq: 0,
+        }));
+        self.frames
+            .write()
+            .unwrap()
+            .insert(session_id.clone(), shared_frame.clone());
+
+        // 分配 MJPEG HTTP 端口（预绑定，避免竞态条件）
+        let mjpeg_listener = Self::bind_mjpeg_port()?;
+        let mjpeg_port = mjpeg_listener.local_addr().map_err(|e| format!("无法获取端口: {}", e))?.port();
+        let mjpeg_url = format!("http://127.0.0.1:{}/mjpeg/{}", mjpeg_port, session_id);
+
+        // 立即启动 MJPEG HTTP 服务器（在端口分配后立即启动，避免前端连接时端口未就绪）
+        let http_stop = Arc::new(AtomicBool::new(false));
+        let http_stop_clone = http_stop.clone();
+        let http_shared = shared_frame.clone();
+        let http_session_id = session_id.clone();
+        std::thread::spawn(move || {
+            Self::mjpeg_http_server_with_listener(mjpeg_listener, http_shared, http_stop_clone, http_session_id);
+        });
+        let http_stop_for_decoder = http_stop.clone();
+        self.stop_flags
+            .lock()
+            .unwrap()
+            .insert(session_id.clone(), http_stop);
+
+        self.start_decoder_thread(
+            session_id.clone(),
+            url.clone(),
+            enable_hw_accel,
+            stop_flag.clone(),
+            http_stop_for_decoder,
+            w,
+            h,
+            f,
+            play_mode.clone(),
+            shared_frame,
+        )?;
 
         let session = LowLatencySession {
             session_id: session_id.clone(),
@@ -251,14 +197,54 @@ impl LowLatencyPlayer {
             is_paused: false,
             width: 0,
             height: 0,
-            framerate: 30.0,
+            framerate: 0.0,
             latency_ms: 0,
             status: "playing".to_string(),
             error_message: None,
+            play_mode,
+            mjpeg_url: Some(mjpeg_url),
         };
 
-        self.sessions.write().unwrap().insert(session_id.clone(), session);
+        self.sessions
+            .write()
+            .unwrap()
+            .insert(session_id.clone(), session);
         Ok(session_id)
+    }
+
+    fn detect_play_mode(url: &str) -> PlayMode {
+        if url.starts_with("rtsp://") || url.starts_with("rtmp://") {
+            PlayMode::DecodeToMjpeg
+        } else if url.starts_with("http://") || url.starts_with("https://") {
+            if url.ends_with(".flv") || url.ends_with(".hls") || url.contains(".flv") || url.contains("/live/") {
+                PlayMode::Passthrough
+            } else {
+                PlayMode::DecodeToMjpeg
+            }
+        } else {
+            PlayMode::DecodeToMjpeg
+        }
+    }
+
+    /// 分配一个可用的 MJPEG 端口
+    fn allocate_port(&self) -> Result<u16, String> {
+        for port in MJPEG_PORT_START..=MJPEG_PORT_END {
+            if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                return Ok(port);
+            }
+        }
+        Err("无可用 MJPEG 端口".to_string())
+    }
+
+    /// 绑定 MJPEG HTTP 端口并返回 Listener（避免竞态条件）
+    fn bind_mjpeg_port() -> Result<std::net::TcpListener, String> {
+        for port in MJPEG_PORT_START..=MJPEG_PORT_END {
+            if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) {
+                eprintln!("[LowLatencyPlayer] 预绑定 MJPEG 端口: {}", port);
+                return Ok(listener);
+            }
+        }
+        Err("无可用 MJPEG 端口".to_string())
     }
 
     fn start_decoder_thread(
@@ -266,21 +252,56 @@ impl LowLatencyPlayer {
         session_id: String,
         url: String,
         enable_hw_accel: bool,
+        stop_flag: Arc<AtomicBool>,
+        http_stop: Arc<AtomicBool>,
+        preview_width: i32,
+        preview_height: i32,
+        fps: i32,
+        play_mode: PlayMode,
+        shared_frame: Arc<Mutex<SharedFrame>>,
     ) -> Result<(), String> {
         let sessions = self.sessions.clone();
-        let renderers = self.renderers.clone();
+        let pipelines = self.pipelines.clone();
+        let app_handle = self.app_handle.clone().ok_or("应用句柄未设置")?;
+        let frame_tx = self.frame_tx.clone();
 
-        tauri::async_runtime::spawn(async move {
-            let result = Self::decode_and_render(session_id.clone(), url, enable_hw_accel, sessions.clone(), renderers.clone()).await;
+        let error_session_id = session_id.clone();
+        let error_app_handle = app_handle.clone();
+        let error_sessions = sessions.clone();
 
-            if let Err(e) = result {
-                eprintln!("[LowLatencyPlayer] 解码错误: {}", e);
-                if let Ok(mut sessions) = sessions.write() {
-                    if let Some(session) = sessions.get_mut(&session_id) {
+        std::thread::spawn(move || {
+            if let Err(e) = Self::decode_and_serve(
+                session_id.clone(),
+                url,
+                enable_hw_accel,
+                stop_flag.clone(),
+                http_stop,
+                sessions.clone(),
+                pipelines,
+                app_handle.clone(),
+                frame_tx,
+                preview_width,
+                preview_height,
+                fps,
+                play_mode,
+                shared_frame,
+            ) {
+                eprintln!("[LowLatencyPlayer] 解码线程错误: {}", e);
+
+                if let Ok(mut sess) = error_sessions.write() {
+                    if let Some(session) = sess.get_mut(&error_session_id) {
                         session.is_playing = false;
                         session.status = "error".to_string();
-                        session.error_message = Some(e);
+                        session.error_message = Some(e.to_string());
                     }
+                }
+
+                let payload = serde_json::json!({
+                    "session_id": error_session_id,
+                    "error": e
+                });
+                for window in error_app_handle.webview_windows().values() {
+                    let _ = window.emit("llp_error", payload.clone());
                 }
             }
         });
@@ -288,216 +309,628 @@ impl LowLatencyPlayer {
         Ok(())
     }
 
-    async fn decode_and_render(
-        session_id: String,
-        url: String,
-        enable_hw_accel: bool,
-        sessions: Arc<RwLock<HashMap<String, LowLatencySession>>>,
-        renderers: Arc<Mutex<HashMap<String, Box<dyn VideoRenderer + Send + Sync>>>>,
-    ) -> Result<(), String> {
-        #[cfg(feature = "ffmpeg-decoder")]
-        {
-            return Self::decode_with_ffmpeg(session_id, url, enable_hw_accel, sessions, renderers).await;
-        }
-
-        #[cfg(feature = "gstreamer-decoder")]
-        {
-            return Self::decode_with_gstreamer(session_id, url, enable_hw_accel, sessions, renderers).await;
-        }
-
-        #[cfg(not(any(feature = "ffmpeg-decoder", feature = "gstreamer-decoder")))]
-        {
-            return Err("No decoder feature enabled. Please enable either 'ffmpeg-decoder' or 'gstreamer-decoder' feature.".to_string());
-        }
-    }
-
-    #[cfg(feature = "ffmpeg-decoder")]
-    async fn decode_with_ffmpeg(
+    fn decode_and_serve(
         session_id: String,
         url: String,
         _enable_hw_accel: bool,
+        stop_flag: Arc<AtomicBool>,
+        http_stop: Arc<AtomicBool>,
         sessions: Arc<RwLock<HashMap<String, LowLatencySession>>>,
-        renderers: Arc<Mutex<HashMap<String, Box<dyn VideoRenderer + Send + Sync>>>>,
+        pipelines: Arc<Mutex<HashMap<String, gstreamer::Pipeline>>>,
+        app_handle: AppHandle,
+        frame_tx: Option<broadcast::Sender<String>>,
+        preview_width: i32,
+        preview_height: i32,
+        fps: i32,
+        play_mode: PlayMode,
+        shared_frame: Arc<Mutex<SharedFrame>>,
     ) -> Result<(), String> {
-        use ffmpeg_next::format::input;
-        use ffmpeg_next::software::scaling::{context::Context, flag::Flags};
-        use ffmpeg_next::format::Pixel;
-        use ffmpeg_next::util::frame::Video;
+        eprintln!(
+            "[LowLatencyPlayer] 开始播放: {} ({}x{} @ {}fps, 模式: {:?})",
+            url, preview_width, preview_height, fps, play_mode
+        );
 
-        let mut ictx = input(&url).map_err(|e| format!("无法打开输入: {}", e))?;
-        let input = ictx.streams().best(ffmpeg_next::media::Type::Video).ok_or("未找到视频流")?;
-        let stream_index = input.index();
-        let mut decoder = input.codec().decoder().video().map_err(|e| format!("无法创建解码器: {}", e))?;
+        std::env::set_var("GIO_MODULE_DIR", "");
+        std::env::set_var("GST_DEBUG", "*:warning");
 
-        decoder.open().map_err(|e| format!("无法打开解码器: {}", e))?;
-
-        let mut scaler = Context::get(
-            decoder.format(), decoder.width(), decoder.height(),
-            Pixel::RGBA, decoder.width(), decoder.height(), Flags::BILINEAR,
-        ).map_err(|e| format!("无法创建缩放器: {}", e))?;
-
-        let mut frame = Video::empty();
-
-        if let Ok(mut sessions) = sessions.write() {
-            if let Some(session) = sessions.get_mut(&session_id) {
-                session.width = decoder.width() as u32;
-                session.height = decoder.height() as u32;
-            }
+        if play_mode == PlayMode::DecodeToMjpeg {
+            let rank_none: &str =
+                "d3d11h264dec:NONE,d3d11h264device1dec:NONE,d3d11h264device2dec:NONE,\
+                 d3d12h264dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
+                 d3d11h265dec:NONE,d3d11h265device1dec:NONE,d3d11h265device2dec:NONE,\
+                 d3d12h265dec:NONE,d3d12h265device1dec:NONE,d3d12h265device2dec:NONE,\
+                 mf_h264dec:NONE,mfh264dec:NONE,mfh265dec:NONE";
+            std::env::set_var("GST_PLUGIN_FEATURE_RANK", rank_none);
         }
-
-        for (stream, packet) in ictx.packets() {
-            if stream.index() != stream_index { continue; }
-            if decoder.send_packet(&packet).is_err() { break; }
-
-            while decoder.receive_frame(&mut frame).is_ok() {
-                let mut rgb_frame = Video::empty();
-                if scaler.run(&frame, &mut rgb_frame).is_err() { continue; }
-
-                let frame_data = rgb_frame.data(0).to_vec();
-                let video_frame = VideoFrame {
-                    width: decoder.width() as u32,
-                    height: decoder.height() as u32,
-                    stride: rgb_frame.stride(0) as u32,
-                    data: frame_data,
-                    format: PixelFormat::RGBA,
-                };
-
-                if let Ok(mut renderers) = renderers.lock() {
-                    if let Some(renderer) = renderers.get_mut(&session_id) {
-                        renderer.render_frame(&video_frame);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "gstreamer-decoder")]
-    async fn decode_with_gstreamer(
-        session_id: String,
-        url: String,
-        _enable_hw_accel: bool,
-        sessions: Arc<RwLock<HashMap<String, LowLatencySession>>>,
-        renderers: Arc<Mutex<HashMap<String, Box<dyn VideoRenderer + Send + Sync>>>>,
-    ) -> Result<(), String> {
-        use gstreamer::prelude::*;
-        use gstreamer::ElementFactory;
-        use gstreamer_app::AppSink;
 
         gstreamer::init().map_err(|e| format!("GStreamer 初始化失败: {}", e))?;
 
-        let pipeline = gstreamer::Pipeline::new(None);
-        let source = ElementFactory::make("rtspsrc").build().map_err(|e| format!("无法创建 rtspsrc: {}", e))?;
-        source.set_property("location", &url);
-        source.set_property("protocols", &gstreamer::RtspTransportProtocol::TCP);
+        let pipeline = gstreamer::Pipeline::new();
 
-        let depay = ElementFactory::make("rtph264depay").build().map_err(|e| format!("无法创建 rtph264depay: {}", e))?;
-        let decoder = ElementFactory::make("avdec_h264").build().map_err(|e| format!("无法创建解码器: {}", e))?;
-        let converter = ElementFactory::make("videoconvert").build().map_err(|e| format!("无法创建 videoconvert: {}", e))?;
-        let appsink = ElementFactory::make("appsink").build().map_err(|e| format!("无法创建 appsink: {}", e))?;
+        // uridecodebin 自动处理 RTSP 解码
+        let uridecodebin = ElementFactory::make("uridecodebin")
+            .build()
+            .map_err(|e| format!("无法创建 uridecodebin: {}", e))?;
+        uridecodebin.set_property("uri", &url);
+        uridecodebin.set_property("buffer-size", 1i32);
+        uridecodebin.set_property("buffer-duration", 0i64);
 
-        pipeline.add_many([&source, &depay, &decoder, &converter, &appsink]).map_err(|_| "无法添加元素到管道")?;
+        // 通过 source-setup 配置 rtspsrc（回调在 rtspsrc 元素创建后触发）
+        // 注意：不能直接在 uridecodebin 上设置 protocols，因为属性类型可能不匹配
+        // 会导致 STATUS_STACK_BUFFER_OVERRUN。只能在 source-setup 回调中对 rtspsrc 设置。
+        uridecodebin.connect("source-setup", false, move |args| {
+            if let Some(source) = args[1].get::<gstreamer::Element>().ok() {
+                let name = source.name().to_string();
+                let factory_name = source.factory().map(|f| f.name().to_string());
+                eprintln!("[LowLatencyPlayer] source-setup 触发: 元素名={}, 工厂={:?}",
+                    name, factory_name);
 
-        // 修复 6: 先链接后面的静态元素
-        gstreamer::Element::link_many([&depay, &decoder, &converter, &appsink]).map_err(|_| "无法链接后续元素")?;
-
-        // 修复 7: 监听 pad-added 信号动态链接 rtspsrc
-        let depay_clone = depay.clone();
-        source.connect_pad_added(move |_, src_pad| {
-            let sink_pad = depay_clone.static_pad("sink").unwrap();
-            if !sink_pad.is_linked() {
-                if let Ok(_) = src_pad.link(&sink_pad) {
-                    println!("rtspsrc pad 链接成功");
+                if name.starts_with("rtspsrc") || factory_name.as_deref() == Some("rtspsrc") {
+                    // 强制 TCP 传输：值 4 = GST_RTSP_LOWER_TRANS_TCP
+                    // 这避免了 UDP 探测的 5 秒超时周期
+                    source.set_property("protocols", &gstreamer_rtsp::RTSPLowerTrans::TCP);
+                    // 降低超时：2秒（原5秒），加速 TCP 连接失败检测
+                    source.set_property("timeout", 2_000_000_000u64);
+                    source.set_property("latency", 50u32);
+                    source.set_property("drop-on-latency", true);
+                    eprintln!("[LowLatencyPlayer] ✅ rtspsrc 配置完成: protocols=TCP, timeout=2s, latency=50");
                 }
             }
+            None
         });
 
-        let appsink = appsink.downcast::<AppSink>().unwrap();
+        // 后处理链
+        let converter = ElementFactory::make("videoconvert")
+            .build()
+            .map_err(|e| format!("无法创建 videoconvert: {}", e))?;
+        let scaler = ElementFactory::make("videoscale")
+            .build()
+            .map_err(|e| format!("无法创建 videoscale: {}", e))?;
+        let rate_limiter = ElementFactory::make("videorate")
+            .build()
+            .map_err(|e| format!("无法创建 videorate: {}", e))?;
+        let capsfilter = ElementFactory::make("capsfilter")
+            .build()
+            .map_err(|e| format!("无法创建 capsfilter: {}", e))?;
+
+        let output_caps = if preview_width > 0 && preview_height > 0 {
+            gstreamer::Caps::builder("video/x-raw")
+                .field("width", preview_width)
+                .field("height", preview_height)
+                .field(
+                    "framerate",
+                    gstreamer::Fraction::new(fps, DEFAULT_FRAME_RATE_DEN),
+                )
+                .build()
+        } else {
+            gstreamer::Caps::builder("video/x-raw")
+                .field(
+                    "framerate",
+                    gstreamer::Fraction::new(fps, DEFAULT_FRAME_RATE_DEN),
+                )
+                .build()
+        };
+        capsfilter.set_property("caps", &output_caps);
+
+        // JPEG 编码器
+        let jpegenc = ElementFactory::make("jpegenc")
+            .build()
+            .map_err(|e| format!("无法创建 jpegenc: {}", e))?;
+        jpegenc.set_property("quality", 70i32);
+
+        // appsink：严格限制缓冲区，防止网络抖动导致内存积压
+        // max-buffers=2 是内存安全的黄金值：1个当前帧 + 1个待处理帧
+        let appsink = ElementFactory::make("appsink")
+            .name("sink")
+            .build()
+            .map_err(|e| format!("无法创建 appsink: {}", e))?;
+        let appsink = appsink
+            .downcast::<AppSink>()
+            .map_err(|_| "appsink 元素类型转换失败")?;
+
         appsink.set_property("emit-signals", true);
         appsink.set_property("sync", false);
+        appsink.set_property("max-buffers", 2u32);
+        appsink.set_property("drop", true);
+        appsink.set_property("max-lateness", 40i64);
 
-        let sessions_clone = sessions.clone();
-        let renderers_clone = renderers.clone();
-        let session_id_clone = session_id.clone();
+        let sink_caps = match play_mode {
+            PlayMode::DecodeToMjpeg => gstreamer::Caps::builder("image/jpeg").build(),
+            PlayMode::Passthrough => gstreamer::Caps::builder("video/x-h264").build(),
+        };
+        appsink.set_caps(Some(&sink_caps));
 
-        appsink.connect_new_sample(move |appsink| {
-            let sample = appsink.pull_sample().unwrap();
-            let buffer = sample.buffer().unwrap();
-            let caps = sample.caps().unwrap();
-            let structure = caps.structure(0).unwrap();
+        // 添加到管道
+        pipeline
+            .add_many([
+                &uridecodebin,
+                &converter,
+                &scaler,
+                &rate_limiter,
+                &capsfilter,
+                &jpegenc,
+                appsink.upcast_ref(),
+            ])
+            .map_err(|e| format!("无法添加元素到管道: {}", e))?;
 
-            let width = structure.get::<i32>("width").unwrap();
-            let height = structure.get::<i32>("height").unwrap();
-            let format = structure.get::<&str>("format").unwrap();
+        gstreamer::Element::link_many([
+            &converter,
+            &scaler,
+            &rate_limiter,
+            &capsfilter,
+            &jpegenc,
+            appsink.upcast_ref(),
+        ])
+        .map_err(|e| format!("无法链接后处理管道: {}", e))?;
 
-            let map = buffer.map_readable().unwrap();
-            let data = map.as_slice().to_vec();
+        // uridecodebin → converter 动态链接
+        let converter_sink = converter
+            .static_pad("sink")
+            .expect("videoconvert 必须存在 sink pad");
+        let app_handle_stream = app_handle.clone();
+        let session_id_stream = session_id.clone();
 
-            let pixel_format = match format {
-                "RGBA" => PixelFormat::RGBA,
-                "BGRA" => PixelFormat::BGRA,
-                "I420" => PixelFormat::YUV420P,
-                "NV12" => PixelFormat::NV12,
-                _ => PixelFormat::RGBA,
-            };
+        uridecodebin.connect_pad_added(move |_, src_pad| {
+            let caps = src_pad
+                .current_caps()
+                .unwrap_or_else(|| src_pad.query_caps(None));
+            if let Some(structure) = caps.structure(0) {
+                let name = structure.name().as_str();
+                eprintln!("[LowLatencyPlayer] uridecodebin pad-added: {}", name);
 
-            let video_frame = VideoFrame {
-                width: width as u32,
-                height: height as u32,
-                stride: (width * 4) as u32,
-                data,
-                format: pixel_format,
-            };
-
-            if let Ok(mut renderers) = renderers_clone.lock() {
-                if let Some(renderer) = renderers.get_mut(&session_id_clone) {
-                    renderer.render_frame(&video_frame);
+                if name.starts_with("video/") {
+                    if let (Ok(w), Ok(h)) = (
+                        structure.get::<i32>("width"),
+                        structure.get::<i32>("height"),
+                    ) {
+                        eprintln!("[LowLatencyPlayer] 原始分辨率: {}x{}", w, h);
+                        let _ = app_handle_stream.emit(
+                            "llp_stream_info",
+                            serde_json::json!({
+                                "sessionId": session_id_stream,
+                                "originalWidth": w,
+                                "originalHeight": h
+                            }),
+                        );
+                    }
+                    match src_pad.link(&converter_sink) {
+                        Ok(_) => eprintln!("[LowLatencyPlayer] uridecodebin → converter 链接成功"),
+                        Err(e) => eprintln!(
+                            "[LowLatencyPlayer] uridecodebin → converter 链接失败: {:?}",
+                            e
+                        ),
+                    }
                 }
             }
-
-            if let Ok(mut sessions) = sessions_clone.write() {
-                if let Some(session) = sessions.get_mut(&session_id_clone) {
-                    session.width = width as u32;
-                    session.height = height as u32;
-                }
-            }
-
-            Ok(gstreamer::FlowSuccess::Ok)
         });
 
-        pipeline.set_state(gstreamer::State::Playing).map_err(|e| format!("无法启动管道: {}", e))?;
+        // 保存 pipeline 引用
+        pipelines
+            .lock()
+            .unwrap()
+            .insert(session_id.clone(), pipeline.clone());
 
-        let bus = pipeline.bus().unwrap();
-        for msg in bus.iter_timed(gstreamer::ClockTime::NONE) {
-            use gstreamer::MessageView;
-            match msg.view() {
-                MessageView::Eos(..) => break,
-                MessageView::Error(err) => {
-                    eprintln!("GStreamer 错误: {}", err.error());
-                    break;
+        // appsink 回调：写入共享帧缓冲（零拷贝，无 IPC）
+        let sessions_clone = sessions.clone();
+        let session_id_clone = session_id.clone();
+        let shared_frame_clone = shared_frame.clone();
+        let frame_count = std::sync::atomic::AtomicU32::new(0);
+        let first_frame_received = Arc::new(AtomicBool::new(false));
+        let start_time_ts = std::sync::atomic::AtomicU64::new(0);
+        let last_frame_time_ts = std::sync::atomic::AtomicU64::new(0);
+
+        let stop_flag_clone = stop_flag.clone();
+        let first_frame_received_callback = first_frame_received.clone();
+        let frame_tx_clone = frame_tx.clone();
+        appsink.set_callbacks(
+            gstreamer_app::AppSinkCallbacks::builder()
+                .new_sample(move |appsink| {
+                    if stop_flag_clone.load(Ordering::Relaxed) {
+                        return Err(gstreamer::FlowError::Eos);
+                    }
+
+                    let sample = appsink
+                        .pull_sample()
+                        .map_err(|_| gstreamer::FlowError::Error)?;
+                    let buffer = sample.buffer().ok_or(gstreamer::FlowError::Error)?;
+                    let map = buffer
+                        .map_readable()
+                        .map_err(|_| gstreamer::FlowError::Error)?;
+                    let jpeg_data = map.as_slice();
+
+                    // 获取分辨率
+                    let (w, h) = if let Some(caps) = sample.caps() {
+                        if let Some(structure) = caps.structure(0) {
+                            (
+                                structure.get::<i32>("width").unwrap_or(0) as u32,
+                                structure.get::<i32>("height").unwrap_or(0) as u32,
+                            )
+                        } else {
+                            (0, 0)
+                        }
+                    } else {
+                        (0, 0)
+                    };
+
+                    // 写入共享帧缓冲（HTTP 服务从此读取）
+                    // 使用 swap 策略避免 Vec 反复扩容：先构建新 Vec，再替换
+                    {
+                        let mut frame = shared_frame_clone.lock().unwrap();
+                        let new_data = jpeg_data.to_vec();
+                        // 如果新帧比旧帧大很多，直接替换避免扩容；
+                        // 如果更小，clear + extend 复用已分配内存
+                        if new_data.len() > frame.data.capacity() {
+                            frame.data = new_data;
+                        } else {
+                            frame.data.clear();
+                            frame.data.extend_from_slice(jpeg_data);
+                        }
+                        frame.width = w;
+                        frame.height = h;
+                        frame.seq += 1;
+                    }
+
+                    // 发送帧数据给 AI 跟踪器（通过 broadcast channel）
+                    // 使用非阻塞方式发送，避免影响视频解码性能
+                    if w > 0 && h > 0 && !jpeg_data.is_empty() {
+                        if let Some(tx) = frame_tx_clone.as_ref() {
+                            let frame_data_clone = jpeg_data.to_vec();
+                            let session_id_for_thread = session_id_clone.clone();
+                            let tx_clone = tx.clone();
+                            std::thread::spawn(move || {
+                                let payload = serde_json::json!({
+                                    "sessionId": session_id_for_thread,
+                                    "data": base64::encode(&frame_data_clone),
+                                    "width": w,
+                                    "height": h,
+                                })
+                                .to_string();
+                                let _ = tx_clone.send(payload);
+                            });
+                        }
+                    }
+
+                    let count = frame_count.fetch_add(1, Ordering::Relaxed) + 1;
+                    if count == 1 {
+                        first_frame_received_callback.store(true, Ordering::Relaxed);
+                        eprintln!(
+                            "[LowLatencyPlayer] 首帧: {}x{} JPEG={}B → MJPEG",
+                            w,
+                            h,
+                            jpeg_data.len()
+                        );
+                        start_time_ts.store(
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_nanos() as u64,
+                            Ordering::Relaxed,
+                        );
+                    }
+
+                    // 更新 session 统计
+                    if count > 10 {
+                        let now_nanos = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos() as u64;
+                        let start_nanos = start_time_ts.load(Ordering::Relaxed);
+                        let elapsed_nanos = now_nanos.saturating_sub(start_nanos);
+                        let elapsed_secs = (elapsed_nanos as f64) / 1_000_000_000.0;
+                        let actual_fps = count as f64 / elapsed_secs.max(0.001);
+                        let last_nanos = last_frame_time_ts.load(Ordering::Relaxed);
+                        let frame_delay =
+                            ((now_nanos.saturating_sub(last_nanos)) / 1_000_000) as u32;
+
+                        if let Ok(mut sess) = sessions_clone.write() {
+                            if let Some(session) = sess.get_mut(&session_id_clone) {
+                                session.framerate = actual_fps as f32;
+                                session.latency_ms = frame_delay;
+                                session.width = w;
+                                session.height = h;
+                            }
+                        }
+                    }
+
+                    last_frame_time_ts.store(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos() as u64,
+                        Ordering::Relaxed,
+                    );
+
+                    Ok(gstreamer::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+
+        // 启动 GStreamer 管道
+        pipeline
+            .set_state(gstreamer::State::Playing)
+            .map_err(|e| format!("无法启动管道: {}", e))?;
+
+        eprintln!("[LowLatencyPlayer] GStreamer 管道已启动");
+
+        // 监听 GStreamer bus
+        let bus = pipeline.bus().ok_or("无法获取 GStreamer bus")?;
+        let start_time = std::time::Instant::now();
+
+        while !stop_flag.load(Ordering::Relaxed) {
+            match bus.timed_pop(gstreamer::ClockTime::from_mseconds(100)) {
+                Some(msg) => match msg.view() {
+                    MessageView::Eos(..) => {
+                        eprintln!("[LowLatencyPlayer] GStreamer EOS");
+                        break;
+                    }
+                    MessageView::Error(err) => {
+                        let debug_info = err.debug().map(|d| d.to_string()).unwrap_or_default();
+                        let src_name = msg
+                            .src()
+                            .map(|s| s.path_string().to_string())
+                            .unwrap_or_default();
+                        eprintln!(
+                            "[LowLatencyPlayer] GStreamer 错误: {} (元素: {}, 调试: {})",
+                            err.error(),
+                            src_name,
+                            debug_info
+                        );
+
+                        let detailed_error = if debug_info.contains("rtspsrc") {
+                            if debug_info.contains("connection refused") || debug_info.contains("Connection refused") {
+                                "RTSP 连接被拒绝: 设备可能离线或端口未开放。请检查设备网络连接和RTSP端口配置。".to_string()
+                            } else if debug_info.contains("timeout") || debug_info.contains("Timeout") {
+                                "RTSP 连接超时: 网络延迟过高或设备响应缓慢。请检查网络质量。".to_string()
+                            } else if debug_info.contains("401") || debug_info.contains("Unauthorized") {
+                                "RTSP 认证失败: 用户名或密码错误。请检查设备登录凭据。".to_string()
+                            } else {
+                                format!("RTSP 流错误: {} (元素: {})", err.error(), src_name)
+                            }
+                        } else {
+                            format!("GStreamer 错误: {} (元素: {})", err.error(), src_name)
+                        };
+
+                        let _ = app_handle.emit(
+                            "llp_error",
+                            serde_json::json!({
+                                "session_id": session_id,
+                                "error": detailed_error,
+                                "debug_info": debug_info,
+                                "element": src_name,
+                                "url": url.clone()
+                            }),
+                        );
+                        break;
+                    }
+                    MessageView::Warning(warn) => {
+                        let debug_info = warn.debug().map(|d| d.to_string()).unwrap_or_default();
+                        let warn_msg = warn.error().to_string();
+                        eprintln!(
+                            "[LowLatencyPlayer] GStreamer 警告: {} (调试: {})",
+                            warn_msg,
+                            debug_info
+                        );
+                        // 🎯 检测 RTSP 连接致命警告，提前终止而非等待超时
+                        let is_fatal_rtsp_error = warn_msg.contains("Could not read from resource")
+                            || debug_info.contains("Could not read from resource")
+                            || debug_info.contains("gst_rtspsrc_reconnect")
+                            || debug_info.contains("Could not receive message")
+                            || debug_info.contains("Parse error");
+
+                        if is_fatal_rtsp_error {
+                            eprintln!("[LowLatencyPlayer] ⚠️ 检测到 RTSP 连接致命错误，终止管道");
+                            let detailed_error = if debug_info.contains("Parse error") {
+                                "RTSP 解析错误: 可能是URL格式错误或设备返回了无效数据。请检查RTSP地址是否正确，以及网络连接是否正常。".to_string()
+                            } else if debug_info.contains("Could not receive message") {
+                                "RTSP 接收失败: 网络连接可能中断或设备无响应。请检查网络和设备状态。".to_string()
+                            } else {
+                                format!("RTSP 连接失败: {}", warn_msg)
+                            };
+                            let _ = app_handle.emit(
+                                "llp_error",
+                                serde_json::json!({
+                                    "session_id": session_id,
+                                    "error": detailed_error,
+                                    "debug_info": debug_info,
+                                    "url": url.clone()
+                                }),
+                            );
+                            break;
+                        }
+                    }
+                    _ => (),
+                },
+                None => {
+                    if start_time.elapsed().as_secs() > 15 && !first_frame_received.load(Ordering::Relaxed) {
+                        let error_message = "连接超时: 15秒内未收到视频帧，请检查摄像头网络连通性".to_string();
+                        eprintln!("[LowLatencyPlayer] ⚠️ 15秒超时: 仍未收到 appsink 首帧，终止管道");
+                        if let Ok(mut sess) = sessions.write() {
+                            if let Some(session) = sess.get_mut(&session_id) {
+                                session.is_playing = false;
+                                session.status = "timeout".to_string();
+                                session.error_message = Some(error_message.clone());
+                            }
+                        }
+                        let _ = app_handle.emit(
+                            "llp_error",
+                            serde_json::json!({
+                                "session_id": session_id,
+                                "error": error_message
+                            }),
+                        );
+                        break;
+                    }
+                    continue;
                 }
-                _ => (),
             }
         }
 
-        pipeline.set_state(gstreamer::State::Null).ok();
+        // 停止 HTTP 服务
+        http_stop.store(true, Ordering::Relaxed);
+
+        // 关键：将 Pipeline 状态设为 NULL，释放所有 GStreamer Buffer
+        // 这是最重要的内存释放步骤——如果不设为 NULL，Buffer Pool 中的视频帧不会释放
+        match pipeline.set_state(gstreamer::State::Null) {
+            Ok(_) => eprintln!("[LowLatencyPlayer] Pipeline 已设为 NULL，Buffer 已释放"),
+            Err(e) => eprintln!("[LowLatencyPlayer] Pipeline 设为 NULL 失败: {:?}", e),
+        }
+
+        // 从全局 pipelines map 中移除引用，让 Pipeline 对象可以被 Drop
+        pipelines.lock().unwrap().remove(&session_id);
+
+        // 清除共享帧缓冲中的数据，释放 JPEG 内存
+        {
+            let mut frame = shared_frame.lock().unwrap();
+            frame.data.clear();
+            frame.data.shrink_to_fit();
+        }
+
+        eprintln!("[LowLatencyPlayer] 解码结束，资源已全部释放");
         Ok(())
     }
 
-    pub fn stop_playback(&self, session_id: &str) -> Result<(), String> {
-        if let Ok(mut renderers) = self.renderers.lock() {
-            if let Some(renderer) = renderers.get_mut(session_id) {
-                renderer.stop();
+    /// 简易 MJPEG HTTP 推流服务器（使用预绑定的 listener）
+    ///
+    /// 协议：HTTP multipart/x-mixed-replace，浏览器原生支持的 MJPEG 格式。
+    /// 前端只需 `<img src="http://127.0.0.1:18200/mjpeg/{sessionId}">` 即可显示。
+    /// 零 base64、零 IPC 事件、零 JS 帧处理 —— 浏览器原生解码 + GPU 渲染。
+    fn mjpeg_http_server_with_listener(
+        listener: std::net::TcpListener,
+        shared_frame: Arc<Mutex<SharedFrame>>,
+        stop_flag: Arc<AtomicBool>,
+        session_id: String,
+    ) {
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+        eprintln!(
+            "[LowLatencyPlayer] MJPEG HTTP 服务启动: http://127.0.0.1:{}/mjpeg/{}",
+            port, session_id
+        );
+
+        listener.set_nonblocking(true).ok();
+
+        let mut client: Option<std::net::TcpStream> = None;
+        let mut last_seq: u64 = 0;
+        let boundary = "mjpeg_boundary";
+
+        while !stop_flag.load(Ordering::Relaxed) {
+            if client.is_none() {
+                match listener.accept() {
+                    Ok((mut stream, _addr)) => {
+                        stream.set_nonblocking(false).ok();
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\n\
+                             Content-Type: multipart/x-mixed-replace; boundary={}\r\n\
+                             Cache-Control: no-cache\r\n\
+                             Connection: close\r\n\r\n",
+                            boundary
+                        );
+                        if stream.write_all(header.as_bytes()).is_ok() {
+                            eprintln!("[LowLatencyPlayer] MJPEG 客户端已连接");
+                            client = Some(stream);
+                        }
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("[LowLatencyPlayer] MJPEG accept 错误: {}", e);
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        continue;
+                    }
+                }
             }
-            renderers.remove(session_id);
+
+            if let Some(ref mut stream) = client {
+                let frame_data = {
+                    let frame = shared_frame.lock().unwrap();
+                    if frame.seq > last_seq && !frame.data.is_empty() {
+                        last_seq = frame.seq;
+                        Some(frame.data.clone())
+                    } else {
+                        None
+                    }
+                };
+
+                if let Some(jpeg) = frame_data {
+                    let part = format!(
+                        "--{}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                        boundary,
+                        jpeg.len()
+                    );
+                    if stream.write_all(part.as_bytes()).is_err()
+                        || stream.write_all(&jpeg).is_err()
+                        || stream.write_all(b"\r\n").is_err()
+                    {
+                        eprintln!("[LowLatencyPlayer] MJPEG 客户端断开");
+                        let _ = stream.shutdown(std::net::Shutdown::Both);
+                        client = None;
+                        last_seq = 0;
+                        continue;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+        }
+    }
+
+    /// 简易 MJPEG HTTP 推流服务器（使用端口号，已废弃，保留兼容）
+    #[allow(dead_code)]
+    fn mjpeg_http_server(
+        port: u16,
+        shared_frame: Arc<Mutex<SharedFrame>>,
+        stop_flag: Arc<AtomicBool>,
+        session_id: String,
+    ) {
+        if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Self::mjpeg_http_server_with_listener(listener, shared_frame, stop_flag, session_id);
+        } else {
+            eprintln!("[LowLatencyPlayer] MJPEG HTTP 绑定失败: {}", port);
+        }
+    }
+
+    pub fn stop_playback(&self, session_id: &str) -> Result<(), String> {
+        // 1. 设置停止标志，通知解码线程退出
+        if let Ok(mut stop_flags) = self.stop_flags.lock() {
+            if let Some(stop_flag) = stop_flags.get(session_id) {
+                stop_flag.store(true, Ordering::Relaxed);
+            }
+            stop_flags.remove(session_id);
         }
 
-        if let Ok(mut sessions) = self.sessions.write() {
-            if let Some(session) = sessions.get_mut(session_id) {
-                session.is_playing = false;
-                session.status = "stopped".to_string();
+        // 2. 将 Pipeline 状态显式设为 NULL，释放 Buffer Pool
+        //    这是最关键的内存释放步骤
+        {
+            let mut pipelines = self.pipelines.lock().unwrap();
+            if let Some(pipeline) = pipelines.remove(session_id) {
+                match pipeline.set_state(gstreamer::State::Null) {
+                    Ok(_) => eprintln!("[LowLatencyPlayer] stop_playback: Pipeline 已设为 NULL"),
+                    Err(e) => eprintln!(
+                        "[LowLatencyPlayer] stop_playback: Pipeline 设为 NULL 失败: {:?}",
+                        e
+                    ),
+                }
+                // pipeline 离开作用域时 Drop，释放所有 GStreamer 资源
             }
         }
+
+        // 3. 清除共享帧缓冲，释放 JPEG 数据内存
+        if let Ok(mut frames) = self.frames.write() {
+            if let Some(frame) = frames.remove(session_id) {
+                let mut frame = frame.lock().unwrap();
+                frame.data.clear();
+                frame.data.shrink_to_fit();
+            }
+        }
+
+        // 4. 更新并移除会话状态
+        if let Ok(mut sessions) = self.sessions.write() {
+            sessions.remove(session_id);
+        }
+
+        eprintln!("[LowLatencyPlayer] stop_playback 完成: {}", session_id);
         Ok(())
     }
 
@@ -506,6 +939,11 @@ impl LowLatencyPlayer {
             if let Some(session) = sessions.get_mut(session_id) {
                 session.is_paused = true;
                 session.status = "paused".to_string();
+            }
+        }
+        if let Ok(pipelines) = self.pipelines.lock() {
+            if let Some(pipeline) = pipelines.get(session_id) {
+                let _ = pipeline.set_state(gstreamer::State::Paused);
             }
         }
         Ok(())
@@ -518,6 +956,11 @@ impl LowLatencyPlayer {
                 session.status = "playing".to_string();
             }
         }
+        if let Ok(pipelines) = self.pipelines.lock() {
+            if let Some(pipeline) = pipelines.get(session_id) {
+                let _ = pipeline.set_state(gstreamer::State::Playing);
+            }
+        }
         Ok(())
     }
 
@@ -526,27 +969,102 @@ impl LowLatencyPlayer {
     }
 
     pub fn get_active_sessions(&self) -> Vec<LowLatencySession> {
-        self.sessions.read().map(|sessions| {
-            sessions.values().filter(|s| s.is_playing).cloned().collect()
-        }).unwrap_or_default()
+        self.sessions
+            .read()
+            .map(|sessions| {
+                sessions
+                    .values()
+                    .filter(|s| s.is_playing)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// 停止所有活跃会话（用于应用退出时清理）
+    pub fn stop_all(&self) {
+        let session_ids: Vec<String> = self.sessions.read().unwrap().keys().cloned().collect();
+        for id in session_ids {
+            if let Err(e) = self.stop_playback(&id) {
+                eprintln!("[LowLatencyPlayer] 停止会话 {} 失败: {}", id, e);
+            }
+        }
+        eprintln!("[LowLatencyPlayer] 所有会话已停止");
     }
 }
 
+impl Drop for LowLatencyPlayer {
+    fn drop(&mut self) {
+        // 确保所有 Pipeline 在 LowLatencyPlayer 被 Drop 时设为 NULL
+        // 防止 GStreamer Buffer Pool 中的内存泄漏
+        let session_ids: Vec<String> = self.sessions.read().unwrap().keys().cloned().collect();
+        for id in &session_ids {
+            // 设置停止标志
+            if let Ok(stop_flags) = self.stop_flags.lock() {
+                if let Some(stop_flag) = stop_flags.get(id) {
+                    stop_flag.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+
+        // 将所有 Pipeline 设为 NULL 并移除
+        {
+            let mut pipelines = self.pipelines.lock().unwrap();
+            for (id, pipeline) in pipelines.drain() {
+                match pipeline.set_state(gstreamer::State::Null) {
+                    Ok(_) => eprintln!("[LowLatencyPlayer::Drop] Pipeline {} 已设为 NULL", id),
+                    Err(e) => eprintln!(
+                        "[LowLatencyPlayer::Drop] Pipeline {} 设为 NULL 失败: {:?}",
+                        id, e
+                    ),
+                }
+            }
+        }
+
+        // 清除所有帧缓冲
+        {
+            let mut frames = self.frames.write().unwrap();
+            for (_, frame) in frames.drain() {
+                let mut frame = frame.lock().unwrap();
+                frame.data.clear();
+                frame.data.shrink_to_fit();
+            }
+        }
+
+        eprintln!("[LowLatencyPlayer::Drop] 资源清理完成");
+    }
+}
+
+use std::io::Write;
+
 // Tauri 命令
-// 修复 8: 移除 async，因为 LowLatencyPlayer 的方法现在是同步的，避免 MutexGuard 跨越 .await
 #[tauri::command]
 pub fn llp_start_playback(
     state: tauri::State<'_, std::sync::Mutex<LowLatencyPlayer>>,
     app_handle: AppHandle,
+    frame_tx: tauri::State<'_, broadcast::Sender<String>>,
     url: String,
     window_label: String,
     enable_hw_accel: bool,
+    preview_width: Option<i32>,
+    preview_height: Option<i32>,
+    fps: Option<i32>,
 ) -> Result<String, String> {
     let mut player = state.lock().unwrap();
     if player.app_handle.is_none() {
         player.set_app_handle(app_handle);
     }
-    player.start_playback(url, window_label, enable_hw_accel)
+    if player.frame_tx.is_none() {
+        player.set_frame_tx(frame_tx.inner().clone());
+    }
+    player.start_playback(
+        url,
+        window_label,
+        enable_hw_accel,
+        preview_width,
+        preview_height,
+        fps,
+    )
 }
 
 #[tauri::command]

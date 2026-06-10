@@ -16,21 +16,13 @@
     <div class="quick-actions">
       <button
         class="quick-action-btn"
-        :disabled="isStreaming"
-        @click="handleStartStream"
-        title="开始直播"
+        :class="{ 'streaming-active': isStreaming }"
+        @click="handleToggleStream"
+        :title="isStreaming ? '停止直播' : '开始直播'"
       >
-        <el-icon><VideoCamera /></el-icon>
-        <span>开始直播</span>
-      </button>
-      <button
-        class="quick-action-btn"
-        :disabled="!isStreaming"
-        @click="handleStopStream"
-        title="停止直播"
-      >
-        <el-icon><VideoPause /></el-icon>
-        <span>停止直播</span>
+        <el-icon v-if="!isStreaming"><VideoCamera /></el-icon>
+        <span v-if="!isStreaming">开始直播</span>
+        <span v-else class="streaming-timer">🔴 {{ streamDurationText }}</span>
       </button>
       <button
         class="quick-action-btn"
@@ -113,6 +105,7 @@
         @system-audio-change="$emit('system-audio-change', $event)"
         @microphone-change="$emit('microphone-change', $event)"
         @speaker-change="$emit('speaker-change', $event)"
+        @record-audio-source-change="$emit('record-audio-source-change', $event)"
       />
       <ScreenSharePanel v-if="activeTab === 'screenShare'" />
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
@@ -161,6 +154,7 @@ import { ElMessage } from 'element-plus';
 import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search } from '@/components/icons';
 import { useSourceStore } from '@/stores/sourceStore';
 import { useMediaStore } from '@/stores/mediaStore';
+import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
 import SubtitlePanel from './panels/SubtitlePanel.vue';
 import WebPanel from './panels/WebPanel.vue';
 import LayoutPanel from './panels/LayoutPanel.vue';
@@ -190,7 +184,8 @@ const emit = defineEmits([
   'microphone-change',
   'speaker-change',
   'layout-change',
-  'show-add-source'
+  'show-add-source',
+  'record-audio-source-change'
 ]);
 
 const activeTab = ref('mediaFiles');
@@ -227,7 +222,22 @@ const memoryTotal = ref('15G');
 // 录制和直播状态
 const isRecording = ref(false);
 const isRecordingPaused = ref(false);
-const isStreaming = ref(false);
+
+// 🆕 直播状态 - 从 store 读取
+const liveStreamingStore = useLiveStreamingStore()
+const isStreaming = computed(() => liveStreamingStore.isStreaming)
+
+// 🆕 直播时间格式化显示
+const streamDurationText = computed(() => {
+  const d = liveStreamingStore.duration
+  const h = Math.floor(d / 3600)
+  const m = Math.floor((d % 3600) / 60)
+  const s = d % 60
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+})
 
 // 定时器
 let systemMonitorInterval = null;
@@ -243,21 +253,20 @@ const updateSystemStatus = () => {
   memoryUsage.value = `${usedGB}G`;
 };
 
-// 开始直播
-const handleStartStream = () => {
-  console.log('[SidePanel] 开始直播')
-  emit('start-stream')
+// 🆕 切换直播状态
+const handleToggleStream = () => {
+  if (isStreaming.value) {
+    console.log('[SidePanel] 停止直播')
+    emit('stop-stream')
+  } else {
+    console.log('[SidePanel] 开始直播')
+    emit('start-stream')
+  }
 };
 
-// 停止直播
-const handleStopStream = () => {
-  console.log('[SidePanel] 停止直播')
-  emit('stop-stream')
-};
-
-// 开始录制 - 控制视频展示区域(画布+音频混合,使用 FFmpeg)
+// 开始录制 - 只录制全局画布（音频源已在 AudioPanel 中配置）
 const handleStartRecording = () => {
-  console.log('[录制-展示区域] SidePanel 触发开始录制')
+  console.log('[录制] SidePanel 触发开始画布录制')
   isRecording.value = true
   isRecordingPaused.value = false
   emit('start-recording')
@@ -333,7 +342,8 @@ defineExpose({
     isRecordingPaused.value = paused
   },
   setStreamingState: (streaming) => {
-    isStreaming.value = streaming
+    // isStreaming 现在从 liveStreamingStore 读取，不再手动设置
+    console.log('[SidePanel] setStreamingState 已弃用, 使用 store 管理直播状态')
   },
   setActiveTab: (tab) => {
     activeTab.value = tab
@@ -455,6 +465,22 @@ onUnmounted(() => {
         cursor: not-allowed;
       }
 
+      &.streaming-active {
+        background: #DC2626;
+        color: #fff;
+        animation: streaming-pulse 2s infinite;
+
+        &:hover {
+          background: #EF4444;
+        }
+      }
+
+      .streaming-timer {
+        font-family: 'Courier New', monospace;
+        font-weight: bold;
+        font-size: 13px;
+      }
+
       .el-icon {
         font-size: 16px;
       }
@@ -537,7 +563,7 @@ onUnmounted(() => {
       min-height: 0;
       display: flex;
       flex-direction: column;
-      overflow: hidden;
+      overflow-y: auto;
 
       // 确保面板内容正确占满父容器
       &.layout-panel,
@@ -658,5 +684,10 @@ onUnmounted(() => {
       }
     }
   }
+}
+
+@keyframes streaming-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
+  50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
 }
 </style>

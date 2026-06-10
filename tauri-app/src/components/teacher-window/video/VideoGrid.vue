@@ -44,6 +44,7 @@
         <!-- 视频预览组件 -->
         <video-preview
           v-if="!isDocumentType(index) && getVideoSource(index)?.type !== 'image'"
+          :key="getSourceId(index)"
           :ref="el => setVideoPreviewRef(el, index)"
           :index="index"
           :show-controls="false"
@@ -80,6 +81,11 @@
           <!-- Word -->
           <WordContent
             v-else-if="getVideoSource(index)?.type === 'word'"
+            :source="getVideoSource(index)"
+          />
+          <!-- Excel -->
+          <ExcelContent
+            v-else-if="getVideoSource(index)?.type === 'excel'"
             :source="getVideoSource(index)"
           />
           <!-- PDF -->
@@ -147,8 +153,10 @@ import VideoPreview from '@/components/VideoPreview.vue';
 import FreeCanvas from '../canvas/FreeCanvas.vue';
 import PptContent from '../canvas/contents/PptContent.vue';
 import WordContent from '../canvas/contents/WordContent.vue';
+import ExcelContent from '../canvas/contents/ExcelContent.vue';
 import { getGridStyle } from '@/constants/layout';
 import { getSourceTypeIcon } from '@/constants/sourceTypes';
+import { isDocumentType as isDocType } from '@/types/mediaTypes';
 
 const props = defineProps({
   // 布局配置
@@ -262,6 +270,11 @@ const videoSourceCache = computed(() => {
     const sourceId = props.canvasSourceMap?.[i];
     if (sourceId) {
       cache[i] = props.canvasSources.find(source => source?.id === sourceId) || null;
+      if (!cache[i]) {
+        console.warn(`[VideoGrid] ⚠️ 格子${i}: canvasSourceMap有ID "${sourceId}" 但 canvasSources 中找不到对应源! canvasSources:`, props.canvasSources.map(s => s?.id));
+      } else {
+        console.log(`[VideoGrid] ✅ 格子${i}: 找到源 ${cache[i].id} (type: ${cache[i].type}, name: ${cache[i].name})`);
+      }
     } else {
       cache[i] = null;
     }
@@ -377,10 +390,10 @@ const handleRecordingChanged = (data) => {
   emit('recording-changed', data);
 };
 
-// 判断是否是文档类型
+// 判断是否是文档类型（使用统一的 mediaTypes.ts 定义）
 const isDocumentType = (index) => {
   const source = getVideoSource(index);
-  return source && ['ppt', 'word', 'pdf', 'webpage', 'mindmap'].includes(source.type);
+  return source && isDocType(source.type);
 };
 
 // 显示网络质量详情
@@ -424,6 +437,51 @@ const getNetworkQuality = (index) => {
   width: 100%;
   height: 100%;
   position: relative;
+
+  // 🎯 修复：默认布局占满整个区域（避免 video-item 高度为 0）
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+
+  // 🎯 2 分屏（左右）
+  &[data-layout="2"] {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  // 🎯 4 分屏（2x2）
+  &[data-layout="4"] {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+
+  // 🎯 6 分屏（3x2）
+  &[data-layout="5"], &[data-layout="6"] {
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+
+  // 🎯 9 分屏（3x3）
+  &[data-layout="7"], &[data-layout="8"], &[data-layout="9"] {
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: 1fr 1fr 1fr;
+  }
+
+  // 🎯 16 分屏（4x4）
+  &[data-layout="10"], &[data-layout="11"] {
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+  }
+
+  // 🎯 36 分屏（6x6）
+  &[data-layout="12"] {
+    grid-template-columns: repeat(6, 1fr);
+    grid-template-rows: repeat(6, 1fr);
+  }
+
+  // 🎯 49 分屏（7x7）
+  &[data-layout="13"] {
+    grid-template-columns: repeat(7, 1fr);
+    grid-template-rows: repeat(7, 1fr);
+  }
 
   // 三分屏布局：左二右一
   &[data-layout="3"] {

@@ -143,11 +143,22 @@
           <div class="video-grid" :class="`grid-${videoGridLayout}`">
             <!-- 本地视频 -->
             <div class="video-item local">
-              <div class="video-placeholder">
+              <!-- 本地摄像头预览 -->
+              <video
+                v-if="localStream"
+                ref="localVideoRef"
+                autoplay
+                playsinline
+                muted
+                class="local-video-mirror"
+              ></video>
+              <!-- 无摄像头时的占位符 -->
+              <div v-else class="video-placeholder">
                 <el-icon><User /></el-icon>
                 <span>我 (教师)</span>
               </div>
               <div class="video-status-badge online">在线</div>
+              <div class="local-video-label">我 (教师)</div>
             </div>
 
             <!-- 远程视频 -->
@@ -384,6 +395,16 @@
                 <span>{{ isRecording ? '停止录制' : '开始录制' }}</span>
               </button>
             </div>
+            <div class="control-row">
+              <button
+                class="control-btn"
+                :disabled="!isMeetingActive"
+                @click="openCameraDialog"
+              >
+                <el-icon><Plus /></el-icon>
+                <span>{{ cameraMode === 'virtual' ? '切换摄像头' : '添加摄像头' }}</span>
+              </button>
+            </div>
             <button
               class="control-btn end-meeting"
               @click="toggleMeeting"
@@ -395,13 +416,100 @@
         </div>
       </div>
     </div>
+
+    <!-- 📹 摄像头选择对话框 -->
+    <ElDialog
+      v-model="showCameraDialog"
+      title="选择摄像头"
+      width="450px"
+      :close-on-click-modal="false"
+    >
+      <div class="camera-dialog-content">
+        <!-- 摄像头模式选择 -->
+        <div class="camera-mode-section">
+          <div class="section-title">选择摄像头模式</div>
+          <ElRadioGroup v-model="cameraMode" class="mode-radio-group">
+            <ElRadio label="physical">
+              <span class="radio-icon">📷</span>
+              <span>物理摄像头</span>
+              <span class="radio-desc">使用电脑摄像头</span>
+            </ElRadio>
+            <ElRadio label="virtual">
+              <span class="radio-icon">🖥️</span>
+              <span>窗口画面</span>
+              <span class="radio-desc">共享窗口/屏幕作为画面</span>
+            </ElRadio>
+          </ElRadioGroup>
+        </div>
+
+        <!-- 物理摄像头选择 -->
+        <div v-if="cameraMode === 'physical'" class="camera-select-section">
+          <div class="section-title">选择摄像头设备</div>
+          <ElSelect
+            v-model="selectedCameraId"
+            placeholder="请选择摄像头"
+            style="width: 100%"
+            :disabled="availableCameras.length === 0"
+          >
+            <ElOption
+              v-for="camera in availableCameras"
+              :key="camera.id"
+              :label="camera.name"
+              :value="camera.id"
+            />
+          </ElSelect>
+          <div v-if="availableCameras.length === 0" class="empty-tip">
+            <span class="empty-icon">📷</span>
+            <span>未检测到摄像头设备</span>
+          </div>
+        </div>
+
+        <!-- 虚拟摄像头说明 -->
+        <div v-if="cameraMode === 'virtual'" class="virtual-camera-section">
+          <div class="section-title">虚拟摄像头说明</div>
+          <div class="virtual-info">
+            <div class="info-item">
+              <span class="info-icon">🖥️</span>
+              <span>自动捕获教师示教窗口的视频展示区域</span>
+            </div>
+            <div class="info-item">
+              <span class="info-icon">🎯</span>
+              <span>无需手动选择，系统自动识别教师窗口</span>
+            </div>
+            <div class="info-item">
+              <span class="info-icon">🎤</span>
+              <span>音频使用主机麦克风</span>
+            </div>
+            <div class="info-item">
+              <span class="info-icon">👥</span>
+              <span>远程参会者看到教师端的视频画面</span>
+            </div>
+            <div class="info-item">
+              <span class="info-icon">⚠️</span>
+              <span>停止共享后自动切回物理摄像头</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <ElButton @click="showCameraDialog = false">取消</ElButton>
+        <ElButton
+          type="primary"
+          @click="switchCamera"
+          :disabled="cameraMode === 'physical' && !selectedCameraId"
+        >
+          {{ cameraMode === 'physical' ? '使用摄像头' : '启用虚拟摄像头' }}
+        </ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onUnmounted } from 'vue';
-import { ElMessage } from 'element-plus';
-import { VideoCamera, User, Monitor, Microphone, VideoStop, VideoPause, CopyDocument, Close, Document, Files } from '@/components/icons';
+import { ref, computed, watch, onUnmounted, nextTick } from 'vue';
+import { ElMessage, ElDialog, ElSelect, ElOption, ElButton, ElRadioGroup, ElRadio } from 'element-plus';
+import { VideoCamera, User, Monitor, Microphone, VideoStop, VideoPause, CopyDocument, Close, Document, Files, Plus } from '@/components/icons';
 import webrtcService from '@/services/webrtcService';
 import meetingStatsService from '@/services/meetingStats';
 
@@ -446,6 +554,15 @@ const isScreenSharing = ref(false);
 const mediaRecorder = null;
 const recordedChunks = [];
 const recordedBlob = ref(null);
+
+// 📹 摄像头相关状态
+const showCameraDialog = ref(false);
+const availableCameras = ref([]);
+const selectedCameraId = ref('');
+const cameraMode = ref('physical'); // physical: 物理摄像头, virtual: 虚拟摄像头
+const videoGridRef = ref(null);
+const virtualCanvasRef = ref(null);
+let virtualStreamInterval = null;
 
 // 📝 会议记录状态
 const isRecordingNotes = ref(false);
@@ -499,6 +616,10 @@ const remoteParticipants = ref([
   { id: 'remote-2', name: '推车-02', status: 'online', muted: false, speaking: false, videoEnabled: true },
   { id: 'remote-3', name: '推车-03', status: 'offline', muted: true, speaking: false, videoEnabled: true }
 ]);
+
+// 🎯 本地视频流与引用
+const localStream = ref(null);
+const localVideoRef = ref(null);
 
 // 🎯 视频元素引用
 const remoteVideoElements = ref([]);
@@ -656,6 +777,13 @@ const createMeeting = async () => {
     // 获取本地媒体流
     await webrtcService.getLocalStream({ video: true, audio: true });
 
+    // 保存本地流并绑定到预览
+    localStream.value = webrtcService.getLocalMediaStream();
+    await nextTick();
+    if (localVideoRef.value && localStream.value) {
+      localVideoRef.value.srcObject = localStream.value;
+    }
+
     const meetingId = generateMeetingId();
     currentMeeting.value = {
       id: meetingId,
@@ -706,6 +834,13 @@ const joinMeeting = async () => {
 
     // 获取本地媒体流
     await webrtcService.getLocalStream({ video: true, audio: true });
+
+    // 保存本地流并绑定到预览
+    localStream.value = webrtcService.getLocalMediaStream();
+    await nextTick();
+    if (localVideoRef.value && localStream.value) {
+      localVideoRef.value.srcObject = localStream.value;
+    }
 
     currentMeeting.value = {
       id: joinMeetingId.value,
@@ -804,6 +939,12 @@ const toggleMeeting = () => {
   webrtcService.closeAll();
   isWebRTCConnected.value = false;
 
+  // 清空本地视频预览
+  if (localVideoRef.value) {
+    localVideoRef.value.srcObject = null;
+  }
+  localStream.value = null;
+
   isMeetingActive.value = false;
   isRecording.value = false;
   isRemoteControlActive.value = false;
@@ -869,6 +1010,13 @@ const startScreenShare = async () => {
     screenShareStream.value = stream;
     isScreenSharing.value = true;
 
+    // 本地预览切换到屏幕共享画面
+    await nextTick();
+    if (localVideoRef.value) {
+      localVideoRef.value.srcObject = stream;
+      localVideoRef.value.classList.remove('local-video-mirror');
+    }
+
     // 替换本地视频轨道
     const localStream = webrtcService.getLocalMediaStream();
     if (localStream) {
@@ -920,6 +1068,15 @@ const stopScreenShare = () => {
     }
 
     isScreenSharing.value = false;
+
+    // 恢复本地摄像头预览
+    const cameraStream = webrtcService.getLocalMediaStream();
+    nextTick(() => {
+      if (localVideoRef.value && cameraStream) {
+        localVideoRef.value.srcObject = cameraStream;
+        localVideoRef.value.classList.add('local-video-mirror');
+      }
+    });
 
     // 恢复摄像头视频
     const localStream = webrtcService.getLocalMediaStream();
@@ -1078,6 +1235,378 @@ const downloadRecording = (blob) => {
     URL.revokeObjectURL(url);
   } catch (error) {
     console.error('[视频会议] 下载录制失败:', error);
+  }
+};
+
+// 📹 摄像头管理功能
+
+// 打开摄像头选择对话框
+const openCameraDialog = async () => {
+  try {
+    await enumerateCameras();
+    showCameraDialog.value = true;
+  } catch (error) {
+    console.error('[视频会议] 打开摄像头对话框失败:', error);
+    ElMessage.error('获取摄像头设备列表失败');
+  }
+};
+
+// 枚举系统摄像头设备
+const enumerateCameras = async () => {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter(device => device.kind === 'videoinput');
+    availableCameras.value = cameras.map(camera => ({
+      id: camera.deviceId,
+      name: camera.label || `摄像头 ${availableCameras.value.length + 1}`
+    }));
+    if (availableCameras.value.length > 0 && !selectedCameraId.value) {
+      selectedCameraId.value = availableCameras.value[0].id;
+    }
+    console.log('[视频会议] 已枚举摄像头设备:', availableCameras.value);
+  } catch (error) {
+    console.error('[视频会议] 枚举摄像头设备失败:', error);
+    availableCameras.value = [];
+  }
+};
+
+// 切换摄像头
+const switchCamera = async () => {
+  if (!isMeetingActive.value) {
+    ElMessage.warning('请先加入会议');
+    return;
+  }
+
+  try {
+    if (cameraMode.value === 'physical') {
+      // 使用物理摄像头
+      await switchToPhysicalCamera(selectedCameraId.value);
+    } else {
+      // 使用虚拟摄像头（视频展示区域画面）
+      await switchToVirtualCamera();
+    }
+    showCameraDialog.value = false;
+    ElMessage.success(cameraMode.value === 'physical' ? '已切换摄像头' : '已切换到虚拟摄像头');
+  } catch (error) {
+    console.error('[视频会议] 切换摄像头失败:', error);
+    ElMessage.error('切换摄像头失败: ' + error.message);
+  }
+};
+
+// 切换到物理摄像头
+const switchToPhysicalCamera = async (deviceId) => {
+  try {
+    // 获取新的摄像头流
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        deviceId: { exact: deviceId },
+        width: { ideal: 1920, min: 640 },
+        height: { ideal: 1080, min: 480 },
+        frameRate: { ideal: 30 }
+      },
+      audio: true
+    });
+
+    // 更新本地预览
+    await nextTick();
+    if (localVideoRef.value) {
+      localVideoRef.value.srcObject = stream;
+      localVideoRef.value.classList.add('local-video-mirror');
+    }
+
+    // 更新 WebRTC 视频轨道
+    const peerConnections = webrtcService.peers;
+    const videoTracks = stream.getVideoTracks();
+    
+    peerConnections.forEach((pc, peerId) => {
+      const senders = pc.getSenders();
+      const videoSender = senders.find(sender =>
+        sender.track && sender.track.kind === 'video'
+      );
+      if (videoSender && videoTracks.length > 0) {
+        videoSender.replaceTrack(videoTracks[0]);
+        console.log('[视频会议] 已替换视频轨道到:', peerId);
+      }
+    });
+
+    // 更新 webrtcService 的本地流
+    webrtcService.updateLocalStream(stream);
+    localStream.value = stream;
+
+    // 停止虚拟摄像头
+    stopVirtualCamera();
+
+    console.log('[视频会议] 已切换到物理摄像头:', deviceId);
+  } catch (error) {
+    console.error('[视频会议] 切换到物理摄像头失败:', error);
+    throw error;
+  }
+};
+
+// 切换到虚拟摄像头（参考直播到学生端的实现原理）
+const switchToVirtualCamera = async () => {
+  try {
+    // 停止当前的物理摄像头流
+    if (localStream.value) {
+      localStream.value.getVideoTracks().forEach(track => track.stop());
+    }
+
+    // 创建虚拟摄像头流（参考直播推流实现：捕获指定屏幕/窗口画面）
+    const virtualStream = await createVirtualCameraStream();
+
+    // 更新本地预览
+    await nextTick();
+    if (localVideoRef.value) {
+      localVideoRef.value.srcObject = virtualStream;
+      localVideoRef.value.classList.remove('local-video-mirror');
+    }
+
+    // 更新 WebRTC 视频轨道
+    const peerConnections = webrtcService.peers;
+    const videoTracks = virtualStream.getVideoTracks();
+
+    peerConnections.forEach((pc, peerId) => {
+      const senders = pc.getSenders();
+      const videoSender = senders.find(sender =>
+        sender.track && sender.track.kind === 'video'
+      );
+      if (videoSender && videoTracks.length > 0) {
+        videoSender.replaceTrack(videoTracks[0]);
+        console.log('[视频会议] 已替换视频轨道为虚拟摄像头:', peerId);
+      }
+    });
+
+    // 更新 webrtcService 的本地流
+    webrtcService.updateLocalStream(virtualStream);
+    localStream.value = virtualStream;
+
+    console.log('[视频会议] 已切换到虚拟摄像头');
+  } catch (error) {
+    console.error('[视频会议] 切换到虚拟摄像头失败:', error);
+    throw error;
+  }
+};
+
+// 创建虚拟摄像头流（自动捕获教师示教窗口的视频展示区域）
+// 使用后端 API 截图教师示教窗口画面
+const createVirtualCameraStream = async () => {
+  // 步骤 1：创建隐藏的 Canvas
+  const canvas = document.createElement('canvas');
+  canvas.width = 1920;
+  canvas.height = 1080;
+  canvas.style.position = 'fixed';
+  canvas.style.left = '-99999px';
+  canvas.style.top = '0';
+  // 步骤 2：使用 getDisplayMedia 捕获屏幕/窗口
+  const displayStream = await navigator.mediaDevices.getDisplayMedia({
+    video: {
+      cursor: 'always',
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+      frameRate: { ideal: 30 }
+    },
+    audio: false
+  });
+
+  const videoTrack = displayStream.getVideoTracks()[0];
+  
+  videoTrack.addEventListener('ended', () => {
+    console.log('[视频会议] 屏幕共享已结束');
+    document.body.removeChild(canvas);
+  });
+
+  // 将屏幕流绘制到 canvas 以保持统一接口
+  const ctx = canvas.getContext('2d');
+  const video = document.createElement('video');
+  video.srcObject = displayStream;
+  video.autoplay = true;
+  video.playsInline = true;
+  
+  video.onloadedmetadata = () => {
+    canvas.width = video.videoWidth || 1920;
+    canvas.height = video.videoHeight || 1080;
+    
+    const drawFrame = () => {
+      if (video.readyState === 4) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      }
+      requestAnimationFrame(drawFrame);
+    };
+    drawFrame();
+  };
+
+  // 步骤 4：获取麦克风音频
+  let audioStream = null;
+  try {
+    audioStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        sampleRate: 44100
+      }
+    });
+    console.log('[视频会议] 已获取麦克风音频');
+  } catch (error) {
+    console.warn('[视频会议] 获取麦克风失败，仅使用视频:', error);
+  }
+
+  // 步骤 5：合并视频和音频
+  const tracks = [videoTrack];
+  if (audioStream) {
+    tracks.push(...audioStream.getAudioTracks());
+  }
+
+  const virtualStream = new MediaStream(tracks);
+  virtualStream.canvas = canvas;
+  virtualStream.videoElement = video;
+
+  console.log('[视频会议] 虚拟摄像头流创建完成（屏幕共享）');
+  return virtualStream;
+};
+
+// 使用 flv.js 拉流并通过 Canvas 捕获生成 MediaStream
+const createFlvCanvasStream = (flvUrl) => {
+  return new Promise((resolve, reject) => {
+    import('flv.js').then(({ default: flvjs }) => {
+      if (!flvjs.isSupported()) {
+        reject(new Error('浏览器不支持 FLV 播放'));
+        return;
+      }
+
+      const video = document.createElement('video');
+      video.style.position = 'fixed';
+      video.style.left = '-99999px';
+      video.style.top = '0';
+      video.style.width = '1920px';
+      video.style.height = '1080px';
+      video.autoplay = true;
+      video.playsInline = true;
+      document.body.appendChild(video);
+
+      const flvPlayer = flvjs.createPlayer({
+        type: 'flv',
+        url: flvUrl,
+        isLive: true,
+        hasAudio: false,
+        hasVideo: true
+      });
+
+      flvPlayer.attachMediaElement(video);
+      flvPlayer.load();
+      flvPlayer.play().catch(() => {});
+
+      flvPlayer.on(flvjs.Events.ERROR, (errorType, errorDetail) => {
+        console.error('[视频会议] FLV 播放器错误:', errorType, errorDetail);
+        flvPlayer.destroy();
+        document.body.removeChild(video);
+        reject(new Error('FLV 播放失败'));
+      });
+
+      const onVideoReady = () => {
+        video.removeEventListener('loadedmetadata', onVideoReady);
+        video.removeEventListener('playing', onVideoReady);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth || 1920;
+        canvas.height = video.videoHeight || 1080;
+        canvas.style.position = 'fixed';
+        canvas.style.left = '-99999px';
+        canvas.style.top = '0';
+        document.body.appendChild(canvas);
+
+        const ctx = canvas.getContext('2d');
+        const captureInterval = setInterval(() => {
+          if (video.readyState >= 2) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          }
+        }, 33);
+
+        const videoTrack = canvas.captureStream(30).getVideoTracks()[0];
+        videoTrack.addEventListener('ended', () => {
+          clearInterval(captureInterval);
+          flvPlayer.destroy();
+          document.body.removeChild(video);
+          document.body.removeChild(canvas);
+        });
+
+        const stream = new MediaStream([videoTrack]);
+        resolve(stream);
+      };
+
+      video.addEventListener('loadedmetadata', onVideoReady);
+      video.addEventListener('playing', onVideoReady);
+
+      setTimeout(() => {
+        if (video.readyState < 2) {
+          flvPlayer.destroy();
+          document.body.removeChild(video);
+          reject(new Error('FLV 加载超时'));
+        }
+      }, 10000);
+    }).catch(error => {
+      reject(error);
+    });
+  });
+};
+
+// 回退方案：使用 getDisplayMedia 让用户选择窗口
+const createVirtualCameraStreamFallback = async () => {
+  console.log('[视频会议] 使用回退方案：getDisplayMedia');
+
+  const displayStream = await navigator.mediaDevices.getDisplayMedia({
+    video: {
+      displaySurface: 'window',
+      width: { ideal: 1920, max: 1920 },
+      height: { ideal: 1080, max: 1080 },
+      frameRate: { ideal: 30, max: 30 }
+    },
+    audio: false
+  });
+
+  let audioStream = null;
+  try {
+    audioStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        sampleRate: 44100
+      }
+    });
+  } catch (error) {
+    console.warn('[视频会议] 获取麦克风失败:', error);
+  }
+
+  const tracks = [...displayStream.getVideoTracks()];
+  if (audioStream) {
+    tracks.push(...audioStream.getAudioTracks());
+  }
+
+  const virtualStream = new MediaStream(tracks);
+
+  const videoTrack = displayStream.getVideoTracks()[0];
+  if (videoTrack) {
+    videoTrack.addEventListener('ended', () => {
+      console.log('[视频会议] 显示源已结束');
+      if (cameraMode.value === 'virtual') {
+        ElMessage.warning('显示源已结束，请重新选择');
+        cameraMode.value = 'physical';
+      }
+    });
+  }
+
+  return virtualStream;
+};
+
+// 停止虚拟摄像头（getDisplayMedia 方式无需手动停止轨道，用户停止共享会自动触发 ended 事件）
+const stopVirtualCamera = () => {
+  // 兼容旧的 canvas 清理逻辑（保留以防回滚）
+  if (virtualStreamInterval) {
+    clearInterval(virtualStreamInterval);
+    virtualStreamInterval = null;
+  }
+  if (virtualCanvasRef.value && virtualCanvasRef.value.parentNode) {
+    virtualCanvasRef.value.parentNode.removeChild(virtualCanvasRef.value);
+    virtualCanvasRef.value = null;
   }
 };
 
@@ -2076,6 +2605,26 @@ onUnmounted(() => {
 
       &.local {
         background: #0D1B2A;
+
+        /* 本地摄像头预览 - 镜像翻转 */
+        .local-video-mirror {
+          transform: scaleX(-1);
+        }
+
+        /* 本地视频标签 */
+        .local-video-label {
+          position: absolute;
+          bottom: 8px;
+          left: 50%;
+          transform: translateX(-50%);
+          background: rgba(0, 0, 0, 0.6);
+          color: #fff;
+          padding: 2px 10px;
+          border-radius: 10px;
+          font-size: 12px;
+          z-index: 3;
+          white-space: nowrap;
+        }
       }
     }
   }
@@ -2667,6 +3216,112 @@ onUnmounted(() => {
   }
   50% {
     opacity: 0.7;
+  }
+}
+
+/* 📹 摄像头选择对话框样式 */
+.camera-dialog-content {
+  padding: 8px 0;
+
+  .camera-mode-section,
+  .camera-select-section,
+  .virtual-camera-section {
+    margin-bottom: 20px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  .section-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: #E0E1DD;
+    margin-bottom: 12px;
+  }
+
+  .mode-radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    .el-radio {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      background: #0D1B2A;
+      border-radius: 8px;
+      border: 1px solid #2d3a4f;
+      transition: all 0.2s;
+      margin-right: 0;
+
+      &:hover {
+        border-color: #4CC9F0;
+      }
+
+      &.is-checked {
+        background: rgba(76, 201, 240, 0.1);
+        border-color: #4CC9F0;
+      }
+
+      .el-radio__label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-left: 0;
+      }
+
+      .radio-icon {
+        font-size: 22px;
+      }
+
+      .radio-desc {
+        font-size: 12px;
+        color: #778DA9;
+      }
+    }
+
+    .is-checked .radio-desc {
+      color: #4CC9F0;
+    }
+  }
+
+  .empty-tip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 20px;
+    background: #0D1B2A;
+    border-radius: 6px;
+    margin-top: 12px;
+    color: #778DA9;
+    font-size: 13px;
+
+    .empty-icon {
+      font-size: 24px;
+    }
+  }
+
+  .virtual-info {
+    background: #0D1B2A;
+    border-radius: 6px;
+    padding: 16px;
+
+    .info-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      font-size: 13px;
+      color: #E0E1DD;
+
+      .info-icon {
+        font-size: 16px;
+        flex-shrink: 0;
+      }
+    }
   }
 }
 </style>

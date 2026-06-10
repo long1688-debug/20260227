@@ -106,7 +106,32 @@ import { ElMessage } from 'element-plus';
 import { Close, Loading, Warning } from '@/components/icons';
 
 const props = defineProps({
-  // 教师端 WebSocket 地址
+  // MJPEG 流地址（TCP 直播模式，浏览器 <img> 直接加载）
+  mjpegUrl: {
+    type: String,
+    default: ''
+  },
+  // 直播模式: tcp / flv / webrtc / websocket
+  liveMode: {
+    type: String,
+    default: ''  // 自动检测
+  },
+  // FLV 直播流地址（优先使用）
+  flvUrl: {
+    type: String,
+    default: ''
+  },
+  // WebSocket-FLV 地址（低延迟备选）
+  wsFlvUrl: {
+    type: String,
+    default: ''
+  },
+  // WebRTC 播放地址
+  webrtcUrl: {
+    type: String,
+    default: ''
+  },
+  // 教师端 WebSocket 地址（旧版兼容，仅在其他地址未配置时使用）
   teacherUrl: {
     type: String,
     default: 'ws://127.0.0.1:8080/live'
@@ -160,6 +185,15 @@ const exitError = ref('');
 
 // WebSocket
 const websocket = ref(null);
+
+// 🎯 监听 mjpegUrl 变化，教师端广播到达后自动重连
+watch(() => props.mjpegUrl, (newUrl, oldUrl) => {
+  if (newUrl && newUrl !== oldUrl) {
+    console.log('[LivePlayer] mjpegUrl 变化，重新连接:', newUrl);
+    disconnectFromLive();
+    connectToLive();
+  }
+}, { immediate: false });
 
 // 录制
 const isRecording = ref(false);
@@ -279,8 +313,216 @@ function cancelExit() {
   exitError.value = '';
 }
 
-// 连接到直播
-function connectToLive() {
+// FLV.js 播放器实例
+let flvPlayer = null;
+
+// 连接到直播 — 优先使用 TCP/MJPEG，其次 FLV/WebRTC，回退到旧版 WebSocket
+async function connectToLive() {
+  // 如果 mjpegUrl 为空，说明教师端还没开始直播，等待广播
+  if (!props.mjpegUrl && !props.wsFlvUrl && !props.flvUrl && !props.webrtcUrl) {
+    console.log('[LivePlayer] 暂无直播流地址，等待教师端广播...');
+    connected.value = false;
+    return;
+  }
+  
+  // 优先级：mjpegUrl (TCP) > wsFlvUrl > flvUrl > webrtcUrl > teacherUrl (旧版)
+  if (props.mjpegUrl) {
+    await connectViaMjpeg();
+  } else if (props.wsFlvUrl || props.flvUrl) {
+    await connectViaFlv();
+  } else if (props.webrtcUrl) {
+    await connectViaWebRTC();
+  } else {
+    connectViaWebSocket();
+  }
+}
+
+// TCP/MJPEG 低延迟播放（浏览器原生 <img> 加载）
+async function connectViaMjpeg() {
+  try {
+    console.log('[LivePlayer] 使用 TCP/MJPEG 连接:', props.mjpegUrl);
+    
+    // MJPEG 流可以直接用 <img> 标签加载，浏览器原生支持
+    // 不需要任何 JavaScript 解码，延迟最低
+    const img = new Image();
+    img.onload = () => {
+      console.log('[LivePlayer] MJPEG 首帧加载成功');
+    };
+    img.onerror = () => {
+      console.warn('[LivePlayer] MJPEG 加载失败，尝试回退');
+      // MJPEG 加载失败，回退到 FLV
+      if (props.wsFlvUrl || props.flvUrl) {
+        connectViaFlv();
+      } else {
+        connectViaWebSocket();
+      }
+    };
+    img.src = props.mjpegUrl;
+    
+    // 将 MJPEG 流渲染到 video 元素的方式：
+    // 由于 MJPEG 是 HTTP 流，我们使用 <img> 元素直接显示
+    // 在 video 元素的位置上方叠加一个 img 元素
+    const container = videoRef.value?.parentElement;
+    if (container) {
+      // 移除之前可能存在的 MJPEG img 元素
+      const oldImg = container.querySelector('.mjpeg-stream-img');
+      if (oldImg) oldImg.remove();
+      
+      const mjpegImg = document.createElement('img');
+      mjpegImg.className = 'mjpeg-stream-img';
+      mjpegImg.src = props.mjpegUrl;
+      mjpegImg.style.cssText = 'width:100%;height:100%;object-fit:contain;position:absolute;top:0;left:0;z-index:1;background:#000;';
+      mjpegImg.alt = '直播画面';
+      container.style.position = 'relative';
+      container.appendChild(mjpegImg);
+    }
+    
+    connected.value = true;
+    isPlaying.value = true;
+    emit('connected');
+    emit('play');
+    
+    ElMessage.success('已通过 TCP/MJPEG 连接到直播');
+    
+  } catch (error) {
+    console.error('[LivePlayer] MJPEG 连接失败:', error);
+    // 回退到 FLV
+    if (props.wsFlvUrl || props.flvUrl) {
+      connectViaFlv();
+    } else {
+      connectViaWebSocket();
+    }
+  }
+}
+
+// FLV.js 低延迟播放
+async function connectViaFlv() {
+  try {
+    // 动态加载 flv.js
+    let flvjs = null;
+    try {
+      flvjs = await import('flv.js');
+    } catch (e) {
+      console.warn('[LivePlayer] flv.js 未安装，尝试通过全局对象');
+      flvjs = window.flvjs;
+    }
+    
+    if (!flvjs || !flvjs.isSupported()) {
+      console.warn('[LivePlayer] FLV.js 不可用，回退到 WebSocket 模式');
+      connectViaWebSocket();
+      return;
+    }
+    
+    // 优先使用 WebSocket-FLV（延迟更低），其次使用 HTTP-FLV
+    const url = props.wsFlvUrl || props.flvUrl;
+    const isWs = url.startsWith('ws://') || url.startsWith('wss://');
+    
+    console.log(`[LivePlayer] 使用 ${isWs ? 'WebSocket-FLV' : 'HTTP-FLV'} 连接: ${url}`);
+    
+    const player = flvjs.createPlayer({
+      type: 'flv',
+      isLive: true,
+      url: url,
+      hasAudio: true,
+      hasVideo: true,
+    }, {
+      enableWorker: true,
+      enableStashBuffer: false,  // 禁用缓冲，最低延迟
+      stashInitialSize: 128,     // 最小初始缓冲
+      lazyLoad: false,
+      lazyLoadMaxDuration: 0,
+      seekType: 'range',
+      autoCleanupSourceBuffer: true,
+      autoCleanupMaxBackwardDuration: 1,
+      autoCleanupMinBackwardDuration: 1,
+    });
+    
+    player.attachMediaElement(videoRef.value);
+    player.load();
+    player.play();
+    
+    flvPlayer = player;
+    connected.value = true;
+    emit('connected');
+    
+    player.on(flvjs.Events.ERROR, (errorType, errorDetail, errorInfo) => {
+      console.error('[LivePlayer] FLV 播放错误:', errorType, errorDetail);
+      if (errorType === flvjs.ErrorTypes.NETWORK_ERROR) {
+        ElMessage.error('直播网络错误，尝试重连...');
+        // 自动重连
+        setTimeout(() => {
+          if (flvPlayer) {
+            flvPlayer.unload();
+            flvPlayer.detachMediaElement();
+            flvPlayer.destroy();
+            flvPlayer = null;
+            connectViaFlv();
+          }
+        }, 3000);
+      }
+    });
+    
+    player.on(flvjs.Events.LOADING_COMPLETE, () => {
+      console.log('[LivePlayer] FLV 流加载完成');
+    });
+    
+    ElMessage.success('已通过 FLV 连接到直播');
+    
+  } catch (error) {
+    console.error('[LivePlayer] FLV 连接失败:', error);
+    // 回退到旧版 WebSocket
+    console.log('[LivePlayer] 回退到 WebSocket 模式');
+    connectViaWebSocket();
+  }
+}
+
+// WebRTC 播放
+async function connectViaWebRTC() {
+  try {
+    console.log('[LivePlayer] 使用 WebRTC 连接:', props.webrtcUrl);
+    
+    const pc = new RTCPeerConnection({
+      iceServers: []
+    });
+    
+    pc.ontrack = (event) => {
+      if (event.streams && event.streams[0]) {
+        videoRef.value.srcObject = event.streams[0];
+        connected.value = true;
+        emit('connected');
+        ElMessage.success('已通过 WebRTC 连接到直播');
+      }
+    };
+    
+    // 向 ZLMediaKit 发送 offer
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    
+    const response = await fetch(props.webrtcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/sdp' },
+      body: offer.sdp
+    });
+    
+    if (!response.ok) {
+      throw new Error(`WebRTC 信令失败: ${response.status}`);
+    }
+    
+    const answerSdp = await response.text();
+    await pc.setRemoteDescription(new RTCSessionDescription({
+      type: 'answer',
+      sdp: answerSdp
+    }));
+    
+  } catch (error) {
+    console.error('[LivePlayer] WebRTC 连接失败:', error);
+    ElMessage.error('WebRTC 连接失败，尝试其他方式');
+    connectViaWebSocket();
+  }
+}
+
+// 旧版 WebSocket + Base64 模式（兼容回退）
+function connectViaWebSocket() {
   try {
     websocket.value = new WebSocket(props.teacherUrl);
 
@@ -314,6 +556,29 @@ function connectToLive() {
 
 // 断开连接
 function disconnectFromLive() {
+  // 清理 MJPEG img 元素
+  if (videoRef.value?.parentElement) {
+    const mjpegImg = videoRef.value.parentElement.querySelector('.mjpeg-stream-img');
+    if (mjpegImg) {
+      mjpegImg.src = '';  // 停止加载
+      mjpegImg.remove();
+    }
+  }
+  
+  // 清理 FLV 播放器
+  if (flvPlayer) {
+    try {
+      flvPlayer.pause();
+      flvPlayer.unload();
+      flvPlayer.detachMediaElement();
+      flvPlayer.destroy();
+    } catch (e) {
+      console.warn('[LivePlayer] FLV 清理错误:', e);
+    }
+    flvPlayer = null;
+  }
+  
+  // 清理旧版 WebSocket
   if (websocket.value) {
     websocket.value.close();
     websocket.value = null;
@@ -485,6 +750,18 @@ defineExpose({
   height: 100%;
   object-fit: contain;
   background: #000;
+}
+
+/* MJPEG 流 img 元素样式（TCP 直播模式） */
+:deep(.mjpeg-stream-img) {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  z-index: 1 !important;
+  background: #000 !important;
 }
 
 .live-status {

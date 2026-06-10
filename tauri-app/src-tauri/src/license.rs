@@ -1,8 +1,8 @@
 // 授权管理模块 - 迁移自 license-integration-v2.js
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
-use std::fs;
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
 use tauri::Manager;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -43,12 +43,19 @@ pub fn generate_machine_code() -> String {
     // 优先使用 MAC 地址
     let mac = get_mac_address();
     if !mac.is_empty() {
-        let machine_data = format!("{}|{}|{}", mac, std::env::consts::OS, std::env::consts::ARCH);
+        let machine_data = format!(
+            "{}|{}|{}",
+            mac,
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
         return hash_to_machine_code(&machine_data);
     }
 
     // 备用方案：使用 CPU + 主机名
-    let cpu_info = sys.cpus().first()
+    let cpu_info = sys
+        .cpus()
+        .first()
         .map(|cpu| cpu.brand())
         .unwrap_or("unknown");
     let hostname = System::host_name().unwrap_or_default();
@@ -87,7 +94,7 @@ fn get_mac_address() -> String {
 }
 
 fn hash_to_machine_code(data: &str) -> String {
-    use sha2::{Sha256, Digest};
+    use sha2::{Digest, Sha256};
 
     let mut hasher = Sha256::new();
     hasher.update(data.as_bytes());
@@ -128,8 +135,7 @@ fn init_codes_db(app_data_dir: &PathBuf) -> Result<(), String> {
 
     // 创建注册数据目录
     let data_dir = get_registration_data_dir(app_data_dir.clone());
-    fs::create_dir_all(&data_dir)
-        .map_err(|e| format!("创建目录失败: {}", e))?;
+    fs::create_dir_all(&data_dir).map_err(|e| format!("创建目录失败: {}", e))?;
 
     // 创建初始注册码数据库
     let default_codes = serde_json::json!([
@@ -163,10 +169,8 @@ fn read_json_file<T: serde::de::DeserializeOwned>(path: &PathBuf) -> Option<T> {
 
 // 写入 JSON 数据
 fn write_json_file<T: Serialize>(path: &PathBuf, data: &T) -> Result<(), String> {
-    let content = serde_json::to_string_pretty(data)
-        .map_err(|e| e.to_string())?;
-    fs::write(path, content)
-        .map_err(|e| e.to_string())
+    let content = serde_json::to_string_pretty(data).map_err(|e| e.to_string())?;
+    fs::write(path, content).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -176,7 +180,9 @@ pub fn get_machine_code() -> String {
 
 #[tauri::command]
 pub fn get_registration_status(app_handle: tauri::AppHandle) -> Result<RegistrationStatus, String> {
-    let app_data_dir = app_handle.path().app_data_dir()
+    let app_data_dir = app_handle
+        .path()
+        .app_data_dir()
         .map_err(|e| e.to_string())?
         .to_path_buf();
 
@@ -256,7 +262,9 @@ pub async fn activate_registration(
     app_handle: tauri::AppHandle,
     request: ActivateRequest,
 ) -> Result<ActivationResult, String> {
-    let app_data_dir = app_handle.path().app_data_dir()
+    let app_data_dir = app_handle
+        .path()
+        .app_data_dir()
         .map_err(|e| e.to_string())?
         .to_path_buf();
 
@@ -291,7 +299,8 @@ pub async fn activate_registration(
                                         &request.registration_code,
                                         &request.user_name,
                                         &machine_code,
-                                    ).await;
+                                    )
+                                    .await;
                                 }
                             }
                         }
@@ -302,8 +311,17 @@ pub async fn activate_registration(
     }
 
     // 尝试在线验证
-    let server_url = request.server_url.clone().unwrap_or_else(|| "http://localhost:3000/api".to_string());
-    activate_online(&request.registration_code, &request.user_name, &machine_code, &server_url).await
+    let server_url = request
+        .server_url
+        .clone()
+        .unwrap_or_else(|| "http://localhost:3000/api".to_string());
+    activate_online(
+        &request.registration_code,
+        &request.user_name,
+        &machine_code,
+        &server_url,
+    )
+    .await
 }
 
 fn is_valid_registration_code(code: &str) -> bool {
@@ -338,12 +356,14 @@ async fn activate_locally(
     user_name: &str,
     machine_code: &str,
 ) -> Result<ActivationResult, String> {
-    let license_type = code.get("licenseType")
+    let license_type = code
+        .get("licenseType")
         .and_then(|v| v.as_str())
         .unwrap_or("temporary")
         .to_string();
 
-    let trial_months = code.get("trialMonths")
+    let trial_months = code
+        .get("trialMonths")
         .and_then(|v| v.as_u64())
         .map(|m| m as u32);
 
@@ -386,7 +406,7 @@ async fn activate_online(
 ) -> Result<ActivationResult, String> {
     // 在线验证逻辑
     // 使用传入的服务器地址或默认地址
-    
+
     // 构建请求体
     let request_body = serde_json::json!({
         "registrationCode": registration_code,
@@ -396,7 +416,7 @@ async fn activate_online(
         "arch": std::env::consts::ARCH,
         "timestamp": chrono::Utc::now().timestamp()
     });
-    
+
     // 发送在线验证请求
     match send_online_request(server_url, "/activate", &request_body).await {
         Ok(response) => {
@@ -404,30 +424,34 @@ async fn activate_online(
             if let Some(success) = response.get("success").and_then(|v| v.as_bool()) {
                 if success {
                     // 激活成功，提取许可证信息
-                    let license_type = response.get("licenseType")
+                    let license_type = response
+                        .get("licenseType")
                         .and_then(|v| v.as_str())
                         .unwrap_or("temporary")
                         .to_string();
-                    
-                    let trial_months = response.get("trialMonths")
+
+                    let trial_months = response
+                        .get("trialMonths")
                         .and_then(|v| v.as_u64())
                         .map(|m| m as u32);
-                    
+
                     let expiry_date = if license_type == "permanent" {
                         None
                     } else {
-                        response.get("expiresAt")
+                        response
+                            .get("expiresAt")
                             .and_then(|v| v.as_str())
                             .map(|s| s.to_string())
                             .or_else(|| {
                                 // 如果服务器没有返回到期日期，根据试用月数计算
                                 trial_months.map(|months| {
-                                    let expiry = chrono::Utc::now() + chrono::Duration::days((months as i64) * 30);
+                                    let expiry = chrono::Utc::now()
+                                        + chrono::Duration::days((months as i64) * 30);
                                     expiry.to_rfc3339()
                                 })
                             })
                     };
-                    
+
                     // 构建立即信息
                     let registration_info = RegistrationInfo {
                         activated: true,
@@ -440,10 +464,11 @@ async fn activate_online(
                         expiry_date,
                         device_count: 1,
                     };
-                    
+
                     return Ok(ActivationResult {
                         success: true,
-                        message: response.get("message")
+                        message: response
+                            .get("message")
                             .and_then(|v| v.as_str())
                             .unwrap_or("激活成功")
                             .to_string(),
@@ -453,7 +478,8 @@ async fn activate_online(
                     // 激活失败
                     return Ok(ActivationResult {
                         success: false,
-                        message: response.get("message")
+                        message: response
+                            .get("message")
                             .and_then(|v| v.as_str())
                             .unwrap_or("激活失败")
                             .to_string(),
@@ -461,7 +487,7 @@ async fn activate_online(
                     });
                 }
             }
-            
+
             // 响应格式不正确
             Ok(ActivationResult {
                 success: false,
@@ -487,34 +513,29 @@ async fn send_online_request(
     body: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     use std::time::Duration;
-    
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|e| e.to_string())?;
-    
+
     let url = format!("{}{}", base_url.trim_end_matches('/'), endpoint);
-    
-    let response = client
-        .post(&url)
-        .json(body)
-        .send()
-        .await
-        .map_err(|e| {
-            if e.is_connect() {
-                "无法连接到注册服务器".to_string()
-            } else if e.is_timeout() {
-                "连接超时".to_string()
-            } else {
-                e.to_string()
-            }
-        })?;
-    
+
+    let response = client.post(&url).json(body).send().await.map_err(|e| {
+        if e.is_connect() {
+            "无法连接到注册服务器".to_string()
+        } else if e.is_timeout() {
+            "连接超时".to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
+
     let status = response.status();
     if !status.is_success() {
         return Err(format!("服务器返回错误: {}", status));
     }
-    
+
     response
         .json::<serde_json::Value>()
         .await
@@ -530,15 +551,16 @@ pub struct ActivationResult {
 
 #[tauri::command]
 pub fn deactivate_registration(app_handle: tauri::AppHandle) -> Result<bool, String> {
-    let app_data_dir = app_handle.path().app_data_dir()
+    let app_data_dir = app_handle
+        .path()
+        .app_data_dir()
         .map_err(|e| e.to_string())?
         .to_path_buf();
 
     let registration_file = get_registration_file(app_data_dir);
 
     if registration_file.exists() {
-        fs::remove_file(&registration_file)
-            .map_err(|e| e.to_string())?;
+        fs::remove_file(&registration_file).map_err(|e| e.to_string())?;
     }
 
     Ok(true)

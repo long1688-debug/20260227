@@ -1,5 +1,19 @@
 <template>
   <div class="source-preview-bar">
+    <!-- 预览录制统一控制栏 -->
+    <div class="preview-record-bar">
+      <span class="preview-record-label">预览区域</span>
+      <button
+        class="preview-record-btn"
+        :class="{ recording: isPreviewRecording }"
+        @click="togglePreviewRecording"
+        :title="isPreviewRecording ? '停止预览录制' : '开始预览录制'"
+      >
+        <span class="record-dot" v-if="isPreviewRecording"></span>
+        <span>{{ isPreviewRecording ? '停止录制' : '开始录制' }}</span>
+      </button>
+      <span v-if="isPreviewRecording" class="record-timer">{{ previewRecordTime }}</span>
+    </div>
     <div class="preview-container">
       <!-- 预览网格 -->
       <div class="preview-grid">
@@ -105,6 +119,24 @@
               </div>
             </template>
 
+            <!-- 手机投屏预览 -->
+            <template v-else-if="source.type === 'mobileScreen'">
+              <div class="camera-preview-wrapper">
+                <video
+                  :ref="el => setVideoRef(source.id, el)"
+                  :key="`${source.id}-mobileScreen`"
+                  autoplay
+                  muted
+                  playsinline
+                  class="video-element"
+                  @timeupdate="emitVideoEvent('timeupdate', $event, source)"
+                  @play="emitVideoEvent('play', $event, source)"
+                  @pause="emitVideoEvent('pause', $event, source)"
+                  @seeked="emitVideoEvent('seeked', $event, source)"
+                ></video>
+              </div>
+            </template>
+
             <!-- 文档预览 -->
             <template v-else-if="['pdf', 'ppt', 'word', 'excel', 'txt', 'image'].includes(source.type)">
               <div class="document-preview-wrapper">
@@ -199,6 +231,209 @@ const sourceStore = useSourceStore()
 // 🎯 初始化 RTSP 播放器 Composable
 const rtspPlayer = useRtspPlayer()
 
+// ==================== 预览区域统一录制 ====================
+const isPreviewRecording = ref(false)
+const previewRecordTime = ref('00:00:00')
+let previewRecordTimer = null
+let previewRecordSeconds = 0
+let previewRecorders = [] // 存储所有活跃的 MediaRecorder 实例
+let pendingBlobs = [] // 停止录制后待保存的 Blob 数据
+
+// 可录制的信号源类型
+const recordableSourceTypes = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera', 'remoteDesktop', 'remote_desktop', 'screen', 'mobileScreen']
+
+/**
+ * 切换预览区域统一录制
+ */
+async function togglePreviewRecording() {
+  if (isPreviewRecording.value) {
+    await stopPreviewRecording()
+  } else {
+    await startPreviewRecording()
+  }
+}
+
+/**
+ * 开始预览区域统一录制
+ */
+async function startPreviewRecording() {
+  try {
+    const sources = previewSources.value
+    const recordableSources = sources.filter(s => recordableSourceTypes.includes(s.type))
+
+    if (recordableSources.length === 0) {
+      ElMessage.warning('预览区域没有可录制的信号源')
+      return
+    }
+
+    previewRecorders = []
+    pendingBlobs = []
+    let startedCount = 0
+
+    for (const source of recordableSources) {
+      try {
+        const videoEl = videoRefMap.value[source.id]
+        if (!videoEl) continue
+
+        // 获取视频流
+        const stream = videoEl.captureStream ? videoEl.captureStream() : (videoEl.srcObject || source.stream)
+        if (!stream) {
+          console.warn(`[预览录制] 信号源 "${source.name}" 无可用流，跳过`)
+          continue
+        }
+
+        const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' })
+        const chunks = []
+
+        recorder.ondataavailable = (e) => {
+          if (e.data.size > 0) chunks.push(e.data)
+        }
+
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: 'video/webm' })
+          // 将 Blob 暂存，稍后在 stopPreviewRecording 中统一通过 Tauri 后端保存
+          pendingBlobs.push({
+            sourceName: source.name,
+            sourceType: source.type,
+            blob,
+            durationSec: previewRecordSeconds
+          })
+        }
+
+        recorder.start(1000)
+        previewRecorders.push({ sourceId: source.id, recorder, sourceName: source.name })
+        startedCount++
+      } catch (e) {
+        console.warn(`[预览录制] 信号源 "${source.name}" 录制启动失败:`, e)
+      }
+    }
+
+    if (startedCount === 0) {
+      ElMessage.error('预览录制启动失败：没有可用的视频流')
+      return
+    }
+
+    isPreviewRecording.value = true
+    previewRecordSeconds = 0
+    previewRecordTime.value = '00:00:00'
+    startPreviewRecordTimer()
+
+    // 通知父组件预览录制状态变更
+    emit('preview-recording-change', { recording: true })
+
+    ElMessage.success(`已开始录制 ${startedCount} 个预览信号源`)
+  } catch (error) {
+    console.error('[预览录制] 启动失败:', error)
+    ElMessage.error('预览录制启动失败')
+  }
+}
+
+/**
+ * 停止预览区域统一录制 - 通过 Tauri 后端保存到录制目录
+ */
+async function stopPreviewRecording() {
+  try {
+    const finalDuration = previewRecordSeconds
+
+    // 为每个 recorder 创建一个 Promise，在 onstop 中 resolve
+    // 注意：不能覆盖 onstop，而是在现有 onstop 之后追加 resolve
+    const stopPromises = previewRecorders.map((item) => {
+      return new Promise((resolve) => {
+        try {
+          if (item.recorder && item.recorder.state !== 'inactive') {
+            // 包装原有 onstop，确保数据收集完成后 resolve
+            const originalOnStop = item.recorder.onstop
+            item.recorder.onstop = (e) => {
+              // 先执行原来的 onstop（收集 blob 到 pendingBlobs）
+              if (originalOnStop) {
+                originalOnStop.call(item.recorder, e)
+              }
+              // 然后 resolve
+              resolve()
+            }
+            // requestData 确保最后一个数据块被收集
+            item.recorder.requestData()
+            item.recorder.stop()
+          } else {
+            resolve()
+          }
+        } catch (e) {
+          console.warn(`[预览录制] 停止 "${item.sourceName}" 录制失败:`, e)
+          resolve()
+        }
+      })
+    })
+
+    // 等待所有 recorder 的 onstop 触发（数据收集完成）
+    await Promise.all(stopPromises)
+    // 再等一小段时间确保所有 onstop 回调执行完毕
+    await new Promise(r => setTimeout(r, 200))
+
+    previewRecorders = []
+    isPreviewRecording.value = false
+    stopPreviewRecordTimer()
+    // 通知父组件预览录制状态变更
+    emit('preview-recording-change', { recording: false })
+
+    // 通过 Tauri 后端将 Blob 数据保存到录制目录
+    const savedCount = await savePendingBlobsToBackend(finalDuration)
+
+    if (savedCount > 0) {
+      ElMessage.success(`预览录制已停止，${savedCount} 个文件已保存到录制目录`)
+    } else {
+      ElMessage.warning('预览录制已停止，但文件保存失败')
+    }
+  } catch (error) {
+    console.error('[预览录制] 停止失败:', error)
+    ElMessage.error('停止预览录制失败')
+  }
+}
+
+/**
+ * 将待保存的 Blob 通过 Tauri 后端写入录制目录
+ */
+async function savePendingBlobsToBackend(durationSec) {
+  let savedCount = 0
+
+  for (const item of pendingBlobs) {
+    try {
+      const { savePreviewVideoBlob, generateVideoFilename } = await import('@/utils/video-management-api')
+
+      const safeName = String(item.sourceName || 'preview').replace(/[\\/:*?"<>|]/g, '_').slice(0, 30)
+      const filename = await generateVideoFilename('preview', safeName, 'webm')
+
+      await savePreviewVideoBlob(item.blob, filename, 'mediarecorder', item.durationSec || durationSec)
+      savedCount++
+      console.log(`[预览录制] 文件已保存: ${filename}`)
+    } catch (e) {
+      console.warn(`[预览录制] 保存 "${item.sourceName}" 到后端失败:`, e)
+    }
+  }
+
+  pendingBlobs = []
+  return savedCount
+}
+
+function startPreviewRecordTimer() {
+  previewRecordTimer = setInterval(() => {
+    previewRecordSeconds++
+    const h = Math.floor(previewRecordSeconds / 3600)
+    const m = Math.floor((previewRecordSeconds % 3600) / 60)
+    const s = previewRecordSeconds % 60
+    previewRecordTime.value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }, 1000)
+}
+
+function stopPreviewRecordTimer() {
+  if (previewRecordTimer) {
+    clearInterval(previewRecordTimer)
+    previewRecordTimer = null
+  }
+  previewRecordTime.value = '00:00:00'
+  previewRecordSeconds = 0
+}
+// ==================== 预览区域统一录制 END ====================
+
 // 🎯 缩略图缓存 { sourceId: base64Image }
 const thumbnails = ref({})
 
@@ -217,7 +452,8 @@ const emit = defineEmits([
   'loadedmetadata',
   'play',
   'pause',
-  'seeked'
+  'seeked',
+  'preview-recording-change'  // 预览录制状态变化通知父组件
 ])
 
 /**
@@ -267,9 +503,33 @@ const onDragStart = (event, source) => {
   }
 
   // 克隆源数据并添加视频状态
-  const sourceWithState = {
+  let sourceWithState = {
     ...source,
-    videoState
+    videoState,
+    streamId: source.id
+  }
+
+  // 如果是网络摄像头，获取完整的配置信息
+  if (source.type === 'netcam' || source.type === 'networkCamera') {
+    const sourceConfig = sourceStore.getSourceConfig(source.id);
+    if (sourceConfig) {
+      sourceWithState = { ...sourceWithState, ...sourceConfig };
+    }
+    // 同时从 sources 数组中合并最新数据
+    const sourceInstance = sourceStore.sources.find(s => s.id === source.id);
+    if (sourceInstance) {
+      sourceWithState = { ...sourceWithState, ...sourceInstance };
+    }
+  }
+
+  // 🎯 修复：注册 MediaStream 到全局注册表，防止 JSON 序列化时丢失
+  if ((['localCamera', 'localDevice', 'camera', 'usb', 'mobileScreen'].includes(source.type) ||
+       ['screen', 'remoteDesktop', 'screenShare'].includes(source.type)) &&
+      source.stream) {
+    import('@/utils/streamRegistry').then(mod => {
+      mod.default.register(source.id, source.stream);
+      console.log(`[SourcePreviewBar] 注册流到 streamRegistry: ${source.id}`);
+    });
   }
 
   // 设置拖拽数据 - 关键：必须设置 JSON 格式的数据
@@ -321,6 +581,18 @@ const onMouseDown = (event, source) => {
 
   console.log('[SourcePreviewBar] 鼠标按下，开始拖拽:', source.name, source.type)
 
+  // 🎯 关键修复：临时禁用 HTML5 原生拖拽，避免同时触发两条拖拽路径
+  // 否则自定义鼠标拖拽 + HTML5 dragstart/drop 都会触发 cloneSourceForCanvas，
+  // 导致信号源重复添加到全局列表
+  const target = event.currentTarget || event.target;
+  if (target && target.draggable) {
+    target.draggable = false;
+    // 在下一个微任务恢复 draggable，确保 HTML5 dragstart 不会触发
+    setTimeout(() => {
+      if (target) target.draggable = true;
+    }, 0);
+  }
+
   // 🎯 发出 mouse-down 事件，isFromPreview 设为 true 表示从预览区域拖拽
   emit('mouse-down', event, source, true)
 }
@@ -354,7 +626,8 @@ const getSourceTypeLabel = (type) => {
     word: 'Word文档',
     pdf: 'PDF文档',
     networkCamera: '网络摄像头',
-    captureCard: '采集卡'
+    captureCard: '采集卡',
+    mobileScreen: '手机投屏'
   }
   return labels[type] || type
 }
@@ -369,7 +642,8 @@ const getSourceTypeTag = (type) => {
     word: 'info',
     pdf: 'info',
     networkCamera: 'primary',
-    captureCard: 'primary'
+    captureCard: 'primary',
+    mobileScreen: 'danger'
   }
   return tags[type] || 'info'  // 默认返回 'info' 而不是空字符串
 }
@@ -407,19 +681,39 @@ const initCameraStream = async (source, videoEl) => {
       return
     }
 
-    let constraints = { video: true }
+    let constraints = {
+      video: {
+        width: { ideal: 1920, min: 640 },
+        height: { ideal: 1080, min: 480 },
+        frameRate: { ideal: 30 }
+      }
+    }
     let detectedDeviceId = source.deviceId
 
     // 如果有 deviceId，使用指定设备
     if (source.deviceId) {
-      constraints = { video: { deviceId: source.deviceId } }
+      constraints = {
+        video: {
+          deviceId: source.deviceId,
+          width: { ideal: 1920, min: 640 },
+          height: { ideal: 1080, min: 480 },
+          frameRate: { ideal: 30 }
+        }
+      }
     } else {
       // 没有 deviceId，自动检测并使用第一个可用摄像头
       const cameras = await getAvailableCameras()
       if (cameras.length > 0) {
         // 🎯 修复：不直接修改 source 对象，使用局部变量
         detectedDeviceId = cameras[0].deviceId
-        constraints = { video: { deviceId: cameras[0].deviceId } }
+        constraints = {
+          video: {
+            deviceId: cameras[0].deviceId,
+            width: { ideal: 1920, min: 640 },
+            height: { ideal: 1080, min: 480 },
+            frameRate: { ideal: 30 }
+          }
+        }
 
         // 🎯 通过 store 更新 deviceId，保持单向数据流
         sourceStore.updateSource(source.id, { deviceId: cameras[0].deviceId })
@@ -460,6 +754,72 @@ const initNetworkCameraStream = async (source, videoEl) => {
       isPlaying.value[src.id] = false
     }
   })
+}
+
+// 手机投屏 FLV 流播放器缓存
+const mobileScreenFlvPlayers = {}
+
+// 初始化手机投屏 FLV 流（二维码投屏方式）
+const initMobileScreenFlvStream = async (source, videoEl) => {
+  if (!videoEl || !source) return
+
+  const sourceId = source.id
+
+  if (mobileScreenFlvPlayers[sourceId]) {
+    console.log('[SourcePreviewBar] 手机投屏已初始化，跳过')
+    return
+  }
+
+  let flvUrl = source.stream || source.ws_flv_url || source.flv_url
+  if (!flvUrl) {
+    console.warn('[SourcePreviewBar] 手机投屏无有效流地址')
+    return
+  }
+
+  console.log('[SourcePreviewBar] 初始化手机投屏 FLV 流:', source.name, 'URL:', flvUrl)
+
+  try {
+    const flvjs = await import('flv.js')
+
+    if (!flvjs.isSupported()) {
+      console.warn('[SourcePreviewBar] 浏览器不支持 FLV.js，回退到原生播放')
+      videoEl.src = flvUrl
+      videoEl.load()
+      return
+    }
+
+    const flvPlayer = flvjs.createPlayer({
+      type: 'flv',
+      url: flvUrl,
+      isLive: true,
+      hasAudio: true,
+      hasVideo: true,
+      enableStashBuffer: true,
+      stashInitialSize: 128
+    })
+
+    flvPlayer.attachMediaElement(videoEl)
+
+    flvPlayer.on(flvjs.Events.ERROR, (errorType, errorDetail) => {
+      console.error('[SourcePreviewBar] 手机投屏 FLV 播放器错误:', errorType, errorDetail)
+      isPlaying.value[sourceId] = false
+    })
+
+    flvPlayer.on(flvjs.Events.LOADING_COMPLETE, () => {
+      console.log('[SourcePreviewBar] 手机投屏 FLV 加载完成')
+      isPlaying.value[sourceId] = true
+    })
+
+    flvPlayer.load()
+    mobileScreenFlvPlayers[sourceId] = flvPlayer
+    videoEl._flvPlayer = flvPlayer
+
+    console.log('[SourcePreviewBar] 手机投屏 FLV 播放器初始化完成')
+  } catch (error) {
+    console.error('[SourcePreviewBar] 初始化手机投屏 FLV 播放器失败:', error)
+    videoEl.src = flvUrl
+    videoEl.load()
+  }
 }
 
 // 设置 video 引用到 Map 中
@@ -514,6 +874,17 @@ const cleanupSourceResources = (sourceId) => {
 
   // 7. 清理覆盖层
   rtspPlayer.hideOverlay(sourceId)
+
+  // 8. 清理手机投屏 FLV 播放器
+  if (mobileScreenFlvPlayers[sourceId]) {
+    try {
+      mobileScreenFlvPlayers[sourceId].destroy()
+      console.log(`[SourcePreviewBar] 销毁手机投屏 FLV 播放器: ${sourceId}`)
+    } catch (error) {
+      console.warn(`[SourcePreviewBar] 销毁手机投屏 FLV 播放器时出错: ${error.message}`)
+    }
+    delete mobileScreenFlvPlayers[sourceId]
+  }
 }
 
 // 🎯 存储上一次的预览源列表，用于检测被移除的源
@@ -553,6 +924,19 @@ const handlePreviewSourcesChange = async (newSources) => {
       // 🎯 新增：处理网络摄像头RTSP流
       console.log('[SourcePreviewBar] 检测到网络摄像头，加载RTSP流:', source.name)
       initNetworkCameraStream(source, videoEl)
+    } else if (source.type === 'mobileScreen' && source.stream && videoEl) {
+      // 🎯 处理手机投屏流（二维码投屏使用 FLV URL）
+      console.log('[SourcePreviewBar] 检测到手机投屏，加载流:', source.name, 'stream:', source.stream)
+
+      if (source.stream instanceof MediaStream) {
+        // USB 投屏方式：直接使用 MediaStream
+        if (!videoEl.srcObject) {
+          videoEl.srcObject = source.stream
+        }
+      } else {
+        // 二维码投屏方式：使用 FLV 流
+        initMobileScreenFlvStream(source, videoEl)
+      }
     }
   })
 }
@@ -576,6 +960,12 @@ watch(
 onUnmounted(() => {
   console.log('[SourcePreviewBar] 组件卸载，清理所有播放器')
 
+  // 停止预览录制
+  if (isPreviewRecording.value) {
+    stopPreviewRecording()
+  }
+  stopPreviewRecordTimer()
+
   // 🎯 清理防抖定时器
   if (previewSourcesDebounceTimer) {
     clearTimeout(previewSourcesDebounceTimer)
@@ -590,6 +980,13 @@ onUnmounted(() => {
     stream.getTracks().forEach(track => track.stop())
   })
   cameraStreams.value = {}
+})
+
+// 🎯 暴露预览录制状态和方法给父组件（用于工具栏联动）
+defineExpose({
+  isPreviewRecording,
+  previewRecordTime,
+  stopPreviewRecording
 })
 
 
@@ -607,6 +1004,72 @@ onUnmounted(() => {
   background: var(--bg-secondary, #1B263B);
   border-top: 1px solid var(--border-color, #415A77);
   border-radius: 8px;
+}
+
+// 预览录制统一控制栏
+.preview-record-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #141f2e;
+  border-bottom: 1px solid #2d3a4f;
+  flex-shrink: 0;
+
+  .preview-record-label {
+    font-size: 12px;
+    color: #778DA9;
+    font-weight: 500;
+  }
+
+  .preview-record-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border: 1px solid #4CC9F0;
+    background: transparent;
+    color: #4CC9F0;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: inherit;
+    transition: all 0.2s;
+
+    &:hover {
+      background: rgba(76, 201, 240, 0.1);
+    }
+
+    &.recording {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: #ef4444;
+      color: #ef4444;
+
+      &:hover {
+        background: rgba(239, 68, 68, 0.25);
+      }
+    }
+
+    .record-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+      animation: pulse-dot 1s infinite;
+    }
+  }
+
+  .record-timer {
+    font-size: 12px;
+    color: #ef4444;
+    font-family: 'Courier New', monospace;
+    font-weight: 600;
+  }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }
 
 .preview-container {

@@ -1,12 +1,12 @@
 // 视频转字幕模块
 // 监听视频文件的音频流，实时转换为字幕
 
-use std::sync::Arc;
-use tokio::sync::Mutex;
-use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
 use crate::audio_capture::AudioCaptureState;
 use crate::whisper_wrapper::WhisperState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::AppHandle;
+use tokio::sync::Mutex;
 
 // 语音识别结果
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,7 +137,10 @@ pub async fn stop_video_audio_capture(
 /**
  * 识别音频数据（简化版）
  */
-async fn recognize_video_audio(audio_data: &[f32], whisper_state: tauri::State<'_, WhisperState>) -> Result<crate::whisper_wrapper::WhisperResult, String> {
+async fn recognize_video_audio(
+    audio_data: &[f32],
+    whisper_state: tauri::State<'_, WhisperState>,
+) -> Result<crate::whisper_wrapper::WhisperResult, String> {
     // 调用 Whisper 识别器
     let mut guard = whisper_state.recognizer.lock().await;
     let recognizer = guard.as_mut().ok_or("Whisper 识别器未初始化")?;

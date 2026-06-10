@@ -402,6 +402,24 @@ class WebRTCService {
   }
 
   /**
+   * 更新本地流（用于切换摄像头）
+   * @param {MediaStream} stream - 新的媒体流
+   */
+  updateLocalStream(stream) {
+    // 停止旧流的轨道
+    if (this.localStream) {
+      this.localStream.getTracks().forEach(track => {
+        if (!stream.getTracks().includes(track)) {
+          track.stop()
+        }
+      })
+    }
+    
+    this.localStream = stream
+    console.log('[WebRTC] 本地流已更新')
+  }
+
+  /**
    * 获取远程流
    * @param {string} peerId - 对等方ID
    */

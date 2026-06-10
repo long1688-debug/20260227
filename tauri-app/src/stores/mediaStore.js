@@ -1,9 +1,12 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
+import { normalizeStoreSource } from '@/types/camera.js';
 
 /**
  * 媒体状态管理 Store
  * 管理视频源、画布块和音频选择
+ * 
+ * 🎯 阶段5重构：与 sourceStore 协调，网络摄像机使用统一数据格式
  */
 export const useMediaStore = defineStore('media', () => {
   // 所有视频源 Map<sourceId, VideoSource>
@@ -53,11 +56,13 @@ export const useMediaStore = defineStore('media', () => {
 
   /**
    * 添加视频源
+   * 🎯 阶段5重构：网络摄像机自动标准化
    * @param {Object} source - 视频源对象
    */
   function addSource(source) {
-    sources.value.set(source.id, source);
-    console.log('[MediaStore] 添加源:', source.id, source.name);
+    const normalized = source.type === 'networkCamera' ? normalizeStoreSource(source) : source;
+    sources.value.set(normalized.id, normalized);
+    console.log('[MediaStore] 添加源:', normalized.id, normalized.name);
   }
 
   /**

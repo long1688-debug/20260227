@@ -2,8 +2,8 @@
 // 负责启动/停止 Node.js HTTP API 服务器和 WebSocket 服务器
 
 use std::process::{Child, Command};
-use tokio::sync::Mutex;
 use tauri::{AppHandle, Manager};
+use tokio::sync::Mutex;
 
 /// 全局存储子进程句柄
 pub struct ServerState {
@@ -120,22 +120,20 @@ pub async fn check_backend_status(app_handle: AppHandle) -> Result<serde_json::V
     let mut process = state.server_process.lock().await;
 
     match process.as_mut() {
-        Some(child) => {
-            match child.try_wait() {
-                Ok(Some(status)) => Ok(serde_json::json!({
-                    "running": false,
-                    "pid": child.id(),
-                    "exit_code": status.code(),
-                    "message": "进程已退出"
-                })),
-                Ok(None) => Ok(serde_json::json!({
-                    "running": true,
-                    "pid": child.id(),
-                    "message": "运行中"
-                })),
-                Err(e) => Err(format!("检查进程状态失败: {}", e)),
-            }
-        }
+        Some(child) => match child.try_wait() {
+            Ok(Some(status)) => Ok(serde_json::json!({
+                "running": false,
+                "pid": child.id(),
+                "exit_code": status.code(),
+                "message": "进程已退出"
+            })),
+            Ok(None) => Ok(serde_json::json!({
+                "running": true,
+                "pid": child.id(),
+                "message": "运行中"
+            })),
+            Err(e) => Err(format!("检查进程状态失败: {}", e)),
+        },
         None => Ok(serde_json::json!({
             "running": false,
             "pid": null,
@@ -143,4 +141,3 @@ pub async fn check_backend_status(app_handle: AppHandle) -> Result<serde_json::V
         })),
     }
 }
-

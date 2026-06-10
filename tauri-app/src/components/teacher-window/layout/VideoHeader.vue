@@ -17,7 +17,7 @@
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item command="multicam">📹 多路摄像头录制</el-dropdown-item>
-            <el-dropdown-item command="chromakey">💚 绿幕抠像</el-dropdown-item>
+            <el-dropdown-item command="chromakey">🪄 虚拟抠像</el-dropdown-item>
             <el-dropdown-item command="vr">🌐 VR/360°录制</el-dropdown-item>
           </el-dropdown-menu>
         </template>

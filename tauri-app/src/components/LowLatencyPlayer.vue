@@ -19,8 +19,8 @@
 
     <!-- 播放状态 -->
     <div v-else-if="status === 'playing'" class="player-container">
-      <!-- Canvas 渲染层 -->
-      <canvas ref="canvasRef" class="render-canvas" />
+      <!-- MJPEG 流渲染（<img> 直接加载 MJPEG HTTP 推流） -->
+      <img ref="imgRef" class="render-img" :src="mjpegSrc" alt="低延迟视频流" />
 
       <!-- 视频信息覆盖层 -->
       <div class="info-overlay">
@@ -184,6 +184,9 @@ const settings = ref({
 });
 const hardwareAccelEnabled = ref(true);
 
+// MJPEG 流地址（用于模板中的 <img> 渲染）
+const mjpegSrc = ref('');
+
 // DOM 引用
 const containerRef = ref(null);
 const canvasRef = ref(null);
@@ -209,11 +212,6 @@ const initPlayer = async () => {
     // 创建播放器
     player = new LowLatencyPlayer();
 
-    // 绑定 Canvas
-    if (canvasRef.value) {
-      player.bindCanvas(canvasRef.value);
-    }
-
     // 注册事件回调
     player.on('ready', () => {
       console.log('[LowLatencyPlayer] 播放器就绪');
@@ -222,6 +220,7 @@ const initPlayer = async () => {
 
     player.on('firstFrame', (frame) => {
       console.log('[LowLatencyPlayer] 第一帧:', frame.width, 'x', frame.height);
+      mjpegSrc.value = player.mjpegUrl || '';
       status.value = 'playing';
       width.value = frame.width;
       height.value = frame.height;
@@ -283,6 +282,15 @@ const startPlay = async () => {
     return;
   }
 
+  // 检测 ONVIF 设备服务端点，阻止将其作为视频流地址传给 GStreamer
+  if (/^https?:\/\/[^/]+\/onvif\//i.test(props.sourceUrl)) {
+    console.error('[LowLatencyPlayer] 检测到 ONVIF 设备服务端点，不是有效的视频流地址:', props.sourceUrl);
+    errorMessage.value = 'ONVIF 设备服务端点不是视频流地址，请配置正确的 RTSP 地址';
+    status.value = 'error';
+    emit('error', new Error('无效的 URL: ONVIF 设备服务端点不能作为视频流播放'));
+    return;
+  }
+
   status.value = 'loading';
   loadingMessage.value = '正在连接流...';
 
@@ -306,6 +314,13 @@ const startPlay = async () => {
       bufferSize: settings.value.bufferSize,
       maxDelay: settings.value.maxDelay
     });
+
+    // 获取 MJPEG URL 并立即开始渲染
+    if (player.mjpegUrl) {
+      mjpegSrc.value = player.mjpegUrl;
+      status.value = 'playing';
+      console.log('[LowLatencyPlayer] 使用 MJPEG URL 渲染:', player.mjpegUrl);
+    }
 
     playMode.value = hardwareAccelEnabled.value ? '低延迟 GPU' : '低延迟 CPU';
     ElMessage.success('低延迟播放已启动');
@@ -416,7 +431,8 @@ defineExpose({
   stop,
   togglePlay,
   reconnect,
-  getPlayer: () => player
+  getPlayer: () => player,
+  getImgElement: () => imgRef.value
 });
 </script>
 
@@ -478,6 +494,14 @@ defineExpose({
   height: 100%;
   object-fit: contain;
   background: #000;
+}
+
+.render-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
 }
 
 .info-overlay {

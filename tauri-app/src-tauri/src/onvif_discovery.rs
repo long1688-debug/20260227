@@ -58,7 +58,11 @@ pub async fn get_onvif_device_info(
 
     match result {
         Ok(info) => {
-            log::info!("[ONVIF] ✅ 获取设备信息成功: {} - {}", info.manufacturer, info.model);
+            log::info!(
+                "[ONVIF] ✅ 获取设备信息成功: {} - {}",
+                info.manufacturer,
+                info.model
+            );
             Ok(info)
         }
         Err(e) => {
@@ -136,7 +140,11 @@ pub async fn test_rtsp_connection(rtsp_url: String, timeout_ms: Option<u64>) -> 
 }
 
 /// 异步获取 ONVIF 设备信息
-async fn fetch_onvif_device_info(url: &str, username: &str, password: &str) -> Result<OnvifDeviceInfo, String> {
+async fn fetch_onvif_device_info(
+    url: &str,
+    username: &str,
+    password: &str,
+) -> Result<OnvifDeviceInfo, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .danger_accept_invalid_certs(true)
@@ -153,7 +161,10 @@ async fn fetch_onvif_device_info(url: &str, username: &str, password: &str) -> R
     let response = client
         .post(url)
         .header("Content-Type", "application/soap+xml; charset=utf-8")
-        .header("SOAPAction", "http://www.onvif.org/ver10/device/wsdl/GetDeviceInformation")
+        .header(
+            "SOAPAction",
+            "http://www.onvif.org/ver10/device/wsdl/GetDeviceInformation",
+        )
         .basic_auth(username, Some(password))
         .body(body)
         .send()
@@ -164,7 +175,10 @@ async fn fetch_onvif_device_info(url: &str, username: &str, password: &str) -> R
         return Err(format!("HTTP错误: {}", response.status()));
     }
 
-    let text = response.text().await.map_err(|e| format!("读取响应失败: {}", e))?;
+    let text = response
+        .text()
+        .await
+        .map_err(|e| format!("读取响应失败: {}", e))?;
 
     parse_onvif_device_info(&text)
 }
@@ -199,17 +213,33 @@ fn parse_onvif_device_info(xml: &str) -> Result<OnvifDeviceInfo, String> {
     }
 
     Ok(OnvifDeviceInfo {
-        manufacturer: if manufacturer.is_empty() { "Unknown".into() } else { manufacturer },
-        model: if model.is_empty() { "Unknown".into() } else { model },
+        manufacturer: if manufacturer.is_empty() {
+            "Unknown".into()
+        } else {
+            manufacturer
+        },
+        model: if model.is_empty() {
+            "Unknown".into()
+        } else {
+            model
+        },
         firmware_version,
         serial_number,
         hardware_id,
-        name: if name.is_empty() { "Camera".into() } else { name },
+        name: if name.is_empty() {
+            "Camera".into()
+        } else {
+            name
+        },
     })
 }
 
 /// 异步获取 ONVIF 流配置文件
-async fn fetch_onvif_profiles(url: &str, username: &str, password: &str) -> Result<Vec<OnvifProfile>, String> {
+async fn fetch_onvif_profiles(
+    url: &str,
+    username: &str,
+    password: &str,
+) -> Result<Vec<OnvifProfile>, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .danger_accept_invalid_certs(true)
@@ -229,7 +259,10 @@ async fn fetch_onvif_profiles(url: &str, username: &str, password: &str) -> Resu
     let response = client
         .post(&media_url)
         .header("Content-Type", "application/soap+xml; charset=utf-8")
-        .header("SOAPAction", "http://www.onvif.org/ver10/media/wsdl/GetProfiles")
+        .header(
+            "SOAPAction",
+            "http://www.onvif.org/ver10/media/wsdl/GetProfiles",
+        )
         .basic_auth(username, Some(password))
         .body(body)
         .send()
@@ -242,7 +275,10 @@ async fn fetch_onvif_profiles(url: &str, username: &str, password: &str) -> Resu
             client
                 .post(url)
                 .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header("SOAPAction", "http://www.onvif.org/ver10/media/wsdl/GetProfiles")
+                .header(
+                    "SOAPAction",
+                    "http://www.onvif.org/ver10/media/wsdl/GetProfiles",
+                )
                 .basic_auth(username, Some(password))
                 .body(body)
                 .send()
@@ -255,7 +291,10 @@ async fn fetch_onvif_profiles(url: &str, username: &str, password: &str) -> Resu
         return Err(format!("HTTP错误: {}", response.status()));
     }
 
-    let text = response.text().await.map_err(|e| format!("读取响应失败: {}", e))?;
+    let text = response
+        .text()
+        .await
+        .map_err(|e| format!("读取响应失败: {}", e))?;
 
     parse_onvif_profiles(&text)
 }
@@ -284,7 +323,9 @@ fn parse_onvif_profiles(xml: &str) -> Result<Vec<OnvifProfile>, String> {
                     if let Some(content_start) = profile_xml[s..].find('>') {
                         let content_start = s + content_start + 1;
                         if let Some(e) = profile_xml[content_start..].find(&end_tag) {
-                            return profile_xml[content_start..content_start + e].trim().to_string();
+                            return profile_xml[content_start..content_start + e]
+                                .trim()
+                                .to_string();
                         }
                     }
                 }
@@ -300,14 +341,22 @@ fn parse_onvif_profiles(xml: &str) -> Result<Vec<OnvifProfile>, String> {
                 if let Some(content_start) = profile_xml[stream_start..].find('>') {
                     let content_start = stream_start + content_start + 1;
                     if let Some(end) = profile_xml[content_start..].find("</tt:Uri>") {
-                        uri = Some(profile_xml[content_start..content_start + end].trim().to_string());
+                        uri = Some(
+                            profile_xml[content_start..content_start + end]
+                                .trim()
+                                .to_string(),
+                        );
                     }
                 }
             }
 
             if !name.is_empty() || !token.is_empty() {
                 profiles.push(OnvifProfile {
-                    name: if name.is_empty() { format!("Profile {}", profiles.len() + 1) } else { name },
+                    name: if name.is_empty() {
+                        format!("Profile {}", profiles.len() + 1)
+                    } else {
+                        name
+                    },
                     token,
                     uri,
                     encoding: None,
@@ -328,12 +377,14 @@ fn parse_onvif_profiles(xml: &str) -> Result<Vec<OnvifProfile>, String> {
 
 /// 轻量级 RTSP 探针
 async fn probe_rtsp(uri: &str, timeout_dur: Duration) -> Result<bool, String> {
-    use url::Url;
     use tokio::net::TcpStream;
+    use url::Url;
 
     let parsed = Url::parse(uri).map_err(|e| format!("无效的URI: {}", e))?;
 
-    let host = parsed.host_str().ok_or_else(|| "缺少主机地址".to_string())?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "缺少主机地址".to_string())?;
     let port = parsed.port().unwrap_or(554);
 
     log::debug!("[RTSP探针] 连接到 {}:{}", host, port);

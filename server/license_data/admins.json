@@ -1,0 +1,10 @@
+[
+  {
+    "id": 1,
+    "username": "admin",
+    "password": "$2b$10$L0MS3I4sFqhADkNEHbJ5MOX74869YzzJlJq/9RF.WwavNy5x2s0J2",
+    "email": "admin@system.com",
+    "createdAt": "2024-03-29T00:00:00.000Z",
+    "lastLogin": "2026-05-07T01:49:20.153Z"
+  }
+]

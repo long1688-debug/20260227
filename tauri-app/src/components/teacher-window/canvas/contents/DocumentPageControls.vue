@@ -159,7 +159,7 @@ const goToPage = () => {
   }
 };
 
-const setPage = (page: number) => {
+const setPage = (page) => {
   currentPage.value = page;
   updatePageInput();
   emit('update:modelValue', page);

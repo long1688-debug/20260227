@@ -1,13 +1,13 @@
 // 单个视频画面单元格组件
 // 支持从预览区域拖拽信号源到单元格
+// 关键内存优化：使用 IntersectionObserver 实现按需加载，只在可见时播放
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { useLayoutStore } from '../store/layoutStore';
 import { CellConfig } from '../types/layout';
 import { clsx } from 'clsx';
 
-// 测试视频流 URL
 const TEST_STREAM_URL = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
 
 interface VideoCellProps {
@@ -25,7 +25,65 @@ export const VideoCell: React.FC<VideoCellProps> = ({
   const [isHovered, setIsHovered] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  // isPlaying 用于将来扩展播放控制功能
+  const [isVisible, setIsVisible] = useState(false);
+  const [playerDestroyed, setPlayerDestroyed] = useState(false);
+  const cellRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (!cellRef.current || !cell.streamUrl) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setIsVisible(true);
+            setPlayerDestroyed(false);
+            console.log(`[VideoCell] 单元格 ${cell.id} 进入视口，开始播放`);
+          } else {
+            setIsVisible(false);
+            console.log(`[VideoCell] 单元格 ${cell.id} 离开视口，暂停播放`);
+          }
+        });
+      },
+      {
+        threshold: 0.1,
+        rootMargin: '50px'
+      }
+    );
+
+    observer.observe(cellRef.current);
+    return () => {
+      observer.disconnect();
+      console.log(`[VideoCell] 单元格 ${cell.id} IntersectionObserver 已断开`);
+    };
+  }, [cell.id, cell.streamUrl]);
+
+  useEffect(() => {
+    if (!videoRef.current) return;
+
+    if (!isVisible) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    } else if (cell.streamUrl) {
+      videoRef.current.play().catch((e) => {
+        console.warn(`[VideoCell] 自动播放失败: ${e}`);
+      });
+    }
+  }, [isVisible, cell.streamUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (videoRef.current) {
+        videoRef.current.pause();
+        videoRef.current.src = '';
+        videoRef.current.load();
+        setPlayerDestroyed(true);
+        console.log(`[VideoCell] 单元格 ${cell.id} 播放器已清理`);
+      }
+    };
+  }, [cell.id]);
+
   void isPlaying;
 
   // DnD 可拖拽配置（仅自由布局模式下可拖拽）
@@ -98,7 +156,18 @@ export const VideoCell: React.FC<VideoCellProps> = ({
         console.log('[VideoCell] 放置信号源:', source.name, '到单元格:', cell.id);
 
         // 绑定信号源到单元格
-        bindSource(cell.id, source.id, source.streamUrl || TEST_STREAM_URL);
+        if (source.type === 'netcam' || source.type === 'networkCamera') {
+          // 网络摄像头需要保存完整配置
+          bindSource(cell.id, source.id, {
+            rtspUrl: source.url,
+            credentials: source.credentials,
+            protocol: source.protocol,
+            streamUrl: source.streamUrl || TEST_STREAM_URL
+          });
+        } else {
+          // 其他类型按原逻辑处理
+          bindSource(cell.id, source.id, source.streamUrl || TEST_STREAM_URL);
+        }
         setIsPlaying(true);
       } catch (err) {
         console.error('[VideoCell] 解析拖拽数据失败:', err);
@@ -141,7 +210,10 @@ export const VideoCell: React.FC<VideoCellProps> = ({
 
   return (
     <div
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node);
+        cellRef.current = node;
+      }}
       style={style}
       {...listeners}
       {...attributes}
@@ -157,10 +229,11 @@ export const VideoCell: React.FC<VideoCellProps> = ({
         isDragOver && 'video-cell-drag-over'
       )}
     >
-      {/* 视频内容 */}
-      {cell.streamUrl ? (
+      {/* 视频内容 - 按需加载优化：只在可见时渲染视频元素 */}
+      {cell.streamUrl && isVisible && !playerDestroyed ? (
         <>
           <video
+            ref={videoRef}
             className="w-full h-full object-cover"
             autoPlay
             muted
@@ -169,6 +242,7 @@ export const VideoCell: React.FC<VideoCellProps> = ({
             src={cell.streamUrl}
             onPlay={() => handleVideoStatusChange(true)}
             onPause={() => handleVideoStatusChange(false)}
+            preload="auto"
           />
           {/* 播放状态指示 */}
           <div className="absolute top-2 left-2 px-2 py-0.5 bg-black/60 rounded text-xs text-green-400 flex items-center gap-1">
@@ -176,6 +250,12 @@ export const VideoCell: React.FC<VideoCellProps> = ({
             LIVE
           </div>
         </>
+      ) : cell.streamUrl ? (
+        /* 不可见时显示占位图 */
+        <div className="w-full h-full flex flex-col items-center justify-center text-gray-600 bg-gray-900 select-none">
+          <div className="text-4xl mb-2 opacity-20">⏸️</div>
+          <div className="text-xs">画面暂停中</div>
+        </div>
       ) : (
         /* 空单元格占位 */
         <div className="w-full h-full flex flex-col items-center justify-center text-gray-500 select-none">

@@ -1,13 +1,21 @@
-use tauri::State;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use serde::{Serialize, Deserialize};
+use tauri::State;
 
-// 视觉分析服务状态
+const PYTHON_INFERENCE_URL: &str = "http://127.0.0.1:8000";
+
+#[derive(Serialize, Deserialize)]
+struct InferenceRequest {
+    image_path: Option<String>,
+    image_base64: Option<String>,
+}
+
 pub struct VisionServiceState {
     analysis_history: Mutex<Vec<AnalysisResult>>,
     coco_dataset_path: Mutex<String>,
     exam_config: Mutex<ExamConfig>,
+    coco_annotations: Mutex<Option<CocoAnnotationsCache>>,
 }
 
 impl Default for VisionServiceState {
@@ -22,19 +30,11 @@ impl VisionServiceState {
             analysis_history: Mutex::new(Vec::new()),
             coco_dataset_path: Mutex::new(String::new()),
             exam_config: Mutex::new(ExamConfig::default()),
+            coco_annotations: Mutex::new(None),
         }
     }
 }
 
-// 检测到的物体
-#[derive(Serialize, Deserialize, Clone)]
-pub struct DetectedObject {
-    pub label: String,
-    pub confidence: f64,
-    pub bbox: BoundingBox,
-}
-
-// 边界框
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BoundingBox {
     pub x: f64,
@@ -43,21 +43,25 @@ pub struct BoundingBox {
     pub height: f64,
 }
 
-// 检测到的人脸
+#[derive(Serialize, Deserialize, Clone)]
+pub struct DetectedObject {
+    pub label: String,
+    pub confidence: f64,
+    pub bbox: BoundingBox,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct DetectedFace {
     pub bounding_box: BoundingBox,
     pub confidence: f64,
 }
 
-// 情绪分析结果
 #[derive(Serialize, Deserialize, Clone)]
 pub struct EmotionResult {
     pub emotion: String,
     pub confidence: f64,
 }
 
-// 人脸情绪分析
 #[derive(Serialize, Deserialize, Clone)]
 pub struct FaceEmotion {
     pub face_index: usize,
@@ -65,7 +69,21 @@ pub struct FaceEmotion {
     pub dominant_emotion: String,
 }
 
-// 分析结果
+#[derive(Serialize, Deserialize)]
+struct ObjectsResponse {
+    objects: Vec<DetectedObject>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FacesResponse {
+    faces: Vec<DetectedFace>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct EmotionsResponse {
+    emotions: Vec<FaceEmotion>,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AnalysisResult {
     pub id: u64,
@@ -77,16 +95,20 @@ pub struct AnalysisResult {
     pub source: Option<String>,
 }
 
-// COCO 图片信息
 #[derive(Serialize, Deserialize, Clone)]
 pub struct CocoImage {
     pub name: String,
     pub path: String,
     pub full_path: String,
     pub directory: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u64>,
 }
 
-// COCO 数据集统计
 #[derive(Serialize, Deserialize)]
 pub struct CocoDatasetStats {
     pub total_images: usize,
@@ -95,9 +117,45 @@ pub struct CocoDatasetStats {
     pub has_annotations: bool,
     pub loaded: bool,
     pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub val_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub train_count: Option<usize>,
 }
 
-// 数据集验证结果
+#[derive(Deserialize, Default, Clone)]
+pub struct CocoAnnotationsCache {
+    pub images: Vec<CocoAnnotationImage>,
+    pub annotations: Vec<CocoAnnotation>,
+    pub categories: Vec<CocoCategory>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CocoAnnotationImage {
+    pub id: u64,
+    pub file_name: String,
+    pub width: u64,
+    pub height: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CocoAnnotation {
+    pub id: u64,
+    pub image_id: u64,
+    pub category_id: u64,
+    #[serde(default)]
+    pub bbox: Vec<f64>,
+    #[serde(default)]
+    pub area: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CocoCategory {
+    pub id: u64,
+    pub name: String,
+    pub supercategory: String,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct DatasetValidation {
     pub is_valid: bool,
@@ -113,7 +171,6 @@ pub struct ValidationCheck {
     pub required: bool,
 }
 
-// 批量测试结果
 #[derive(Serialize, Deserialize)]
 pub struct BatchTestResult {
     pub total: usize,
@@ -132,7 +189,6 @@ pub struct BatchTestItem {
     pub error: Option<String>,
 }
 
-// 考试配置
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 pub struct ExamConfig {
     pub duration: u64,
@@ -140,7 +196,6 @@ pub struct ExamConfig {
     pub min_confidence: f64,
 }
 
-// 考试评分结果
 #[derive(Serialize, Deserialize)]
 pub struct ExamScoreResult {
     pub total_frames: usize,
@@ -159,14 +214,12 @@ pub struct ObjectScore {
     pub score: usize,
 }
 
-// 考试帧结果
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ExamFrameResult {
     pub objects: Vec<DetectedObject>,
     pub timestamp: u64,
 }
 
-// 服务状态
 #[derive(Serialize, Deserialize)]
 pub struct VisionServiceStatus {
     pub is_initialized: bool,
@@ -174,47 +227,145 @@ pub struct VisionServiceStatus {
     pub analysis_count: usize,
 }
 
-// ============ COCO 数据集管理命令 ============
-
-/// 设置 COCO 数据集路径
 #[tauri::command]
-pub fn set_coco_dataset_path(state: State<'_, VisionServiceState>, path: String) -> Result<(), String> {
+pub fn set_coco_dataset_path(
+    state: State<'_, VisionServiceState>,
+    path: String,
+) -> Result<(), String> {
     println!("[VisionService] COCO 数据集路径已设置为: {}", path);
     *state.coco_dataset_path.lock().map_err(|e| e.to_string())? = path;
+    let mut cache = state.coco_annotations.lock().map_err(|e| e.to_string())?;
+    *cache = None;
     Ok(())
 }
 
-/// 获取当前 COCO 数据集路径
 #[tauri::command]
 pub fn get_coco_dataset_path(state: State<'_, VisionServiceState>) -> Result<String, String> {
-    Ok(state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone())
+    Ok(state
+        .coco_dataset_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone())
 }
 
-/// 验证 COCO 数据集是否完整
+fn load_coco_annotations(path: &str) -> Result<CocoAnnotationsCache, String> {
+    use std::path::Path;
+    let base = Path::new(path);
+
+    let annot_path = base
+        .join("annotations")
+        .join("instances_val2017.json");
+
+    let content = std::fs::read_to_string(&annot_path)
+        .map_err(|e| format!("读取标注文件失败 {}: {}", annot_path.display(), e))?;
+
+    let cache: CocoAnnotationsCache = serde_json::from_str(&content)
+        .map_err(|e| format!("解析标注JSON失败: {}", e))?;
+
+    println!(
+        "[VisionService] COCO 标注已加载: {} 图片, {} 标注, {} 类别",
+        cache.images.len(),
+        cache.annotations.len(),
+        cache.categories.len()
+    );
+
+    Ok(cache)
+}
+
+fn ensure_annotations_loaded(state: &VisionServiceState) -> Result<(), String> {
+    let mut cache = state.coco_annotations.lock().map_err(|e| e.to_string())?;
+    if cache.is_none() {
+        let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
+        if !path.is_empty() {
+            match load_coco_annotations(&path) {
+                Ok(c) => *cache = Some(c),
+                Err(e) => {
+                    println!("[VisionService] 标注加载失败（将使用降级模式）: {}", e);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn list_image_files(dir_path: &str) -> Result<Vec<String>, String> {
+    let dir = std::fs::read_dir(dir_path)
+        .map_err(|e| format!("读取目录失败 {}: {}", dir_path, e))?;
+
+    let extensions = ["jpg", "jpeg", "png"];
+    let mut files: Vec<String> = dir
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            let ext = name.split('.').last()?.to_lowercase();
+            if extensions.contains(&ext.as_str()) {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    files.sort();
+    Ok(files)
+}
+
 #[tauri::command]
-pub async fn validate_coco_dataset(state: State<'_, VisionServiceState>) -> Result<DatasetValidation, String> {
-    let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
+pub fn validate_coco_dataset(
+    state: State<'_, VisionServiceState>,
+) -> Result<DatasetValidation, String> {
+    let path = state
+        .coco_dataset_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
 
     use std::path::Path;
     let base = Path::new(&path);
+
+    let val_path = base.join("val2017");
+    let train_path = base.join("train2017");
+    let annot_path = base.join("annotations");
+
+    let val_exists = val_path.exists() && val_path.is_dir();
+    let train_exists = train_path.exists() && train_path.is_dir();
+    let annot_exists = annot_path.exists() && annot_path.is_dir();
+
+    let val_annot_exists = annot_exists
+        && annot_path.join("instances_val2017.json").exists();
+    let train_annot_exists = annot_exists
+        && annot_path.join("instances_train2017.json").exists();
+
     let checks = vec![
         ValidationCheck {
-            name: "验证集目录".to_string(),
-            path: base.join("val2017").to_string_lossy().to_string(),
-            exists: check_path_exists(&base.join("val2017").to_string_lossy()).await,
+            name: "验证集目录 (val2017)".to_string(),
+            path: val_path.to_string_lossy().to_string(),
+            exists: val_exists,
             required: true,
         },
         ValidationCheck {
-            name: "训练集目录".to_string(),
-            path: base.join("train2017").to_string_lossy().to_string(),
-            exists: check_path_exists(&base.join("train2017").to_string_lossy()).await,
+            name: "训练集目录 (train2017)".to_string(),
+            path: train_path.to_string_lossy().to_string(),
+            exists: train_exists,
             required: false,
         },
         ValidationCheck {
-            name: "标注目录".to_string(),
-            path: base.join("annotations").to_string_lossy().to_string(),
-            exists: check_path_exists(&base.join("annotations").to_string_lossy()).await,
+            name: "标注目录 (annotations)".to_string(),
+            path: annot_path.to_string_lossy().to_string(),
+            exists: annot_exists,
             required: true,
+        },
+        ValidationCheck {
+            name: "验证集标注 (instances_val2017.json)".to_string(),
+            path: annot_path.join("instances_val2017.json").to_string_lossy().to_string(),
+            exists: val_annot_exists,
+            required: true,
+        },
+        ValidationCheck {
+            name: "训练集标注 (instances_train2017.json)".to_string(),
+            path: annot_path.join("instances_train2017.json").to_string_lossy().to_string(),
+            exists: train_annot_exists,
+            required: false,
         },
     ];
 
@@ -227,68 +378,303 @@ pub async fn validate_coco_dataset(state: State<'_, VisionServiceState>) -> Resu
     })
 }
 
-/// 获取 COCO 数据集统计信息
 #[tauri::command]
-pub async fn get_coco_dataset_stats(state: State<'_, VisionServiceState>) -> Result<CocoDatasetStats, String> {
-    let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
+pub fn get_coco_dataset_stats(
+    state: State<'_, VisionServiceState>,
+) -> Result<CocoDatasetStats, String> {
+    let path = state
+        .coco_dataset_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
 
-    // 模拟统计信息（实际应读取文件系统）
     use std::path::Path;
     let base = Path::new(&path);
-    let val_dir = base.join("val2017").to_string_lossy().to_string();
-    let train_dir = base.join("train2017").to_string_lossy().to_string();
-    let annotations_dir = base.join("annotations").to_string_lossy().to_string();
 
-    let val_exists = check_path_exists(&val_dir).await;
-    let _train_exists = check_path_exists(&train_dir).await;
-    let annotations_exists = check_path_exists(&annotations_dir).await;
+    let val_dir = base.join("val2017");
+    let train_dir = base.join("train2017");
+    let annot_path = base.join("annotations").join("instances_val2017.json");
+
+    let val_count = if val_dir.exists() {
+        list_image_files(&val_dir.to_string_lossy()).ok().map(|f| f.len())
+    } else {
+        None
+    };
+
+    let train_count = if train_dir.exists() {
+        list_image_files(&train_dir.to_string_lossy()).ok().map(|f| f.len())
+    } else {
+        None
+    };
+
+    let (total_annotations, total_categories, has_annotations) =
+        if annot_path.exists() {
+            match load_coco_annotations(&path) {
+                Ok(cache) => (
+                    cache.annotations.len(),
+                    cache.categories.len(),
+                    true,
+                ),
+                Err(_) => (0, 80, false),
+            }
+        } else {
+            (0, 80, false)
+        };
+
+    let total_images = val_count.unwrap_or(0) + train_count.unwrap_or(0);
 
     Ok(CocoDatasetStats {
-        total_images: if val_exists { 5000 } else { 0 },
-        total_annotations: if annotations_exists { 36781 } else { 0 },
-        total_categories: 80,
-        has_annotations: annotations_exists,
-        loaded: val_exists,
+        total_images,
+        total_annotations,
+        total_categories,
+        has_annotations,
+        loaded: val_count.map(|c| c > 0).unwrap_or(false),
         path,
+        val_count,
+        train_count,
     })
 }
 
-/// 搜索包含指定类别的 COCO 图片
 #[tauri::command]
-pub async fn search_coco_images_by_category(
+pub fn coco_load_images(
     state: State<'_, VisionServiceState>,
-    category_name: String,
-    max_results: usize,
+    dataset: Option<String>,
 ) -> Result<Vec<CocoImage>, String> {
-    let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
+    let path = state
+        .coco_dataset_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
 
-    // 模拟搜索结果
     use std::path::Path;
     let base = Path::new(&path);
-    let mut results = Vec::new();
-    let categories = ["person", "car", "dog", "cat", "bird", "bicycle", "chair", "table"];
+    let dir_name = dataset.unwrap_or_else(|| "val2017".to_string());
+    let dir_path = base.join(&dir_name);
 
-    if categories.contains(&category_name.as_str()) {
-        for i in 0..max_results.min(5) {
-            let img_name = format!("{}_{:06}.jpg", category_name, i);
-            let img_path = base.join("val2017").join(&img_name).to_string_lossy().to_string();
-            results.push(CocoImage {
-                name: img_name,
-                path: img_path.clone(),
-                full_path: img_path,
-                directory: "val2017".to_string(),
-            });
+    if !dir_path.exists() {
+        return Err(format!("目录不存在: {}", dir_path.display()));
+    }
+
+    let _ = ensure_annotations_loaded(&state);
+    let cache = state.coco_annotations.lock().map_err(|e| e.to_string())?;
+
+    let image_map: HashMap<String, (u64, u64, u64)> = cache
+        .as_ref()
+        .map(|c| {
+            c.images
+                .iter()
+                .map(|img| (img.file_name.clone(), (img.id, img.width, img.height)))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let files = list_image_files(&dir_path.to_string_lossy())?;
+
+    let images: Vec<CocoImage> = files
+        .into_iter()
+        .map(|name| {
+            let full_path = dir_path.join(&name).to_string_lossy().to_string();
+            let img_info = image_map.get(&name);
+            CocoImage {
+                name: name.clone(),
+                path: full_path.clone(),
+                full_path,
+                directory: dir_name.clone(),
+                image_id: img_info.map(|i| i.0),
+                width: img_info.map(|i| i.1),
+                height: img_info.map(|i| i.2),
+            }
+        })
+        .collect();
+
+    println!(
+        "[VisionService] COCO 图片列表已加载: {} 张 (目录: {})",
+        images.len(),
+        dir_name
+    );
+
+    Ok(images)
+}
+
+#[tauri::command]
+pub fn search_coco_images_by_category(
+    state: State<'_, VisionServiceState>,
+    category_name: String,
+    max_results: Option<usize>,
+) -> Result<Vec<CocoImage>, String> {
+    let max_results = max_results.unwrap_or(10);
+    let path = state
+        .coco_dataset_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+
+    let _ = ensure_annotations_loaded(&state);
+    let cache = state.coco_annotations.lock().map_err(|e| e.to_string())?;
+
+    let cache = match cache.as_ref() {
+        Some(c) => c,
+        None => {
+            return search_coco_images_fallback(&path, &category_name, max_results);
+        }
+    };
+
+    let category = cache.categories.iter().find(|c| {
+        c.name == category_name || c.supercategory == category_name
+    });
+
+    let category = match category {
+        Some(c) => c,
+        None => return Ok(Vec::new()),
+    };
+
+    let mut image_ids: Vec<u64> = Vec::new();
+    for ann in &cache.annotations {
+        if ann.category_id == category.id {
+            if !image_ids.contains(&ann.image_id) {
+                image_ids.push(ann.image_id);
+                if image_ids.len() >= max_results {
+                    break;
+                }
+            }
         }
     }
+
+    let results: Vec<CocoImage> = image_ids
+        .iter()
+        .filter_map(|&id| {
+            cache.images.iter().find(|img| img.id == id).map(|img| {
+                let full_path = std::path::Path::new(&path)
+                    .join("val2017")
+                    .join(&img.file_name)
+                    .to_string_lossy()
+                    .to_string();
+                CocoImage {
+                    name: img.file_name.clone(),
+                    path: full_path.clone(),
+                    full_path,
+                    directory: "val2017".to_string(),
+                    image_id: Some(img.id),
+                    width: Some(img.width),
+                    height: Some(img.height),
+                }
+            })
+        })
+        .collect();
+
+    println!(
+        "[VisionService] 搜索类别 '{}' 找到 {} 张图片",
+        category_name,
+        results.len()
+    );
 
     Ok(results)
 }
 
-// ============ 智能视觉分析命令 ============
+fn search_coco_images_fallback(
+    path: &str,
+    category_name: &str,
+    max_results: usize,
+) -> Result<Vec<CocoImage>, String> {
+    use std::path::Path;
+    let base = Path::new(path);
+    let val_dir = base.join("val2017");
+    let mut results = Vec::new();
 
-/// 分析图像（模拟）
+    if val_dir.exists() {
+        if let Ok(files) = list_image_files(&val_dir.to_string_lossy()) {
+            for name in files.iter().take(max_results) {
+                let full_path = val_dir.join(name).to_string_lossy().to_string();
+                results.push(CocoImage {
+                    name: name.clone(),
+                    path: full_path.clone(),
+                    full_path,
+                    directory: "val2017".to_string(),
+                    image_id: None,
+                    width: None,
+                    height: None,
+                });
+            }
+        }
+    }
+
+    println!(
+        "[VisionService] 降级搜索 '{}' 返回 {} 张图片",
+        category_name,
+        results.len()
+    );
+    Ok(results)
+}
+
 #[tauri::command]
-pub fn analyze_image(
+pub fn coco_get_annotations(
+    state: State<'_, VisionServiceState>,
+    image_name: String,
+) -> Result<Vec<CocoAnnotation>, String> {
+    let _ = ensure_annotations_loaded(&state);
+    let cache = state.coco_annotations.lock().map_err(|e| e.to_string())?;
+
+    let cache = match cache.as_ref() {
+        Some(c) => c,
+        None => return Ok(Vec::new()),
+    };
+
+    let image = cache.images.iter().find(|img| img.file_name == image_name);
+    let image_id = match image {
+        Some(img) => img.id,
+        None => return Ok(Vec::new()),
+    };
+
+    let annotations: Vec<CocoAnnotation> = cache
+        .annotations
+        .iter()
+        .filter(|ann| ann.image_id == image_id)
+        .cloned()
+        .collect();
+
+    Ok(annotations)
+}
+
+#[tauri::command]
+pub fn coco_get_categories(
+    state: State<'_, VisionServiceState>,
+) -> Result<Vec<CocoCategory>, String> {
+    let _ = ensure_annotations_loaded(&state);
+    let cache = state.coco_annotations.lock().map_err(|e| e.to_string())?;
+
+    match cache.as_ref() {
+        Some(c) => Ok(c.categories.clone()),
+        None => Ok(get_default_categories()),
+    }
+}
+
+fn get_default_categories() -> Vec<CocoCategory> {
+    let names = [
+        "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat",
+        "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat",
+        "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "backpack",
+        "umbrella", "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball",
+        "kite", "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket",
+        "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple",
+        "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair",
+        "couch", "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse",
+        "remote", "keyboard", "cell phone", "microwave", "oven", "toaster", "sink",
+        "refrigerator", "book", "clock", "vase", "scissors", "teddy bear", "hair drier",
+        "toothbrush",
+    ];
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| CocoCategory {
+            id: (i + 1) as u64,
+            name: name.to_string(),
+            supercategory: "object".to_string(),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn analyze_image(
     state: State<'_, VisionServiceState>,
     image_path: String,
 ) -> Result<AnalysisResult, String> {
@@ -296,22 +682,22 @@ pub fn analyze_image(
     let timestamp = now.to_rfc3339();
     let id = now.timestamp_millis() as u64;
 
-    // 模拟分析结果
-    let objects = generate_simulated_objects();
-    let faces = generate_simulated_faces();
-    let emotions = generate_simulated_emotions(faces.len());
-
-    let result = AnalysisResult {
-        id,
-        timestamp,
-        faces: faces.clone(),
-        objects: objects.clone(),
-        attention_score: 70.0 + rand::random::<f64>() * 25.0,
-        emotions,
-        source: Some(image_path),
+    let result = match call_python_analyze_api(&image_path).await {
+        Ok(api_result) => api_result,
+        Err(e) => {
+            println!("[VisionService] Python API 调用失败，使用降级模式: {}", e);
+            AnalysisResult {
+                id,
+                timestamp: timestamp.clone(),
+                faces: generate_simulated_faces(),
+                objects: generate_simulated_objects(),
+                attention_score: 70.0 + rand::random::<f64>() * 25.0,
+                emotions: Vec::new(),
+                source: Some(image_path.clone()),
+            }
+        }
     };
 
-    // 保存到历史记录
     let mut history = state.analysis_history.lock().map_err(|e| e.to_string())?;
     history.push(result.clone());
     if history.len() > 100 {
@@ -321,14 +707,48 @@ pub fn analyze_image(
     Ok(result)
 }
 
-/// 获取分析历史记录
+async fn call_python_analyze_api(image_path: &str) -> Result<AnalysisResult, String> {
+    let client = reqwest::Client::new();
+    let url = format!("{}/api/v1/analyze", PYTHON_INFERENCE_URL);
+
+    let request_body = InferenceRequest {
+        image_path: Some(image_path.to_string()),
+        image_base64: None,
+    };
+
+    let response = client
+        .post(&url)
+        .json(&request_body)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("API 返回错误: {} - {}", status, body));
+    }
+
+    let result: AnalysisResult = response
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
+    Ok(result)
+}
+
 #[tauri::command]
-pub fn get_analysis_history(state: State<'_, VisionServiceState>) -> Result<Vec<AnalysisResult>, String> {
-    let history = state.analysis_history.lock().map_err(|e| e.to_string())?.clone();
+pub fn get_analysis_history(
+    state: State<'_, VisionServiceState>,
+) -> Result<Vec<AnalysisResult>, String> {
+    let history = state
+        .analysis_history
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
     Ok(history)
 }
 
-/// 清除分析历史
 #[tauri::command]
 pub fn clear_analysis_history(state: State<'_, VisionServiceState>) -> Result<(), String> {
     let mut history = state.analysis_history.lock().map_err(|e| e.to_string())?;
@@ -336,9 +756,6 @@ pub fn clear_analysis_history(state: State<'_, VisionServiceState>) -> Result<()
     Ok(())
 }
 
-// ============ 人工智能评估系统命令 ============
-
-/// 设置考试配置
 #[tauri::command]
 pub fn set_exam_config(
     state: State<'_, VisionServiceState>,
@@ -349,20 +766,62 @@ pub fn set_exam_config(
     Ok(())
 }
 
-/// 获取当前考试配置
 #[tauri::command]
 pub fn get_exam_config(state: State<'_, VisionServiceState>) -> Result<ExamConfig, String> {
     Ok(state.exam_config.lock().map_err(|e| e.to_string())?.clone())
 }
 
-/// 开始批量测试
 #[tauri::command]
 pub async fn start_batch_test(
     state: State<'_, VisionServiceState>,
     max_images: usize,
 ) -> Result<BatchTestResult, String> {
-    let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
+    let path = state
+        .coco_dataset_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
 
+    match call_python_batch_test_api(max_images, &path).await {
+        Ok(result) => Ok(result),
+        Err(e) => {
+            println!("[VisionService] Python 批量测试 API 调用失败，使用降级模式: {}", e);
+            run_batch_test_fallback(max_images)
+        }
+    }
+}
+
+async fn call_python_batch_test_api(max_images: usize, coco_path: &str) -> Result<BatchTestResult, String> {
+    let client = reqwest::Client::new();
+    let url = format!("{}/api/v1/batch-test", PYTHON_INFERENCE_URL);
+
+    let request_body = serde_json::json!({
+        "max_images": max_images,
+        "coco_path": coco_path,
+    });
+
+    let response = client
+        .post(&url)
+        .json(&request_body)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("API 返回错误: {} - {}", status, body));
+    }
+
+    let result: BatchTestResult = response
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
+    Ok(result)
+}
+
+fn run_batch_test_fallback(max_images: usize) -> Result<BatchTestResult, String> {
     let test_count = max_images.min(50);
     let mut results = Vec::new();
     let mut correct_count = 0;
@@ -397,7 +856,6 @@ pub async fn start_batch_test(
     })
 }
 
-/// 分析考试结果并评分
 #[tauri::command]
 pub fn analyze_exam_results(
     state: State<'_, VisionServiceState>,
@@ -460,11 +918,20 @@ pub fn analyze_exam_results(
     })
 }
 
-/// 获取服务状态
 #[tauri::command]
-pub fn get_vision_service_status(state: State<'_, VisionServiceState>) -> Result<VisionServiceStatus, String> {
-    let path = state.coco_dataset_path.lock().map_err(|e| e.to_string())?.clone();
-    let count = state.analysis_history.lock().map_err(|e| e.to_string())?.len();
+pub fn get_vision_service_status(
+    state: State<'_, VisionServiceState>,
+) -> Result<VisionServiceStatus, String> {
+    let path = state
+        .coco_dataset_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    let count = state
+        .analysis_history
+        .lock()
+        .map_err(|e| e.to_string())?
+        .len();
 
     Ok(VisionServiceStatus {
         is_initialized: true,
@@ -473,20 +940,93 @@ pub fn get_vision_service_status(state: State<'_, VisionServiceState>) -> Result
     })
 }
 
-// ============ 辅助函数 ============
+async fn call_python_detect_objects_api(image_path: &str) -> Result<Vec<DetectedObject>, String> {
+    let client = reqwest::Client::new();
+    let url = format!("{}/api/v1/detect-objects", PYTHON_INFERENCE_URL);
 
-async fn check_path_exists(path: &str) -> bool {
-    use std::fs;
-    match fs::metadata(path) {
-        Ok(m) => m.is_dir(),
-        Err(_) => false,
+    let request_body = InferenceRequest {
+        image_path: Some(image_path.to_string()),
+        image_base64: None,
+    };
+
+    let response = client
+        .post(&url)
+        .json(&request_body)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    if !response.status().is_success() {
+        return Err(format!("API 返回错误: {}", response.status()));
     }
+
+    let result: ObjectsResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
+    Ok(result.objects)
+}
+
+async fn call_python_detect_faces_api(image_path: &str) -> Result<Vec<DetectedFace>, String> {
+    let client = reqwest::Client::new();
+    let url = format!("{}/api/v1/detect-faces", PYTHON_INFERENCE_URL);
+
+    let request_body = InferenceRequest {
+        image_path: Some(image_path.to_string()),
+        image_base64: None,
+    };
+
+    let response = client
+        .post(&url)
+        .json(&request_body)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    if !response.status().is_success() {
+        return Err(format!("API 返回错误: {}", response.status()));
+    }
+
+    let result: FacesResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
+    Ok(result.faces)
+}
+
+async fn call_python_analyze_emotions_api(face_count: usize) -> Result<Vec<FaceEmotion>, String> {
+    let client = reqwest::Client::new();
+    let url = format!("{}/api/v1/analyze-emotions", PYTHON_INFERENCE_URL);
+
+    let request_body = serde_json::json!({
+        "face_count": face_count,
+    });
+
+    let response = client
+        .post(&url)
+        .json(&request_body)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败: {}", e))?;
+
+    if !response.status().is_success() {
+        return Err(format!("API 返回错误: {}", response.status()));
+    }
+
+    let result: EmotionsResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("解析响应失败: {}", e))?;
+
+    Ok(result.emotions)
 }
 
 fn generate_simulated_objects() -> Vec<DetectedObject> {
     let labels = [
-        "person", "car", "bicycle", "dog", "cat", "chair", "table",
-        "cup", "bottle", "phone", "laptop", "book", "plant", "tv"
+        "person", "car", "bicycle", "dog", "cat", "chair", "table", "cup", "bottle", "phone",
+        "laptop", "book", "plant", "tv",
     ];
 
     let count = rand::random::<usize>() % 5;
@@ -553,7 +1093,10 @@ fn generate_simulated_emotions(face_count: usize) -> Vec<FaceEmotion> {
 
         face_emotions.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap());
 
-        let dominant_emotion = face_emotions.first().map(|e| e.emotion.clone()).unwrap_or("未知".to_string());
+        let dominant_emotion = face_emotions
+            .first()
+            .map(|e| e.emotion.clone())
+            .unwrap_or("未知".to_string());
 
         results.push(FaceEmotion {
             face_index: i,

@@ -1,36 +1,32 @@
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::collections::HashMap;
-use tauri::{AppHandle, Emitter};
 use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-
-// Windows API for process handle management
-#[cfg(windows)]
-use std::os::windows::io::AsRawHandle;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::RwLock;
 
 /// 硬件加速类型
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum HardwareAcceleration {
     None,
-    NVENC,      // NVIDIA GPU
-    QSV,        // Intel QuickSync
-    AMF,        // AMD AMF
-    VAAPI,      // Linux VAAPI
+    NVENC,        // NVIDIA GPU
+    QSV,          // Intel QuickSync
+    AMF,          // AMD AMF
+    VAAPI,        // Linux VAAPI
     VideoToolbox, // macOS VideoToolbox
 }
 
 impl HardwareAcceleration {
-    pub fn to_video_encoder(&self) -> &'static str {
+    /// 获取推荐的 GStreamer H.264 编码器元素名称
+    pub fn to_gst_encoder(&self) -> &'static str {
         match self {
-            HardwareAcceleration::None => "libx264",
-            HardwareAcceleration::NVENC => "h264_nvenc",
-            HardwareAcceleration::QSV => "h264_qsv",
-            HardwareAcceleration::AMF => "h264_amf",
-            HardwareAcceleration::VAAPI => "h264_vaapi",
-            HardwareAcceleration::VideoToolbox => "h264_videotoolbox",
+            HardwareAcceleration::None => "x264enc",
+            HardwareAcceleration::NVENC => "nvh264enc",
+            HardwareAcceleration::QSV => "mfh264enc",
+            HardwareAcceleration::AMF => "mfh264enc",
+            HardwareAcceleration::VAAPI => "x264enc",
+            HardwareAcceleration::VideoToolbox => "x264enc",
         }
     }
 }
@@ -44,10 +40,10 @@ pub struct VideoStreamConfig {
     pub width: u32,
     pub height: u32,
     pub framerate: u32,
-    pub bitrate: u32, // kbps
-    pub codec: String, // "h264", "h265", "vp9"
+    pub bitrate: u32,   // kbps
+    pub codec: String,  // "h264", "h265", "vp9"
     pub preset: String, // "ultrafast", "fast", "medium", "slow"
-    pub crf: u32, // 质量因子 0-51
+    pub crf: u32,       // 质量因子 0-51
     pub hardware_accel: HardwareAcceleration,
 }
 
@@ -58,9 +54,9 @@ pub struct AudioStreamConfig {
     pub source_type: String, // "microphone", "system", "file"
     pub source_path: String,
     pub sample_rate: u32, // 44100, 48000
-    pub channels: u32, // 1=mono, 2=stereo
-    pub bitrate: u32, // kbps
-    pub codec: String, // "aac", "opus", "mp3"
+    pub channels: u32,    // 1=mono, 2=stereo
+    pub bitrate: u32,     // kbps
+    pub codec: String,    // "aac", "opus", "mp3"
 }
 
 /// 混流布局配置
@@ -123,13 +119,13 @@ pub struct CodecPerformanceStats {
     pub gpu_usage_percent: Option<f32>,
     pub dropped_frames: u64,
     pub bitrate_actual: u32, // kbps
-    pub buffer_health: f32, // 0.0-1.0
+    pub buffer_health: f32,  // 0.0-1.0
 }
 
 /// 多路编解码管理器
 pub struct MultiCodecManager {
     sessions: Arc<RwLock<HashMap<String, MultiCodecSession>>>,
-    processes: Arc<RwLock<HashMap<String, Child>>>,
+    processes: Arc<Mutex<HashMap<String, tokio::process::Child>>>,
     performance_stats: Arc<RwLock<HashMap<String, CodecPerformanceStats>>>,
     hardware_caps: Arc<Mutex<Option<HardwareCapabilities>>>,
 }
@@ -138,13 +134,13 @@ impl MultiCodecManager {
     pub fn new() -> Self {
         Self {
             sessions: Arc::new(RwLock::new(HashMap::new())),
-            processes: Arc::new(RwLock::new(HashMap::new())),
+            processes: Arc::new(Mutex::new(HashMap::new())),
             performance_stats: Arc::new(RwLock::new(HashMap::new())),
             hardware_caps: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// 检测硬件加速能力
+    /// 检测硬件加速能力（使用 GStreamer 元素检测）
     pub fn detect_hardware_acceleration(&self) -> HardwareCapabilities {
         let mut caps = HardwareCapabilities {
             has_nvidia: false,
@@ -152,44 +148,41 @@ impl MultiCodecManager {
             has_amd_amf: false,
             has_vaapi: false,
             has_videotoolbox: false,
-            recommended_encoder: "libx264".to_string(),
+            recommended_encoder: "x264enc".to_string(),
             gpu_memory_mb: None,
         };
 
-        // 检测 FFmpeg 支持的编码器
-        if let Ok(output) = Command::new("ffmpeg")
-            .arg("-encoders")
-            .output()
+        // 使用 gst-inspect-1.0 检测可用的 GStreamer 编码元素
+        caps.has_nvidia = crate::gst_utils::element_exists("nvh264enc");
+        caps.has_intel_qsv = crate::gst_utils::element_exists("mfh264enc");
+        caps.has_amd_amf = crate::gst_utils::element_exists("d3d12h264enc");
+
+        #[cfg(target_os = "linux")]
         {
-            let output_str = String::from_utf8_lossy(&output.stdout);
-            
-            caps.has_nvidia = output_str.contains("h264_nvenc");
-            caps.has_intel_qsv = output_str.contains("h264_qsv");
-            caps.has_amd_amf = output_str.contains("h264_amf");
-            caps.has_vaapi = output_str.contains("h264_vaapi");
-            
-            #[cfg(target_os = "macos")]
-            {
-                caps.has_videotoolbox = output_str.contains("h264_videotoolbox");
-            }
+            caps.has_vaapi = crate::gst_utils::element_exists("vaapih264enc");
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            caps.has_videotoolbox = crate::gst_utils::element_exists("vtenc_h264");
         }
 
         // 推荐最佳编码器
         caps.recommended_encoder = if caps.has_nvidia {
-            "h264_nvenc".to_string()
+            "nvh264enc".to_string()
         } else if caps.has_intel_qsv {
-            "h264_qsv".to_string()
+            "mfh264enc".to_string()
         } else if caps.has_amd_amf {
-            "h264_amf".to_string()
-        } else if caps.has_videotoolbox {
-            "h264_videotoolbox".to_string()
+            "d3d12h264enc".to_string()
+        } else if crate::gst_utils::element_exists("x264enc") {
+            "x264enc".to_string()
         } else {
-            "libx264".to_string()
+            "openh264enc".to_string()
         };
 
         // 获取 GPU 内存信息（可选）
         if caps.has_nvidia {
-            if let Ok(output) = Command::new("nvidia-smi")
+            if let Ok(output) = std::process::Command::new("nvidia-smi")
                 .arg("--query-gpu=memory.total")
                 .arg("--format=csv,noheader,nounits")
                 .output()
@@ -206,6 +199,60 @@ impl MultiCodecManager {
         caps
     }
 
+    /// 获取推荐的 GStreamer 编码器名称
+    pub fn get_recommended_encoder(&self) -> String {
+        if let Some(ref caps) = *self.hardware_caps.lock().unwrap() {
+            caps.recommended_encoder.clone()
+        } else {
+            self.detect_hardware_acceleration().recommended_encoder
+        }
+    }
+
+    /// 构建视频源管道字符串
+    fn build_video_source(&self, config: &VideoStreamConfig) -> Result<String, String> {
+        match config.source_type.as_str() {
+            "camera" => {
+                let index =
+                    crate::gst_utils::camera_source_pipeline(&config.source_path, config.width, config.height, config.framerate);
+                Ok(index)
+            }
+            "screen" => Ok(crate::gst_utils::screen_capture_pipeline(
+                0,
+                0,
+                config.width,
+                config.height,
+                config.framerate,
+            )),
+            "rtsp" => Ok(crate::gst_utils::rtsp_source_pipeline(&config.source_path)),
+            "file" => Ok(crate::gst_utils::file_source_pipeline(&config.source_path)),
+            _ => Err(format!("不支持的视频源类型: {}", config.source_type)),
+        }
+    }
+
+    /// 构建音频源管道字符串
+    fn build_audio_source(&self, config: &AudioStreamConfig) -> String {
+        match config.source_type.as_str() {
+            "microphone" => {
+                "autoaudiosrc ! audioconvert ! audioresample".to_string()
+            }
+            _ => "autoaudiosrc ! audioconvert ! audioresample".to_string(),
+        }
+    }
+
+    /// 构建编码器和复用器管道
+    fn build_encoder_muxer(
+        &self,
+        config: &VideoStreamConfig,
+        output_path: &str,
+        has_audio: bool,
+    ) -> Vec<String> {
+        let encoder = config.hardware_accel.to_gst_encoder();
+        let encoder_string = crate::gst_utils::build_encoder_string(
+            encoder, &config.preset, config.bitrate, config.crf,
+        );
+        crate::gst_utils::build_h264_file_pipeline(&encoder_string, output_path, has_audio)
+    }
+
     /// 开始多路独立录制
     pub async fn start_multi_record(
         &self,
@@ -217,100 +264,41 @@ impl MultiCodecManager {
     ) -> Result<String, String> {
         println!("[多路编解码] 开始多路录制: {}", session_id);
 
-        // 为每路创建独立的 FFmpeg 进程
-        let mut process_ids = Vec::new();
-        
         for (idx, video_config) in video_streams.iter().enumerate() {
             let stream_session_id = format!("{}_stream_{}", session_id, idx);
             let output_path = format!(
-                "{}/stream_{}_{}.{}",
+                "{}/stream_{}_{}.mp4",
                 output_dir,
                 idx,
-                chrono::Local::now().format("%Y%m%d_%H%M%S"),
-                "mp4"
+                chrono::Local::now().format("%Y%m%d_%H%M%S")
             );
 
-            // 构建 FFmpeg 命令
-            let mut cmd = Command::new("ffmpeg");
-            
-            // 视频输入
-            match video_config.source_type.as_str() {
-                "camera" => {
-                    cmd.arg("-f").arg("dshow")
-                       .arg("-video_size").arg(format!("{}x{}", video_config.width, video_config.height))
-                       .arg("-framerate").arg(video_config.framerate.to_string())
-                       .arg("-i").arg(&format!("video={}", video_config.source_path));
-                },
-                "screen" => {
-                    cmd.arg("-f").arg("gdigrab")
-                       .arg("-framerate").arg(video_config.framerate.to_string())
-                       .arg("-video_size").arg(format!("{}x{}", video_config.width, video_config.height))
-                       .arg("-i").arg("desktop");
-                },
-                "rtsp" => {
-                    cmd.arg("-rtsp_transport").arg("tcp")
-                       .arg("-i").arg(&video_config.source_path);
-                },
-                "file" => {
-                    cmd.arg("-i").arg(&video_config.source_path);
-                },
-                _ => return Err(format!("不支持的视频源类型: {}", video_config.source_type)),
-            }
+            // 构建视频源
+            let source = self.build_video_source(video_config)?;
 
-            // 音频输入（如果有）
-            if let Some(audio_config) = audio_streams.get(idx) {
-                match audio_config.source_type.as_str() {
-                    "microphone" => {
-                        cmd.arg("-f").arg("dshow")
-                           .arg("-i").arg(&format!("audio={}", audio_config.source_path));
-                    },
-                    _ => {}
-                }
-            }
+            // 是否有对应的音频流
+            let has_audio = audio_streams.get(idx).is_some();
 
-            // 编码器配置
-            let encoder = video_config.hardware_accel.to_video_encoder();
-            cmd.arg("-c:v").arg(encoder);
+            // 构建编码器和复用器（返回 Vec<String>）
+            let encoder_muxer =
+                self.build_encoder_muxer(video_config, &output_path, has_audio);
 
-            // 根据编码器类型设置参数
-            match video_config.hardware_accel {
-                HardwareAcceleration::NVENC => {
-                    cmd.arg("-preset").arg(self.map_preset_to_nvenc(&video_config.preset))
-                       .arg("-b:v").arg(format!("{}k", video_config.bitrate));
-                },
-                HardwareAcceleration::QSV => {
-                    cmd.arg("-preset").arg(&video_config.preset)
-                       .arg("-b:v").arg(format!("{}k", video_config.bitrate));
-                },
-                HardwareAcceleration::AMF => {
-                    cmd.arg("-quality").arg(self.map_preset_to_amf(&video_config.preset))
-                       .arg("-b:v").arg(format!("{}k", video_config.bitrate));
-                },
-                _ => {
-                    // CPU 编码使用 CRF
-                    cmd.arg("-preset").arg(&video_config.preset)
-                       .arg("-crf").arg(video_config.crf.to_string());
-                }
-            }
+            // 完整管道：source + " ! " + encoder_muxer_args
+            let mut pipeline_args = source
+                .split_whitespace()
+                .map(|s| s.to_string())
+                .collect::<Vec<String>>();
+            pipeline_args.push("!".to_string());
+            pipeline_args.extend(encoder_muxer);
 
-            cmd.arg("-pix_fmt").arg("yuv420p");
+            println!(
+                "[多路编解码] 启动流 {} GStreamer: gst-launch-1.0 -e {}",
+                idx,
+                pipeline_args.join(" ")
+            );
 
-            // 音频编码
-            if audio_streams.get(idx).is_some() {
-                cmd.arg("-c:a").arg("aac").arg("-b:a").arg("128k");
-            }
-
-            cmd.arg("-y").arg(&output_path);
-
-            println!("[多路编解码] 启动流 {} FFmpeg: {:?}", idx, cmd);
-
-            // 启动进程
-            let child = cmd.stdout(Stdio::null())
-                          .stderr(Stdio::piped())
-                          .spawn()
-                          .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?;
-
-            process_ids.push(stream_session_id.clone());
+            // 使用 gst_utils 异步启动管道
+            let child = crate::gst_utils::spawn_pipeline_async(&pipeline_args)?;
 
             // 保存会话信息
             let session = MultiCodecSession {
@@ -322,17 +310,25 @@ impl MultiCodecManager {
                 output_path: output_path.clone(),
                 output_format: "mp4".to_string(),
                 is_active: true,
-                start_time: Some(std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_secs()),
+                start_time: Some(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs(),
+                ),
                 duration: 0,
                 status: "recording".to_string(),
                 error_message: None,
             };
 
-            self.sessions.write().await.insert(stream_session_id.clone(), session);
-            self.processes.write().await.insert(stream_session_id, child);
+            self.sessions
+                .write()
+                .await
+                .insert(stream_session_id.clone(), session);
+            self.processes
+                .lock()
+                .unwrap()
+                .insert(stream_session_id, child);
         }
 
         // 创建主会话记录
@@ -345,16 +341,21 @@ impl MultiCodecManager {
             output_path: output_dir,
             output_format: "mp4".to_string(),
             is_active: true,
-            start_time: Some(std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs()),
+            start_time: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs(),
+            ),
             duration: 0,
             status: "recording".to_string(),
             error_message: None,
         };
 
-        self.sessions.write().await.insert(session_id.clone(), main_session);
+        self.sessions
+            .write()
+            .await
+            .insert(session_id.clone(), main_session);
 
         // 启动性能监控
         self.start_performance_monitor(session_id.clone(), app_handle.clone());
@@ -374,70 +375,58 @@ impl MultiCodecManager {
     ) -> Result<String, String> {
         println!("[多路编解码] 开始混流录制: {}", session_id);
 
-        let mut cmd = Command::new("ffmpeg");
+        let output_format = if output_path.ends_with(".mkv") {
+            "mkv"
+        } else if output_path.ends_with(".flv") {
+            "flv"
+        } else {
+            "mp4"
+        };
 
-        // 添加所有视频输入
-        for (_idx, video_config) in video_streams.iter().enumerate() {
-            match video_config.source_type.as_str() {
-                "camera" => {
-                    cmd.arg("-f").arg("dshow")
-                       .arg("-video_size").arg(format!("{}x{}", video_config.width, video_config.height))
-                       .arg("-framerate").arg(video_config.framerate.to_string())
-                       .arg("-i").arg(&format!("video={}", video_config.source_path));
-                },
-                "screen" => {
-                    cmd.arg("-f").arg("gdigrab")
-                       .arg("-framerate").arg(video_config.framerate.to_string())
-                       .arg("-video_size").arg(format!("{}x{}", video_config.width, video_config.height))
-                       .arg("-i").arg("desktop");
-                },
-                "rtsp" => {
-                    cmd.arg("-rtsp_transport").arg("tcp")
-                       .arg("-i").arg(&video_config.source_path);
-                },
-                _ => return Err(format!("不支持的视频源类型")),
-            }
-        }
+        let escaped_path = output_path.replace("\\", "/");
 
-        // 构建 filter_complex
-        let filter_complex = self.build_mix_filter(&mix_layout, video_streams.len());
-        cmd.arg("-filter_complex").arg(filter_complex);
+        // 构建 compositor 管道
+        let mut pipeline_parts: Vec<String> = Vec::new();
 
-        // 映射输出
-        cmd.arg("-map").arg("[out]");
+        // 构建视频源和 compositor 输入
+        let compositor_inputs =
+            self.build_compositor_inputs(&video_streams, &mix_layout)?;
+        pipeline_parts.extend(compositor_inputs);
 
-        // 编码器配置（使用主流的硬件加速设置）
+        // compositor 输出 → 编码器 → 复用器 → 文件
         let main_stream = &video_streams[0];
-        let encoder = main_stream.hardware_accel.to_video_encoder();
-        cmd.arg("-c:v").arg(encoder);
+        let encoder = main_stream.hardware_accel.to_gst_encoder();
+        let encoder_string = crate::gst_utils::build_encoder_string(
+            encoder, &main_stream.preset, main_stream.bitrate, main_stream.crf,
+        );
 
-        match main_stream.hardware_accel {
-            HardwareAcceleration::NVENC => {
-                cmd.arg("-preset").arg(self.map_preset_to_nvenc(&main_stream.preset))
-                   .arg("-b:v").arg(format!("{}k", main_stream.bitrate));
-            },
-            _ => {
-                cmd.arg("-preset").arg(&main_stream.preset)
-                   .arg("-crf").arg(main_stream.crf.to_string());
-            }
-        }
-
-        cmd.arg("-pix_fmt").arg("yuv420p");
-
-        // 音频混合（如果有多个音频源）
+        // 音频编码
         if !audio_streams.is_empty() {
-            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("128k");
+            pipeline_parts.push(format!(
+                "compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\"",
+                encoder_string, escaped_path
+            ));
+            pipeline_parts.push(
+                "autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.".to_string(),
+            );
+        } else {
+            pipeline_parts.push(format!(
+                "compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                encoder_string, escaped_path
+            ));
         }
 
-        cmd.arg("-y").arg(&output_path);
+        let pipeline_str = pipeline_parts.join(" ");
+        let pipeline_args: Vec<String> =
+            pipeline_str.split_whitespace().map(|s| s.to_string()).collect();
 
-        println!("[多路编解码] 混流 FFmpeg 命令: {:?}", cmd);
+        println!(
+            "[多路编解码] 混流 GStreamer: gst-launch-1.0 -e {}",
+            pipeline_args.join(" ")
+        );
 
-        // 启动进程
-        let child = cmd.stdout(Stdio::null())
-                      .stderr(Stdio::piped())
-                      .spawn()
-                      .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?;
+        // 使用 gst_utils 异步启动管道
+        let child = crate::gst_utils::spawn_pipeline_async(&pipeline_args)?;
 
         // 保存会话
         let session = MultiCodecSession {
@@ -447,19 +436,27 @@ impl MultiCodecManager {
             audio_streams: audio_streams.clone(),
             mix_layout: Some(mix_layout),
             output_path: output_path.clone(),
-            output_format: "mp4".to_string(),
+            output_format: output_format.to_string(),
             is_active: true,
-            start_time: Some(std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs()),
+            start_time: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs(),
+            ),
             duration: 0,
             status: "recording".to_string(),
             error_message: None,
         };
 
-        self.sessions.write().await.insert(session_id.clone(), session);
-        self.processes.write().await.insert(session_id.clone(), child);
+        self.sessions
+            .write()
+            .await
+            .insert(session_id.clone(), session);
+        self.processes
+            .lock()
+            .unwrap()
+            .insert(session_id.clone(), child);
 
         // 启动性能监控
         self.start_performance_monitor(session_id.clone(), app_handle.clone());
@@ -467,69 +464,61 @@ impl MultiCodecManager {
         Ok(session_id)
     }
 
-    /// 构建混流滤镜图
-    fn build_mix_filter(&self, layout: &MixLayoutConfig, stream_count: usize) -> String {
+    /// 构建 compositor 输入管道（用于混流录制）
+    fn build_compositor_inputs(
+        &self,
+        video_streams: &[VideoStreamConfig],
+        layout: &MixLayoutConfig,
+    ) -> Result<Vec<String>, String> {
         match layout.layout_type.as_str() {
             "pip" => {
-                // 画中画布局
-                let main_idx = 0;
-                let pip_idx = 1;
-                
-                if let Some(overlay) = layout.overlay_streams.get(0) {
-                    format!(
-                        "[{}:v]setpts=PTS-STARTPTS[main]; \
-                         [{}:v]scale={}x{},setpts=PTS-STARTPTS[pip]; \
-                         [main][pip]overlay={}:{}:enable='between(t,0,99999)'[out]",
-                        main_idx,
-                        pip_idx,
-                        overlay.width,
-                        overlay.height,
-                        overlay.x,
-                        overlay.y
-                    )
-                } else {
-                    format!("[0:v]setpts=PTS-STARTPTS[out]")
-                }
-            },
-            "grid" => {
-                // 网格布局（例如 2×2）
-                let rows = (stream_count as f32).sqrt().ceil() as u32;
-                let cols = rows;
-                
-                let cell_width = layout.output_width / cols;
-                let cell_height = layout.output_height / rows;
-                
-                let mut inputs = Vec::new();
-                let mut scales = Vec::new();
-                let mut overlays = Vec::new();
-                
-                for i in 0..stream_count {
-                    let row = i as u32 / cols;
-                    let col = i as u32 % cols;
-                    
-                    inputs.push(format!("[{}:v]", i));
-                    scales.push(format!(
-                        "[{}:v]scale={}:{}[s{}]",
-                        i, cell_width, cell_height, i
-                    ));
-                    
-                    if i == 0 {
-                        overlays.push(format!("[s{}]copy[out]", i));
+                let mut parts = Vec::new();
+
+                // 主画面
+                let main_source = self.build_video_source(&video_streams[0])?;
+                parts.push(format!("{} ! comp.sink_0", main_source));
+
+                // PiP 画面
+                if video_streams.len() > 1 {
+                    let pip_source = self.build_video_source(&video_streams[1])?;
+                    if let Some(overlay) = layout.overlay_streams.first() {
+                        parts.push(format!(
+                            "{} ! videoscale ! video/x-raw,width={},height={} ! comp.sink_1",
+                            pip_source, overlay.width, overlay.height
+                        ));
                     } else {
-                        let x = col * cell_width;
-                        let y = row * cell_height;
-                        overlays.push(format!(
-                            "[out][s{}]overlay={}:{}[out]",
-                            i, x, y
+                        let pip_w = layout.output_width / 4;
+                        let pip_h = layout.output_height / 4;
+                        parts.push(format!(
+                            "{} ! videoscale ! video/x-raw,width={},height={} ! comp.sink_1",
+                            pip_source, pip_w, pip_h
                         ));
                     }
                 }
-                
-                format!("{};{}", scales.join(";"), overlays.join(";"))
-            },
+
+                Ok(parts)
+            }
+            "grid" => {
+                let mut parts = Vec::new();
+                let cols = (video_streams.len() as f32).sqrt().ceil() as u32;
+                let rows = (video_streams.len() as f32 / cols as f32).ceil() as u32;
+                let cell_w = layout.output_width / cols;
+                let cell_h = layout.output_height / rows;
+
+                for (i, config) in video_streams.iter().enumerate() {
+                    let source = self.build_video_source(config)?;
+                    parts.push(format!(
+                        "{} ! videoscale ! video/x-raw,width={},height={} ! comp.sink_{}",
+                        source, cell_w, cell_h, i
+                    ));
+                }
+
+                Ok(parts)
+            }
             _ => {
-                // 默认单路
-                format!("[0:v]setpts=PTS-STARTPTS[out]")
+                // 默认：单路输出
+                let source = self.build_video_source(&video_streams[0])?;
+                Ok(vec![format!("{} ! comp.sink_0", source)])
             }
         }
     }
@@ -541,12 +530,15 @@ impl MultiCodecManager {
         // 如果是主会话，停止所有子流
         if let Some(session) = self.sessions.read().await.get(session_id) {
             if session.session_type == "multi_record" {
-                // 查找并停止所有相关的子流
-                let session_ids: Vec<String> = self.sessions.read().await.keys()
+                let session_ids: Vec<String> = self
+                    .sessions
+                    .read()
+                    .await
+                    .keys()
                     .filter(|id| id.starts_with(&format!("{}_", session_id)))
                     .cloned()
                     .collect();
-                
+
                 for sub_id in session_ids {
                     self.stop_single_session(&sub_id).await?;
                 }
@@ -556,35 +548,21 @@ impl MultiCodecManager {
         self.stop_single_session(session_id).await
     }
 
-    /// 停止单个会话
+    /// 停止单个会话（GStreamer 优雅停止）
     async fn stop_single_session(&self, session_id: &str) -> Result<(), String> {
-        // 终止 FFmpeg 进程
-        if let Some(mut child) = self.processes.write().await.remove(session_id) {
-            // Windows 下需要特殊处理
-            #[cfg(windows)]
-            {
-                use winapi::um::processthreadsapi::TerminateProcess;
-                use winapi::um::handleapi::CloseHandle;
-                
-                unsafe {
-                    TerminateProcess(child.as_raw_handle() as *mut _, 0);
-                    CloseHandle(child.as_raw_handle() as *mut _);
-                }
-            }
-            
-            #[cfg(not(windows))]
-            {
-                let _ = child.kill();
-            }
-            
-            let _ = child.wait();
+        let child = self.processes.lock().unwrap().remove(session_id);
+
+        if let Some(mut child) = child {
+            println!("[多路编解码] 正在停止 GStreamer: {}", session_id);
+            crate::gst_utils::graceful_stop_async(&mut child).await;
+            println!("[多路编解码] GStreamer 已优雅停止: {}", session_id);
         }
 
         // 更新会话状态
         if let Some(session) = self.sessions.write().await.get_mut(session_id) {
             session.is_active = false;
             session.status = "stopped".to_string();
-            
+
             if let Some(start_time) = session.start_time {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -601,17 +579,8 @@ impl MultiCodecManager {
     pub async fn pause_session(&self, session_id: &str) -> Result<(), String> {
         if let Some(session) = self.sessions.write().await.get_mut(session_id) {
             session.status = "paused".to_string();
-            
-            // 发送 SIGSTOP 信号（Unix）或使用其他方法暂停
-            #[cfg(unix)]
-            {
-                if let Some(child) = self.processes.read().await.get(session_id) {
-                    let pid = child.id() as i32;
-                    unsafe {
-                        libc::kill(pid, libc::SIGSTOP);
-                    }
-                }
-            }
+            // 注：gst-launch-1.0 进程不支持直接暂停/恢复
+            // 如需此功能，需使用 GStreamer 编程 API 设置管道为 PAUSED 状态
         }
         Ok(())
     }
@@ -620,23 +589,16 @@ impl MultiCodecManager {
     pub async fn resume_session(&self, session_id: &str) -> Result<(), String> {
         if let Some(session) = self.sessions.write().await.get_mut(session_id) {
             session.status = "recording".to_string();
-            
-            #[cfg(unix)]
-            {
-                if let Some(child) = self.processes.read().await.get(session_id) {
-                    let pid = child.id() as i32;
-                    unsafe {
-                        libc::kill(pid, libc::SIGCONT);
-                    }
-                }
-            }
         }
         Ok(())
     }
 
     /// 获取活动会话列表
     pub async fn get_active_sessions(&self) -> Vec<MultiCodecSession> {
-        self.sessions.read().await.values()
+        self.sessions
+            .read()
+            .await
+            .values()
             .filter(|s| s.is_active)
             .cloned()
             .collect()
@@ -656,7 +618,7 @@ impl MultiCodecManager {
     fn start_performance_monitor(&self, session_id: String, app_handle: AppHandle) {
         let sessions = self.sessions.clone();
         let stats_map = self.performance_stats.clone();
-        
+
         thread::spawn(move || {
             loop {
                 // 检查会话是否仍然活跃
@@ -672,10 +634,10 @@ impl MultiCodecManager {
                     break;
                 }
 
-                // 收集性能数据（这里简化实现，实际应解析 FFmpeg stderr）
+                // 收集性能数据（简化实现）
                 let stats = CodecPerformanceStats {
                     session_id: session_id.clone(),
-                    fps_current: 30.0, // 示例值
+                    fps_current: 30.0,
                     fps_average: 29.5,
                     cpu_usage_percent: 45.2,
                     gpu_usage_percent: Some(30.5),
@@ -684,7 +646,9 @@ impl MultiCodecManager {
                     buffer_health: 0.95,
                 };
 
-                stats_map.blocking_write().insert(session_id.clone(), stats.clone());
+                stats_map
+                    .blocking_write()
+                    .insert(session_id.clone(), stats.clone());
 
                 // 发送事件到前端
                 let _ = app_handle.emit("codec-performance-update", &stats);
@@ -693,34 +657,18 @@ impl MultiCodecManager {
             }
         });
     }
-
-    /// 预设映射到 NVENC
-    fn map_preset_to_nvenc(&self, preset: &str) -> &'static str {
-        match preset {
-            "ultrafast" => "p1",
-            "fast" => "p2",
-            "medium" => "p4",
-            "slow" => "p6",
-            _ => "p4",
-        }
-    }
-
-    /// 预设映射到 AMF
-    fn map_preset_to_amf(&self, preset: &str) -> &'static str {
-        match preset {
-            "ultrafast" => "speed",
-            "fast" => "balanced",
-            "medium" => "quality",
-            "slow" => "quality",
-            _ => "balanced",
-        }
-    }
 }
 
-// Tauri 命令
+/// 将通用预设名称映射为 x264enc speed-preset（委托给 gst_utils）
+fn map_x264_preset(preset: &str) -> &'static str {
+    crate::gst_utils::map_x264_preset(preset)
+}
+
+// ==================== Tauri 命令 ====================
+
 #[tauri::command]
 pub async fn detect_hardware_acceleration(
-    state: tauri::State<'_, MultiCodecManager>
+    state: tauri::State<'_, MultiCodecManager>,
 ) -> Result<HardwareCapabilities, String> {
     Ok(state.detect_hardware_acceleration())
 }
@@ -734,7 +682,15 @@ pub async fn start_multi_record(
     audio_streams: Vec<AudioStreamConfig>,
     output_dir: String,
 ) -> Result<String, String> {
-    state.start_multi_record(&app_handle, session_id, video_streams, audio_streams, output_dir).await
+    state
+        .start_multi_record(
+            &app_handle,
+            session_id,
+            video_streams,
+            audio_streams,
+            output_dir,
+        )
+        .await
 }
 
 #[tauri::command]
@@ -747,7 +703,16 @@ pub async fn start_mix_recording(
     mix_layout: MixLayoutConfig,
     output_path: String,
 ) -> Result<String, String> {
-    state.start_mix_recording(&app_handle, session_id, video_streams, audio_streams, mix_layout, output_path).await
+    state
+        .start_mix_recording(
+            &app_handle,
+            session_id,
+            video_streams,
+            audio_streams,
+            mix_layout,
+            output_path,
+        )
+        .await
 }
 
 #[tauri::command]

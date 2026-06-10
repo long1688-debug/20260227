@@ -18,6 +18,14 @@
       />
     </Transition>
 
+    <!-- AI 跟踪控制窗口 -->
+    <Transition name="fade">
+      <AiTrackingWindow
+        v-if="showAiTracking"
+        @close="$emit('close-ai-tracking')"
+      />
+    </Transition>
+
     <!-- Analysis 全屏分析窗口 -->
     <Transition name="fade">
       <AnalysisFullscreenWindow
@@ -41,6 +49,7 @@ import { computed } from 'vue';
 import { useSourceStore } from '@/stores/sourceStore';
 import VideoMeetingWindow from '@/components/VideoMeetingWindow.vue'
 import VisionAnalysisWindow from '@/components/VisionAnalysisWindow.vue'
+import AiTrackingWindow from '@/components/AiTrackingWindow.vue'
 import AnalysisFullscreenWindow from '@/components/AnalysisFullscreenWindow.vue'
 import WebFullscreenWindow from '@/components/WebFullscreenWindow.vue'
 
@@ -49,6 +58,8 @@ interface Props {
   showVideoMeeting?: boolean
   /** 是否显示智能视觉分析窗口（YOLO+考试评判） */
   showVisionAnalysis?: boolean
+  /** 是否显示 AI 跟踪控制窗口 */
+  showAiTracking?: boolean
   /** 是否显示 Analysis 全屏窗口 */
   showAnalysisWindow?: boolean
   /** 是否显示 Web 全屏窗口 */
@@ -58,6 +69,7 @@ interface Props {
 withDefaults(defineProps<Props>(), {
   showVideoMeeting: false,
   showVisionAnalysis: false,
+  showAiTracking: false,
   showAnalysisWindow: false,
   showWebWindow: false
 })
@@ -65,6 +77,7 @@ withDefaults(defineProps<Props>(), {
 interface Emits {
   (e: 'close-video-meeting'): void
   (e: 'close-vision-analysis'): void
+  (e: 'close-ai-tracking'): void
   (e: 'close-analysis-window'): void
   (e: 'close-web-window'): void
 }

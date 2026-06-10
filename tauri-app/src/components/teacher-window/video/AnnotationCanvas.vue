@@ -228,26 +228,49 @@ const initCanvas = () => {
   const canvas = canvasRef.value
   if (!canvas) return
 
-  // 获取父容器的实际尺寸
   const container = canvas.parentElement
+  if (!container) return
+
   const rect = container.getBoundingClientRect()
 
-  // 获取设备像素比，确保 canvas 清晰度
+  // 检查容器是否可见（v-show 隐藏时 display 为 none，尺寸为 0）
+  if (rect.width === 0 || rect.height === 0) {
+    if (!annotationEnabled.value) {
+      console.debug('[AnnotationCanvas] 批注未开启，容器隐藏，跳过初始化')
+      return
+    }
+    
+    const retryCount = (canvas._initRetryCount || 0) + 1
+    canvas._initRetryCount = retryCount
+    
+    if (retryCount > 10) {
+      console.error('[AnnotationCanvas] 容器尺寸为0，已达最大重试次数(10次)，停止重试')
+      return
+    }
+    
+    console.warn(`[AnnotationCanvas] 容器尺寸为0，100ms后重试 (第${retryCount}/10次)`)
+    setTimeout(() => initCanvas(), 100)
+    return
+  }
+
+  canvas._initRetryCount = 0
+
   dpr.value = window.devicePixelRatio || 1
 
-  // 设置 canvas 内部像素尺寸（考虑 DPR）
   canvas.width = rect.width * dpr.value
   canvas.height = rect.height * dpr.value
 
-  // 设置 canvas 显示尺寸
   canvas.style.width = `${rect.width}px`
   canvas.style.height = `${rect.height}px`
 
   ctx.value = canvas.getContext('2d')
+  if (!ctx.value) return
+
   ctx.value.lineCap = 'round'
   ctx.value.lineJoin = 'round'
   ctx.value.scale(dpr.value, dpr.value)
 
+  console.log(`[AnnotationCanvas] 画布已初始化: ${canvas.width}x${canvas.height} (DPR: ${dpr.value})`)
   redrawAnnotations()
 }
 
@@ -545,6 +568,14 @@ watch([() => props.width, () => props.height], () => {
 const handleResize = () => {
   initCanvas()
 }
+
+// 监听批注开关状态变化，重新初始化画布
+watch(annotationEnabled, async (enabled) => {
+  if (enabled) {
+    await nextTick()
+    initCanvas()
+  }
+})
 
 onMounted(async () => {
   // 获取上下文

@@ -1,12 +1,12 @@
 // 系统音频捕获模块
 // 使用 cpal 捕获音频输入
 
-use std::sync::{Arc, Mutex};
-use std::collections::VecDeque;
-use tauri::{AppHandle, Emitter};
+use crate::audio_processor::AudioProcessor;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
-use crate::audio_processor::AudioProcessor;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter};
 
 // 音频数据缓冲区
 #[derive(Clone)]
@@ -18,7 +18,9 @@ pub struct AudioBuffer {
 impl AudioBuffer {
     pub fn new(sample_rate: u32) -> Self {
         AudioBuffer {
-            buffer: Arc::new(Mutex::new(VecDeque::with_capacity((sample_rate * 2) as usize))), // 2秒缓冲
+            buffer: Arc::new(Mutex::new(VecDeque::with_capacity(
+                (sample_rate * 2) as usize,
+            ))), // 2秒缓冲
             sample_rate,
         }
     }
@@ -88,13 +90,15 @@ pub async fn start_audio_capture(
     let host = cpal::default_host();
 
     // 获取默认输入设备
-    let device = host.default_input_device()
+    let device = host
+        .default_input_device()
         .ok_or("找不到默认音频输入设备")?;
 
     println!("使用音频设备: {:?}", device.name());
 
     // 获取支持的配置
-    let config = device.default_input_config()
+    let config = device
+        .default_input_config()
         .map_err(|e| format!("获取音频配置失败: {}", e))?;
 
     println!("音频配置: {:?}", config);
@@ -106,108 +110,120 @@ pub async fn start_audio_capture(
     // 根据采样格式创建音频流
     match config.sample_format() {
         SampleFormat::F32 => {
-            let stream = device.build_input_stream(
-                &config.into(),
-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    // 检查是否仍在捕获
-                    let capturing = is_capturing_clone.lock().unwrap();
-                    if !*capturing {
-                        return;
-                    }
-                    drop(capturing);
+            let stream = device
+                .build_input_stream(
+                    &config.into(),
+                    move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                        // 检查是否仍在捕获
+                        let capturing = is_capturing_clone.lock().unwrap();
+                        if !*capturing {
+                            return;
+                        }
+                        drop(capturing);
 
-                    // 处理音频数据
-                    let mut processed_data = data.to_vec();
-                    {
-                        let mut proc = processor.lock().unwrap();
-                        proc.process(&mut processed_data);
-                    }
+                        // 处理音频数据
+                        let mut processed_data = data.to_vec();
+                        {
+                            let mut proc = processor.lock().unwrap();
+                            proc.process(&mut processed_data);
+                        }
 
-                    // 将音频数据存入缓冲区
-                    buffer.push(&processed_data);
+                        // 将音频数据存入缓冲区
+                        buffer.push(&processed_data);
 
-                    // 发送音频数据事件
-                    let _ = app_handle.emit("audio_data", &processed_data);
-                },
-                move |err| {
-                    eprintln!("音频流错误: {}", err);
-                },
-                None,
-            ).map_err(|e| format!("创建音频流失败: {}", e))?;
+                        // 发送音频数据事件
+                        let _ = app_handle.emit("audio_data", &processed_data);
+                    },
+                    move |err| {
+                        eprintln!("音频流错误: {}", err);
+                    },
+                    None,
+                )
+                .map_err(|e| format!("创建音频流失败: {}", e))?;
 
-            stream.play().map_err(|e| format!("播放音频流失败: {}", e))?;
+            stream
+                .play()
+                .map_err(|e| format!("播放音频流失败: {}", e))?;
         }
         SampleFormat::I16 => {
-            let stream = device.build_input_stream(
-                &config.into(),
-                move |data: &[i16], _: &cpal::InputCallbackInfo| {
-                    // 检查是否仍在捕获
-                    let capturing = is_capturing_clone.lock().unwrap();
-                    if !*capturing {
-                        return;
-                    }
-                    drop(capturing);
+            let stream = device
+                .build_input_stream(
+                    &config.into(),
+                    move |data: &[i16], _: &cpal::InputCallbackInfo| {
+                        // 检查是否仍在捕获
+                        let capturing = is_capturing_clone.lock().unwrap();
+                        if !*capturing {
+                            return;
+                        }
+                        drop(capturing);
 
-                    // 转换为 f32
-                    let mut f32_data: Vec<f32> = data.iter()
-                        .map(|&s| s as f32 / 32768.0)
-                        .collect();
+                        // 转换为 f32
+                        let mut f32_data: Vec<f32> =
+                            data.iter().map(|&s| s as f32 / 32768.0).collect();
 
-                    // 处理音频数据
-                    {
-                        let mut proc = processor.lock().unwrap();
-                        proc.process(&mut f32_data);
-                    }
+                        // 处理音频数据
+                        {
+                            let mut proc = processor.lock().unwrap();
+                            proc.process(&mut f32_data);
+                        }
 
-                    // 将音频数据存入缓冲区
-                    buffer.push(&f32_data);
+                        // 将音频数据存入缓冲区
+                        buffer.push(&f32_data);
 
-                    // 发送音频数据事件
-                    let _ = app_handle.emit("audio_data", f32_data);
-                },
-                move |err| {
-                    eprintln!("音频流错误: {}", err);
-                },
-                None,
-            ).map_err(|e| format!("创建音频流失败: {}", e))?;
+                        // 发送音频数据事件
+                        let _ = app_handle.emit("audio_data", &f32_data);
+                    },
+                    move |err| {
+                        eprintln!("音频流错误: {}", err);
+                    },
+                    None,
+                )
+                .map_err(|e| format!("创建音频流失败: {}", e))?;
 
-            stream.play().map_err(|e| format!("播放音频流失败: {}", e))?;
+            stream
+                .play()
+                .map_err(|e| format!("播放音频流失败: {}", e))?;
         }
         SampleFormat::U16 => {
-            let stream = device.build_input_stream(
-                &config.into(),
-                move |data: &[u16], _: &cpal::InputCallbackInfo| {
-                    // 检查是否仍在捕获
-                    let capturing = is_capturing_clone.lock().unwrap();
-                    if !*capturing {
-                        return;
-                    }
-                    drop(capturing);
+            let stream = device
+                .build_input_stream(
+                    &config.into(),
+                    move |data: &[u16], _: &cpal::InputCallbackInfo| {
+                        // 检查是否仍在捕获
+                        let capturing = is_capturing_clone.lock().unwrap();
+                        if !*capturing {
+                            return;
+                        }
+                        drop(capturing);
 
-                    // 转换为 f32
-                    let mut f32_data: Vec<f32> = data.iter()
-                        .map(|&s| (s as f32 - 32768.0) / 32768.0)
-                        .collect();
+                        // 转换为 f32
+                        let mut f32_data: Vec<f32> = data
+                            .iter()
+                            .map(|&s| (s as f32 - 32768.0) / 32768.0)
+                            .collect();
 
-                    // 处理音频数据
-                    {
-                        let mut proc = processor.lock().unwrap();
-                        proc.process(&mut f32_data);
-                    }
+                        // 处理音频数据
+                        {
+                            let mut proc = processor.lock().unwrap();
+                            proc.process(&mut f32_data);
+                        }
 
-                    // 将音频数据存入缓冲区
-                    buffer.push(&f32_data);
+                        // 将音频数据存入缓冲区
+                        buffer.push(&f32_data);
 
-                    // 发送音频数据事件
-                    let _ = app_handle.emit("audio_data", f32_data);
-                },
-                move |err| {
-                    eprintln!("音频流错误: {}", err);
-                },
-                None,
-            ).map_err(|e| format!("创建音频流失败: {}", e))?;
+                        // 发送音频数据事件
+                        let _ = app_handle.emit("audio_data", &f32_data);
+                    },
+                    move |err| {
+                        eprintln!("音频流错误: {}", err);
+                    },
+                    None,
+                )
+                .map_err(|e| format!("创建音频流失败: {}", e))?;
 
-            stream.play().map_err(|e| format!("播放音频流失败: {}", e))?;
+            stream
+                .play()
+                .map_err(|e| format!("播放音频流失败: {}", e))?;
         }
         _ => {
             return Err(format!("不支持的采样格式: {:?}", config.sample_format()));
@@ -227,7 +243,9 @@ pub fn stop_audio_capture(state: tauri::State<'_, AudioCaptureState>) -> Result<
 
 // 获取音频捕获状态
 #[tauri::command]
-pub fn get_audio_capture_status(state: tauri::State<'_, AudioCaptureState>) -> Result<bool, String> {
+pub fn get_audio_capture_status(
+    state: tauri::State<'_, AudioCaptureState>,
+) -> Result<bool, String> {
     let is_capturing = state.is_capturing.lock().unwrap();
     Ok(*is_capturing)
 }

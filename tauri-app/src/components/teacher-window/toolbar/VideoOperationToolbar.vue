@@ -12,14 +12,19 @@
       <span>多机位</span>
     </button>
 
-    <button class="toolbar-btn" @click="$emit('show-chromakey-dialog')" title="色键抠像">
-      <span>🎨</span>
-      <span>色键</span>
+    <button class="toolbar-btn" @click="$emit('show-chromakey-dialog')" title="虚拟抠像">
+      <span>🪄</span>
+      <span>虚拟抠像</span>
     </button>
 
     <button class="toolbar-btn" @click="$emit('show-vr-dialog')" title="VR录制">
       <span>🥽</span>
       <span>VR录制</span>
+    </button>
+
+    <button class="toolbar-btn" @click="$emit('show-ai-tracking')" title="AI跟踪">
+      <span>🤖</span>
+      <span>AI跟踪</span>
     </button>
 
     <!-- 暂停录制 -->
@@ -81,6 +86,7 @@ const emit = defineEmits([
   'show-multicam-dialog',
   'show-chromakey-dialog',
   'show-vr-dialog',
+  'show-ai-tracking',
   'pause-recording',
   'stop-recording',
   'show-recording-dialog',

@@ -160,19 +160,6 @@ export function useLayoutStates(options) {
   };
 
   /**
-   * 批量分配信号源到槽位
-   * @param {Object} slots - 槽位对象，格式为 {index: sourceId}
-   */
-  const batchAssignSources = (slots) => {
-    const layout = currentLayout.value;
-    console.log(`[LayoutStates] 批量分配信号源到布局${layout}:`, slots);
-    
-    for (const [index, sourceId] of Object.entries(slots)) {
-      layoutStates[layout].slots[index] = sourceId;
-    }
-  };
-
-  /**
    * 清空指定布局的所有槽位
    * @param {number} layout - 布局类型
    */
@@ -224,6 +211,46 @@ export function useLayoutStates(options) {
     }
   };
 
+  /**
+   * 🎯 保存布局到 localStorage（Tauri 原生桌面持久化）
+   * 在 Tauri 环境中使用 localStorage，在 Web 环境中同样可用
+   */
+  const saveToStorage = () => {
+    try {
+      const serialized = {};
+      for (const layout of layoutTypes) {
+        serialized[layout] = {
+          slots: { ...layoutStates[layout].slots },
+          maximizedIndex: layoutStates[layout].maximizedIndex,
+          freeSources: [...(layoutStates[layout].freeSources || [])]
+        };
+      }
+      const json = JSON.stringify(serialized);
+      localStorage.setItem('teacher-layout-states', json);
+      console.log('[LayoutStates] ✅ 已保存布局状态到 localStorage');
+    } catch (e) {
+      console.error('[LayoutStates] 保存布局状态失败:', e);
+    }
+  };
+
+  /**
+   * 🎯 从 localStorage 加载布局状态（Tauri 原生桌面持久化）
+   */
+  const loadFromStorage = () => {
+    try {
+      const json = localStorage.getItem('teacher-layout-states');
+      if (json) {
+        const states = JSON.parse(json);
+        restoreLayoutStates(states);
+        console.log('[LayoutStates] ✅ 已从 localStorage 恢复布局状态');
+        return true;
+      }
+    } catch (e) {
+      console.error('[LayoutStates] 加载布局状态失败:', e);
+    }
+    return false;
+  };
+
   // 🎯 将 layoutStates 暴露到 window 对象，供其他模块访问
   if (typeof window !== 'undefined') {
     window.__layoutStates = layoutStates;
@@ -239,10 +266,11 @@ export function useLayoutStates(options) {
     clearLayoutSlots,
     resetAllLayouts,
     getCurrentSlots,
-    batchAssignSources,
     getAllLayoutStates,
     restoreLayoutStates,
     saveCurrentLayoutState,
+    saveToStorage,
+    loadFromStorage,
     layoutCellMap,
     layoutTypes
   };

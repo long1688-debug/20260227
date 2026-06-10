@@ -2,10 +2,59 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import fs from 'fs'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [vue(), react()],
+  plugins: [
+    vue(),
+    react(),
+    // 开发环境中间件：从项目根目录的 models/ 目录提供 ONNX 模型文件
+    // 生产环境通过 Tauri assetProtocol 从 $APPDATA 提供
+    {
+      name: 'serve-models',
+      configureServer(server) {
+        server.middlewares.use('/models', (req, res, next) => {
+          const filePath = path.join(__dirname, 'models', decodeURIComponent(req.url.slice(1) || req.url))
+          if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+            const ext = path.extname(filePath).toLowerCase()
+            const mimeTypes = { '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream' }
+            res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream')
+            res.setHeader('Content-Length', fs.statSync(filePath).size)
+            fs.createReadStream(filePath).pipe(res)
+          } else {
+            next()
+          }
+        })
+      }
+    },
+    // onnxruntime-web WASM 文件中间件
+    // 拦截 /ort/ 请求，直接以正确 MIME 类型提供 .mjs/.wasm 文件
+    // 避免 Vite 将 .mjs 当作模块导入处理（/public 文件不允许被 import）
+    {
+      name: 'serve-ort-wasm',
+      configureServer(server) {
+        server.middlewares.use('/ort', (req, res, next) => {
+          const filename = decodeURIComponent(req.url.split('?')[0].slice(1) || req.url)
+          const filePath = path.join(__dirname, 'public', 'ort', filename)
+          if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+            const ext = path.extname(filePath).toLowerCase()
+            const mimeMap = {
+              '.mjs': 'application/javascript',
+              '.wasm': 'application/wasm',
+              '.js': 'application/javascript',
+            }
+            const mime = mimeMap[ext] || 'application/octet-stream'
+            res.setHeader('Content-Type', mime)
+            res.setHeader('Content-Length', fs.statSync(filePath).size)
+            fs.createReadStream(filePath).pipe(res)
+          } else {
+            next()
+          }
+        })
+      }
+    }
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -19,10 +68,14 @@ export default defineConfig({
   optimizeDeps: {
     include: ['@xenova/transformers', 'onnxruntime-web']
   },
+  // Worker 配置
+  worker: {
+    format: 'es'
+  },
   server: {
     host: '0.0.0.0',  // 允许外部访问
-    port: 5181,  // 修改为5181避免端口冲突（5180已被占用）
-    strictPort: false,  // 允许自动切换到下一个可用端口
+    port: 5181,  // 修改为5181避免端口冲突
+    strictPort: false,  // 端口被占用时自动选择其他端口
     historyApiFallback: true,
     proxy: {
       '/api': {
@@ -62,6 +115,8 @@ export default defineConfig({
     // 预构建依赖
     commonjsOptions: {
       include: [/node_modules/]
-    }
+    },
+    // 增大 chunk 大小警告阈值，支持大模型文件
+    chunkSizeWarningLimit: 10000,
   },
 })

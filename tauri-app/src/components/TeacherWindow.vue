@@ -18,11 +18,16 @@
             :is-recording-paused="isRecordingPaused"
             :is-annotation-enabled="isAnnotationEnabled"
             @enable-annotation="enableAnnotationForAll"
+            @disable-annotation="disableAnnotation"
             @recording-command="handleRecordingCommand"
             @pause-recording="handlePauseAllCanvasRecording"
             @stop-recording="handleStopAllCanvasRecording"
             @show-recording-dialog="showRecordingDialog = true"
             @show-settings-dialog="showSettingsDialog = true"
+            @show-chromakey-dialog="showChromakeyDialog = true"
+            @show-multicam-dialog="showMulticamDialog = true"
+            @show-vr-dialog="showVrDialog = true"
+            @show-ai-tracking="showAiTracking = true"
           />
         </template>
       </TitleBar>
@@ -99,7 +104,6 @@
                 :global-subtitle="globalSubtitle"
                 :subtitle-visible="subtitleVisible"
                 :current-subtitle-text="currentSubtitleText"
-                :all-sources="allSources"
                 @show-recording-dialog="showRecordingDialog = true"
                 @show-settings-dialog="showSettingsDialog = true"
                 @show-multicam-dialog="showMulticamDialog = true"
@@ -115,6 +119,16 @@
                 @drop-source="handleDropSource"
                 @drop="handleVideoGridDrop"
               />
+
+              <!-- 全局批注画布（覆盖整个视频区域，通过 annotationStore 控制显隐） -->
+              <AnnotationCanvas />
+
+              <!-- 💡 全局覆盖层组件（显示在视频区域内） -->
+              <TimerOverlay />
+              <CountdownOverlay />
+              <LogoOverlay />
+              <SpotlightOverlay />
+              <CastQrcodeOverlay />
             </div>
 
             <!-- 信号源预览栏（固定在内容区底部） -->
@@ -127,6 +141,7 @@
                 @drag-end="handleDragEnd"
                 @mouse-down="processMouseDown"
                 @touch-start="processTouchStart"
+                @preview-recording-change="handlePreviewRecordingChange"
               />
             </div>
           </div>
@@ -144,6 +159,7 @@
           @local-video-audio-change="handleLocalVideoAudioChange"
           @system-audio-change="handleSystemAudioChange"
           @layout-change="handleLayoutChange"
+          @record-audio-source-change="handleRecordAudioSourceChange"
         >
           <template #layout>
             <div class="panel-header">
@@ -173,8 +189,7 @@
           </template>
         </SidePanel>
 
-        <!--  AI语音助手组件 -->
-        <VoiceAssistant />
+        <!-- AI语音助手组件 - 已隐藏 -->
 
         <!-- 🎤 Whisper 语音输入和实时字幕 -->
 
@@ -207,6 +222,14 @@
         @update-network-camera="handleUpdateNetworkCamera"
       />
       <ScreenShareDialog v-model="showScreenShareDialog" />
+
+      <!-- 虚拟抠像对话框 -->
+      <ChromakeyDialog
+        v-model="showChromakeyDialog"
+        @save="handleChromakeySave"
+        @ai-toggle="handleAiToggle"
+        @chromakey-toggle="handleChromakeyToggle"
+      />
 
       <!-- 多路音视频编解码对话框 -->
       <MediaCodecDialog v-model="showMediaCodecDialog" />
@@ -252,10 +275,12 @@
       <TeleportedWindows
         :show-video-meeting="showVideoMeetingWindow"
         :show-vision-analysis="showVisionAnalysis"
+        :show-ai-tracking="showAiTracking"
         :show-analysis-window="showAnalysisWindow"
         :show-web-window="showWebWindow"
         @close-video-meeting="showVideoMeetingWindow = false"
         @close-vision-analysis="showVisionAnalysis = false"
+        @close-ai-tracking="showAiTracking = false"
         @close-analysis-window="showAnalysisWindow = false"
         @close-web-window="showWebWindow = false"
       />
@@ -270,15 +295,15 @@
         <WhisperModelManager />
       </el-dialog>
 
-      <!-- 📥 模型管理浮动按钮 -->
-      <el-button
+      <!-- 📥 模型管理浮动按钮（已隐藏） -->
+      <!-- <el-button
         @click="showModelManager = true"
         circle
         title="Whisper 模型管理"
         class="model-manager-float-btn"
       >
         <el-icon><Download /></el-icon>
-      </el-button>
+      </el-button> -->
     </div>
   </div>
 </template>
@@ -302,7 +327,13 @@ import SourceManagementShortcut from './teacher-window/common/SourceManagementSh
 import GlobalNotifications from './teacher-window/common/GlobalNotifications.vue'
 import TeleportedWindows from './teacher-window/common/TeleportedWindows.vue'
 import VideoGrid from './teacher-window/video/VideoGrid.vue'
+import AnnotationCanvas from './teacher-window/video/AnnotationCanvas.vue'
 import SourcePreviewBar from './teacher-window/layout/SourcePreviewBar.vue'
+import TimerOverlay from './teacher-window/overlays/TimerOverlay.vue'
+import CountdownOverlay from './teacher-window/overlays/CountdownOverlay.vue'
+import LogoOverlay from './teacher-window/overlays/LogoOverlay.vue'
+import SpotlightOverlay from './teacher-window/overlays/SpotlightOverlay.vue'
+import CastQrcodeOverlay from './teacher-window/overlays/CastQrcodeOverlay.vue'
 import SidePanel from './teacher-window/SidePanel.vue'
 import RecordingManagerDialog from './teacher-window/dialogs/RecordingManagerDialog.vue'
 import SettingsDialog from './teacher-window/dialogs/SettingsDialog.vue'
@@ -324,8 +355,7 @@ import VideoMeetingWindow from './VideoMeetingWindow.vue'
 // 🆕 渲染引擎组件
 import RenderEngineWrapper from './render/RenderEngineWrapper.vue'
 import CameraPreview from './render/CameraPreview.vue'
-// 🆕 AI语音助手组件
-import VoiceAssistant from './VoiceAssistant.vue'
+
 // 📥 Whisper 模型管理组件
 import WhisperModelManager from './WhisperModelManager.vue'
 import {
@@ -358,12 +388,15 @@ import { useSourceManager } from '@/composables/useSourceManager'
 import { useAudioManager } from '@/composables/useAudioManager'
 import { useLiveStream } from '@/composables/useLiveStream'
 import { useTTSAnnouncements } from '@/composables/useTTS'
+// 🎯 全局录制管理（画布录制 + 音频选择）
+import { useGlobalRecording } from '@/composables/useGlobalRecording'
 
 // ============================================
 // Pinia Stores - 状态管理
 // ============================================
 import { useStudentStore, useTaskStore, useVisionStore, useSourceStore } from '@/stores'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useAnnotationStore } from '@/stores/annotationStore'
 import { useSubtitleStore } from '@/stores/subtitleStore'
 import { useAudioStore } from '@/stores/audioStore'
 import { useLiveStreamingStore } from '@/stores/liveStreamingStore'
@@ -381,6 +414,7 @@ const taskStore = useTaskStore()
 const visionStore = useVisionStore()
 const sourceStore = useSourceStore()
 const canvasStore = useCanvasStore()
+const annotationStore = useAnnotationStore()
 const subtitleStore = useSubtitleStore()
 const audioStore = useAudioStore()
 const liveStreamingStore = useLiveStreamingStore()
@@ -503,6 +537,9 @@ const {
   resetSettings
 } = useSettings()
 
+// 🎯 全局录制管理（画布全局录制 + 音频选择）
+const globalRecording = useGlobalRecording()
+
 // ============================================
 // 初始化 Pinia Stores
 // ============================================
@@ -539,8 +576,8 @@ const {
   allSources: sourceStore.sources,  // 传递所有源给useSourceDrag
   addSourceToGlobalList: (source) => {
     // 将克隆的源添加到源存储中
-    if (!sourceStore.sources.some(s => s.id === source.id)) {
-      sourceStore.sources.push(source);
+    const addedSource = sourceStore.addSource(source, { forceAdd: true });
+    if (addedSource?.id === source.id) {
       console.log(`[TeacherWindow] 已将克隆源添加到全局列表: ${source.name} (${source.id})`);
     }
 
@@ -729,15 +766,25 @@ const mappedRenderSources = computed(() => {
       const source = allSources.value.find(s => s.id === sourceId)
       if (source) {
         // 转换为渲染引擎需要的格式
-        sources.push({
+        const renderSource = {
           id: source.id,
           name: source.name,
           type: mapSourceType(source.type), // 映射到渲染引擎支持的类型
-          url: source.url,
-          deviceId: source.deviceId,
-          stream: source.stream,
-          properties: source.properties || {}
-        })
+          url: source.url || source.streamUrl || source.rtspUrl,
+          deviceId: source.deviceId || source.properties?.deviceId,
+          stream: source.stream || source.properties?.stream,
+          properties: {
+            ...source.properties,
+            rtspUrl: source.rtspUrl,
+            streamUrl: source.streamUrl,
+            username: source.username,
+            password: source.password,
+            protocol: source.protocol
+          }
+        }
+
+        console.log(`[TeacherWindow] 转换渲染源: ${source.name} -> type: ${renderSource.type}, url: ${renderSource.url}`)
+        sources.push(renderSource)
       }
     }
   })
@@ -774,19 +821,25 @@ const mapSourceType = (sourceType) => {
     'localVideo': 'video',
     'localDevice': 'camera',
     'networkCamera': 'netcam',
+    'networkStream': 'netcam',
     'remoteDesktop': 'desktop',
     'screenShare': 'screen',
     'localCamera': 'camera',
+    'camera': 'camera', // 兼容旧类型
+    'video': 'video',   // 兼容旧类型
     'ppt': 'web',
     'pptx': 'web',
     'word': 'web',
     'doc': 'web',
     'docx': 'web',
     'pdf': 'web',
-    'image': 'image'
+    'image': 'image',
+    'captureCard': 'camera' // 采集卡映射为摄像头类型
   }
 
-  return typeMap[sourceType] || 'video'
+  const mappedType = typeMap[sourceType] || 'video'
+  console.log(`[TeacherWindow] 映射源类型: ${sourceType} -> ${mappedType}`)
+  return mappedType
 }
 
 // 将布局编号转换为渲染引擎支持的布局类型
@@ -973,6 +1026,9 @@ const showVideoMeetingWindow = ref(false)
 // 🆕 智能视觉分析窗口（YOLO检测+考试评判）
 const showVisionAnalysis = ref(false)
 
+// 🆕 AI 跟踪控制窗口
+const showAiTracking = ref(false)
+
 // Analysis 全屏窗口
 const showAnalysisWindow = ref(false)
 
@@ -1077,20 +1133,14 @@ const multicamSessionId = ref('default')
 // ASR 运行状态
 const isASRRunning = ref(false)
 
-// 全局批注相关
-const globalAnnotationEnabled = ref(false)
-const isAnnotationEnabled = computed(() => globalAnnotationEnabled.value)
-const globalAnnotationCanvasRef = ref(null)
-const isGlobalDrawing = ref(false)
-const annotationBrushType = ref('pen')
-const annotationColor = ref('#ff0000')
-const annotationBrushSize = ref(3)
-let lastGlobalX = 0
-let lastGlobalY = 0
+// 全局批注相关（通过 annotationStore 统一管理）
+const isAnnotationEnabled = computed(() => annotationStore.enabled)
 
 // 工具栏录制状态
-const isRecording = ref(false)
-const isRecordingPaused = ref(false)
+const isRecording = ref(false)          // 画布全局录制状态
+const isRecordingPaused = ref(false)    // 画布全局录制暂停状态
+const isPreviewRecording = ref(false)   // 预览区域录制状态
+const sourcePreviewBarRef = ref(null)   // SourcePreviewBar 组件引用
 
 // ============================================
 // 暴露全局方法供子组件调用
@@ -1161,109 +1211,18 @@ const refreshAllCameras = async () => {
   }
 }
 
-const enableAnnotationForAll = async () => {
-  globalAnnotationEnabled.value = !globalAnnotationEnabled.value
-  if (globalAnnotationEnabled.value) {
+const enableAnnotationForAll = () => {
+  const newState = !annotationStore.enabled
+  annotationStore.setEnabled(newState)
+  if (newState) {
     ElMessage.success('已启用全局批注')
-    await nextTick()
-    initGlobalAnnotationCanvas()
   } else {
     ElMessage.info('已关闭全局批注')
-    clearGlobalAnnotation()
-  }
-}
-
-const initGlobalAnnotationCanvas = () => {
-  if (globalAnnotationCanvasRef.value) {
-    const canvas = globalAnnotationCanvasRef.value
-    const videoGrid = canvas.parentElement
-    canvas.width = videoGrid.offsetWidth
-    canvas.height = videoGrid.offsetHeight
-    console.log('[TeacherWindow] 全局批注画布已初始化:', canvas.width, 'x', canvas.height)
-  }
-}
-
-const startGlobalAnnotation = (e) => {
-  isGlobalDrawing.value = true
-  lastGlobalX = e.offsetX
-  lastGlobalY = e.offsetY
-}
-
-const drawGlobalAnnotation = (e) => {
-  if (!isGlobalDrawing.value || !globalAnnotationCanvasRef.value) return
-  const canvas = globalAnnotationCanvasRef.value
-  const ctx = canvas.getContext('2d')
-
-  if (annotationBrushType.value === 'eraser') {
-    ctx.globalCompositeOperation = 'destination-out'
-    ctx.strokeStyle = 'rgba(0, 0, 0, 1)'
-    ctx.lineWidth = annotationBrushSize.value * 3
-  } else if (annotationBrushType.value === 'highlighter') {
-    ctx.globalCompositeOperation = 'source-over'
-    const color = annotationColor.value
-    const hexColor = color.startsWith('#') ? color : '#' + color
-    ctx.strokeStyle = hexColor + '40'
-    ctx.lineWidth = annotationBrushSize.value * 2
-  } else {
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.strokeStyle = annotationColor.value
-    ctx.lineWidth = annotationBrushSize.value
-  }
-
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-
-  ctx.beginPath()
-  ctx.moveTo(lastGlobalX, lastGlobalY)
-  ctx.lineTo(e.offsetX, e.offsetY)
-  ctx.stroke()
-  lastGlobalX = e.offsetX
-  lastGlobalY = e.offsetY
-}
-
-const stopGlobalAnnotation = () => {
-  isGlobalDrawing.value = false
-}
-
-const eraseGlobalAnnotation = () => {
-  annotationBrushType.value = 'eraser'
-  ElMessage.info('已切换到橡皮擦模式，请在画布上擦除')
-}
-
-const clearGlobalAnnotation = () => {
-  if (!globalAnnotationCanvasRef.value) return
-  const canvas = globalAnnotationCanvasRef.value
-  const ctx = canvas.getContext('2d')
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-
-  ctx.globalCompositeOperation = 'source-over'
-  ctx.strokeStyle = annotationColor.value
-  ctx.lineWidth = annotationBrushSize.value
-  ctx.lineCap = 'round'
-
-  ElMessage.success('已清空批注')
-}
-
-const saveGlobalAnnotation = async () => {
-  if (!globalAnnotationCanvasRef.value) return
-  try {
-    const canvas = globalAnnotationCanvasRef.value
-    const dataUrl = canvas.toDataURL('image/png')
-
-    const link = document.createElement('a')
-    link.download = `annotation_${Date.now()}.png`
-    link.href = dataUrl
-    link.click()
-
-    ElMessage.success('批注已保存')
-  } catch (error) {
-    console.error('保存批注失败:', error)
-    ElMessage.error('保存批注失败')
   }
 }
 
 const disableAnnotation = () => {
-  globalAnnotationEnabled.value = false
+  annotationStore.setEnabled(false)
   ElMessage.info('已关闭全局批注')
 }
 
@@ -1296,57 +1255,72 @@ const openVideoToSubtitleDialog = () => {
 }
 
 // ============================================
-// 录制功能 - 右侧面板控制视频展示区域(画布+音频混合)
+// 录制功能 - 右侧面板控制全局画布录制
 // ============================================
 
-// 一键录制所有画布(使用 FFmpeg 后端,支持音频混合)
+// 一键录制（工具栏/语音命令 — 只启动画布录制）
 const handleStartAllCanvasRecording = async () => {
   try {
-    console.log('[录制-展示区域] 开始录制视频展示区域(含音频混合)')
-    if (typeof startAllCanvasRecording === 'function') {
-      await startAllCanvasRecording()
-      isRecording.value = true
-      isRecordingPaused.value = false
-    } else {
-      ElMessage.warning('录制功能不可用')
+    console.log('[录制] 工具栏触发画布录制')
+    const canvasElement = document.querySelector('.video-area, .video-grid, .render-overlay')
+    const started = await globalRecording.startRecording(canvasElement)
+    if (!started) return
+    isRecording.value = true
+    isRecordingPaused.value = false
+    if (sidePanelRef.value) {
+      sidePanelRef.value.setRecordingState(true, false)
     }
   } catch (error) {
-    console.error('[录制-展示区域] 一键录制失败', error)
+    console.error('[录制] 一键录制失败', error)
+    isRecording.value = false
+    isRecordingPaused.value = false
+    if (sidePanelRef.value) {
+      sidePanelRef.value.setRecordingState(false, false)
+    }
     ElMessage.error('一键录制失败')
   }
 }
 
-// 暂停所有画布录制
-const handlePauseAllCanvasRecording = () => {
+// 暂停画布录制（工具栏按钮 - 仅控制画布）
+const handlePauseAllCanvasRecording = async () => {
   try {
-    console.log('[录制-展示区域] 暂停/恢复录制')
-    if (typeof pauseAllCanvasRecording === 'function') {
-      pauseAllCanvasRecording()
-      isRecordingPaused.value = !isRecordingPaused.value
+    console.log('[录制] 工具栏触发暂停/恢复画布录制')
+    if (globalRecording.isPaused.value) {
+      await globalRecording.resumeRecording()
+      isRecordingPaused.value = false
     } else {
-      ElMessage.warning('录制功能不可用')
+      await globalRecording.pauseRecording()
+      isRecordingPaused.value = true
+    }
+    if (sidePanelRef.value) {
+      sidePanelRef.value.setRecordingState(true, isRecordingPaused.value)
     }
   } catch (error) {
-    console.error('[录制-展示区域] 暂停录制失败', error)
+    console.error('[录制] 暂停录制失败', error)
     ElMessage.error('暂停录制失败')
   }
 }
 
-// 停止所有画布录制
+// 停止画布录制（工具栏按钮 - 仅控制画布）
 const handleStopAllCanvasRecording = async () => {
   try {
-    console.log('[录制-展示区域] 停止录制')
-    if (typeof stopAllCanvasRecording === 'function') {
-      await stopAllCanvasRecording()
-    } else {
-      ElMessage.warning('录制功能不可用')
-    }
+    console.log('[录制] 工具栏触发停止画布录制')
+    await globalRecording.stopRecording()
     isRecording.value = false
     isRecordingPaused.value = false
+    if (sidePanelRef.value) {
+      sidePanelRef.value.setRecordingState(false, false)
+    }
   } catch (error) {
-    console.error('[录制-展示区域] 停止录制失败', error)
+    console.error('[录制] 停止录制失败', error)
     ElMessage.error('停止录制失败')
   }
+}
+
+// 预览录制状态变更处理
+const handlePreviewRecordingChange = ({ recording }) => {
+  console.log('[录制] 预览区域录制状态变更:', recording)
+  isPreviewRecording.value = recording
 }
 
 // ============================================
@@ -1368,64 +1342,178 @@ const handleRecordingCommand = (command) => {
 // SidePanel 事件处理函数 - 控制视频展示区域
 // ============================================
 
-// 开始直播 - 打开设置中的 RTMP 推流
+// 开始直播 - 直接启动画布直播推流
 const handleStartStream = async () => {
   try {
-    console.log('[TeacherWindow] 打开 RTMP 推流设置')
-    activeTab.value = 'rtmp'
-    showSettingsDialog.value = true
+    console.log('[TeacherWindow] 开始直播推流')
+
+    // 检查是否已在直播
+    if (liveStreamingStore.isStreaming) {
+      ElMessage.warning('当前已在直播中')
+      return
+    }
+
+    // 🎯 获取视频展示区域的精确屏幕坐标
+    let cropX = 0, cropY = 0, cropWidth = 1920, cropHeight = 1080;
+    try {
+      // 1. 获取当前 Tauri 窗口在屏幕上的位置（外边框）
+      // 动态导入 getCurrentWindow（Tauri v2 兼容）
+      const windowModule = await import('@tauri-apps/api/webviewWindow')
+      const getCurrentFn = windowModule.getCurrentWindow || windowModule.WebviewWindow?.getCurrent
+      if (!getCurrentFn) throw new Error('getCurrentWindow 不可用')
+      const currentWindow = getCurrentFn()
+      const windowPos = await currentWindow.outerPosition()
+      console.log('[TeacherWindow] 窗口屏幕坐标:', windowPos)
+
+      // 2. 获取视频区域的 DOM 坐标（相对于视口）
+      const videoArea = document.querySelector('.video-area, .video-grid, .render-overlay')
+        || document.querySelector('.main-content')
+      if (videoArea) {
+        const rect = videoArea.getBoundingClientRect()
+        // 3. 计算屏幕绝对坐标 = 窗口位置 + 元素视口偏移 + 窗口装饰（标题栏等）修正
+        // outerPosition 包含标题栏和边框，innerPosition 不包含
+        const innerPos = await currentWindow.innerPosition()
+        // 标题栏高度 = outer.y - inner.y
+        const titleBarHeight = windowPos.y - innerPos.y
+
+        cropX = Math.round(rect.left + windowPos.x)
+        cropY = Math.round(rect.top + windowPos.y + titleBarHeight)
+        cropWidth = Math.round(rect.width)
+        cropHeight = Math.round(rect.height)
+
+        console.log('[TeacherWindow] 视频区域屏幕坐标:', {
+          cropX, cropY, cropWidth, cropHeight,
+          windowPos, innerPos, titleBarHeight,
+          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+        })
+      } else {
+        console.warn('[TeacherWindow] 未找到视频区域元素，使用全屏采集')
+      }
+    } catch (e) {
+      console.warn('[TeacherWindow] 获取视频区域坐标失败:', e)
+    }
+
+    // 从设置中获取推流参数（注意 settings 是 ref，需要 .value）
+    const s = settings.value
+    const resolution = s.videoResolution === '4k' ? '3840x2160' :
+                       s.videoResolution === '2k' ? '2560x1440' :
+                       s.videoResolution === '720p' ? '1280x720' : '1920x1080'
+
+    console.log('[TeacherWindow] 推流参数:', { resolution, fps: s.videoFrameRate, bitrate: s.videoBitrate, audioSource: s.audioSource })
+
+    // 调用后端 API 开始画布直播推流（优先 TCP，回退 RTMP）
+    const streamInfo = await liveStreamingStore.startStream({
+      resolution,
+      fps: s.videoFrameRate || 30,
+      bitrate: s.videoBitrate || 2500,
+      enable_audio: true,
+      enable_system_audio: s.audioSource === 'system' || s.audioSource === 'mixed',
+      enable_microphone: s.audioSource === 'mic' || s.audioSource === 'mixed',
+      audio_bitrate_kbps: 128,
+      // 🎯 传递视频区域屏幕坐标到后端
+      crop_x: cropX,
+      crop_y: cropY,
+      crop_width: cropWidth,
+      crop_height: cropHeight
+    })
+
+    // 根据直播模式显示不同的成功消息
+    const mode = streamInfo.mode || 'rtmp'
+    if (mode === 'tcp') {
+      ElMessage.success(`TCP 直播已开始\nMJPEG: ${streamInfo.mjpeg_url}\n学生端连接: ${streamInfo.tcp_url}`)
+    } else {
+      ElMessage.success(`RTMP 直播已开始\nFLV: ${streamInfo.flv_url}`)
+    }
+
+    // 🆕 语音播报
+    tts.liveStarted()
   } catch (error) {
-    console.error('[TeacherWindow] 打开设置失败', error)
-    ElMessage.error('打开设置失败')
+    console.error('[TeacherWindow] 开始直播失败', error)
+    ElMessage.error('开始直播失败: ' + (error.message || error))
   }
 }
 
-// 停止直播 - 已在 SettingsDialog 中处理
+// 停止直播 - 调用后端停止推流
 const handleStopStream = async () => {
   try {
     console.log('[TeacherWindow] 停止直播')
-    // RTMP 停止逻辑已在 SettingsDialog 中处理
+
+    await liveStreamingStore.stopStream()
+
+    ElMessage.info('直播已停止')
+
     // 🆕 语音播报
     tts.liveStopped()
   } catch (error) {
     console.error('[TeacherWindow] 停止直播失败', error)
-    ElMessage.error('停止直播失败')
+    ElMessage.error('停止直播失败: ' + (error.message || error))
   }
 }
 
-// 开始录制（从 SidePanel 调用 - 录制整个视频展示区域）
+// 开始录制（从 SidePanel 调用 - 只启动画布录制，音频源已在 AudioPanel 中配置）
 const handleStartRecording = async () => {
   try {
-    console.log('[录制-展示区域] SidePanel 触发开始录制')
-    await handleStartAllCanvasRecording()
+    console.log('[录制] SidePanel 触发开始画布录制, 音频源:', globalRecording.audioSources)
+
+    // 🎯 获取画布 DOM 元素（用于画布录制）
+    const canvasElement = document.querySelector('.video-area, .video-grid, .render-overlay')
+      || document.querySelector('.main-content')
+
+    const started = await globalRecording.startRecording(canvasElement)
+    if (!started) return
+
+    // 🎯 同步状态到工具栏和侧面板
+    isRecording.value = true
+    isRecordingPaused.value = false
+    if (sidePanelRef.value) {
+      sidePanelRef.value.setRecordingState(true, false)
+    }
+
     // 🆕 语音播报
     tts.recordingStarted()
   } catch (error) {
-    console.error('[录制-展示区域] 开始录制失败', error)
-    ElMessage.error('开始录制失败')
+    console.error('[录制] 开始录制失败', error)
+    isRecording.value = false
+    isRecordingPaused.value = false
+    if (sidePanelRef.value) {
+      sidePanelRef.value.setRecordingState(false, false)
+    }
+    ElMessage.error('开始录制失败: ' + (error.message || error))
     tts.error('录制启动失败')
   }
+}
+
+// 🎯 录制音频源变更（从 AudioPanel 同步）
+const handleRecordAudioSourceChange = (audioSources) => {
+  console.log('[TeacherWindow] 录制音频源变更:', audioSources)
+  globalRecording.audioSources.microphone.enabled = audioSources.microphone || false
+  globalRecording.audioSources.videoAudio.enabled = audioSources.videoAudio || false
+  globalRecording.audioSources.mixedAudio.enabled = audioSources.mixedAudio || false
 }
 
 // 暂停录制（从 SidePanel 调用）
 const handlePauseRecording = async (paused) => {
   try {
-    console.log('[录制-展示区域] SidePanel 触发暂停/恢复录制:', paused)
+    console.log('[录制] SidePanel 触发暂停/恢复录制:', paused)
     if (paused) {
-      await handlePauseAllCanvasRecording()
+      await globalRecording.pauseRecording()
+      isRecordingPaused.value = true
+      if (sidePanelRef.value) {
+        sidePanelRef.value.setRecordingState(true, true)
+      }
       // 🆕 语音播报
       tts.recordingPaused()
     } else {
-      if (typeof resumeAllCanvasRecording === 'function') {
-        await resumeAllCanvasRecording()
-        // 🆕 语音播报
-        tts.recordingResumed()
-      } else {
-        ElMessage.warning('恢复录制功能不可用')
+      await globalRecording.resumeRecording()
+      isRecordingPaused.value = false
+      if (sidePanelRef.value) {
+        sidePanelRef.value.setRecordingState(true, false)
       }
+      // 🆕 语音播报
+      tts.recordingResumed()
     }
   } catch (error) {
-    console.error('[录制-展示区域] 暂停/恢复录制失败', error)
+    console.error('[录制] 暂停/恢复录制失败', error)
     ElMessage.error('暂停/恢复录制失败')
   }
 }
@@ -1433,12 +1521,20 @@ const handlePauseRecording = async (paused) => {
 // 停止录制（从 SidePanel 调用）
 const handleStopRecording = async () => {
   try {
-    console.log('[录制-展示区域] SidePanel 触发停止录制')
-    await handleStopAllCanvasRecording()
+    console.log('[录制] SidePanel 触发停止录制')
+    await globalRecording.stopRecording()
+
+    // 🎯 同步状态
+    isRecording.value = false
+    isRecordingPaused.value = false
+    if (sidePanelRef.value) {
+      sidePanelRef.value.setRecordingState(false, false)
+    }
+
     // 🆕 语音播报
     tts.recordingStopped()
   } catch (error) {
-    console.error('[录制-展示区域] 停止录制失败', error)
+    console.error('[录制] 停止录制失败', error)
     ElMessage.error('停止录制失败')
   }
 }
@@ -1986,29 +2082,17 @@ const getLayoutKey = (layout) => {
 
 // 保存当前布局状态
 // 注意：信号源状态已由 useVideoSync.js 通过 layoutStates 统一管理
-// 这里只保存 TeacherWindow 特有的 UI 状态（如全局批注等）
+// 批注的布局保存/恢复由 AnnotationCanvas 组件内部通过 layoutAnnotationsMap 自动处理
 const saveCurrentLayoutState = (layout) => {
   const layoutKey = getLayoutKey(layout)
-
-  // 保存全局批注状态
-  if (globalAnnotationCanvasRef.value && typeof globalAnnotationCanvasRef.value.saveAnnotation === 'function') {
-    globalAnnotationCanvasRef.value.saveAnnotation(layoutKey)
-  }
-
   console.log(`[布局状态] 保存布局 ${layoutKey} 的 UI 状态`)
 }
 
 // 恢复布局状态
 // 注意：信号源状态已由 useVideoSync.js 通过 layoutStates 统一管理
-// 这里只恢复 TeacherWindow 特有的 UI 状态（如全局批注等）
+// 批注的布局保存/恢复由 AnnotationCanvas 组件内部通过 layoutAnnotationsMap 自动处理
 const restoreLayoutState = (layout) => {
   const layoutKey = getLayoutKey(layout)
-
-  // 恢复全局批注状态
-  if (globalAnnotationCanvasRef.value && typeof globalAnnotationCanvasRef.value.restoreAnnotation === 'function') {
-    globalAnnotationCanvasRef.value.restoreAnnotation(layoutKey)
-  }
-
   console.log(`[布局状态] 恢复布局 ${layoutKey} 的 UI 状态`)
 }
 
@@ -2219,7 +2303,7 @@ const handleLayoutChange = async (newLayout) => {
           sourcesToRestore.forEach(sourceObj => {
             const existsInStore = sourceStore.sources.some(s => s.id === sourceObj.id)
             if (!existsInStore) {
-              sourceStore.addSource(sourceObj)
+              sourceStore.addSource(sourceObj, { forceAdd: true })
               console.log(`[布局切换] 已恢复信号源到 sourceStore: ${sourceObj.name}`)
             }
           })
@@ -3417,14 +3501,60 @@ const handleVrStart = async ({ config }) => {
   // TODO: 实现VR录制逻辑
 }
 
-// 处理绿幕配置保存
+// 处理虚拟抠像配置保存
 const handleChromakeySave = (config) => {
   Object.assign(chromakeyConfig, config)
-  recordingConfig.enableChromakey = config.enabled
-  recordingConfig.chromakeyColor = config.color
-  recordingConfig.chromakeySimilarity = config.similarity
-  recordingConfig.chromakeyBlend = config.blend
-  console.log('绿幕配置已保存', chromakeyConfig)
+
+  if (config.mode === 'ai') {
+    recordingConfig.enableChromakey = config.enabled
+    recordingConfig.aiKeyingEnabled = config.enabled
+    recordingConfig.aiKeyingModel = config.model
+    recordingConfig.aiKeyingFps = config.fps
+  } else {
+    recordingConfig.enableChromakey = config.enabled
+    recordingConfig.chromakeyColor = config.color
+    recordingConfig.chromakeySimilarity = config.similarity
+    recordingConfig.chromakeyBlend = config.blend
+  }
+
+  console.log('虚拟抠像配置已保存', chromakeyConfig)
+}
+
+const handleAiToggle = ({ enabled, model, fps }) => {
+  console.log('[TeacherWindow] AI 抠像实时切换:', enabled, model, fps)
+  recordingConfig.aiKeyingEnabled = enabled
+  recordingConfig.aiKeyingModel = model
+  recordingConfig.aiKeyingFps = fps
+  // 通过 sourceStore 通知 LocalCameraContent 切换抠像
+  sourceStore.triggerAiKeyingToggle({ enabled, model, fps })
+
+  // 同时控制渲染引擎中的摄像头源
+  if (renderEngineRef.value) {
+    if (enabled) {
+      renderEngineRef.value.enableAIKeying({ fps });
+    } else {
+      renderEngineRef.value.disableSegmentation();
+    }
+  }
+}
+
+const handleChromakeyToggle = ({ enabled, color, similarity, blend }) => {
+  console.log('[TeacherWindow] 绿幕抠像实时切换:', enabled, color, similarity, blend)
+  recordingConfig.enableChromakey = enabled
+  recordingConfig.chromakeyColor = color
+  recordingConfig.chromakeySimilarity = similarity
+  recordingConfig.chromakeyBlend = blend
+  // 通过 sourceStore 通知 LocalCameraContent 切换绿幕抠像
+  sourceStore.triggerChromakeyToggle({ enabled, color, similarity, blend })
+
+  // 同时控制渲染引擎中的摄像头源
+  if (renderEngineRef.value) {
+    if (enabled) {
+      renderEngineRef.value.enableChromakey({ color, similarity, blend });
+    } else {
+      renderEngineRef.value.disableSegmentation();
+    }
+  }
 }
 
 // ============================================
@@ -4083,11 +4213,16 @@ const handleSubmitNewSource = async (formData) => {
       newSource.resolution = '1920x1080'
       newSource.fps = 30
 
-      // 🎯 关键修复：立即获取摄像头的 MediaStream
+        // 🎯 关键修复：立即获取摄像头的 MediaStream
       try {
         console.log('[TeacherWindow] 正在获取摄像头流:', formData.deviceId)
         const constraints = {
-          video: formData.deviceId ? { deviceId: formData.deviceId } : true,
+          video: {
+            ...(formData.deviceId ? { deviceId: formData.deviceId } : {}),
+            width: { ideal: 1920, min: 640 },
+            height: { ideal: 1080, min: 480 },
+            frameRate: { ideal: 30 }
+          },
           audio: true
         }
         const stream = await navigator.mediaDevices.getUserMedia(constraints)
@@ -4280,25 +4415,25 @@ async function startBackgroundNetworkCameraConnection(sourceId, formData) {
 
     // 🎯 增强地址解析：支持多种格式
     let ip = ''
-    let onvifPort = 80
+    let onvifPort = 2000
 
     // 格式1: http(s)://IP:PORT/path
     const httpMatch = onvifUrl.match(/^https?:\/\/([^:/]+)(?::(\d+))?/)
     if (httpMatch) {
       ip = httpMatch[1]
-      onvifPort = parseInt(httpMatch[2] || '80', 10)
+      onvifPort = parseInt(httpMatch[2] || '2000', 10)
     }
     // 格式2: rtsp://IP:PORT/path
     const rtspMatch = onvifUrl.match(/^rtsp:\/\/([^:/]+)(?::(\d+))?/)
     if (!ip && rtspMatch) {
       ip = rtspMatch[1]
-      onvifPort = parseInt(rtspMatch[2] || '80', 10)  // ONVIF端口通常不是554
+      onvifPort = parseInt(rtspMatch[2] || '2000', 10)  // ONVIF端口通常不是554
     }
     // 格式3: 纯IP地址（如 192.168.1.100）
     const ipMatch = onvifUrl.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/)
     if (!ip && ipMatch) {
       ip = ipMatch[1]
-      onvifPort = 80
+      onvifPort = 2000
     }
     // 格式4: IP:PORT
     const ipPortMatch = onvifUrl.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):(\d+)$/)
@@ -4309,7 +4444,7 @@ async function startBackgroundNetworkCameraConnection(sourceId, formData) {
     // 🎯 格式5: 如果还是空，尝试从 formData.ip 获取
     if (!ip && formData.ip) {
       ip = formData.ip
-      onvifPort = formData.onvifPort || 80
+      onvifPort = formData.onvifPort || 2000
     }
 
     if (!ip) {
@@ -4933,7 +5068,7 @@ function executeVoiceCommand(text) {
 
   if (lowerText.includes('关闭标注') || lowerText.includes('disable annotation')) {
     console.log('[TeacherWindow] ✅ 执行: 关闭标注')
-    isAnnotationEnabled.value = false
+    disableAnnotation()
     ElMessage.info('已关闭标注功能')
     return
   }

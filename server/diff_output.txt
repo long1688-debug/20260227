@@ -1,0 +1,1886 @@
+diff --git a/server/server.js b/server/server.js
+index b280e4b..72a3828 100644
+--- a/server/server.js
++++ b/server/server.js
+@@ -755,1248 +755,736 @@ async function handleRequest(req, res, pathname, url) {
+ 
+                 if (image) {
+                     sendJSON(res, { success: true, data: image });
+-                } else {
+-                    sendJSON(res, { success: false, message: '未找到图像' }, 404);
+-                }
+-            } catch (error) {
+-                sendJSON(res, { success: false, message: error.message }, 500);
+-            }
+-        }
+-        else if (pathname.startsWith('/api/coco/image/') && req.method === 'GET') {
+-            try {
+-                const imageId = pathname.split('/')[4];
+-                const dataset = url.searchParams.get('dataset') || 'val';
+-
+-                const imageData = cocoDataset.getImageData(imageId, dataset);
+-
+-                if (imageData.found) {
+-                    // 返回图像文件
+-                    const ext = path.extname(imageData.path).toLowerCase();
+-                    const contentType = ext === '.png' ? 'image/png' : 'image/jpeg';
+-
+-                    res.writeHead(200, { 'Content-Type': contentType });
+-                    const fileStream = fs.createReadStream(imageData.path);
+-                    fileStream.pipe(res);
+-                } else {
+-                    sendJSON(res, { success: false, message: '图像不存在' }, 404);
+-                }
+-            } catch (error) {
+-                sendJSON(res, { success: false, message: error.message }, 500);
+-            }
+-        }
+-        else if (pathname.startsWith('/api/coco/annotations/') && req.method === 'GET') {
+-            try {
+-                const imageId = pathname.split('/')[4];
+-                const annotations = cocoDataset.getImageAnnotations(imageId);
+-                sendJSON(res, { success: true, data: annotations });
+-            } catch (error) {
+-                sendJSON(res, { success: false, message: error.message }, 500);
+-            }
+-        }
+-        else if (pathname.startsWith('/api/coco/detect/') && req.method === 'POST') {
+-            try {
+-                const imageId = pathname.split('/')[4];
+-                const result = cocoDataset.detectObjects(imageId);
+-                sendJSON(res, { success: result.success, data: result });
+-            } catch (error) {
+-                sendJSON(res, { success: false, message: error.message }, 500);
+-            }
+-        }
+-        else if (pathname === '/api/coco/evaluate' && req.method === 'POST') {
+-            try {
+-                const body = await parseBody(req);
+-                const imageIds = body.imageIds || [];
+-
+-                const result = cocoDataset.getModelEvaluation(imageIds);
+-                sendJSON(res, { success: true, data: result });
+-            } catch (error) {
+-                sendJSON(res, { success: false, message: error.message }, 500);
+-            }
+-        }
+-        // ========== 录制相关 API ==========
+-        else if (pathname === '/api/recording/start' && req.method === 'POST') {
+-            const body = await parseBody(req);
+-            // 调用 C++ 后端录制功能
+-            const recordingId = `rec_${Date.now()}_${body.index || 0}`;
+-            sendJSON(res, {
+-                success: true,
+-                recordingId: recordingId,
+-                message: '录制已开始'
+-            });
+-        }
+-        else if (pathname === '/api/recording/:id/stop' && req.method === 'POST') {
+-            const recordingId = pathname.split('/')[3];
+-            // 调用 C++ 后端停止录制
+-            sendJSON(res, {
+-                success: true,
+-                message: '录制已停止',
+-                filePath: `recordings/${recordingId}.mp4`
+-            });
+-        }
+-        else if (pathname === '/api/recording/:id/pause' && req.method === 'POST') {
+-            const recordingId = pathname.split('/')[3];
+-            // 调用 C++ 后端暂停录制
+-            sendJSON(res, { success: true, message: '录制已暂停' });
+-        }
+-        else if (pathname === '/api/recording/:id/resume' && req.method === 'POST') {
+-            const recordingId = pathname.split('/')[3];
+-            // 调用 C++ 后端继续录制
+-            sendJSON(res, { success: true, message: '录制已继续' });
+-        }
+-        else if (pathname === '/api/recordings' && req.method === 'GET') {
+-            // 获取录制列表
+-            sendJSON(res, { success: true, data: [] });
+-        }
+-        else if (pathname.startsWith('/api/recordings/') && req.method === 'GET') {
+-            const recordingId = pathname.split('/')[3];
+-            sendJSON(res, {
+-                success: true,
+-                data: {
+-                    id: recordingId,
+-                    name: `录制_${recordingId}`,
+-                    type: 'camera',
+-                    duration: '00:00:00',
+-                    size: '0 MB',
+-                    createTime: new Date().toISOString()
+                 }
+-            });
+-        }
+-        else if (pathname.startsWith('/api/recordings/') && req.method === 'DELETE') {
+-            const recordingId = pathname.split('/')[3];
+-            sendJSON(res, { success: true, message: '删除成功' });
+-        }
+-        else if (pathname.startsWith('/api/recording/') && pathname.endsWith('/stop') && req.method === 'POST') {
+-            const recordingId = pathname.split('/')[3];
+-            sendJSON(res, {
+-                success: true,
+-                message: '录制已停止',
+-                filePath: `recordings/${recordingId}.mp4`
+-            });
+-        }
+-        else if (pathname.startsWith('/api/recording/') && pathname.endsWith('/pause') && req.method === 'POST') {
+-            const recordingId = pathname.split('/')[3];
+-            sendJSON(res, { success: true, message: '录制已暂停' });
+-        }
+-        else if (pathname.startsWith('/api/recording/') && pathname.endsWith('/resume') && req.method === 'POST') {
+-            const recordingId = pathname.split('/')[3];
+-            sendJSON(res, { success: true, message: '录制已继续' });
+-        }
+-        // ========== Whisper 语音识别相关 ==========
+-        else if (pathname === '/api/whisper/status' && req.method === 'GET') {
+-            console.log('[Whisper API] 获取状态');
+-            try {
+-                const status = await whisperService.getStatus();
+-                sendJSON(res, {
+-                    success: true,
+-                    ...status,
+-                    ffmpeg: await checkFfmpegAvailable()
+-                });
+-            } catch (error) {
+-                sendJSON(res, {
+-                    success: false,
+-                    message: error.message
+-                }, 500);
+-            }
+-        }
+-        else if (pathname === '/api/whisper/recognize' && req.method === 'POST') {
+-            console.log('[Whisper API] 开始识别');
+-            try {
+-                // 读取请求体
+-                const body = await parseRequestBody(req);
+-                const { audioPath, model, language, translate } = body;
+-
+-                if (!audioPath) {
+-                    return sendJSON(res, {
+-                        success: false,
+-                        message: '缺少音频文件路径'
+-                    }, 400);
++                // ========== 投屏会话管理 API ==========
++                else if (pathname === '/api/cast-sessions' && req.method === 'GET') {
++                    // 获取所有投屏会话
++                    const sessions = Array.from(castSessions.values());
++                    sendJSON(res, { success: true, data: sessions });
+                 }
+-
+-                const result = await whisperService.recognizeFile(audioPath, {
+-                    model: model || 'base',
+-                    language: language || 'zh',
+-                    translate: translate || false
+-                });
+-
+-                sendJSON(res, {
+-                    success: true,
+-                    ...result
+-                });
+-            } catch (error) {
+-                console.error('[Whisper API] 识别失败:', error);
+-                sendJSON(res, {
+-                    success: false,
+-                    message: error.message
+-                }, 500);
+-            }
+-        }
+-        else if (pathname === '/api/whisper/models' && req.method === 'GET') {
+-            console.log('[Whisper API] 获取模型列表');
+-            try {
+-                const models = await whisperService.getStatus();
+-                sendJSON(res, {
+-                    success: true,
+-                    models: models.models
+-                });
+-            } catch (error) {
+-                sendJSON(res, {
+-                    success: false,
+-                    message: error.message
+-                }, 500);
+-            }
+-        }
+-        // 视频上传
+-        else if (pathname === '/api/upload/video' && req.method === 'POST') {
+-            const formidable = require('formidable');
+-            const form = new formidable.IncomingForm({
+-                uploadDir: path.join(__dirname, 'temp'),
+-                keepExtensions: true,
+-                maxFileSize: 500 * 1024 * 1024 // 500MB
+-            });
+-
+-            form.parse(req, async (err, fields, files) => {
+-                if (err) {
+-                    console.error('[视频上传] 解析失败:', err);
+-                    return sendJSON(res, {
+-                        success: false,
+-                        error: '视频上传失败: ' + err.message
+-                    }, 500);
++                else if (pathname === '/api/cast-sessions' && req.method === 'POST') {
++                    // 创建新的投屏会话（教师端调用）
++                    const body = await parseBody(req);
++                    const sessionId = `cast_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
++                    const streamId = `live_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
++                    const serverIp = getLocalIP();
++                    const session = {
++                        session_id: sessionId,
++                        stream_id: streamId,
++                        device_name: body.device_name || '移动设备',
++                        status: 'waiting',
++                        webrtc_push_url: `webrtc://${serverIp}:${CONFIG.httpPort}/${streamId}`,
++                        flv_url: `http://${serverIp}:${CONFIG.httpPort}/${streamId}.flv`,
++                        ws_flv_url: `ws://${serverIp}:${CONFIG.wsPort}/${streamId}.flv`,
++                        webrtc_play_url: `webrtc://${serverIp}:${CONFIG.httpPort}/${streamId}`,
++                        created_at: Date.now()
++                    };
++                    castSessions.set(sessionId, session);
++                    console.log(`[投屏] 新会话已创建: ${sessionId}, streamId: ${streamId}`);
++                    broadcastCastEvent('cast_session_created', { session });
++                    sendJSON(res, { success: true, data: session });
+                 }
+-
+-                const videoFile = files.video;
+-                if (!videoFile) {
+-                    return sendJSON(res, {
+-                        success: false,
+-                        error: '未找到视频文件'
+-                    }, 400);
++                else if (pathname === '/api/cast-session/create' && req.method === 'POST') {
++                    // 创建投屏会话（手机端调用，兼容旧接口）
++                    const body = await parseBody(req);
++                    const sessionId = `cast_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
++                    const streamId = `live_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
++                    const serverIp = getLocalIP();
++                    const session = {
++                        session_id: sessionId,
++                        stream_id: streamId,
++                        device_name: body.device_name || '移动设备',
++                        status: 'waiting',
++                        webrtc_push_url: `webrtc://${serverIp}:${CONFIG.httpPort}/${streamId}`,
++                        flv_url: `http://${serverIp}:${CONFIG.httpPort}/${streamId}.flv`,
++                        ws_flv_url: `ws://${serverIp}:${CONFIG.wsPort}/${streamId}.flv`,
++                        webrtc_play_url: `webrtc://${serverIp}:${CONFIG.httpPort}/${streamId}`,
++                        created_at: Date.now()
++                    };
++                    castSessions.set(sessionId, session);
++                    console.log(`[投屏] 新会话已创建(手机端): ${sessionId}, streamId: ${streamId}`);
++                    broadcastCastEvent('cast_session_created', { session });
++                    sendJSON(res, { success: true, data: session });
+                 }
+-
+-                console.log('[视频上传] 文件已保存:', videoFile.filepath);
+-
+-                sendJSON(res, {
+-                    success: true,
+-                    videoPath: videoFile.filepath,
+-                    filename: videoFile.originalFilename
+-                });
+-            });
+-        }
+-        // 系统环境状态检查
+-        else if (pathname === '/api/system/check' && req.method === 'GET') {
+-            try {
+-                const ffmpegAvailable = await checkFfmpegAvailable();
+-
+-                sendJSON(res, {
+-                    success: true,
+-                    data: {
+-                        ffmpeg: {
+-                            available: ffmpegAvailable,
+-                            status: ffmpegAvailable ? 'available' : 'unavailable'
+-                        },
+-                        server: {
+-                            available: true,
+-                            status: 'available'
+-                        }
++                else if (pathname.match(/^\/api\/cast-session\/[^/]+\/connect$/) && req.method === 'POST') {
++                    // 设备连接投屏会话
++                    const sessionId = pathname.split('/')[3];
++                    const session = castSessions.get(sessionId);
++                    if (session) {
++                        const body = await parseBody(req);
++                        session.status = 'connected';
++                        session.device_name = body.device_name || session.device_name;
++                        session.connected_at = Date.now();
++                        console.log(`[投屏] 设备已连接: ${sessionId}, 设备: ${session.device_name}`);
++                        broadcastCastEvent('cast_session_connected', { session_id: sessionId, device_name: session.device_name });
++                        sendJSON(res, { success: true, data: session });
++                    } else {
++                        sendJSON(res, { success: false, message: '会话不存在' }, 404);
+                     }
+-                });
+-            } catch (error) {
+-                console.error('[系统检测] 检查失败:', error);
+-                sendJSON(res, {
+-                    success: false,
+-                    error: error.message
+-                }, 500);
+-            }
+-        }
+-        // ========== 直播相关 ==========
+-        else if (pathname === '/api/live/status' && req.method === 'GET') {
+-            sendJSON(res, {
+-                isLive: currentLiveStream !== null,
+-                streamInfo: currentLiveStream,
+-                viewers: 0
+-            });
+-        }
+-        else if (pathname === '/api/live/broadcast' && req.method === 'POST') {
+-            const body = await parseBody(req);
+-
+-            if (body.action === 'start' && body.streamInfo) {
+-                // 教师端开始直播，保存流信息并广播给学生端
+-                currentLiveStream = body.streamInfo;
+-                const mode = body.mode || currentLiveStream.mode || 'rtmp';
+-                console.log(`[直播] 教师端开始直播: ${currentLiveStream.stream_id}, 模式: ${mode}`);
+-
+-                // 通过 WebSocket 广播给学生端（包含模式信息）
+-                if (wsServer) {
+-                    wsServer.broadcast({
+-                        type: 'live_stream_started',
+-                        mode: mode,
+-                        streamInfo: currentLiveStream
+-                    });
+-                }
+-
+-                sendJSON(res, { success: true, message: '直播流信息已广播' });
+-            } else if (body.action === 'stop') {
+-                // 教师端停止直播
+-                console.log('[直播] 教师端停止直播');
+-                currentLiveStream = null;
+-
+-                // 通知学生端直播已停止
+-                if (wsServer) {
+-                    wsServer.broadcast({
+-                        type: 'live_stream_stopped'
+-                    });
+-                }
+-
+-                sendJSON(res, { success: true, message: '直播停止通知已广播' });
+-            } else {
+-                sendJSON(res, { success: false, message: '未知操作' }, 400);
+-            }
+-        }
+-        else if (pathname === '/api/live/start' && req.method === 'POST') {
+-            const body = await parseBody(req);
+-            sendJSON(res, {
+-                success: true,
+-                liveId: `live_${Date.now()}`,
+-                message: '直播已开始',
+-                url: body.url
+-            });
+-        }
+-        else if (pathname === '/api/live/stop' && req.method === 'POST') {
+-            sendJSON(res, {
+-                success: true,
+-                message: '直播已停止'
+-            });
+-        }
+-        else if (pathname.startsWith('/api/live/') && req.method === 'GET') {
+-            const liveId = pathname.split('/')[3];
+-            sendJSON(res, {
+-                liveId,
+-                isLive: false,
+-                viewers: 0
+-            });
+-        }
+-        // ========== 屏幕共享相关 ==========
+-        else if (pathname === '/api/screen-share/status' && req.method === 'GET') {
+-            sendJSON(res, {
+-                isSharing: false,
+-                sourceType: null
+-            });
+-        }
+-        else if (pathname === '/api/screen-share/start' && req.method === 'POST') {
+-            const body = await parseBody(req);
+-            sendJSON(res, {
+-                success: true,
+-                shareId: `share_${Date.now()}`,
+-                message: '屏幕共享已开始'
+-            });
+-        }
+-        else if (pathname === '/api/screen-share/stop' && req.method === 'POST') {
+-            sendJSON(res, {
+-                success: true,
+-                message: '屏幕共享已停止'
+-            });
+-        }
+-        // ========== 视觉分析历史 ==========
+-        else if (pathname === '/api/vision/history' && req.method === 'GET') {
+-            const studentId = url.searchParams.get('studentId');
+-            const limit = parseInt(url.searchParams.get('limit')) || 100;
+-            const results = dataStore.getVisionHistory(studentId, limit);
+-            sendJSON(res, { success: true, data: results });
+-        }
+-        // ========== 系统状态监控 API ==========
+-        else if (pathname === '/api/monitor/services' && req.method === 'GET') {
+-            const services = serverMonitor.getAllServices();
+-            sendJSON(res, { success: true, data: services });
+-        }
+-        else if (pathname === '/api/monitor/metrics' && req.method === 'GET') {
+-            const metrics = await serverMonitor.getSystemMetrics();
+-            sendJSON(res, { success: true, data: metrics });
+-        }
+-        else if (pathname === '/api/monitor/statistics' && req.method === 'GET') {
+-            const statistics = serverMonitor.getStatistics();
+-            sendJSON(res, { success: true, data: statistics });
+-        }
+-        else if (pathname === '/api/monitor/logs' && req.method === 'GET') {
+-            const level = url.searchParams.get('level') || 'all';
+-            const category = url.searchParams.get('category') || '';
+-            const keyword = url.searchParams.get('keyword') || '';
+-            const page = parseInt(url.searchParams.get('page')) || 1;
+-            const pageSize = parseInt(url.searchParams.get('pageSize')) || 50;
+-
+-            const logs = serverMonitor.getLogs({ level, category, keyword, page, pageSize });
+-            sendJSON(res, { success: true, data: logs });
+-        }
+-        else if (pathname === '/api/monitor/logs/clear' && req.method === 'POST') {
+-            serverMonitor.clearLogs();
+-            sendJSON(res, { success: true, message: '日志已清空' });
+-        }
+-        else if (pathname === '/api/monitor/logs/export' && req.method === 'GET') {
+-            const exportData = serverMonitor.exportLogs();
+-            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+-            res.setHeader('Content-Disposition', `attachment; filename="${exportData.filename}"`);
+-            res.end(exportData.content);
+-        }
+-        else if (pathname === '/api/monitor/refresh' && req.method === 'POST') {
+-            const metrics = await serverMonitor.getSystemMetrics();
+-            sendJSON(res, {
+-                success: true,
+-                message: '系统状态已刷新',
+-                data: {
+-                    services: serverMonitor.getAllServices(),
+-                    metrics: metrics,
+-                    statistics: serverMonitor.getStatistics()
+                 }
+-            });
+-        }
+-        // ========== favicon.ico ==========
+-        else if (pathname === '/favicon.ico') {
+-            // 返回 204 No Content（浏览器默认的 favicon 请求）
+-            res.writeHead(204);
+-            res.end();
+-        }
+-        // ========== 根路径和首页 ==========
+-        else if (pathname === '/' || pathname === '/index.html') {
+-            // 提供 Web 功能中心首页
+-            serveStaticFile(res, path.join(__dirname, 'web', 'index.html'));
+-        }
+-        else if (pathname === '/student/training.html' || pathname.startsWith('/student/')) {
+-            // 提供学生端页面
+-            serveStaticFile(res, path.join(__dirname, '..', 'student', 'training.html'));
+-        }
+-        else if (pathname === '/teacher/management.html' || pathname.startsWith('/teacher/')) {
+-            // 提供教师端页面
+-            serveStaticFile(res, path.join(__dirname, '..', 'teacher', 'management.html'));
+-        }
+-        else if (pathname === '/vision_analysis.html') {
+-            // 提供视觉分析页面
+-            serveStaticFile(res, path.join(__dirname, '..', 'vision_analysis.html'));
+-        }
+-        else if (pathname === '/api_test.html') {
+-            // 提供 API 测试页面
+-            serveStaticFile(res, path.join(__dirname, '..', 'api_test.html'));
+-        }
+-        // ========== Web 功能中心页面 ==========
+-        else if (pathname === '/web/index.html' || pathname === '/web') {
+-            // 系统首页
+-            serveStaticFile(res, path.join(__dirname, 'web', 'index.html'));
+-        }
+-        else if (pathname === '/web/student-training.html') {
+-            // 学生实训页面
+-            serveStaticFile(res, path.join(__dirname, 'web', 'student-training.html'));
+-        }
+-        else if (pathname === '/web/teacher-management.html') {
+-            // 教师管理页面
+-            serveStaticFile(res, path.join(__dirname, 'web', 'teacher-management.html'));
+-        }
+-        else if (pathname === '/web/vision-analysis.html') {
+-            // 视觉分析页面
+-            serveStaticFile(res, path.join(__dirname, 'web', 'vision-analysis.html'));
+-        }
+-        else if (pathname === '/web/service-status.html') {
+-            // 服务状态页面
+-            serveStaticFile(res, path.join(__dirname, 'web', 'service-status.html'));
+-        }
+-        else if (pathname === '/web/subtitle-generator.html') {
+-            // 字幕生成器页面
+-            serveStaticFile(res, path.join(__dirname, 'web', 'subtitle-generator.html'));
+-        }
+-        else if (pathname === '/web/api-test.html') {
+-            // API测试页面
+-            serveStaticFile(res, path.join(__dirname, 'web', 'api-test.html'));
+-        }
+-        else if (pathname.startsWith('/static/')) {
+-            // 静态文件服务
+-            const filePath = path.join(__dirname, '..', pathname.replace('/static/', ''));
+-            serveStaticFile(res, filePath);
+-        }
+-        // ==================== 手机投屏相关路由 ====================
+-        else if (pathname === '/mobile-cast') {
+-            // 手机投屏页面
+-            serveStaticFile(res, path.join(__dirname, 'web', 'mobile-cast.html'));
+-        }
+-        else if (pathname === '/api/zlm/webrtc' && req.method === 'POST') {
+-            // WebRTC API 代理（解决HTTPS页面访问HTTP的ZLMediaKit时的Mixed Content问题）
+-            const zlmHost = CONFIG.zlmHost || '127.0.0.1';
+-            const zlmPort = CONFIG.zlmHttpPort || 801;
+-            const queryString = url.search;
+-
+-            let body = '';
+-            req.on('data', chunk => body += chunk);
+-            req.on('end', () => {
+-                const zlmReq = http.request({
+-                    hostname: zlmHost,
+-                    port: zlmPort,
+-                    path: `/index/api/webrtc${queryString}`,
+-                    method: 'POST',
+-                    headers: {
+-                        'Content-Type': 'application/sdp',
+-                        'Content-Length': Buffer.byteLength(body)
++                else if (pathname.match(/^\/api\/cast-session\/[^/]+\/disconnect$/) && req.method === 'POST') {
++                    // 设备断开投屏会话
++                    const sessionId = pathname.split('/')[3];
++                    const session = castSessions.get(sessionId);
++                    if (session) {
++                        session.status = 'disconnected';
++                        session.disconnected_at = Date.now();
++                        console.log(`[投屏] 设备已断开: ${sessionId}`);
++                        broadcastCastEvent('cast_session_disconnected', { session_id: sessionId });
++                        sendJSON(res, { success: true, data: session });
++                    } else {
++                        sendJSON(res, { success: false, message: '会话不存在' }, 404);
+                     }
+-                }, zlmRes => {
+-                    let zlmBody = '';
+-                    zlmRes.on('data', chunk => zlmBody += chunk);
+-                    zlmRes.on('end', () => {
+-                        res.writeHead(zlmRes.statusCode || 200, { 'Content-Type': 'application/sdp' });
+-                        res.end(zlmBody);
+-                    });
+-                });
+-                zlmReq.on('error', err => {
+-                    console.error('[ZLM代理] 请求失败:', err);
+-                    sendJSON(res, { success: false, message: '推流服务器不可用' }, 503);
+-                });
+-                zlmReq.write(body);
+-                zlmReq.end();
+-            });
+-            return;
+-        }
+-        else if (pathname.startsWith('/api/zlm/live/')) {
+-            // FLV 直播流代理（解决HTTPS页面访问HTTP的ZLMediaKit时的Mixed Content问题）
+-            const zlmHost = CONFIG.zlmHost || '127.0.0.1';
+-            const zlmPort = CONFIG.zlmHttpPort || 801;
+-            const flvPath = pathname.replace('/api/zlm', '');
+-
+-            const zlmReq = http.request({
+-                hostname: zlmHost,
+-                port: zlmPort,
+-                path: flvPath,
+-                method: req.method,
+-                headers: req.headers
+-            }, zlmRes => {
+-                res.writeHead(zlmRes.statusCode || 200, zlmRes.headers);
+-                zlmRes.pipe(res);
+-            });
+-            zlmReq.on('error', err => {
+-                console.error('[ZLM FLV代理] 请求失败:', err);
+-                res.writeHead(503, { 'Content-Type': 'application/json' });
+-                res.end(JSON.stringify({ success: false, message: '推流服务器不可用' }));
+-            });
+-            req.pipe(zlmReq);
+-            return;
+-        }
+-        else if (pathname.match(/^\/api\/cast-session\/[^/]+$/) && req.method === 'GET') {
+-            // 获取投屏会话信息
+-            const sessionId = pathname.split('/').pop();
+-            const session = castSessions.get(sessionId);
+-            if (session) {
+-                sendJSON(res, { success: true, data: session });
+-            } else {
+-                sendJSON(res, { success: false, message: '会话不存在' }, 404);
+-            }
+-        }
+-        else if (pathname.match(/^\/api\/cast-session\/[^/]+\/connect$/) && req.method === 'POST') {
+-            // 手机端确认连接
+-            const sessionId = pathname.split('/')[3];
+-            let body = '';
+-            req.on('data', chunk => body += chunk);
+-            req.on('end', () => {
+-                try {
+-                    const data = JSON.parse(body || '{}');
++                }
++                else if (pathname.match(/^\/api\/cast-session\/[^/]+$/) && req.method === 'GET') {
++                    // 获取单个投屏会话详情
++                    const sessionId = pathname.split('/')[3];
+                     const session = castSessions.get(sessionId);
+                     if (session) {
+-                        session.status = 'connected';
+-                        session.device_name = data.device_name || '未知设备';
+-                        session.connected_at = Date.now();
+-                        // 通过 WebSocket 通知教师端
+-                        broadcastCastEvent('cast_device_connected', {
+-                            session_id: sessionId,
+-                            stream_id: session.stream_id,
+-                            device_name: session.device_name
+-                        });
+                         sendJSON(res, { success: true, data: session });
+                     } else {
+                         sendJSON(res, { success: false, message: '会话不存在' }, 404);
+                     }
+-                } catch (e) {
+-                    sendJSON(res, { success: false, message: '请求格式错误' }, 400);
+                 }
+-            });
+-        }
+-        else if (pathname.match(/^\/api\/cast-session\/[^/]+\/disconnect$/) && req.method === 'POST') {
+-            // 手机端断开连接
+-            const sessionId = pathname.split('/')[3];
+-            const session = castSessions.get(sessionId);
+-            if (session) {
+-                session.status = 'disconnected';
+-                // 通知教师端
+-                broadcastCastEvent('cast_device_disconnected', {
+-                    session_id: sessionId,
+-                    stream_id: session.stream_id
+-                });
+-                sendJSON(res, { success: true });
+-            } else {
+-                sendJSON(res, { success: false, message: '会话不存在' }, 404);
+-            }
+-        }
+-        else if (pathname === '/api/cast-sessions' && req.method === 'GET') {
+-            // 获取所有投屏会话
+-            const sessions = Array.from(castSessions.values());
+-            sendJSON(res, { success: true, data: sessions });
+-        }
+-        else if (pathname === '/api/cast-sessions' && req.method === 'POST') {
+-            // 创建投屏会话（教师端通过 HTTP API 创建，或由 Rust 后端通过 Tauri 命令创建）
+-            let body = '';
+-            req.on('data', chunk => body += chunk);
+-            req.on('end', () => {
+-                try {
+-                    const data = JSON.parse(body || '{}');
+-                    const sessionId = data.session_id || 'cast_' + Date.now().toString(36);
+-                    const streamId = data.stream_id || 'mobile_' + sessionId.slice(5);
+-                    const session = {
+-                        session_id: sessionId,
+-                        stream_id: streamId,
+-                        device_name: null,
+-                        status: 'waiting',
+-                        webrtc_push_url: data.webrtc_push_url || '',
+-                        flv_url: data.flv_url || '',
+-                        ws_flv_url: data.ws_flv_url || '',
+-                        webrtc_play_url: data.webrtc_play_url || '',
+-                        created_at: Date.now(),
+-                        connected_at: null
+-                    };
+-                    castSessions.set(sessionId, session);
+-                    sendJSON(res, { success: true, data: session });
+-                } catch (e) {
+-                    sendJSON(res, { success: false, message: '请求格式错误' }, 400);
++                else if (pathname.match(/^\/api\/cast-session\/[^/]+$/) && req.method === 'DELETE') {
++                    // 删除单个投屏会话
++                    const sessionId = pathname.split('/').pop();
++                    const session = castSessions.get(sessionId);
++                    if (session) {
++                        castSessions.delete(sessionId);
++                        console.log('[投屏] 会话已删除:', sessionId);
++                        sendJSON(res, { success: true, message: '会话已删除' });
++                    } else {
++                        sendJSON(res, { success: false, message: '会话不存在' }, 404);
++                    }
+                 }
+-            });
+-        }
+-        else if (pathname === '/api/cast-session/create' && req.method === 'POST') {
+-            // 手机端创建投屏会话（直接在Node.js服务器上创建，无需依赖Tauri）
+-            let body = '';
+-            req.on('data', chunk => body += chunk);
+-            req.on('end', () => {
+-                try {
+-                    const data = JSON.parse(body || '{}');
+-                    const deviceName = data.device_name || '移动设备';
+-
+-                    // 检查 ZLMediaKit 是否可用
+-                    checkZlmAvailable((zlmAvailable) => {
+-                        if (!zlmAvailable) {
+-                            console.error('[投屏] ZLMediaKit 不可用，无法创建投屏会话');
+-                            sendJSON(res, {
+-                                success: false,
+-                                message: '推流服务器不可用，请确保ZLMediaKit已启动'
+-                            }, 503);
+-                            return;
++                else if (pathname === '/api/cast-sessions' && req.method === 'DELETE') {
++                    // 批量删除投屏会话
++                    const url = new URL(req.url, `http://${req.headers.host}`);
++                    const statusFilter = url.searchParams.get('status') || 'waiting';
++                    let deletedCount = 0;
++                    for (const [id, session] of castSessions.entries()) {
++                        if (statusFilter === 'all' || session.status === statusFilter) {
++                            castSessions.delete(id);
++                            deletedCount++;
+                         }
++                    }
++                    console.log(`[投屏] 批量删除会话: ${deletedCount}个 (status=${statusFilter})`);
++                    sendJSON(res, { success: true, message: `已删除${deletedCount}个会话`, deleted_count: deletedCount });
++                }
++                else {
++                    // 静态文件服务：非 API 路径尝试从 web 目录提供文件
++                    const webDir = path.join(__dirname, 'web');
++                    let filePath;
++
++                    if (pathname === '/mobile-cast' || pathname === '/mobile-cast/') {
++                        // 手机投屏页面
++                        filePath = path.join(webDir, 'mobile-cast.html');
++                    } else if (pathname === '/' || pathname === '/web' || pathname === '/web/') {
++                        // 根路径重定向到首页
++                        filePath = path.join(webDir, 'index.html');
++                    } else if (pathname.startsWith('/web/')) {
++                        // /web/ 前缀的静态文件
++                        const relativePath = pathname.slice(5); // 去掉 /web/
++                        filePath = path.join(webDir, relativePath);
++                    } else {
++                        // 其他路径也尝试从 web 目录查找
++                        const relativePath = pathname.startsWith('/') ? pathname.slice(1) : pathname;
++                        filePath = path.join(webDir, relativePath);
++                    }
+ 
+-                        // 生成唯一 session_id 和 stream_id
+-                        const sessionId = 'cast_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5);
+-                        const streamId = 'mobile_' + sessionId.slice(5);
+-
+-                        // 使用配置中的ZLM服务器配置
+-                        const zlmHost = CONFIG.zlmHost || '127.0.0.1';
+-                        const zlmPort = CONFIG.zlmHttpPort || 801;
+-                        const nodeServerIp = getLocalIP() || 'localhost';
+-
+-                        // 构建推流URL（供手机端WebRTC推流使用）
+-                        // 使用Node.js服务器代理的URL，避免HTTPS页面访问HTTP的ZLMediaKit时出现Mixed Content错误
+-                        const webrtcPushUrl = `/api/zlm/webrtc?app=live&stream=${streamId}&type=push`;
+-                        const flvUrl = `/api/zlm/live/${streamId}.live.flv`;
+-                        const wsFlvUrl = `/api/zlm/live/${streamId}.live.flv`;
+-                        const webrtcPlayUrl = `/api/zlm/webrtc?app=live&stream=${streamId}&type=play`;
+-
+-                        const session = {
+-                            session_id: sessionId,
+-                            stream_id: streamId,
+-                            device_name: deviceName,
+-                            status: 'waiting',
+-                            webrtc_push_url: webrtcPushUrl,
+-                            flv_url: flvUrl,
+-                            ws_flv_url: wsFlvUrl,
+-                            webrtc_play_url: webrtcPlayUrl,
+-                            created_at: Date.now(),
+-                            connected_at: null
+-                        };
+-
+-                        castSessions.set(sessionId, session);
+-                        console.log('[投屏] 新会话已创建:', sessionId, '流ID:', streamId, 'ZLM:', zlmHost + ':' + zlmPort);
+-
+-                        // 通过WebSocket通知教师端（如果有客户端连接）
+-                        broadcastCastEvent('cast_session_created', {
+-                            session_id: sessionId,
+-                            stream_id: streamId,
+-                            device_name: deviceName,
+-                            webrtc_play_url: webrtcPlayUrl,
+-                            flv_url: flvUrl
+-                        });
++                    // 安全检查：确保文件路径在 web 目录内，防止路径遍历攻击
++                    const resolvedPath = path.resolve(filePath);
++                    if (!resolvedPath.startsWith(path.resolve(webDir))) {
++                        sendJSON(res, { error: 'Forbidden' }, 403);
++                        return;
++                    }
+ 
+-                        sendJSON(res, { success: true, data: session });
+-                    }); // 结束 checkZlmAvailable 回调
+-                } catch (e) {
+-                    console.error('[投屏] 创建会话失败:', e);
+-                    sendJSON(res, { success: false, message: '创建会话失败: ' + e.message }, 500);
++                    console.log(`[静态文件] ${pathname} -> ${resolvedPath}`);
++                    serveStaticFile(res, resolvedPath);
+                 }
+-            });
+-        }
+-        // 授权管理路由
+-        else if (pathname === '/license-manager') {
+-            serveStaticFile(res, path.join(__dirname, 'license-manager.html'));
+-        }
+-        else if (pathname === '/api/admin/login' && req.method === 'POST') {
+-            handleAdminLogin(req, res);
+-        }
+-        else if (pathname === '/api/admin/stats' && req.method === 'GET') {
+-            handleAdminStats(req, res);
+-        }
+-        else if (pathname === '/api/admin/codes') {
+-            handleAdminCodes(req, res);
+-        }
+-        else if (pathname === '/api/admin/generate-codes' && req.method === 'POST') {
+-            handleGenerateCodes(req, res);
+-        }
+-        else if (pathname === '/api/admin/activations') {
+-            handleAdminActivations(req, res);
+-        }
+-        else if (pathname === '/api/verify-code' && req.method === 'POST') {
+-            handleVerifyCode(req, res);
+-        }
+-        else if (pathname === '/api/activate-code' && req.method === 'POST') {
+-            handleActivateCode(req, res);
+-        }
+-        else {
+-            sendJSON(res, { error: 'Not Found' }, 404);
++            } catch (error) {
++                console.error('请求处理错误:', error);
++                sendJSON(res, { error: 'Internal Server Error' }, 500);
++            }
+         }
+-    } catch (error) {
+-        console.error('请求处理错误:', error);
+-        sendJSON(res, { error: 'Internal Server Error' }, 500);
+-    }
+-}
+-
+-// ==================== WebSocket 服务器 ====================
+-function createWebSocketServer() {
+-    const wss = new WebSocketServer({ port: CONFIG.wsPort, host: '127.0.0.1', path: '/ws' });
+ 
+-    const clients = new Set();
+-    const clientSessions = new Map();
++        // ==================== WebSocket 服务器 ====================
++        function createWebSocketServer() {
++            const wss = new WebSocketServer({ port: CONFIG.wsPort, host: '127.0.0.1', path: '/ws' });
+ 
+-    wss.on('connection', (ws, req) => {
+-        const clientId = `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+-        ws.clientId = clientId;
++            const clients = new Set();
++            const clientSessions = new Map();
+ 
+-        console.log(`[WebSocket] 客户端连接：${clientId}`);
+-        clients.add(ws);
++            wss.on('connection', (ws, req) => {
++                const clientId = `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
++                ws.clientId = clientId;
+ 
+-        // 记录到监控日志
+-        serverMonitor.log('info', 'WebSocket', `客户端连接：${clientId}`);
++                console.log(`[WebSocket] 客户端连接：${clientId}`);
++                clients.add(ws);
+ 
+-        // 发送欢迎消息
+-        ws.send(JSON.stringify({
+-            type: 'welcome',
+-            clientId: clientId,
+-            serverTime: new Date().toISOString(),
+-            message: '欢迎连接到实训教学系统'
+-        }));
++                // 记录到监控日志
++                serverMonitor.log('info', 'WebSocket', `客户端连接：${clientId}`);
+ 
+-        ws.on('message', (message) => {
+-            try {
+-                const data = JSON.parse(message);
+-                handleMessage(ws, clientId, data, clientSessions);
+-            } catch (error) {
+-                console.error(`[${clientId}] 消息解析错误:`, error);
++                // 发送欢迎消息
+                 ws.send(JSON.stringify({
+-                    type: 'error',
+-                    message: '消息解析失败'
++                    type: 'welcome',
++                    clientId: clientId,
++                    serverTime: new Date().toISOString(),
++                    message: '欢迎连接到实训教学系统'
+                 }));
+-            }
+-        });
+ 
+-        ws.on('close', () => {
+-            console.log(`[WebSocket] 客户端断开：${clientId}`);
+-            clients.delete(ws);
+-            clientSessions.delete(clientId);
++                ws.on('message', (message) => {
++                    try {
++                        const data = JSON.parse(message);
++                        handleMessage(ws, clientId, data, clientSessions);
++                    } catch (error) {
++                        console.error(`[${clientId}] 消息解析错误:`, error);
++                        ws.send(JSON.stringify({
++                            type: 'error',
++                            message: '消息解析失败'
++                        }));
++                    }
++                });
+ 
+-            // 记录到监控日志
+-            serverMonitor.log('info', 'WebSocket', `客户端断开：${clientId}`);
+-        });
++                ws.on('close', () => {
++                    console.log(`[WebSocket] 客户端断开：${clientId}`);
++                    clients.delete(ws);
++                    clientSessions.delete(clientId);
+ 
+-        ws.on('error', (error) => {
+-            console.error(`[${clientId}] WebSocket 错误:`, error.message);
+-        });
++                    // 记录到监控日志
++                    serverMonitor.log('info', 'WebSocket', `客户端断开：${clientId}`);
++                });
+ 
+-        // 心跳检测
+-        ws.isAlive = true;
+-        ws.on('pong', () => { ws.isAlive = true; });
+-    });
++                ws.on('error', (error) => {
++                    console.error(`[${clientId}] WebSocket 错误:`, error.message);
++                });
+ 
+-    // 心跳检测
+-    const interval = setInterval(() => {
+-        wss.clients.forEach(ws => {
+-            if (!ws.isAlive) return ws.terminate();
+-            ws.isAlive = false;
+-            ws.ping();
+-        });
+-    }, 30000);
++                // 心跳检测
++                ws.isAlive = true;
++                ws.on('pong', () => { ws.isAlive = true; });
++            });
+ 
+-    wss.on('close', () => clearInterval(interval));
++            // 心跳检测
++            const interval = setInterval(() => {
++                wss.clients.forEach(ws => {
++                    if (!ws.isAlive) return ws.terminate();
++                    ws.isAlive = false;
++                    ws.ping();
++                });
++            }, 30000);
+ 
+-    return {
+-        broadcast: (message, exclude = null) => {
+-            const msg = JSON.stringify(message);
+-            clients.forEach(client => {
+-                if (client !== exclude && client.readyState === 1) {
+-                    client.send(msg);
+-                }
+-            });
+-        },
+-        sendToClient: (clientId, message) => {
+-            clients.forEach(client => {
+-                if (client.clientId === clientId && client.readyState === 1) {
+-                    client.send(JSON.stringify(message));
++            wss.on('close', () => clearInterval(interval));
++
++            return {
++                broadcast: (message, exclude = null) => {
++                    const msg = JSON.stringify(message);
++                    clients.forEach(client => {
++                        if (client !== exclude && client.readyState === 1) {
++                            client.send(msg);
++                        }
++                    });
++                },
++                sendToClient: (clientId, message) => {
++                    clients.forEach(client => {
++                        if (client.clientId === clientId && client.readyState === 1) {
++                            client.send(JSON.stringify(message));
++                        }
++                    });
+                 }
+-            });
++            };
+         }
+-    };
+-}
+ 
+-// ==================== 消息处理 ====================
+-function handleMessage(ws, clientId, data, clientSessions) {
+-    const { type, ...payload } = data;
++        // ==================== 消息处理 ====================
++        function handleMessage(ws, clientId, data, clientSessions) {
++            const { type, ...payload } = data;
+ 
+-    switch (type) {
+-        case 'frame_analysis':
+-            // 处理视觉分析结果
+-            handleVisionAnalysis(ws, clientId, payload);
+-            break;
++            switch (type) {
++                case 'frame_analysis':
++                    // 处理视觉分析结果
++                    handleVisionAnalysis(ws, clientId, payload);
++                    break;
+ 
+-        case 'evaluation_request':
+-            // 处理评分请求
+-            handleEvaluationRequest(ws, clientId, payload);
+-            break;
++                case 'evaluation_request':
++                    // 处理评分请求
++                    handleEvaluationRequest(ws, clientId, payload);
++                    break;
+ 
+-        case 'student_action':
+-            // 处理学生操作
+-            handleStudentAction(ws, clientId, payload);
+-            break;
++                case 'student_action':
++                    // 处理学生操作
++                    handleStudentAction(ws, clientId, payload);
++                    break;
+ 
+-        default:
++                default:
++                    ws.send(JSON.stringify({
++                        type: 'unknown_type',
++                        message: `未知的消息类型：${type}`
++                    }));
++            }
++        }
++
++        // 处理视觉分析
++        function handleVisionAnalysis(ws, clientId, data) {
++            const { detections, studentId, operationType } = data;
++
++            // 分析检测结果
++            const analysis = analyzeDetections(detections);
++
++            // 保存结果
++            dataStore.saveVisionResult({
++                clientId,
++                studentId,
++                operationType,
++                detections,
++                analysis
++            });
++
++            // 返回分析结果
+             ws.send(JSON.stringify({
+-                type: 'unknown_type',
+-                message: `未知的消息类型：${type}`
++                type: 'vision_analysis_result',
++                timestamp: new Date().toISOString(),
++                data: {
++                    detectionCount: detections?.length || 0,
++                    analysis,
++                    suggestions: generateSuggestions(analysis)
++                }
+             }));
+-    }
+-}
+ 
+-// 处理视觉分析
+-function handleVisionAnalysis(ws, clientId, data) {
+-    const { detections, studentId, operationType } = data;
++            // 广播给监控端（如果需要）
++            // wsServer.broadcast({
++            //     type: 'vision_update',
++            //     clientId,
++            //     studentId,
++            //     analysis
++            // });
++        }
++
++        // 分析检测结果
++        function analyzeDetections(detections = []) {
++            const DANGEROUS_TOOLS = ['knife', 'scissors', 'baseball bat', 'fork', 'hammer', 'screwdriver'];
++            const TOOLS = ['knife', 'scissors', 'fork', 'spoon', 'cup', 'bottle', 'cell phone', 'laptop'];
++
++            const analysis = {
++                objectCount: 0,
++                personCount: 0,
++                toolCount: 0,
++                dangerousObjects: [],
++                safetyScore: 100,
++                poseScore: 0,
++                complianceScore: 100
++            };
+ 
+-    // 分析检测结果
+-    const analysis = analyzeDetections(detections);
++            detections.forEach(det => {
++                const type = det.type || 'object';
+ 
+-    // 保存结果
+-    dataStore.saveVisionResult({
+-        clientId,
+-        studentId,
+-        operationType,
+-        detections,
+-        analysis
+-    });
++                if (type === 'object') {
++                    analysis.objectCount++;
+ 
+-    // 返回分析结果
+-    ws.send(JSON.stringify({
+-        type: 'vision_analysis_result',
+-        timestamp: new Date().toISOString(),
+-        data: {
+-            detectionCount: detections?.length || 0,
+-            analysis,
+-            suggestions: generateSuggestions(analysis)
+-        }
+-    }));
+-
+-    // 广播给监控端（如果需要）
+-    // wsServer.broadcast({
+-    //     type: 'vision_update',
+-    //     clientId,
+-    //     studentId,
+-    //     analysis
+-    // });
+-}
++                    if (det.class === 'person') {
++                        analysis.personCount++;
++                    } else if (TOOLS.includes(det.class)) {
++                        analysis.toolCount++;
++                    }
+ 
+-// 分析检测结果
+-function analyzeDetections(detections = []) {
+-    const DANGEROUS_TOOLS = ['knife', 'scissors', 'baseball bat', 'fork', 'hammer', 'screwdriver'];
+-    const TOOLS = ['knife', 'scissors', 'fork', 'spoon', 'cup', 'bottle', 'cell phone', 'laptop'];
+-
+-    const analysis = {
+-        objectCount: 0,
+-        personCount: 0,
+-        toolCount: 0,
+-        dangerousObjects: [],
+-        safetyScore: 100,
+-        poseScore: 0,
+-        complianceScore: 100
+-    };
++                    if (DANGEROUS_TOOLS.includes(det.class)) {
++                        analysis.dangerousObjects.push({
++                            class: det.class,
++                            score: det.score,
++                            bbox: det.bbox
++                        });
++                        analysis.safetyScore -= 20;
++                    }
++                } else if (type === 'pose') {
++                    analysis.poseScore = det.score || 0;
++                }
++            });
++
++            analysis.safetyScore = Math.max(0, analysis.safetyScore);
++            analysis.complianceScore = analysis.dangerousObjects.length === 0 ? 100 : 100 - (analysis.dangerousObjects.length * 25);
+ 
+-    detections.forEach(det => {
+-        const type = det.type || 'object';
++            return analysis;
++        }
+ 
+-        if (type === 'object') {
+-            analysis.objectCount++;
++        // 生成建议
++        function generateSuggestions(analysis) {
++            const suggestions = [];
+ 
+-            if (det.class === 'person') {
+-                analysis.personCount++;
+-            } else if (TOOLS.includes(det.class)) {
+-                analysis.toolCount++;
++            if (analysis.dangerousObjects.length > 0) {
++                suggestions.push({
++                    type: 'warning',
++                    message: `检测到 ${analysis.dangerousObjects.length} 个危险物品，请注意安全操作`,
++                    level: 'high'
++                });
+             }
+ 
+-            if (DANGEROUS_TOOLS.includes(det.class)) {
+-                analysis.dangerousObjects.push({
+-                    class: det.class,
+-                    score: det.score,
+-                    bbox: det.bbox
++            if (analysis.personCount === 0) {
++                suggestions.push({
++                    type: 'info',
++                    message: '未检测到人员，请确保在摄像头范围内操作',
++                    level: 'medium'
+                 });
+-                analysis.safetyScore -= 20;
+             }
+-        } else if (type === 'pose') {
+-            analysis.poseScore = det.score || 0;
++
++            if (analysis.safetyScore < 80) {
++                suggestions.push({
++                    type: 'alert',
++                    message: '安全评分较低，请检查操作规范',
++                    level: 'high'
++                });
++            }
++
++            return suggestions;
+         }
+-    });
+ 
+-    analysis.safetyScore = Math.max(0, analysis.safetyScore);
+-    analysis.complianceScore = analysis.dangerousObjects.length === 0 ? 100 : 100 - (analysis.dangerousObjects.length * 25);
++        // 处理评分请求
++        function handleEvaluationRequest(ws, clientId, data) {
++            const { studentId, operationId, stepId } = data;
+ 
+-    return analysis;
+-}
++            const evaluations = dataStore.getEvaluations(studentId, 10);
+ 
+-// 生成建议
+-function generateSuggestions(analysis) {
+-    const suggestions = [];
++            ws.send(JSON.stringify({
++                type: 'evaluation_response',
++                timestamp: new Date().toISOString(),
++                data: {
++                    studentId,
++                    operationId,
++                    history: evaluations,
++                    averageScore: evaluations.length > 0
++                        ? evaluations.reduce((sum, e) => sum + (e.score || 0), 0) / evaluations.length
++                        : 0
++                }
++            }));
++        }
+ 
+-    if (analysis.dangerousObjects.length > 0) {
+-        suggestions.push({
+-            type: 'warning',
+-            message: `检测到 ${analysis.dangerousObjects.length} 个危险物品，请注意安全操作`,
+-            level: 'high'
+-        });
+-    }
++        // 处理学生操作
++        function handleStudentAction(ws, clientId, data) {
++            const { studentId, action, operationStep } = data;
+ 
+-    if (analysis.personCount === 0) {
+-        suggestions.push({
+-            type: 'info',
+-            message: '未检测到人员，请确保在摄像头范围内操作',
+-            level: 'medium'
+-        });
+-    }
++            // 记录操作日志
++            console.log(`[学生操作] ${studentId}: ${action} - 步骤：${operationStep}`);
+ 
+-    if (analysis.safetyScore < 80) {
+-        suggestions.push({
+-            type: 'alert',
+-            message: '安全评分较低，请检查操作规范',
+-            level: 'high'
+-        });
+-    }
++            ws.send(JSON.stringify({
++                type: 'action_ack',
++                timestamp: new Date().toISOString(),
++                data: {
++                    studentId,
++                    action,
++                    received: true
++                }
++            }));
++        }
+ 
+-    return suggestions;
+-}
++        // ==================== 工具函数 ====================
++        function sendJSON(res, data, statusCode = 200) {
++            res.writeHead(statusCode, { 'Content-Type': 'application/json' });
++            res.end(JSON.stringify(data, null, 2));
++        }
+ 
+-// 处理评分请求
+-function handleEvaluationRequest(ws, clientId, data) {
+-    const { studentId, operationId, stepId } = data;
++        // ==================== 授权管理数据存储 ====================
++        const licenseDataDir = path.join(__dirname, 'license_data');
+ 
+-    const evaluations = dataStore.getEvaluations(studentId, 10);
++        if (!fs.existsSync(licenseDataDir)) {
++            fs.mkdirSync(licenseDataDir, { recursive: true });
++        }
++
++        const licenseFiles = {
++            codes: path.join(licenseDataDir, 'codes.json'),
++            activations: path.join(licenseDataDir, 'activations.json'),
++            admins: path.join(licenseDataDir, 'admins.json')
++        };
++
++        // 初始化授权数据
++        function initLicenseData() {
++            if (!fs.existsSync(licenseFiles.admins)) {
++                const bcrypt = require('bcryptjs');
++                const admins = [{
++                    id: 1,
++                    username: 'admin',
++                    password: bcrypt.hashSync('admin123', 10),
++                    email: 'admin@system.com',
++                    createdAt: new Date().toISOString(),
++                    lastLogin: null
++                }];
++                fs.writeFileSync(licenseFiles.admins, JSON.stringify(admins, null, 2));
++            }
++
++            if (!fs.existsSync(licenseFiles.codes)) {
++                fs.writeFileSync(licenseFiles.codes, JSON.stringify([], null, 2));
++            }
+ 
+-    ws.send(JSON.stringify({
+-        type: 'evaluation_response',
+-        timestamp: new Date().toISOString(),
+-        data: {
+-            studentId,
+-            operationId,
+-            history: evaluations,
+-            averageScore: evaluations.length > 0
+-                ? evaluations.reduce((sum, e) => sum + (e.score || 0), 0) / evaluations.length
+-                : 0
++            if (!fs.existsSync(licenseFiles.activations)) {
++                fs.writeFileSync(licenseFiles.activations, JSON.stringify([], null, 2));
++            }
+         }
+-    }));
+-}
+ 
+-// 处理学生操作
+-function handleStudentAction(ws, clientId, data) {
+-    const { studentId, action, operationStep } = data;
++        // 读取授权数据
++        function readLicenseData(filename) {
++            try {
++                return JSON.parse(fs.readFileSync(filename, 'utf8'));
++            } catch {
++                return [];
++            }
++        }
+ 
+-    // 记录操作日志
+-    console.log(`[学生操作] ${studentId}: ${action} - 步骤：${operationStep}`);
++        // 保存授权数据
++        function saveLicenseData(filename, data) {
++            fs.writeFileSync(filename, JSON.stringify(data, null, 2));
++        }
+ 
+-    ws.send(JSON.stringify({
+-        type: 'action_ack',
+-        timestamp: new Date().toISOString(),
+-        data: {
+-            studentId,
+-            action,
+-            received: true
++        // 生成注册码
++        function generateLicenseCode(machineCode, licenseType, trialMonths) {
++            const prefix = machineCode.substring(0, 4).toUpperCase();
++            const typeCode = licenseType === 'permanent' ? 'PRO' : 'TRL';
++            const part1 = crypto.randomBytes(4).toString('hex').toUpperCase();
++            const part2 = crypto.randomBytes(4).toString('hex').toUpperCase();
++            const part3 = crypto.randomBytes(2).toString('hex').toUpperCase();
++            return `${prefix}-${typeCode}-${part1}-${part2}-${part3}`;
+         }
+-    }));
+-}
+ 
+-// ==================== 工具函数 ====================
+-function sendJSON(res, data, statusCode = 200) {
+-    res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+-    res.end(JSON.stringify(data, null, 2));
+-}
++        // 记录激活日志
++        function logActivation(codeId, machineCode, server, action, result, additionalInfo = {}) {
++            const activations = readLicenseData(licenseFiles.activations);
++            activations.push({
++                id: Date.now(),
++                timestamp: new Date().toISOString(),
++                codeId,
++                machineCode,
++                server,
++                action,
++                result,
++                ...additionalInfo
++            });
++            saveLicenseData(licenseFiles.activations, activations);
++        }
++
++        function parseBody(req) {
++            return new Promise((resolve, reject) => {
++                let body = '';
++                req.on('data', chunk => { body += chunk; });
++                req.on('end', () => {
++                    try {
++                        resolve(JSON.parse(body));
++                    } catch (error) {
++                        reject(error);
++                    }
++                });
++                req.on('error', reject);
++            });
++        }
+ 
+-// ==================== 授权管理数据存储 ====================
+-const licenseDataDir = path.join(__dirname, 'license_data');
++        function serveStaticFile(res, filePath) {
++            const ext = path.extname(filePath);
++            const contentTypes = {
++                '.html': 'text/html; charset=utf-8',
++                '.css': 'text/css',
++                '.js': 'application/javascript',
++                '.json': 'application/json',
++                '.png': 'image/png',
++                '.jpg': 'image/jpeg',
++                '.jpeg': 'image/jpeg',
++                '.gif': 'image/gif',
++                '.svg': 'image/svg+xml',
++                '.ico': 'image/x-icon',
++                '.woff': 'font/woff',
++                '.woff2': 'font/woff2',
++                '.ttf': 'font/ttf',
++                '.eot': 'application/vnd.ms-fontobject',
++                '.txt': 'text/plain',
++                '.xml': 'application/xml'
++            };
+ 
+-if (!fs.existsSync(licenseDataDir)) {
+-    fs.mkdirSync(licenseDataDir, { recursive: true });
+-}
++            // 如果是目录，尝试返回 index.html
++            if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
++                const indexFile = path.join(filePath, 'index.html');
++                if (fs.existsSync(indexFile)) {
++                    filePath = indexFile;
++                }
++            }
+ 
+-const licenseFiles = {
+-    codes: path.join(licenseDataDir, 'codes.json'),
+-    activations: path.join(licenseDataDir, 'activations.json'),
+-    admins: path.join(licenseDataDir, 'admins.json')
+-};
++            fs.readFile(filePath, (err, data) => {
++                if (err) {
++                    console.error(`文件不存在：${filePath}`);
++                    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
++                    res.end('<h1>404 - 文件不存在</h1>');
++                    return;
++                }
+ 
+-// 初始化授权数据
+-function initLicenseData() {
+-    if (!fs.existsSync(licenseFiles.admins)) {
+-        const bcrypt = require('bcryptjs');
+-        const admins = [{
+-            id: 1,
+-            username: 'admin',
+-            password: bcrypt.hashSync('admin123', 10),
+-            email: 'admin@system.com',
+-            createdAt: new Date().toISOString(),
+-            lastLogin: null
+-        }];
+-        fs.writeFileSync(licenseFiles.admins, JSON.stringify(admins, null, 2));
+-    }
++                const contentType = contentTypes[ext] || 'application/octet-stream';
++                res.writeHead(200, { 'Content-Type': contentType });
++                res.end(data);
++            });
++        }
+ 
+-    if (!fs.existsSync(licenseFiles.codes)) {
+-        fs.writeFileSync(licenseFiles.codes, JSON.stringify([], null, 2));
+-    }
++        // ==================== 启动服务器 ====================
++        console.log('==========================================');
++        console.log('  🎓 实训教学系统 - 后端服务器');
++        console.log('==========================================');
++        console.log();
+ 
+-    if (!fs.existsSync(licenseFiles.activations)) {
+-        fs.writeFileSync(licenseFiles.activations, JSON.stringify([], null, 2));
+-    }
+-}
++        // 创建数据目录
++        if (!fs.existsSync(CONFIG.dataDir)) {
++            fs.mkdirSync(CONFIG.dataDir, { recursive: true });
++        }
+ 
+-// 读取授权数据
+-function readLicenseData(filename) {
+-    try {
+-        return JSON.parse(fs.readFileSync(filename, 'utf8'));
+-    } catch {
+-        return [];
+-    }
+-}
++        // 系统环境检测
++        (async () => {
++            console.log('🔍 系统环境检测:');
+ 
+-// 保存授权数据
+-function saveLicenseData(filename, data) {
+-    fs.writeFileSync(filename, JSON.stringify(data, null, 2));
+-}
++            // 检查 FFmpeg
++            const ffmpegAvailable = await checkFfmpegAvailable();
++            console.log(ffmpegAvailable ? '  ✓ FFmpeg 可用' : '  ✗ FFmpeg 不可用');
+ 
+-// 生成注册码
+-function generateLicenseCode(machineCode, licenseType, trialMonths) {
+-    const prefix = machineCode.substring(0, 4).toUpperCase();
+-    const typeCode = licenseType === 'permanent' ? 'PRO' : 'TRL';
+-    const part1 = crypto.randomBytes(4).toString('hex').toUpperCase();
+-    const part2 = crypto.randomBytes(4).toString('hex').toUpperCase();
+-    const part3 = crypto.randomBytes(2).toString('hex').toUpperCase();
+-    return `${prefix}-${typeCode}-${part1}-${part2}-${part3}`;
+-}
++            // 检查 Whisper
++            const whisperStatus = await whisperService.getStatus();
++            console.log(whisperStatus.available ? '  ✓ Whisper 可用' : '  ✗ Whisper 不可用');
++            if (!whisperStatus.available) {
++                console.log('     💡 请安装 Python 和 whisper 库: pip install openai-whisper');
++            }
+ 
+-// 记录激活日志
+-function logActivation(codeId, machineCode, server, action, result, additionalInfo = {}) {
+-    const activations = readLicenseData(licenseFiles.activations);
+-    activations.push({
+-        id: Date.now(),
+-        timestamp: new Date().toISOString(),
+-        codeId,
+-        machineCode,
+-        server,
+-        action,
+-        result,
+-        ...additionalInfo
+-    });
+-    saveLicenseData(licenseFiles.activations, activations);
+-}
++            console.log();
++        })();
+ 
+-function parseBody(req) {
+-    return new Promise((resolve, reject) => {
+-        let body = '';
+-        req.on('data', chunk => { body += chunk; });
+-        req.on('end', () => {
+-            try {
+-                resolve(JSON.parse(body));
+-            } catch (error) {
+-                reject(error);
++        // 启动 HTTP 服务器
++        const httpServer = createHttpServer();
++
++        httpServer.on('error', (error) => {
++            if (error.code === 'EADDRINUSE') {
++                console.error(`❌ 错误: 端口 ${CONFIG.httpPort} 已被占用`);
++                console.log('请尝试以下操作:');
++                console.log(`1. 使用环境变量指定其他端口: HTTP_PORT=8081 npm start`);
++                console.log('2. 停止占用该端口的程序');
++                console.log('3. 修改配置中的默认端口号');
++                process.exit(1);
++            } else {
++                console.error('服务器启动错误:', error);
++                process.exit(1);
+             }
+         });
+-        req.on('error', reject);
+-    });
+-}
+ 
+-function serveStaticFile(res, filePath) {
+-    const ext = path.extname(filePath);
+-    const contentTypes = {
+-        '.html': 'text/html; charset=utf-8',
+-        '.css': 'text/css',
+-        '.js': 'application/javascript',
+-        '.json': 'application/json',
+-        '.png': 'image/png',
+-        '.jpg': 'image/jpeg',
+-        '.jpeg': 'image/jpeg',
+-        '.gif': 'image/gif',
+-        '.svg': 'image/svg+xml',
+-        '.ico': 'image/x-icon',
+-        '.woff': 'font/woff',
+-        '.woff2': 'font/woff2',
+-        '.ttf': 'font/ttf',
+-        '.eot': 'application/vnd.ms-fontobject',
+-        '.txt': 'text/plain',
+-        '.xml': 'application/xml'
+-    };
++        // 启动 HTTPS 服务器（手机投屏必须用 HTTPS 才能访问摄像头）
++        const httpsServer = createHttpsServer();
++        if (httpsServer) {
++            httpsServer.on('error', (error) => {
++                if (error.code === 'EADDRINUSE') {
++                    console.error(`❌ 错误: HTTPS 端口 ${CONFIG.httpsPort} 已被占用`);
++                    console.log(`  使用环境变量指定其他端口: HTTPS_PORT=8444 npm start`);
++                } else {
++                    console.error('HTTPS 服务器启动错误:', error);
++                }
++            });
+ 
+-    // 如果是目录，尝试返回 index.html
+-    if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+-        const indexFile = path.join(filePath, 'index.html');
+-        if (fs.existsSync(indexFile)) {
+-            filePath = indexFile;
++            httpsServer.listen(CONFIG.httpsPort, '0.0.0.0', async () => {
++                const localIP = getLocalIP();
++                console.log(`✓ HTTPS 服务器运行在 https://localhost:${CONFIG.httpsPort}`);
++                console.log(`  手机访问：https://${localIP}:${CONFIG.httpsPort}/mobile-cast`);
++                console.log(`  ⚠️  首次访问需信任自签名证书（点击"高级"→"继续访问"）`);
++            });
+         }
+-    }
+ 
+-    fs.readFile(filePath, (err, data) => {
+-        if (err) {
+-            console.error(`文件不存在：${filePath}`);
+-            res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+-            res.end('<h1>404 - 文件不存在</h1>');
+-            return;
+-        }
++        httpServer.listen(CONFIG.httpPort, '0.0.0.0', async () => {
++            console.log(`✓ HTTP 服务器运行在 http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}`);
++            console.log(`  API 状态：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/status`);
++            console.log();
++            console.log('📄 访问以下页面:');
++            console.log(`  Web功能中心：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/index.html`);
++            console.log(`  学生实训：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/student-training.html`);
++            console.log(`  教师管理：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/teacher-management.html`);
++            console.log(`  视觉分析：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/vision-analysis.html`);
++            console.log(`  字幕生成器：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/subtitle-generator.html`);
++            console.log(`  服务状态：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/service-status.html`);
++            console.log(`  API测试：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/api-test.html`);
++            console.log(`  COCO数据集API文档：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/coco/stats`);
++            console.log();
++            console.log('📊 系统监控 API:');
++            console.log(`  获取服务状态：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/services`);
++            console.log(`  获取系统指标：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/metrics`);
++            console.log(`  获取统计信息：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/statistics`);
++            console.log(`  获取日志列表：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/logs`);
++            console.log(`  清空日志：POST http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/logs/clear`);
++            console.log(`  导出日志：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/logs/export`);
++            console.log(`  刷新状态：POST http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/refresh`);
++            console.log();
++            console.log('🎤 Whisper API:');
++            console.log(`  获取状态：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/whisper/status`);
++            console.log(`  识别音频：POST http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/whisper/recognize`);
++            console.log(`  获取模型列表：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/whisper/models`);
++        });
+ 
+-        const contentType = contentTypes[ext] || 'application/octet-stream';
+-        res.writeHead(200, { 'Content-Type': contentType });
+-        res.end(data);
+-    });
+-}
++        // 启动 WebSocket 服务器
++        const wsServer = createWebSocketServer();
++        console.log(`✓ WebSocket 服务器运行在 ws://localhost:${CONFIG.wsPort}/ws`);
+ 
+-// ==================== 启动服务器 ====================
+-console.log('==========================================');
+-console.log('  🎓 实训教学系统 - 后端服务器');
+-console.log('==========================================');
+-console.log();
++        // 🎯 启动时立即清理所有历史 waiting 投屏会话
++        cleanupAllWaitingSessions();
+ 
+-// 创建数据目录
+-if (!fs.existsSync(CONFIG.dataDir)) {
+-    fs.mkdirSync(CONFIG.dataDir, { recursive: true });
+-}
++        // 初始化 Whisper 服务
++        (async () => {
++            const whisperStatus = await whisperService.initialize();
++            serverMonitor.updateService('whisper', whisperStatus.available ? 'online' : 'offline', '-');
++        })();
+ 
+-// 系统环境检测
+-(async () => {
+-    console.log('🔍 系统环境检测:');
++        // 初始化服务监控
++        serverMonitor.log('success', '系统启动', '系统监控模块已加载');
++        serverMonitor.updateService('nodeServer', 'online', CONFIG.httpPort);
++        serverMonitor.updateService('websocket', 'online', CONFIG.wsPort);
+ 
+-    // 检查 FFmpeg
+-    const ffmpegAvailable = await checkFfmpegAvailable();
+-    console.log(ffmpegAvailable ? '  ✓ FFmpeg 可用' : '  ✗ FFmpeg 不可用');
++        console.log();
++        console.log('按 Ctrl+C 停止服务器');
++        console.log('==========================================');
+ 
+-    // 检查 Whisper
+-    const whisperStatus = await whisperService.getStatus();
+-    console.log(whisperStatus.available ? '  ✓ Whisper 可用' : '  ✗ Whisper 不可用');
+-    if (!whisperStatus.available) {
+-        console.log('     💡 请安装 Python 和 whisper 库: pip install openai-whisper');
+-    }
++        // 优雅关闭
++        process.on('SIGTERM', gracefulShutdown);
++        process.on('SIGINT', gracefulShutdown);
+ 
+-    console.log();
+-})();
+-
+-// 启动 HTTP 服务器
+-const httpServer = createHttpServer();
+-
+-httpServer.on('error', (error) => {
+-    if (error.code === 'EADDRINUSE') {
+-        console.error(`❌ 错误: 端口 ${CONFIG.httpPort} 已被占用`);
+-        console.log('请尝试以下操作:');
+-        console.log(`1. 使用环境变量指定其他端口: HTTP_PORT=8081 npm start`);
+-        console.log('2. 停止占用该端口的程序');
+-        console.log('3. 修改配置中的默认端口号');
+-        process.exit(1);
+-    } else {
+-        console.error('服务器启动错误:', error);
+-        process.exit(1);
+-    }
+-});
+-
+-// 启动 HTTPS 服务器（手机投屏必须用 HTTPS 才能访问摄像头）
+-const httpsServer = createHttpsServer();
+-if (httpsServer) {
+-    httpsServer.on('error', (error) => {
+-        if (error.code === 'EADDRINUSE') {
+-            console.error(`❌ 错误: HTTPS 端口 ${CONFIG.httpsPort} 已被占用`);
+-            console.log(`  使用环境变量指定其他端口: HTTPS_PORT=8444 npm start`);
+-        } else {
+-            console.error('HTTPS 服务器启动错误:', error);
++        function gracefulShutdown() {
++            console.log('\n正在关闭服务器...');
++            httpServer.close(() => {
++                console.log('HTTP 服务器已关闭');
++            });
++            if (httpsServer) {
++                httpsServer.close(() => {
++                    console.log('HTTPS 服务器已关闭');
++                });
++            }
++            wsServer.close(() => {
++                console.log('WebSocket 服务器已关闭');
++                process.exit(0);
++            });
+         }
+-    });
+ 
+-    httpsServer.listen(CONFIG.httpsPort, '0.0.0.0', async () => {
+-        const localIP = getLocalIP();
+-        console.log(`✓ HTTPS 服务器运行在 https://localhost:${CONFIG.httpsPort}`);
+-        console.log(`  手机访问：https://${localIP}:${CONFIG.httpsPort}/mobile-cast`);
+-        console.log(`  ⚠️  首次访问需信任自签名证书（点击"高级"→"继续访问"）`);
+-    });
+-}
++        // 定期清理过期的 waiting 投屏会话（5分钟过期）
++        const CAST_SESSION_EXPIRE_MS = 5 * 60 * 1000; // 5分钟
+ 
+-httpServer.listen(CONFIG.httpPort, '0.0.0.0', async () => {
+-    console.log(`✓ HTTP 服务器运行在 http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}`);
+-    console.log(`  API 状态：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/status`);
+-    console.log();
+-    console.log('📄 访问以下页面:');
+-    console.log(`  Web功能中心：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/index.html`);
+-    console.log(`  学生实训：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/student-training.html`);
+-    console.log(`  教师管理：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/teacher-management.html`);
+-    console.log(`  视觉分析：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/vision-analysis.html`);
+-    console.log(`  字幕生成器：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/subtitle-generator.html`);
+-    console.log(`  服务状态：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/service-status.html`);
+-    console.log(`  API测试：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/api-test.html`);
+-    console.log(`  COCO数据集API文档：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/coco/stats`);
+-    console.log();
+-    console.log('📊 系统监控 API:');
+-    console.log(`  获取服务状态：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/services`);
+-    console.log(`  获取系统指标：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/metrics`);
+-    console.log(`  获取统计信息：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/statistics`);
+-    console.log(`  获取日志列表：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/logs`);
+-    console.log(`  清空日志：POST http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/logs/clear`);
+-    console.log(`  导出日志：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/logs/export`);
+-    console.log(`  刷新状态：POST http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/monitor/refresh`);
+-    console.log();
+-    console.log('🎤 Whisper API:');
+-    console.log(`  获取状态：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/whisper/status`);
+-    console.log(`  识别音频：POST http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/whisper/recognize`);
+-    console.log(`  获取模型列表：GET http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/whisper/models`);
+-});
+-
+-// 启动 WebSocket 服务器
+-const wsServer = createWebSocketServer();
+-console.log(`✓ WebSocket 服务器运行在 ws://localhost:${CONFIG.wsPort}/ws`);
+-
+-// 初始化 Whisper 服务
+-(async () => {
+-    const whisperStatus = await whisperService.initialize();
+-    serverMonitor.updateService('whisper', whisperStatus.available ? 'online' : 'offline', '-');
+-})();
+-
+-// 初始化服务监控
+-serverMonitor.log('success', '系统启动', '系统监控模块已加载');
+-serverMonitor.updateService('nodeServer', 'online', CONFIG.httpPort);
+-serverMonitor.updateService('websocket', 'online', CONFIG.wsPort);
+-
+-console.log();
+-console.log('按 Ctrl+C 停止服务器');
+-console.log('==========================================');
+-
+-// 优雅关闭
+-process.on('SIGTERM', gracefulShutdown);
+-process.on('SIGINT', gracefulShutdown);
+-
+-function gracefulShutdown() {
+-    console.log('\n正在关闭服务器...');
+-    httpServer.close(() => {
+-        console.log('HTTP 服务器已关闭');
+-    });
+-    if (httpsServer) {
+-        httpsServer.close(() => {
+-            console.log('HTTPS 服务器已关闭');
+-        });
+-    }
+-    wsServer.close(() => {
+-        console.log('WebSocket 服务器已关闭');
+-        process.exit(0);
+-    });
+-}
++        function cleanupExpiredCastSessions() {
++            const now = Date.now();
++            let deletedCount = 0;
++            for (const [id, session] of castSessions.entries()) {
++                if (session.status === 'waiting' && (now - session.created_at) > CAST_SESSION_EXPIRE_MS) {
++                    castSessions.delete(id);
++                    deletedCount++;
++                }
++            }
++            if (deletedCount > 0) {
++                console.log(`[投屏] 自动清理过期会话: ${deletedCount}个`);
++            }
++        }
++
++        // 🎯 启动时立即清理所有 waiting 会话（防止旧会话堆积）
++        function cleanupAllWaitingSessions() {
++            let deletedCount = 0;
++            for (const [id, session] of castSessions.entries()) {
++                if (session.status === 'waiting') {
++                    castSessions.delete(id);
++                    deletedCount++;
++                }
++            }
++            if (deletedCount > 0) {
++                console.log(`[投屏] 启动清理: 已清除 ${deletedCount} 个历史等待中会话`);
++            } else {
++                console.log('[投屏] 启动清理: 无历史等待中会话');
++            }
++        }
++
++        // 每30秒执行一次清理
++        setInterval(cleanupExpiredCastSessions, 30000);
++        console.log('[投屏] 会话过期清理已启动 (间隔30秒, 过期时间5分钟)');

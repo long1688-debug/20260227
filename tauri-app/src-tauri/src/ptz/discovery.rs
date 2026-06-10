@@ -1,7 +1,7 @@
-use tokio::net::UdpSocket;
-use tokio::time::{timeout, Duration};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use tokio::net::UdpSocket;
+use tokio::time::{timeout, Duration};
 
 /// 发现的 ONVIF 设备信息
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,10 +59,7 @@ pub async fn discover_onvif_lan(timeout_secs: u64) -> Vec<DiscoveredOnvifDevice>
     let mut devices = Vec::new();
     // 🎯 优化：使用更精确的正则表达式提取 XAddr
     let xaddr_re = Regex::new(r"<wsa:Address>(.*?)</wsa:Address>").unwrap();
-    let name_re = Regex::new(
-        r"<tt:Name>(.*?)</tt:Name>|<dns:Name>(.*?)</dns:Name>",
-    )
-    .unwrap();
+    let name_re = Regex::new(r"<tt:Name>(.*?)</tt:Name>|<dns:Name>(.*?)</dns:Name>").unwrap();
 
     let timeout_dur = Duration::from_secs(timeout_secs);
     let mut buf = [0u8; 8192];
@@ -76,11 +73,7 @@ pub async fn discover_onvif_lan(timeout_secs: u64) -> Vec<DiscoveredOnvifDevice>
                 // 提取 XAddr (ONVIF服务地址)
                 if let Some(caps) = xaddr_re.captures(&xml) {
                     let xaddr = caps[1].to_string();
-                    if let Some(ip) = xaddr
-                        .split("//")
-                        .nth(1)
-                        .and_then(|s| s.split(':').next())
-                    {
+                    if let Some(ip) = xaddr.split("//").nth(1).and_then(|s| s.split(':').next()) {
                         // 过滤非摄像机设备（如路由器、网关）
                         if is_non_camera_device(&xml) {
                             log::debug!("⏭️ 跳过非摄像机设备: {}", ip);
@@ -108,7 +101,10 @@ pub async fn discover_onvif_lan(timeout_secs: u64) -> Vec<DiscoveredOnvifDevice>
                         };
 
                         // 去重
-                        if !devices.iter().any(|d: &DiscoveredOnvifDevice| d.ip == dev.ip) {
+                        if !devices
+                            .iter()
+                            .any(|d: &DiscoveredOnvifDevice| d.ip == dev.ip)
+                        {
                             log::info!("🔍 发现设备: {} @ {}", dev.name, dev.ip);
                             devices.push(dev);
                         }
@@ -126,8 +122,8 @@ pub async fn discover_onvif_lan(timeout_secs: u64) -> Vec<DiscoveredOnvifDevice>
 fn is_non_camera_device(xml: &str) -> bool {
     let lower_xml = xml.to_lowercase();
     let non_camera_keywords = [
-        "router", "gateway", "switch", "hub", "printer",
-        "tp-link", "huawei", "xiaomi", "netgear", "asus"
+        "router", "gateway", "switch", "hub", "printer", "tp-link", "huawei", "xiaomi", "netgear",
+        "asus",
     ];
 
     for keyword in &non_camera_keywords {

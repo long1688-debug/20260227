@@ -1,19 +1,47 @@
 // WebRTC 服务 - 提供信令服务器和媒体流管理功能
-use std::collections::HashMap;
-use tokio::sync::RwLock;
-use tauri::{AppHandle, Emitter, Manager};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::RwLock;
 
 /// WebRTC 信令消息类型
 #[derive(Debug, Serialize, Deserialize)]
 pub enum SignalingMessage {
-    JoinRoom { room_id: String, peer_id: String },
-    LeaveRoom { room_id: String, peer_id: String },
-    Offer { room_id: String, from: String, to: String, sdp: String },
-    Answer { room_id: String, from: String, to: String, sdp: String },
-    IceCandidate { room_id: String, from: String, to: String, candidate: serde_json::Value },
-    PeerJoined { room_id: String, peer_id: String, name: String },
-    PeerLeft { room_id: String, peer_id: String },
+    JoinRoom {
+        room_id: String,
+        peer_id: String,
+    },
+    LeaveRoom {
+        room_id: String,
+        peer_id: String,
+    },
+    Offer {
+        room_id: String,
+        from: String,
+        to: String,
+        sdp: String,
+    },
+    Answer {
+        room_id: String,
+        from: String,
+        to: String,
+        sdp: String,
+    },
+    IceCandidate {
+        room_id: String,
+        from: String,
+        to: String,
+        candidate: serde_json::Value,
+    },
+    PeerJoined {
+        room_id: String,
+        peer_id: String,
+        name: String,
+    },
+    PeerLeft {
+        room_id: String,
+        peer_id: String,
+    },
 }
 
 /// 房间状态
@@ -26,7 +54,10 @@ impl RoomState {
     fn new() -> Self {
         Self {
             peers: HashMap::new(),
-            created_at: std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs(),
+            created_at: std::time::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_secs(),
         }
     }
 }
@@ -73,16 +104,30 @@ pub async fn webrtc_join_room(
     let room = rooms.entry(room_id.clone()).or_insert_with(RoomState::new);
 
     // 添加对等方
-    room.peers.insert(peer_id.clone(), PeerInfo {
-        id: peer_id.clone(),
-        name: peer_name.clone(),
-        joined_at: std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs(),
-        window_label: Some(window_label.clone()),
-    });
+    room.peers.insert(
+        peer_id.clone(),
+        PeerInfo {
+            id: peer_id.clone(),
+            name: peer_name.clone(),
+            joined_at: std::time::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or_default()
+                .as_secs(),
+            window_label: Some(window_label.clone()),
+        },
+    );
 
     // 记录对等方所在房间
-    state.peer_rooms.write().await.insert(peer_id.clone(), room_id.clone());
-    state.peer_windows.write().await.insert(peer_id.clone(), window_label);
+    state
+        .peer_rooms
+        .write()
+        .await
+        .insert(peer_id.clone(), room_id.clone());
+    state
+        .peer_windows
+        .write()
+        .await
+        .insert(peer_id.clone(), window_label);
 
     // 获取所有房间成员
     let peers: Vec<PeerInfo> = room.peers.values().cloned().collect();
@@ -156,12 +201,17 @@ pub async fn webrtc_send_offer(
         if room.peers.contains_key(&to) {
             // 转发消息到目标窗口
             if let Some(target_window) = get_peer_window(&state, &to).await {
-                send_to_window(&app_handle, &target_window, SignalingMessage::Offer {
-                    room_id: room_id.clone(),
-                    from: from.clone(),
-                    to: to.clone(),
-                    sdp: sdp.clone(),
-                }).await;
+                send_to_window(
+                    &app_handle,
+                    &target_window,
+                    SignalingMessage::Offer {
+                        room_id: room_id.clone(),
+                        from: from.clone(),
+                        to: to.clone(),
+                        sdp: sdp.clone(),
+                    },
+                )
+                .await;
             }
 
             println!("[WebRTC] 转发 Offer: {} -> {}", from, to);
@@ -187,12 +237,17 @@ pub async fn webrtc_send_answer(
     if let Some(room) = rooms.get(&room_id) {
         if room.peers.contains_key(&to) {
             if let Some(target_window) = get_peer_window(&state, &to).await {
-                send_to_window(&app_handle, &target_window, SignalingMessage::Answer {
-                    room_id: room_id.clone(),
-                    from: from.clone(),
-                    to: to.clone(),
-                    sdp: sdp.clone(),
-                }).await;
+                send_to_window(
+                    &app_handle,
+                    &target_window,
+                    SignalingMessage::Answer {
+                        room_id: room_id.clone(),
+                        from: from.clone(),
+                        to: to.clone(),
+                        sdp: sdp.clone(),
+                    },
+                )
+                .await;
             }
 
             println!("[WebRTC] 转发 Answer: {} -> {}", from, to);
@@ -218,12 +273,17 @@ pub async fn webrtc_send_ice_candidate(
     if let Some(room) = rooms.get(&room_id) {
         if room.peers.contains_key(&to) {
             if let Some(target_window) = get_peer_window(&state, &to).await {
-                send_to_window(&app_handle, &target_window, SignalingMessage::IceCandidate {
-                    room_id: room_id.clone(),
-                    from: from.clone(),
-                    to: to.clone(),
-                    candidate,
-                }).await;
+                send_to_window(
+                    &app_handle,
+                    &target_window,
+                    SignalingMessage::IceCandidate {
+                        room_id: room_id.clone(),
+                        from: from.clone(),
+                        to: to.clone(),
+                        candidate,
+                    },
+                )
+                .await;
             }
 
             println!("[WebRTC] 转发 ICE Candidate: {} -> {}", from, to);
@@ -279,15 +339,14 @@ pub async fn webrtc_check_room(
 
 /// 获取服务状态
 #[tauri::command]
-pub async fn webrtc_get_service_status(
-    app_handle: AppHandle,
-) -> Result<serde_json::Value, String> {
+pub async fn webrtc_get_service_status(app_handle: AppHandle) -> Result<serde_json::Value, String> {
     let state = app_handle.state::<WebRTCServiceState>();
 
     let rooms = state.rooms.read().await;
     let peer_rooms = state.peer_rooms.read().await;
 
-    let room_info: Vec<_> = rooms.iter()
+    let room_info: Vec<_> = rooms
+        .iter()
         .map(|(id, room)| {
             serde_json::json!({
                 "room_id": id,
@@ -326,11 +385,16 @@ async fn broadcast_peer_joined(app_handle: &AppHandle, room_id: &str, peer_id: &
         for (id, info) in room.peers.iter() {
             if id != peer_id {
                 if let Some(window_label) = &info.window_label {
-                    send_to_window(app_handle, window_label, SignalingMessage::PeerJoined {
-                        room_id: room_id.to_string(),
-                        peer_id: peer_id.to_string(),
-                        name: name.to_string(),
-                    }).await;
+                    send_to_window(
+                        app_handle,
+                        window_label,
+                        SignalingMessage::PeerJoined {
+                            room_id: room_id.to_string(),
+                            peer_id: peer_id.to_string(),
+                            name: name.to_string(),
+                        },
+                    )
+                    .await;
                 }
             }
         }
@@ -345,10 +409,15 @@ async fn broadcast_peer_left(app_handle: &AppHandle, room_id: &str, peer_id: &st
         for (id, info) in room.peers.iter() {
             if id != peer_id {
                 if let Some(window_label) = &info.window_label {
-                    send_to_window(app_handle, window_label, SignalingMessage::PeerLeft {
-                        room_id: room_id.to_string(),
-                        peer_id: peer_id.to_string(),
-                    }).await;
+                    send_to_window(
+                        app_handle,
+                        window_label,
+                        SignalingMessage::PeerLeft {
+                            room_id: room_id.to_string(),
+                            peer_id: peer_id.to_string(),
+                        },
+                    )
+                    .await;
                 }
             }
         }

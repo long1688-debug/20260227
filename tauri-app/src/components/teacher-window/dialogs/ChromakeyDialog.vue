@@ -1,8 +1,8 @@
 <template>
   <el-dialog
     v-model="visible"
-    title="绿幕抠像设置"
-    width="650px"
+    title="虚拟抠像设置"
+    width="700px"
     top="3vh"
     :close-on-click-modal="false"
     class="chromakey-dialog-wrapper"
@@ -10,13 +10,101 @@
     :z-index="2000"
     append-to-body
   >
-    <el-form :model="config" label-width="120px">
-      <!-- 启用绿幕 -->
+    <!-- 抠像模式选择 -->
+    <el-form-item label="抠像模式">
+      <el-radio-group v-model="keyingMode" @change="onModeChange">
+        <el-radio value="ai">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span>🤖</span>
+            <span>AI 人像分割</span>
+          </div>
+        </el-radio>
+        <el-radio value="chroma">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span>🎨</span>
+            <span>绿幕抠像</span>
+          </div>
+        </el-radio>
+      </el-radio-group>
+    </el-form-item>
+
+    <!-- AI 人像分割设置 -->
+    <div v-if="keyingMode === 'ai'" class="ai-settings">
+      <el-form-item label="启用 AI 抠像">
+        <el-switch v-model="config.ai.enabled" @change="onAiEnabledChange" />
+      </el-form-item>
+
+      <el-form-item label="AI 模型">
+        <el-select v-model="config.ai.model" :disabled="config.ai.enabled">
+          <el-option label="SegFormer (高精度)" value="segformer" />
+          <el-option label="MobileNet (快速)" value="mobilenet" />
+        </el-select>
+      </el-form-item>
+
+      <el-form-item label="处理帧率">
+        <el-select v-model="config.ai.fps">
+          <el-option label="15 FPS (推荐)" :value="15" />
+          <el-option label="20 FPS" :value="20" />
+          <el-option label="30 FPS (性能要求高)" :value="30" />
+        </el-select>
+      </el-form-item>
+
+      <!-- 模型下载 -->
+      <el-form-item label="模型下载">
+        <div class="model-download-section">
+          <div v-if="modelStatus === 'not_downloaded'" class="download-actions">
+            <el-button type="primary" @click="handleDownloadModel" :loading="isDownloading">
+              <el-icon><Download /></el-icon>
+              下载 SegFormer 模型
+            </el-button>
+            <span class="download-tip">约 100MB，首次使用需下载</span>
+          </div>
+
+          <div v-else-if="modelStatus === 'downloading'" class="download-progress">
+            <el-progress
+              :percentage="downloadPercent"
+              :status="downloadStatus"
+              :stroke-width="16"
+              :show-text="true"
+            />
+            <div class="progress-text">{{ downloadText }}</div>
+          </div>
+
+          <div v-else-if="modelStatus === 'completed'" class="download-completed">
+            <el-icon class="success-icon"><CircleCheck /></el-icon>
+            <span>模型已下载完成</span>
+          </div>
+
+          <div v-else-if="modelStatus === 'error'" class="download-error">
+            <el-icon class="error-icon"><CircleClose /></el-icon>
+            <span>下载失败: {{ downloadError }}</span>
+            <el-button size="small" @click="handleDownloadModel">重试</el-button>
+          </div>
+        </div>
+      </el-form-item>
+
+      <el-alert
+        type="info"
+        :closable="false"
+        style="margin-top: 15px"
+      >
+        <template #title>
+          <strong>AI 人像分割：</strong>
+          <ul style="margin: 8px 0 0 20px; font-size: 13px;">
+            <li>无需绿幕背景，自动识别并分割人物</li>
+            <li>首次使用需下载 AI 模型（约 100MB）</li>
+            <li>建议在高性能设备上使用以获得更好效果</li>
+          </ul>
+        </template>
+      </el-alert>
+    </div>
+
+    <!-- 绿幕抠像设置 -->
+    <div v-if="keyingMode === 'chroma'" class="chroma-settings">
       <el-form-item label="启用绿幕">
         <el-switch v-model="config.chromakey.enabled" />
       </el-form-item>
 
-      <!-- 颜色选择 -->
       <el-form-item label="抠像颜色">
         <el-radio-group v-model="selectedColor" @change="onColorChange">
           <el-radio value="green">
@@ -40,7 +128,6 @@
         </el-radio-group>
       </el-form-item>
 
-      <!-- 相似度 -->
       <el-form-item label="相似度">
         <el-slider
           v-model="config.chromakey.similarity"
@@ -55,7 +142,6 @@
         </div>
       </el-form-item>
 
-      <!-- 混合度 -->
       <el-form-item label="边缘混合">
         <el-slider
           v-model="config.chromakey.blend"
@@ -70,7 +156,6 @@
         </div>
       </el-form-item>
 
-      <!-- 背景图片 -->
       <el-form-item label="背景图片">
         <div class="background-input">
           <el-input
@@ -85,36 +170,13 @@
         </div>
       </el-form-item>
 
-      <!-- 预览 -->
-      <el-divider />
-      <div class="preview-section">
-        <h4>参数预览</h4>
-        <div class="preview-grid">
-          <div class="preview-card">
-            <div class="preview-label">颜色</div>
-            <div class="preview-value" :style="{ backgroundColor: previewColor }">
-              {{ colorLabel }}
-            </div>
-          </div>
-          <div class="preview-card">
-            <div class="preview-label">相似度</div>
-            <div class="preview-value">{{ similarityLabel }}</div>
-          </div>
-          <div class="preview-card">
-            <div class="preview-label">混合度</div>
-            <div class="preview-value">{{ blendLabel }}</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 调优建议 -->
       <el-alert
         type="info"
         :closable="false"
         style="margin-top: 15px"
       >
         <template #title>
-          <strong>调优建议：</strong>
+          <strong>绿幕抠像调优建议：</strong>
           <ul style="margin: 8px 0 0 20px; font-size: 13px;">
             <li>确保绿幕均匀受光，避免阴影</li>
             <li>人物与绿幕保持1-2米距离</li>
@@ -123,7 +185,33 @@
           </ul>
         </template>
       </el-alert>
-    </el-form>
+    </div>
+
+    <!-- 预览 -->
+    <el-divider />
+    <div class="preview-section">
+      <h4>参数预览</h4>
+      <div class="preview-grid">
+        <div class="preview-card">
+          <div class="preview-label">模式</div>
+          <div class="preview-value">{{ keyingMode === 'ai' ? 'AI 人像分割' : '绿幕抠像' }}</div>
+        </div>
+        <div v-if="keyingMode === 'ai'" class="preview-card">
+          <div class="preview-label">帧率</div>
+          <div class="preview-value">{{ config.ai.fps }} FPS</div>
+        </div>
+        <div v-if="keyingMode === 'chroma'" class="preview-card">
+          <div class="preview-label">颜色</div>
+          <div class="preview-value" :style="{ backgroundColor: previewColor }">
+            {{ colorLabel }}
+          </div>
+        </div>
+        <div v-if="keyingMode === 'chroma'" class="preview-card">
+          <div class="preview-label">相似度</div>
+          <div class="preview-value">{{ similarityLabel }}</div>
+        </div>
+      </div>
+    </div>
 
     <template #footer>
       <el-button @click="handleReset">重置</el-button>
@@ -133,25 +221,40 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Download, CircleCheck, CircleClose } from '@element-plus/icons-vue'
 import { open } from '@tauri-apps/plugin-dialog'
+import { downloadModel, checkModelAvailable, getSegmenter } from '@/utils/backgroundSegmentation'
 
 const props = defineProps({
   modelValue: Boolean
 })
 
-const emit = defineEmits(['update:modelValue', 'save'])
+const emit = defineEmits(['update:modelValue', 'save', 'ai-toggle', 'chromakey-toggle'])
 
 const visible = computed({
   get: () => props.modelValue,
   set: (val) => emit('update:modelValue', val)
 })
 
+const keyingMode = ref('ai')
 const selectedColor = ref('green')
 const customColor = ref('#00FF00')
 
+const modelStatus = ref('not_downloaded')
+const isDownloading = ref(false)
+const downloadPercent = ref(0)
+const downloadText = ref('')
+const downloadStatus = ref(null)
+const downloadError = ref('')
+
 const config = reactive({
+  ai: {
+    enabled: false,
+    model: 'segformer',
+    fps: 15
+  },
   chromakey: {
     enabled: false,
     color: '0x00FF00',
@@ -181,35 +284,37 @@ const colorLabel = computed(() => {
 })
 
 const similarityLabel = computed(() => {
-  const val = config.chromakey.similarity
-  if (val < 0.35) return '严格抠像'
-  if (val < 0.45) return '中等容差'
-  return '宽松抠像'
+  return `${(config.chromakey.similarity * 100).toFixed(0)}%`
 })
 
-const blendLabel = computed(() => {
-  const val = config.chromakey.blend
-  if (val < 0.1) return '硬边缘'
-  if (val < 0.2) return '轻微混合'
-  return '强混合'
-})
+const formatTooltip = (val) => {
+  return `${(val * 100).toFixed(0)}%`
+}
+
+const onModeChange = () => {
+  console.log('[虚拟抠像] 切换模式:', keyingMode.value)
+}
+
+const onAiEnabledChange = (enabled) => {
+  console.log('[虚拟抠像] AI 抠像开关:', enabled)
+  // 实时通知父组件 AI 抠像状态变化
+  emit('ai-toggle', { enabled, model: config.ai.model, fps: config.ai.fps })
+}
 
 const onColorChange = () => {
-  const color = colorMap[selectedColor.value]
-  if (color) {
-    config.chromakey.color = color.hex
+  if (selectedColor.value === 'custom') {
+    config.chromakey.color = hexToRrggbb(customColor.value)
+  } else {
+    config.chromakey.color = colorMap[selectedColor.value]?.hex || '0x00FF00'
   }
 }
 
 const hexToRrggbb = (hex) => {
-  const r = parseInt(hex.slice(1, 3), 16)
-  const g = parseInt(hex.slice(3, 5), 16)
-  const b = parseInt(hex.slice(5, 7), 16)
-  return `0x${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
-}
-
-const formatTooltip = (val) => {
-  return (val * 100).toFixed(0) + '%'
+  if (!hex || !hex.startsWith('#')) return '0x00FF00'
+  const r = parseInt(hex.slice(1, 3), 16).toString(16).padStart(2, '0')
+  const g = parseInt(hex.slice(3, 5), 16).toString(16).padStart(2, '0')
+  const b = parseInt(hex.slice(5, 7), 16).toString(16).padStart(2, '0')
+  return `0x${r}${g}${b}`.toUpperCase()
 }
 
 const selectBackground = async () => {
@@ -217,19 +322,141 @@ const selectBackground = async () => {
     const selected = await open({
       multiple: false,
       filters: [
-        { name: '图片', extensions: ['jpg', 'jpeg', 'png', 'bmp'] }
+        { name: '图片', extensions: ['jpg', 'jpeg', 'png', 'bmp'] },
+        { name: '所有文件', extensions: ['*'] }
       ]
     })
+
     if (selected) {
-      config.chromakey.background_image = selected
+      config.chromakey.background_image = Array.isArray(selected) ? selected[0] : selected
     }
   } catch (error) {
-    console.error('选择文件失败:', error)
+    console.error('[虚拟抠像] 选择背景图片失败:', error)
+    ElMessage.error('选择背景图片失败')
   }
 }
 
+const handleDownloadModel = async () => {
+  isDownloading.value = true
+  modelStatus.value = 'downloading'
+  downloadPercent.value = 0
+  downloadText.value = '正在检查本地模型...'
+  downloadStatus.value = 'warning'
+  downloadError.value = ''
+
+  try {
+    // 先尝试直接加载本地模型
+    try {
+      const segmenter = await getSegmenter()
+      if (segmenter) {
+        modelStatus.value = 'completed'
+        downloadPercent.value = 100
+        downloadText.value = '模型已就绪'
+        downloadStatus.value = 'success'
+        ElMessage.success('模型已加载完成')
+        isDownloading.value = false
+        return
+      }
+    } catch (localLoadError) {
+      console.warn('[虚拟抠像] 直接加载模型失败，尝试下载:', localLoadError.message)
+    }
+
+    // 直接加载失败，尝试下载
+    downloadText.value = '正在连接服务器...'
+    const result = await downloadModel((progress) => {
+      if (progress) {
+        const percent = progress.progress || 0
+        downloadPercent.value = percent
+
+        if (progress.status === 'completed') {
+          downloadText.value = '模型下载完成！'
+          downloadStatus.value = 'success'
+        } else if (progress.status === 'error') {
+          downloadText.value = '下载失败'
+          downloadStatus.value = 'error'
+        } else if (progress.status === 'loading') {
+          downloadText.value = '正在加载模型...'
+        } else {
+          downloadText.value = `正在下载 ${progress.current_file || '模型文件'}... ${percent}%`
+        }
+      }
+    })
+
+    if (result.success) {
+      modelStatus.value = 'completed'
+      downloadPercent.value = 100
+      downloadText.value = '模型下载完成！'
+      downloadStatus.value = 'success'
+      ElMessage.success('PeopleSemSegFormer 模型下载完成')
+    } else {
+      modelStatus.value = 'error'
+      downloadError.value = result.message
+      ElMessage.error(`模型下载失败: ${result.message}`)
+    }
+  } catch (error) {
+    modelStatus.value = 'error'
+    downloadError.value = error.message
+    ElMessage.error(`模型下载失败: ${error.message}`)
+  } finally {
+    isDownloading.value = false
+  }
+}
+
+const formatBytes = (bytes) => {
+  if (bytes === 0) return '0 B'
+  const k = 1024
+  const sizes = ['B', 'KB', 'MB', 'GB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
+}
+
+onMounted(async () => {
+  // 检查模型是否已下载
+  try {
+    const available = await checkModelAvailable()
+    console.log('[虚拟抠像] checkModelAvailable 结果:', available)
+    if (available) {
+      modelStatus.value = 'completed'
+      downloadPercent.value = 100
+      downloadText.value = '模型已就绪'
+      downloadStatus.value = 'success'
+      console.log('[虚拟抠像] 模型状态: 已下载')
+      return
+    }
+  } catch (e) {
+    console.warn('[虚拟抠像] checkModelAvailable 调用失败:', e)
+  }
+
+  // checkModelAvailable 返回 false 或调用失败，尝试直接加载模型
+  try {
+    console.log('[虚拟抠像] 尝试直接加载模型...')
+    const segmenter = await getSegmenter()
+    if (segmenter) {
+      modelStatus.value = 'completed'
+      downloadPercent.value = 100
+      downloadText.value = '模型已就绪'
+      downloadStatus.value = 'success'
+      console.log('[虚拟抠像] 直接加载模型成功')
+    } else {
+      console.warn('[虚拟抠像] getSegmenter 返回 null/undefined')
+      modelStatus.value = 'not_downloaded'
+    }
+  } catch (e) {
+    console.warn('[虚拟抠像] 直接加载模型也失败:', e)
+    modelStatus.value = 'not_downloaded'
+  }
+})
+
+const handleClose = () => {
+  visible.value = false
+}
+
 const handleReset = () => {
-  selectedColor.value = 'green'
+  config.ai = {
+    enabled: false,
+    model: 'segformer',
+    fps: 15
+  }
   config.chromakey = {
     enabled: false,
     color: '0x00FF00',
@@ -237,111 +464,202 @@ const handleReset = () => {
     blend: 0.1,
     background_image: ''
   }
-  ElMessage.info('已重置为默认配置')
+  selectedColor.value = 'green'
+  customColor.value = '#00FF00'
+  keyingMode.value = 'ai'
+  ElMessage.success('配置已重置')
 }
 
 const handleSave = () => {
-  if (selectedColor.value === 'custom') {
-    config.chromakey.color = hexToRrggbb(customColor.value)
-  }
-  emit('save', { ...config.chromakey })
-  visible.value = false
-  ElMessage.success('配置已保存')
-}
+  // 根据当前模式发送配置，避免 ai.enabled 和 chromakey.enabled 互相覆盖
+  if (keyingMode.value === 'ai') {
+    emit('save', {
+      mode: 'ai',
+      enabled: config.ai.enabled,
+      model: config.ai.model,
+      fps: config.ai.fps,
+    })
+    // 保存时也触发 AI 抠像切换，确保分割管线启动/停止
+    emit('ai-toggle', {
+      enabled: config.ai.enabled,
+      model: config.ai.model,
+      fps: config.ai.fps,
+    })
+  } else {
+      emit('save', {
+        mode: 'chroma',
+        enabled: config.chromakey.enabled,
+        color: config.chromakey.color,
+        similarity: config.chromakey.similarity,
+        blend: config.chromakey.blend,
+        background_image: config.chromakey.background_image,
+      })
+      // 触发绿幕抠像切换
+      emit('chromakey-toggle', {
+        enabled: config.chromakey.enabled,
+        color: config.chromakey.color,
+        similarity: config.chromakey.similarity,
+        blend: config.chromakey.blend,
+      })
+      // 切换到绿幕模式时，确保关闭 AI 抠像
+      emit('ai-toggle', { enabled: false })
+    }
 
-const handleClose = () => {
+  ElMessage.success('虚拟抠像配置已保存')
   visible.value = false
 }
 </script>
 
-<style lang="scss" scoped>
-// 🎯 滚动条样式 mixin
-@mixin custom-scrollbar {
-  &::-webkit-scrollbar {
-    width: 6px;
+<style scoped lang="scss">
+.chromakey-dialog-wrapper {
+  .el-dialog__body {
+    padding: 20px;
+    max-height: 60vh;
+    overflow-y: auto;
   }
 
-  &::-webkit-scrollbar-track {
-    background: #f1f1f1;
-    border-radius: 3px;
+  .el-form-item {
+    margin-bottom: 18px;
   }
 
-  &::-webkit-scrollbar-thumb {
-    background: #888;
-    border-radius: 3px;
+  .slider-value {
+    text-align: right;
+    font-size: 12px;
+    color: #909399;
+    margin-top: 4px;
+  }
 
-    &:hover {
-      background: #555;
+  .form-tip {
+    font-size: 12px;
+    color: #909399;
+    margin-top: 4px;
+    line-height: 1.5;
+  }
+
+  .background-input {
+    display: flex;
+    gap: 8px;
+
+    .el-input {
+      flex: 1;
     }
   }
-}
 
-// 🎯 弹窗包装类样式
-.chromakey-dialog-wrapper {
-  :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 20px;
-    @include custom-scrollbar;
+  .preview-section {
+    h4 {
+      margin: 0 0 12px 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: #303133;
+    }
   }
-}
 
-.background-input {
-  display: flex;
-  gap: 8px;
-}
+  .preview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 12px;
+  }
 
-.slider-value {
-  font-size: 12px;
-  color: #778DA9;
-  margin-top: 4px;
-  text-align: center;
-}
+  .preview-card {
+    background: #f5f7fa;
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+  }
 
-.form-tip {
-  font-size: 12px;
-  color: #778DA9;
-  margin-top: 4px;
-  line-height: 1.5;
-}
+  .preview-label {
+    font-size: 12px;
+    color: #909399;
+    margin-bottom: 4px;
+  }
 
-.preview-section {
-  background: #0F2035;
-  border-radius: 6px;
-  padding: 15px;
-}
+  .preview-value {
+    font-size: 14px;
+    font-weight: 500;
+    color: #303133;
+    padding: 4px;
+    border-radius: 4px;
+    color: #fff;
+  }
 
-.preview-section h4 {
-  margin: 0 0 12px 0;
-  font-size: 14px;
-  color: #E0E1DD;
-}
+  .ai-settings, .chroma-settings {
+    animation: fadeIn 0.2s ease;
+  }
 
-.preview-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
+  .model-download-section {
+    padding: 12px;
+    background: #fafafa;
+    border-radius: 8px;
+  }
 
-.preview-card {
-  background: #1A2A3A;
-  border-radius: 4px;
-  padding: 10px;
-  text-align: center;
-}
+  .download-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 
-.preview-label {
-  font-size: 12px;
-  color: #778DA9;
-  margin-bottom: 6px;
-}
+    .download-tip {
+      font-size: 12px;
+      color: #909399;
+      text-align: center;
+    }
+  }
 
-.preview-value {
-  font-size: 13px;
-  color: #E0E1DD;
-  font-weight: 500;
-  padding: 6px 12px;
-  border-radius: 4px;
-  display: inline-block;
+  .download-progress {
+    .progress-text {
+      font-size: 12px;
+      color: #606266;
+      text-align: center;
+      margin-top: 8px;
+    }
+  }
+
+  .download-completed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+
+    .success-icon {
+      color: #67c23a;
+      font-size: 24px;
+    }
+
+    span {
+      font-size: 14px;
+      color: #67c23a;
+      font-weight: 500;
+    }
+  }
+
+  .download-error {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    flex-wrap: wrap;
+
+    .error-icon {
+      color: #f56c6c;
+      font-size: 20px;
+    }
+
+    span {
+      font-size: 13px;
+      color: #f56c6c;
+    }
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }
 </style>

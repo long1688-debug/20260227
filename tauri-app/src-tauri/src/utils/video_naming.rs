@@ -5,9 +5,7 @@ pub fn sanitize_filename_part(input: &str) -> String {
     input
         .chars()
         .map(|c| {
-            if c.is_alphanumeric() 
-                || c == '_' || c == '-' 
-                || ('\u{4e00}'..='\u{9fff}').contains(&c) 
+            if c.is_alphanumeric() || c == '_' || c == '-' || ('\u{4e00}'..='\u{9fff}').contains(&c)
             {
                 c
             } else {
@@ -34,7 +32,11 @@ pub fn generate_video_filename(context: &str, source_name: &str, extension: &str
 
 // Tauri Command 供前端直接调用
 #[tauri::command]
-pub fn generate_video_filename_cmd(context: String, source_name: String, extension: String) -> String {
+pub fn generate_video_filename_cmd(
+    context: String,
+    source_name: String,
+    extension: String,
+) -> String {
     generate_video_filename(&context, &source_name, &extension)
 }
 

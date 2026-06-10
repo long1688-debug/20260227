@@ -45,6 +45,27 @@ export const cocoDatasetService = {
       categoryName,
       maxResults
     });
+  },
+
+  /**
+   * 加载 COCO 图片列表（Rust 原生文件系统读取）
+   */
+  async loadImages(dataset = 'val2017') {
+    return await invoke('coco_load_images', { dataset });
+  },
+
+  /**
+   * 获取图片的标注信息
+   */
+  async getAnnotations(imageName) {
+    return await invoke('coco_get_annotations', { imageName });
+  },
+
+  /**
+   * 获取所有 COCO 类别
+   */
+  async getCategories() {
+    return await invoke('coco_get_categories');
   }
 };
 
@@ -130,11 +151,14 @@ export const COCO_LABELS = [
   'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush'
 ];
 
+import { aiTrackingService } from './aiTrackingService';
+
 // 导出统一服务接口
 export const tauriVisionService = {
   coco: cocoDatasetService,
   analysis: visionAnalysisService,
   evaluation: aiEvaluationService,
+  tracking: aiTrackingService,
   labels: COCO_LABELS
 };
 

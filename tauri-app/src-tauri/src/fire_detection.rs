@@ -1,6 +1,6 @@
 // 火焰/烟雾检测模块
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::{RgbImage};
+use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -94,8 +94,7 @@ fn decode_image(base64_data: &str) -> Result<RgbImage, String> {
         .decode(data)
         .map_err(|e| format!("Base64 解码失败: {}", e))?;
 
-    let img = image::load_from_memory(&bytes)
-        .map_err(|e| format!("图像加载失败: {}", e))?;
+    let img = image::load_from_memory(&bytes).map_err(|e| format!("图像加载失败: {}", e))?;
 
     Ok(img.to_rgb8())
 }
@@ -123,7 +122,8 @@ pub async fn detect_fire_smoke(base64_image: String) -> Result<FireSmokeDetectio
                 let y = gy * cell_height;
 
                 // 检测火焰
-                let (fire_pixels, fire_ratio) = detect_fire_in_region(&img, x, y, cell_width, cell_height);
+                let (fire_pixels, fire_ratio) =
+                    detect_fire_in_region(&img, x, y, cell_width, cell_height);
                 if fire_ratio > 0.1 && fire_pixels > 50 {
                     has_fire = true;
                     detections.push(DetectionResult {
@@ -137,7 +137,8 @@ pub async fn detect_fire_smoke(base64_image: String) -> Result<FireSmokeDetectio
                 }
 
                 // 检测烟雾
-                let (smoke_pixels, smoke_ratio) = detect_smoke_in_region(&img, x, y, cell_width, cell_height);
+                let (smoke_pixels, smoke_ratio) =
+                    detect_smoke_in_region(&img, x, y, cell_width, cell_height);
                 if smoke_ratio > 0.15 && smoke_pixels > 100 {
                     has_smoke = true;
                     detections.push(DetectionResult {

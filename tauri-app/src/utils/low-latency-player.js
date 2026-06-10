@@ -1,54 +1,21 @@
 /**
- * 低延迟视频播放器 API 包装器
- * 
- * 用于在 Tauri 桌面应用中实现 < 50ms 延迟的视频播放
- * 使用 Rust 端的 FFmpeg/GStreamer 解码，直接写入窗口表面
- * 
+ * 低延迟视频播放器 API 包装器（MJPEG HTTP 推流版）
+ *
+ * 使用 Rust 端 GStreamer 解码 → JPEG 编码 → MJPEG HTTP 推流，
+ * 前端通过 <img> 标签直接加载 MJPEG URL，零 JS 渲染开销。
+ *
  * @example
  * import { LowLatencyPlayer } from '@/utils/low-latency-player';
- * 
+ *
  * const player = new LowLatencyPlayer();
- * await player.initialize();
  * const sessionId = await player.startPlayback({
  *   url: 'rtsp://camera.example.com:554/stream',
- *   windowLabel: 'main',
- *   enableHwAccel: true
+ *   targetElement: document.getElementById('video-container'),
  * });
  */
 
-import { invoke, Channel } from '@tauri-apps/api/core';
-import { listen, emit } from '@tauri-apps/api/event';
-
-// ==================== 类型定义 ====================
-
-/**
- * 像素格式
- */
-export const PixelFormat = {
-  RGBA: 'rgba',
-  BGRA: 'bgra',
-  YUV420P: 'yuv420p',
-  NV12: 'nv12'
-};
-
-// ==================== 类型定义（注释形式） ====================
-// VideoFrame: 视频帧数据
-//   width: number, height: number, stride: number, data: number[], format: PixelFormat
-
-// LowLatencySession: 低延迟播放会话
-//   session_id: string, url: string, is_playing: boolean, is_paused: boolean
-//   width: number, height: number, framerate: number, latency_ms: number
-//   status: string, error_message?: string
-
-// PlaybackOptions: 播放选项
-//   url: string, windowLabel?: string, enableHwAccel?: boolean
-//   videoWidth?: number, videoHeight?: number, frameRate?: number
-//   username?: string, password?: string, useTcp?: boolean
-//   bufferSize?: number, maxDelay?: number
-
-// PerformanceStats: 性能统计
-//   latency_ms: number, fps: number, dropped_frames: number
-//   bitrate: number, buffer_health: number
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 // ==================== 安全 Invoke 包装 ====================
 
@@ -73,16 +40,14 @@ async function safeInvoke(command, args = {}) {
 export class LowLatencyPlayer {
   constructor() {
     this.sessionId = null;
+    this.mjpegUrl = null;
     this.isPlaying = false;
     this.callbacks = new Map();
-    this.frameChannel = null;
-    this.unlistenFrame = null;
     this.unlistenError = null;
-    this.unlistenStats = null;
     this.statsInterval = null;
-    this.canvas = null;
-    this.ctx = null;
-    this.videoElement = null;
+    this.imgElement = null;
+    this._targetElement = null;
+    this._reconnectTimer = null;
     this._firstFrameReceived = false;
   }
 
@@ -114,22 +79,8 @@ export class LowLatencyPlayer {
   }
 
   /**
-   * 绑定视频元素
-   */
-  bindVideoElement(videoElement) {
-    this.videoElement = videoElement;
-  }
-
-  /**
-   * 绑定 Canvas 元素用于渲染
-   */
-  bindCanvas(canvas) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-  }
-
-  /**
    * 注册事件回调
+   * 支持的事件：ready, error, stop, streamInfo, stats
    */
   on(event, callback) {
     this.callbacks.set(event, callback);
@@ -147,24 +98,39 @@ export class LowLatencyPlayer {
 
   /**
    * 启动低延迟播放
+   * @param {Object} options
+   * @param {string} options.url - RTSP 地址
+   * @param {HTMLElement} options.targetElement - 挂载 <img> 的容器元素
+   * @param {string} [options.windowLabel='main']
+   * @param {boolean} [options.enableHwAccel=true]
+   * @param {number} [options.videoWidth=640]
+   * @param {number} [options.videoHeight=480]
+   * @param {number} [options.frameRate=15]
+   * @param {string} [options.username]
+   * @param {string} [options.password]
+   * @param {boolean} [options.useTcp=true]
+   * @param {number} [options.bufferSize=10]
+   * @param {number} [options.maxDelay=50]
+   * @param {boolean} [options.nativeResolution=false]
    */
   async startPlayback(options) {
     const {
       url,
+      targetElement,
       windowLabel = 'main',
       enableHwAccel = true,
-      videoWidth = 1920,
-      videoHeight = 1080,
-      frameRate = 30,
+      videoWidth = 640,
+      videoHeight = 480,
+      frameRate = 15,
       username,
       password,
       useTcp = true,
       bufferSize = 10,
-      maxDelay = 50
+      maxDelay = 50,
+      nativeResolution = false
     } = options;
 
-    // 生成会话 ID
-    this.sessionId = `llp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    this._targetElement = targetElement || null;
     this._firstFrameReceived = false;
     this.isPlaying = false;
 
@@ -190,19 +156,41 @@ export class LowLatencyPlayer {
         maxDelay
       });
 
-      // 创建帧数据接收 Channel
-      this.frameChannel = new Channel((frameData) => {
-        this.handleFrame(frameData);
+      // 注册错误事件监听器
+      this.unlistenError = await listen('llp_error', (event) => {
+        const errSessionId = event.payload?.session_id || event.payload?.sessionId;
+        if (this.sessionId && errSessionId && errSessionId !== this.sessionId) {
+          return;
+        }
+        console.error('[LowLatencyPlayer] 收到 llp_error 事件:', event.payload);
+        this.emit('error', new Error(`播放错误: ${event.payload.error}`));
       });
 
       // 调用后端命令
+      const invokeWidth = nativeResolution ? 0 : (videoWidth || undefined);
+      const invokeHeight = nativeResolution ? 0 : (videoHeight || undefined);
+
       this.sessionId = await safeInvoke('llp_start_playback', {
         url: finalUrl,
         windowLabel,
-        enableHwAccel
+        enableHwAccel,
+        previewWidth: invokeWidth,
+        previewHeight: invokeHeight,
+        fps: frameRate || undefined,
       });
 
       console.log('[LowLatencyPlayer] 播放已启动，会话 ID:', this.sessionId);
+
+      // 获取 MJPEG URL
+      const sessionInfo = await this.getSessionInfo();
+      if (sessionInfo?.mjpeg_url) {
+        this.mjpegUrl = sessionInfo.mjpeg_url;
+        console.log('[LowLatencyPlayer] MJPEG URL:', this.mjpegUrl);
+        this._attachImage();
+      } else {
+        console.warn('[LowLatencyPlayer] 后端未返回 mjpeg_url，尝试轮询获取');
+        await this._pollMjpegUrl();
+      }
 
       // 启动性能统计轮询
       this.startStatsPolling();
@@ -220,201 +208,73 @@ export class LowLatencyPlayer {
   }
 
   /**
-   * 处理接收到的视频帧
+   * 轮询获取 MJPEG URL（后端启动 HTTP 服务需要时间）
    */
-  handleFrame(frameData) {
-    if (!this._firstFrameReceived) {
-      this._firstFrameReceived = true;
-      this.isPlaying = true;
-      console.log('[LowLatencyPlayer] 第一帧到达:', frameData.width, 'x', frameData.height);
-      this.emit('firstFrame', frameData);
-    }
-
-    // 渲染帧到 Canvas
-    this.renderFrame(frameData);
-
-    // 触发帧事件
-    this.emit('frame', frameData);
-  }
-
-  /**
-   * 渲染视频帧到 Canvas
-   */
-  renderFrame(frameData) {
-    // 如果绑定了 Canvas，使用 Canvas 渲染
-    if (this.canvas && this.ctx) {
-      this.renderToCanvas(frameData);
-      return;
-    }
-
-    // 如果绑定了视频元素，尝试渲染到视频元素（可能不生效）
-    if (this.videoElement) {
-      this.renderToVideoElement(frameData);
-    }
-  }
-
-  /**
-   * 渲染帧到 Canvas
-   */
-  renderToCanvas(frameData) {
-    if (!this.canvas || !this.ctx) return;
-
-    try {
-      const { width, height, data, format } = frameData;
-
-      // 设置 Canvas 尺寸
-      if (this.canvas.width !== width || this.canvas.height !== height) {
-        this.canvas.width = width;
-        this.canvas.height = height;
+  async _pollMjpegUrl(retries = 10, interval = 500) {
+    for (let i = 0; i < retries; i++) {
+      const info = await this.getSessionInfo();
+      if (info?.mjpeg_url) {
+        this.mjpegUrl = info.mjpeg_url;
+        console.log('[LowLatencyPlayer] MJPEG URL (轮询获取):', this.mjpegUrl);
+        this._attachImage();
+        return;
       }
-
-      // 创建 ImageData
-      const imageData = this.ctx.createImageData(width, height);
-      const outputData = imageData.data;
-
-      // 根据格式转换数据
-      switch (format) {
-        case PixelFormat.RGBA:
-          this.copyRgbaData(data, outputData);
-          break;
-        case PixelFormat.BGRA:
-          this.convertBgraToRgba(data, outputData);
-          break;
-        case PixelFormat.YUV420P:
-          this.convertYuv420pToRgba(data, width, height, outputData);
-          break;
-        case PixelFormat.NV12:
-          this.convertNv12ToRgba(data, width, height, outputData);
-          break;
-        default:
-          this.copyRgbaData(data, outputData);
-      }
-
-      // 绘制到 Canvas
-      this.ctx.putImageData(imageData, 0, 0);
-
-    } catch (error) {
-      console.warn('[LowLatencyPlayer] Canvas 渲染失败:', error);
+      await new Promise(r => setTimeout(r, interval));
     }
+    console.error('[LowLatencyPlayer] 未能获取 MJPEG URL');
+    this.emit('error', new Error('未能获取 MJPEG 推流地址'));
   }
 
   /**
-   * 复制 RGBA 数据
+   * 创建/挂载 <img> 元素到目标容器
    */
-  copyRgbaData(data, outputData) {
-    const minLen = Math.min(outputData.length, data.length);
-    for (let i = 0; i < minLen; i++) {
-      outputData[i] = data[i];
-    }
-    // 确保 alpha 通道
-    for (let i = 3; i < outputData.length; i += 4) {
-      if (i >= data.length) {
-        outputData[i] = 255;
+  _attachImage() {
+    if (!this.mjpegUrl) return;
+
+    // 如果外部已提供 targetElement，创建 img 并挂载
+    if (this._targetElement) {
+      if (!this.imgElement) {
+        this.imgElement = document.createElement('img');
+        this.imgElement.style.width = '100%';
+        this.imgElement.style.height = '100%';
+        this.imgElement.style.objectFit = 'contain';
+        this.imgElement.style.display = 'block';
+        this.imgElement.alt = '低延迟视频流';
+        this.imgElement.onload = () => {
+          if (!this._firstFrameReceived) {
+            this._firstFrameReceived = true;
+            this.isPlaying = true;
+            console.log('[LowLatencyPlayer] 首帧已加载');
+            this.emit('firstFrame', { mjpegUrl: this.mjpegUrl });
+          }
+        };
+        this.imgElement.onerror = () => {
+          // MJPEG 流断开后自动重连（浏览器会重试 multipart 流）
+          console.debug('[LowLatencyPlayer] img 加载错误，等待自动重连');
+        };
+      }
+      this.imgElement.src = this.mjpegUrl;
+
+      // 只在尚未挂载时插入
+      if (!this.imgElement.parentNode) {
+        this._targetElement.innerHTML = '';
+        this._targetElement.appendChild(this.imgElement);
       }
     }
   }
 
   /**
-   * BGRA 转 RGBA
+   * 获取 MJPEG URL（供外部组件自行创建 <img> 标签）
    */
-  convertBgraToRgba(data, outputData) {
-    const pixelCount = Math.min(data.length / 4, outputData.length / 4);
-    
-    for (let i = 0; i < pixelCount; i++) {
-      const srcIdx = i * 4;
-      const dstIdx = i * 4;
-      
-      outputData[dstIdx] = data[srcIdx + 2];     // R
-      outputData[dstIdx + 1] = data[srcIdx + 1]; // G
-      outputData[dstIdx + 2] = data[srcIdx];     // B
-      outputData[dstIdx + 3] = data[srcIdx + 3]; // A
-    }
+  getMjpegUrl() {
+    return this.mjpegUrl;
   }
 
   /**
-   * YUV420P 转 RGBA
+   * 获取 <img> 元素引用（供外部组件直接使用）
    */
-  convertYuv420pToRgba(data, width, height, outputData) {
-    const ySize = width * height;
-    const uSize = Math.floor(width / 2) * Math.floor(height / 2);
-
-    if (data.length < ySize * 1.5) return;
-
-    const yData = data.slice(0, ySize);
-    const uData = data.slice(ySize, ySize + uSize);
-    const vData = data.slice(ySize + uSize, ySize + uSize + uSize);
-
-    const halfWidth = Math.floor(width / 2);
-    const halfHeight = Math.floor(height / 2);
-
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const yIdx = y * width + x;
-        const uIdx = Math.floor(y / 2) * halfWidth + Math.floor(x / 2);
-        const vIdx = uIdx;
-
-        const Y = yData[yIdx] || 0;
-        const U = (uData[uIdx] || 0) - 128;
-        const V = (vData[vIdx] || 0) - 128;
-
-        // YUV 转 RGB
-        const R = Math.round(Y + 1.402 * V);
-        const G = Math.round(Y - 0.34414 * U - 0.71414 * V);
-        const B = Math.round(Y + 1.772 * U);
-
-        const dstIdx = (y * width + x) * 4;
-        outputData[dstIdx] = Math.max(0, Math.min(255, R));
-        outputData[dstIdx + 1] = Math.max(0, Math.min(255, G));
-        outputData[dstIdx + 2] = Math.max(0, Math.min(255, B));
-        outputData[dstIdx + 3] = 255;
-      }
-    }
-  }
-
-  /**
-   * NV12 转 RGBA
-   */
-  convertNv12ToRgba(data, width, height, outputData) {
-    const ySize = width * height;
-    const uvSize = Math.floor(width / 2) * Math.floor(height / 2) * 2;
-
-    if (data.length < ySize + uvSize) return;
-
-    const yData = data.slice(0, ySize);
-    const uvData = data.slice(ySize, ySize + uvSize);
-
-    const halfWidth = Math.floor(width / 2);
-
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const yIdx = y * width + x;
-        const uvIdx = Math.floor(y / 2) * halfWidth * 2 + Math.floor(x / 2) * 2;
-
-        const Y = yData[yIdx] || 0;
-        const U = (uvData[uvIdx] || 0) - 128;
-        const V = (uvData[uvIdx + 1] || 0) - 128;
-
-        // YUV 转 RGB
-        const R = Math.round(Y + 1.402 * V);
-        const G = Math.round(Y - 0.34414 * U - 0.71414 * V);
-        const B = Math.round(Y + 1.772 * U);
-
-        const dstIdx = (y * width + x) * 4;
-        outputData[dstIdx] = Math.max(0, Math.min(255, R));
-        outputData[dstIdx + 1] = Math.max(0, Math.min(255, G));
-        outputData[dstIdx + 2] = Math.max(0, Math.min(255, B));
-        outputData[dstIdx + 3] = 255;
-      }
-    }
-  }
-
-  /**
-   * 渲染到视频元素（备选方案）
-   */
-  renderToVideoElement(frameData) {
-    // 注意：video 元素不支持直接写入像素数据
-    // 这里只是记录，实际渲染需要通过 Canvas
-    console.debug('[LowLatencyPlayer] 视频元素不支持直接渲染，使用 Canvas');
+  getImgElement() {
+    return this.imgElement;
   }
 
   /**
@@ -436,7 +296,7 @@ export class LowLatencyPlayer {
           });
         }
       } catch (error) {
-        // 忽略错误
+        // 忽略统计轮询错误
       }
     }, 1000);
   }
@@ -457,6 +317,27 @@ export class LowLatencyPlayer {
         this.statsInterval = null;
       }
 
+      // 停止重连定时器
+      if (this._reconnectTimer) {
+        clearTimeout(this._reconnectTimer);
+        this._reconnectTimer = null;
+      }
+
+      // 移除 img 元素
+      if (this.imgElement) {
+        this.imgElement.src = '';
+        if (this.imgElement.parentNode) {
+          this.imgElement.parentNode.removeChild(this.imgElement);
+        }
+        this.imgElement = null;
+      }
+
+      // 移除错误监听器
+      if (this.unlistenError) {
+        await this.unlistenError();
+        this.unlistenError = null;
+      }
+
       // 调用后端命令
       await safeInvoke('llp_stop_playback', {
         sessionId: this.sessionId
@@ -464,10 +345,10 @@ export class LowLatencyPlayer {
 
       this.isPlaying = false;
       this.sessionId = null;
+      this.mjpegUrl = null;
       this._firstFrameReceived = false;
 
       console.log('[LowLatencyPlayer] 播放已停止');
-
       this.emit('stop');
 
     } catch (error) {
@@ -490,7 +371,6 @@ export class LowLatencyPlayer {
 
       this.isPlaying = false;
       console.log('[LowLatencyPlayer] 播放已暂停');
-
       this.emit('pause');
 
     } catch (error) {
@@ -512,7 +392,6 @@ export class LowLatencyPlayer {
 
       this.isPlaying = true;
       console.log('[LowLatencyPlayer] 播放已恢复');
-
       this.emit('resume');
 
     } catch (error) {
@@ -585,27 +464,9 @@ export class LowLatencyPlayer {
   async destroy() {
     await this.stop();
 
-    // 清理事件监听器
-    if (this.unlistenFrame) {
-      this.unlistenFrame();
-      this.unlistenFrame = null;
-    }
-    if (this.unlistenError) {
-      this.unlistenError();
-      this.unlistenError = null;
-    }
-    if (this.unlistenStats) {
-      this.unlistenStats();
-      this.unlistenStats = null;
-    }
-
     // 清理回调
     this.callbacks.clear();
-
-    // 清理画布
-    this.canvas = null;
-    this.ctx = null;
-    this.videoElement = null;
+    this._targetElement = null;
 
     console.log('[LowLatencyPlayer] 播放器已销毁');
   }

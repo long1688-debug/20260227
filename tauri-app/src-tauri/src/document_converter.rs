@@ -1,11 +1,10 @@
-
 // 文档转换模块 - 使用 LibreOffice 将文档转换为 PDF
+use anyhow::{Context, Result};
+use lazy_static::lazy_static;
+use serde::{Deserialize, Serialize};
+use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::fs;
-use anyhow::{Result, Context};
-use serde::{Deserialize, Serialize};
-use lazy_static::lazy_static;
 
 // 全局临时目录
 lazy_static! {
@@ -69,7 +68,11 @@ fn find_libreoffice() -> Result<PathBuf> {
     {
         if let Ok(output) = Command::new("where").arg("soffice").output() {
             if output.status.success() {
-                let path = String::from_utf8_lossy(&output.stdout).lines().next().unwrap_or("").to_string();
+                let path = String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
                 return Ok(PathBuf::from(path));
             }
         }
@@ -79,7 +82,10 @@ fn find_libreoffice() -> Result<PathBuf> {
 }
 
 /// 将文档转换为 PDF
-pub fn convert_to_pdf(input_path: PathBuf, app_handle: Option<tauri::AppHandle>) -> Result<ConversionResult> {
+pub fn convert_to_pdf(
+    input_path: PathBuf,
+    app_handle: Option<tauri::AppHandle>,
+) -> Result<ConversionResult> {
     // 检查输入文件是否存在
     if !input_path.exists() {
         return Ok(ConversionResult {
@@ -93,8 +99,10 @@ pub fn convert_to_pdf(input_path: PathBuf, app_handle: Option<tauri::AppHandle>)
 
     // 计算输入文件的哈希值作为缓存键
     let file_hash = calculate_file_hash(&input_path)?;
-    let pdf_filename = format!("{}_{}.pdf",
-        input_path.file_stem()
+    let pdf_filename = format!(
+        "{}_{}.pdf",
+        input_path
+            .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("document"),
         file_hash
@@ -104,9 +112,13 @@ pub fn convert_to_pdf(input_path: PathBuf, app_handle: Option<tauri::AppHandle>)
     // 检查缓存
     if pdf_path.exists() {
         let blob_url = if let Some(handle) = app_handle {
-            Some(format!("http://localhost:{}/{}",
+            Some(format!(
+                "http://localhost:{}/{}",
                 get_port(&handle),
-                pdf_path.file_name().and_then(|s| s.to_str()).unwrap_or("document.pdf")
+                pdf_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("document.pdf")
             ))
         } else {
             None
@@ -122,8 +134,7 @@ pub fn convert_to_pdf(input_path: PathBuf, app_handle: Option<tauri::AppHandle>)
     }
 
     // 查找 LibreOffice
-    let libreoffice_path = find_libreoffice()
-        .context("查找 LibreOffice 失败")?;
+    let libreoffice_path = find_libreoffice().context("查找 LibreOffice 失败")?;
 
     // 使用临时目录作为输出目录
     let output_dir = TEMP_DIR.as_path();
@@ -151,18 +162,24 @@ pub fn convert_to_pdf(input_path: PathBuf, app_handle: Option<tauri::AppHandle>)
     }
 
     // 构造输出 PDF 文件路径
-    let pdf_path = output_dir.join(
-        input_path.file_stem()
-            .ok_or_else(|| anyhow::anyhow!("无法获取文件名"))?
-    )
-    .with_extension("pdf");
+    let pdf_path = output_dir
+        .join(
+            input_path
+                .file_stem()
+                .ok_or_else(|| anyhow::anyhow!("无法获取文件名"))?,
+        )
+        .with_extension("pdf");
 
     // 检查 PDF 文件是否生成成功
     if pdf_path.exists() {
         let blob_url = if let Some(handle) = app_handle {
-            Some(format!("http://localhost:{}/{}",
+            Some(format!(
+                "http://localhost:{}/{}",
                 get_port(&handle),
-                pdf_path.file_name().and_then(|s| s.to_str()).unwrap_or("document.pdf")
+                pdf_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("document.pdf")
             ))
         } else {
             None
@@ -188,9 +205,9 @@ pub fn convert_to_pdf(input_path: PathBuf, app_handle: Option<tauri::AppHandle>)
 
 /// 计算文件的哈希值（用于缓存键）
 fn calculate_file_hash(path: &PathBuf) -> Result<String> {
-    use std::io::Read;
     use std::collections::hash_map::DefaultHasher;
     use std::hash::Hasher;
+    use std::io::Read;
 
     let mut file = fs::File::open(path)?;
     let mut hasher = DefaultHasher::new();
@@ -216,7 +233,10 @@ fn get_port(_handle: &tauri::AppHandle) -> u16 {
 }
 
 #[tauri::command]
-pub async fn convert_document_to_pdf(file_path: String, app_handle: tauri::AppHandle) -> Result<ConversionResult, String> {
+pub async fn convert_document_to_pdf(
+    file_path: String,
+    app_handle: tauri::AppHandle,
+) -> Result<ConversionResult, String> {
     let path = PathBuf::from(&file_path);
     convert_to_pdf(path, Some(app_handle)).map_err(|e| e.to_string())
 }

@@ -4,12 +4,31 @@ version = "2.0.0"
 description = "实训教学实践系统 - Tauri 版"
 authors = ["Training Team"]
 edition = "2021"
+rust-version = "1.75"
+default-run = "training-teaching-system"
+
+# 四个变体共用同一份源码，通过不同的 bin 名称区分产物
+[[bin]]
+name = "training-teaching-system"
+path = "src/main.rs"
+
+[[bin]]
+name = "training-teaching-student"
+path = "src/main.rs"
+
+[[bin]]
+name = "training-teaching-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "training-teaching-license"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2.11", features = ["tray-icon"] }
+tauri = { version = "2.11", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-shell = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2.7"
@@ -18,6 +37,7 @@ raw-window-handle = "0.6"
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_bytes = "0.11"
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }
 futures-util = { version = "0.3", features = ["async-await", "channel"] }
@@ -45,9 +65,9 @@ cpal = "0.15"
 # 字幕解析
 regex = "1.10"
 
-# 🎤 Whisper 语音识别（原生 whisper.cpp Rust 绑定）
-whisper-rs = "0.16"
-hound = "3.5"         # WAV 文件读写
+# 🎤 Whisper 语音识别（可选用）
+whisper-rs = { version = "0.16", optional = true }
+hound = { version = "3.5", optional = true }
 
 # 音频重采样
 rubato = "0.14"
@@ -58,6 +78,9 @@ rand = "0.8"
 # 🎯 临时文件支持（用于 RTSP 转码和 Whisper）
 tempfile = "3"
 
+# 🎯 AI 目标检测（使用已有的 ort crate）
+imageproc = "0.23"
+
 # 快速随机数生成（用于 ONVIF）
 fastrand = "2"
 
@@ -67,9 +90,14 @@ roxmltree = "0.19"
 # 🎯 URL 解析和编码（用于 RTSP 地址处理）
 url = "2.5"
 percent-encoding = "2.3"
+urlencoding = "2.1"
 
-# 图像处理（用于火焰/烟雾检测）
+# 图像处理（用于火焰/烟雾检测 + AI 抠像）
 image = "0.25"
+
+# 🎯 AI 人像分割（ONNX Runtime + DirectML GPU 加速）
+# 注意：ort v2 尚未正式发布，使用 rc 版本
+ort = { version = "2.0.0-rc.12", features = ["directml"] }
 
 # RTSP TLS & digest support
 tokio-native-tls = "0.3"
@@ -81,22 +109,19 @@ async-trait = "0.1"
 # 日志
 log = "0.4"
 env_logger = "0.11"
+simplelog = "0.12"
 
 # 全局静态变量
 lazy_static = "1.4"
 
-
-
 # 网络摄像机发现
 tokio-util = { version = "0.7", features = ["full"] }
 socket2 = "0.5"
-# tokio-util = { version = "0.7", features = ["udp"] }  # 暂时注释掉，因为版本不匹配
-# socket2 = "0.5"           # 暂时注释掉，避免潜在冲突
 
 # 网络工具库
-if-addrs = "0.9"        # 获取本机网卡信息
-ipnet = "2.9"           # IP 子网计算
-futures = "0.3"         # 异步流控制
+if-addrs = "0.9"
+ipnet = "2.9"
+futures = "0.3"
 
 # 🎯 SQLite数据库（用于持久化存储网络摄像机配置）
 rusqlite = { version = "0.31", features = ["bundled"] }
@@ -111,22 +136,20 @@ libc = "0.2"
 winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi", "wingdi", "winuser"] }
 windows = { version = "0.52", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
 
-# 🎯 低延迟视频解码依赖
-# FFmpeg 绑定（高性能解码）
-ffmpeg-next = { version = "6.1", optional = true }
-# GStreamer 绑定（跨平台流媒体）
+# 🎯 GStreamer 绑定（跨平台流媒体，替代 FFmpeg 解码器）
+# 无需匹配 DLL 版本，动态链接系统 GStreamer 运行时
 gstreamer = { version = "0.22", optional = true }
 gstreamer-app = { version = "0.22", optional = true }
+gstreamer-video = { version = "0.22", optional = true }
+gstreamer-rtsp = { version = "0.22", optional = true }
 
 [patch.crates-io]
-# ole32-sys = { path = "patches/ole32-sys" }  # 不再需要
 
 [features]
-default = ["custom-protocol"]
+default = ["custom-protocol", "gstreamer-decoder", "whisper-feature"]
 custom-protocol = ["tauri/custom-protocol"]
-# 低延迟视频解码器功能
-ffmpeg-decoder = ["dep:ffmpeg-next"]
-gstreamer-decoder = ["dep:gstreamer", "dep:gstreamer-app"]
+gstreamer-decoder = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:gstreamer-rtsp"]
+whisper-feature = ["dep:whisper-rs", "dep:hound"]
 
 [profile.release]
 panic = "abort"

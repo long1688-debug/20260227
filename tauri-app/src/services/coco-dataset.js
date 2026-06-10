@@ -61,7 +61,6 @@ export class CocoDatasetManager {
    */
   async loadImages(useValDir = true) {
     const dirName = useValDir ? this.config.valDir : this.config.trainDir
-    const dirPath = `${this.config.localPath}\\${dirName}`
 
     console.log(`[CocoDataset] 加载 ${dirName} 图片列表...`)
 
@@ -69,14 +68,29 @@ export class CocoDatasetManager {
     this.loaded = false
 
     try {
-      // Tauri 环境使用 fs 插件
-      if (typeof window !== 'undefined' && window.__TAURI__) {
-        const { readDir } = await import('@tauri-apps/plugin-fs')
-        const entries = await readDir(dirPath)
+      // 优先使用 Rust 后端（更高效的原生文件系统读取）
+      if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+        const { invoke } = window.__TAURI_INTERNALS__;
+        const images = await invoke('coco_load_images', { dataset: dirName });
+        this.images = images.map(img => ({
+          name: img.name,
+          fileName: img.name,
+          path: img.full_path || img.path,
+          fullPath: img.full_path || img.path,
+          directory: img.directory || dirName,
+          imageId: img.image_id,
+          width: img.width,
+          height: img.height
+        }));
+      } else if (typeof window !== 'undefined' && window.__TAURI__) {
+        // 降级：使用 Tauri fs 插件
+        const dirPath = `${this.config.localPath}\\${dirName}`;
+        const { readDir } = await import('@tauri-apps/plugin-fs');
+        const entries = await readDir(dirPath);
 
         for (const entry of entries) {
           if (entry.isFile) {
-            const ext = entry.name.split('.').pop().toLowerCase()
+            const ext = entry.name.split('.').pop().toLowerCase();
             if (this.config.imageExtensions.includes(`.${ext}`)) {
               this.images.push({
                 name: entry.name,
@@ -84,25 +98,24 @@ export class CocoDatasetManager {
                 path: `${dirPath}\\${entry.name}`,
                 fullPath: `${dirPath}\\${entry.name}`,
                 directory: dirName
-              })
+              });
             }
           }
         }
       } else {
-        // Web 环境：需要本地服务器配置
-        console.warn('[CocoDataset] Web 环境需要配置本地服务器来访问数据集')
-        return []
+        console.warn('[CocoDataset] Web 环境需要配置本地服务器来访问数据集');
+        return [];
       }
 
-      this.images.sort((a, b) => a.name.localeCompare(b.name))
-      this.currentIndex = 0
-      this.loaded = true
+      this.images.sort((a, b) => a.name.localeCompare(b.name));
+      this.currentIndex = 0;
+      this.loaded = true;
 
-      console.log(`[CocoDataset] 已加载 ${this.images.length} 张图片`)
-      return this.images
+      console.log(`[CocoDataset] 已加载 ${this.images.length} 张图片（Rust 后端）`);
+      return this.images;
     } catch (error) {
-      console.error('[CocoDataset] 加载图片列表失败:', error)
-      return []
+      console.error('[CocoDataset] 加载图片列表失败:', error);
+      return [];
     }
   }
 

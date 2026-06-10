@@ -24,3 +24,4 @@ export { useMediaStore } from './mediaStore';
 export { useCanvasStore } from './canvasStore';
 export { useTTSStore } from './ttsStore';
 export { useLiveStreamingStore } from './liveStreamingStore';
+export { useAiTrackingStore } from './aiTrackingStore';

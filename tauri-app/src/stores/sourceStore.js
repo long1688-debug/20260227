@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import apiService from '@/services/apiService'
+import { normalizeDiscoveredCamera, normalizeStoreSource, isSameCamera } from '@/types/camera.js'
 
 export const useSourceStore = defineStore('source', {
   state: () => ({
@@ -10,7 +11,11 @@ export const useSourceStore = defineStore('source', {
     // 存储信号源的配置信息
     sourceConfigs: {},
     // 存储信号源的流连接状态
-    sourceStreamStatus: {}
+    sourceStreamStatus: {},
+    // AI 抠像切换事件（供 ChromakeyDialog -> LocalCameraContent 通信）
+    aiKeyingToggleEvent: null,
+    // 绿幕抠像切换事件（供 ChromakeyDialog -> LocalCameraContent 通信）
+    chromakeyToggleEvent: null
   }),
 
   getters: {
@@ -57,132 +62,51 @@ export const useSourceStore = defineStore('source', {
   actions: {
     // 初始化信号源
     async fetchSources() {
+      const fallbackSources = [
+        { id: 'camera-1', name: '教室摄像头', type: 'localCamera', resolution: '1920x1080', fps: 30, status: 'online', addedToPreview: false },
+        { id: 'camera-2', name: '实验区摄像头', type: 'localCamera', resolution: '1280x720', fps: 30, status: 'online', addedToPreview: false },
+        { id: 'video-1', name: '教学视频.mp4', type: 'localVideo', duration: '14:51', size: '256 MB', status: 'online', addedToPreview: false },
+        { id: 'screen-1', name: '教师屏幕', type: 'remoteDesktop', resolution: '1920x1080', status: 'online', addedToPreview: false },
+        { id: 'doc-1', name: '课件.pptx', type: 'ppt', status: 'online', addedToPreview: false }
+      ];
+
       try {
         console.log('[SourceStore] 开始从API获取信号源列表...');
-
-        // 尝试从API获取信号源列表
         const apiSources = await apiService.get('/api/sources');
 
         if (apiSources && apiSources.length > 0) {
           this.sources = apiSources;
           console.log(`[SourceStore] 从API加载了 ${apiSources.length} 个信号源`);
         } else {
-          // API无数据时使用本地模拟数据
           console.log('[SourceStore] API返回空数据，使用本地模拟数据');
-          this.sources = [
-            {
-              id: 'camera-1',
-              name: '教室摄像头',
-              type: 'localCamera',
-              resolution: '1920x1080',
-              fps: 30,
-              status: 'online',
-              addedToPreview: false
-            },
-            {
-              id: 'camera-2',
-              name: '实验区摄像头',
-              type: 'localCamera',
-              resolution: '1280x720',
-              fps: 30,
-              status: 'online',
-              addedToPreview: false
-            },
-            {
-              id: 'video-1',
-              name: '教学视频.mp4',
-              type: 'localVideo',
-              duration: '14:51',
-              size: '256 MB',
-              status: 'online',
-              addedToPreview: false
-            },
-            {
-              id: 'screen-1',
-              name: '教师屏幕',
-              type: 'remoteDesktop',
-              resolution: '1920x1080',
-              status: 'online',
-              addedToPreview: false
-            },
-            {
-              id: 'doc-1',
-              name: '课件.pptx',
-              type: 'ppt',
-              status: 'online',
-              addedToPreview: false
-            }
-          ];
+          this.sources = fallbackSources;
         }
-
-        // 初始化信号源预览状态
-        this.sources.forEach(source => {
-          this.sourcePreviewStatus[source.id] = false;
-          this.sourceStreamStatus[source.id] = 'disconnected';
-        });
-
-        console.log('[SourceStore] 已初始化信号源列表');
       } catch (error) {
         console.warn('[SourceStore] API请求失败，使用本地模拟数据:', error);
-
-        // API失败时使用本地模拟数据
-        this.sources = [
-          {
-            id: 'camera-1',
-            name: '教室摄像头',
-            type: 'localCamera',
-            resolution: '1920x1080',
-            fps: 30,
-            status: 'online',
-            addedToPreview: false
-          },
-          {
-            id: 'camera-2',
-            name: '实验区摄像头',
-            type: 'localCamera',
-            resolution: '1280x720',
-            fps: 30,
-            status: 'online',
-            addedToPreview: false
-          },
-          {
-            id: 'video-1',
-            name: '教学视频.mp4',
-            type: 'localVideo',
-            duration: '14:51',
-            size: '256 MB',
-            status: 'online',
-            addedToPreview: false
-          },
-          {
-            id: 'screen-1',
-            name: '教师屏幕',
-            type: 'remoteDesktop',
-            resolution: '1920x1080',
-            status: 'online',
-            addedToPreview: false
-          },
-          {
-            id: 'doc-1',
-            name: '课件.pptx',
-            type: 'ppt',
-            status: 'online',
-            addedToPreview: false
-          }
-        ];
-
-        this.sources.forEach(source => {
-          this.sourcePreviewStatus[source.id] = false;
-          this.sourceStreamStatus[source.id] = 'disconnected';
-        });
+        this.sources = fallbackSources;
       }
+
+      // 初始化信号源预览状态
+      this.sources.forEach(source => {
+        this.sourcePreviewStatus[source.id] = false;
+        this.sourceStreamStatus[source.id] = 'disconnected';
+      });
+
+      console.log('[SourceStore] 已初始化信号源列表');
     },
 
     // 添加信号源
-    addSource(source) {
+    addSource(source, options = {}) {
+      // 🎯 去重检查：根据 ID 检查是否已存在
+      const existingById = this.sources.find(s => s.id === source.id);
+      if (existingById) {
+        console.warn(`[SourceStore] 信号源已存在，跳过重复添加: ${source.name} (${source.id})`);
+        return existingById;
+      }
+
       // 🎯 去重检查：根据 deviceId 检查是否已存在（针对摄像头类设备）
       const hasDeviceId = source.deviceId || source.device?.deviceId;
-      if (hasDeviceId) {
+      if (hasDeviceId && !options.forceAdd) {
         const existingDevice = this.sources.find(s => s.deviceId === hasDeviceId);
         if (existingDevice) {
           console.warn(`[SourceStore] 设备已存在，跳过重复添加: ${source.name} (deviceId: ${hasDeviceId})`);
@@ -190,12 +114,18 @@ export const useSourceStore = defineStore('source', {
         }
       }
 
+      // 🎯 阶段5重构：对网络摄像机使用标准化格式
+      let processedSource = source;
+      if (source.type === 'networkCamera') {
+        processedSource = normalizeStoreSource(source);
+      }
+
       // 确保信号源有唯一ID
       const newSource = {
-        ...source,
-        id: source.id || `source-${Date.now()}`,
-        status: source.status || 'offline',
-        addedToPreview: source.addedToPreview ?? false,
+        ...processedSource,
+        id: processedSource.id || `source-${Date.now()}`,
+        status: processedSource.status || 'offline',
+        addedToPreview: processedSource.addedToPreview ?? false,
         createdAt: new Date().toISOString()
       };
 
@@ -203,7 +133,6 @@ export const useSourceStore = defineStore('source', {
       this.sources.push(newSource);
 
       // 初始化信号源状态
-      // 🎯 修复：使用 newSource.addedToPreview 初始化 sourcePreviewStatus，保持一致性
       this.sourcePreviewStatus[newSource.id] = newSource.addedToPreview ?? false;
       this.sourceStreamStatus[newSource.id] = 'disconnected';
 
@@ -214,6 +143,51 @@ export const useSourceStore = defineStore('source', {
 
       console.log(`[SourceStore] 已添加信号源: ${newSource.name} (${newSource.type})`);
       return newSource;
+    },
+
+    // 🎯 阶段5新增：统一添加发现的摄像机
+    // 处理从后端发现结果到前端存储的完整转换
+    addDiscoveredCamera(discoveredDevice, options = {}) {
+      // 使用统一格式标准化
+      const normalized = normalizeDiscoveredCamera(discoveredDevice, {
+        defaultUsername: options.defaultUsername || 'admin',
+        defaultPassword: options.defaultPassword || ''
+      });
+
+      // 去重检查（基于地址）
+      const existing = this.sources.find(s =>
+        s.type === 'networkCamera' && (
+          s.address === normalized.address ||
+          s.id === normalized.id ||
+          isSameCamera(s, normalized)
+        )
+      );
+
+      if (existing) {
+        console.log(`[SourceStore] 摄像机已存在: ${normalized.name} (${normalized.address})`);
+        // 更新已有设备的信息
+        this.updateSource(existing.id, normalized);
+        return existing;
+      }
+
+      // 添加新摄像机
+      return this.addSource(normalized);
+    },
+
+    // 🎯 阶段5新增：批量添加发现的摄像机
+    addDiscoveredCameras(discoveredDevices, options = {}) {
+      const addedSources = [];
+      const skippedSources = [];
+
+      for (const device of discoveredDevices) {
+        const result = this.addDiscoveredCamera(device, options);
+        if (result) {
+          addedSources.push(result);
+        }
+      }
+
+      console.log(`[SourceStore] 批量添加完成: ${addedSources.length} 新增, ${skippedSources.length} 跳过`);
+      return addedSources;
     },
 
     // 删除信号源
@@ -393,6 +367,16 @@ export const useSourceStore = defineStore('source', {
       return true;
     },
 
+    // AI 抠像切换（供 ChromakeyDialog -> LocalCameraContent 通信）
+    triggerAiKeyingToggle(config) {
+      this.aiKeyingToggleEvent = { ...config, timestamp: Date.now() }
+    },
+
+    // 绿幕抠像切换（供 ChromakeyDialog -> LocalCameraContent 通信）
+    triggerChromakeyToggle(config) {
+      this.chromakeyToggleEvent = { ...config, timestamp: Date.now() }
+    },
+
     // 重置store
     reset() {
       this.sources = [];
@@ -400,6 +384,8 @@ export const useSourceStore = defineStore('source', {
       this.sourcePreviewStatus = {};
       this.sourceConfigs = {};
       this.sourceStreamStatus = {};
+      this.aiKeyingToggleEvent = null
+      this.chromakeyToggleEvent = null
       console.log('[SourceStore] 已重置所有状态');
     }
   }

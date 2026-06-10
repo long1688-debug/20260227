@@ -145,7 +145,17 @@ export async function openNativeWebviewWindow(label, url, title = '', options = 
 
 export async function invoke(command, args) {
   await ensureInit();
-  return invokeFn(command, args);
+  try {
+    return await invokeFn(command, args);
+  } catch (error) {
+    // 🎯 静默处理 Tauri 回调 ID 未找到的错误（通常发生在页面重载时）
+    const errMsg = error?.message || error?.toString?.() || String(error) || '';
+    if (errMsg.includes('callback id') || errMsg.includes('Couldn\'t find callback')) {
+      console.debug(`[Tauri API] 忽略回调 ID 错误 (命令: ${command}):`, error);
+      return null;
+    }
+    throw error;
+  }
 }
 
 // ========== 授权相关快捷方法 ==========

@@ -88,7 +88,10 @@ export const useTTSStore = defineStore('tts', () => {
    * 播报文本
    */
   const speak = (text, options = {}) => {
-    if (!enabled.value || !text) return;
+    if (!enabled.value || !text) {
+      console.log('[TTS Store] speak 跳过:', { enabled: enabled.value, text });
+      return;
+    }
 
     // 如果有自定义选项，合并配置
     const config = {
@@ -105,6 +108,14 @@ export const useTTSStore = defineStore('tts', () => {
       config.rate = config.rate * preset.rate;
       config.pitch = preset.pitch;
       config.volume = preset.volume;
+    }
+
+    console.log(`[TTS Store] 🔊 播报: "${text}" (速率:${config.rate}, 音量:${config.volume})`);
+
+    // 确保 ttsService 已初始化
+    if (!ttsService) {
+      console.warn('[TTS Store] TTS 服务未初始化，尝试立即初始化...');
+      init();
     }
 
     // 执行播报

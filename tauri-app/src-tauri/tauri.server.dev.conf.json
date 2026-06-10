@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "training-teaching-system",
+  "build": {
+    "beforeDevCommand": "echo [Server] Skipping beforeDevCommand - Vite already running on 5181"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "实训教学系统 - 服务端",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 600,
+        "resizable": true,
+        "decorations": false,
+        "transparent": false,
+        "center": true,
+        "visible": true,
+        "x": 200,
+        "y": 50,
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist"
+      }
+    ]
+  }
+}

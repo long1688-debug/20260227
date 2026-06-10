@@ -45,15 +45,19 @@ let ctx = null;
 
 const initCanvas = () => {
   if (!canvasRef.value) return;
-  
+
   const canvas = canvasRef.value;
   const parent = canvas.parentElement;
-  
+
   if (parent) {
-    canvas.width = parent.clientWidth;
-    canvas.height = parent.clientHeight;
+    const rect = parent.getBoundingClientRect()
+    canvas.width = rect.width || parent.clientWidth || window.innerWidth
+    canvas.height = rect.height || parent.clientHeight || window.innerHeight
+  } else {
+    canvas.width = window.innerWidth
+    canvas.height = window.innerHeight
   }
-  
+
   ctx = canvas.getContext('2d');
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -62,14 +66,14 @@ const initCanvas = () => {
 const getPosition = (event) => {
   const canvas = canvasRef.value;
   const rect = canvas.getBoundingClientRect();
-  
+
   if (event.touches) {
     return {
       x: event.touches[0].clientX - rect.left,
       y: event.touches[0].clientY - rect.top
     };
   }
-  
+
   return {
     x: event.clientX - rect.left,
     y: event.clientY - rect.top
@@ -78,34 +82,34 @@ const getPosition = (event) => {
 
 const startDrawing = (event) => {
   if (!props.enabled) return;
-  
+
   isDrawing.value = true;
   const pos = getPosition(event);
   lastX.value = pos.x;
   lastY.value = pos.y;
-  
+
   ctx.beginPath();
   ctx.moveTo(lastX.value, lastY.value);
-  
+
   emit('annotation-start');
 };
 
 const draw = (event) => {
   if (!isDrawing.value || !props.enabled) return;
-  
+
   const pos = getPosition(event);
-  
+
   ctx.strokeStyle = props.color;
   ctx.lineWidth = props.brushSize;
-  
+
   if (props.brushType === 'eraser') {
     ctx.strokeStyle = '#000';
     ctx.lineWidth = props.brushSize * 3;
   }
-  
+
   ctx.lineTo(pos.x, pos.y);
   ctx.stroke();
-  
+
   lastX.value = pos.x;
   lastY.value = pos.y;
 };
@@ -138,7 +142,7 @@ onMounted(() => {
   nextTick(() => {
     initCanvas();
   });
-  
+
   window.addEventListener('resize', initCanvas);
 });
 

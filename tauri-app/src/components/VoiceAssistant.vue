@@ -203,479 +203,264 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed, reactive } from 'vue';
-import { ElMessage } from 'element-plus';
+/**
+ * VoiceAssistant.vue - 语音助手浮窗 UI
+ *
+ * 职责：纯 UI 组件，整合以下三个独立功能：
+ *   1. 语音控制 (useVoiceControl)   - 唤醒词 + 命令识别
+ *   2. 语音转字幕 (useSpeechToText)  - 全局实时字幕
+ *   3. 语音播报 (TTS)               - 系统反馈播报
+ *
+ * 三个功能完全独立，互不干扰
+ */
+import { ref, onMounted, onUnmounted, reactive } from 'vue'
+import { ElMessage } from 'element-plus'
 import {
   Microphone, VideoCamera, VideoPlay, VideoStop, VideoPause,
-  Grid, Monitor, Document as DocIcon, Close, Check,
+  Grid, Monitor, Close, Check,
   Warning, Setting, Delete, Volume
-} from '@/components/icons';
-import { ttsService, TTSService } from '@/services/ttsService';
-import { useSubtitleStore } from '@/stores/subtitleStore';
-import { useRealtimeSubtitle } from '@/composables/useRealtimeSubtitle';
+} from '@/components/icons'
+import { TTSService } from '@/services/ttsService'
+import { useSubtitleStore } from '@/stores/subtitleStore'
+import { useVoiceControl, DEFAULT_COMMANDS } from '@/composables/useVoiceControl'
+import { useSpeechToText } from '@/composables/useSpeechToText'
 
-// 状态
-const isListening = ref(false);
-const isSpeaking = ref(false);
-const showPanel = ref(false);
-const currentSpeech = ref('');
-const wakeWord = ref('小助手');
-const newWakeWord = ref('');
-const lastCommand = ref(null);
-const showToast = ref(false);
-const toastMessage = ref('');
-const toastType = ref('success');
+// ==================== 面板 UI 状态 ====================
 
-// 拖拽相关状态
-const isDragging = ref(false);
+const showPanel = ref(false)
+const showToast = ref(false)
+const toastMessage = ref('')
+const toastType = ref('success')
+
+// ==================== 拖拽 ====================
+
+const isDragging = ref(false)
 const position = reactive({
-  x: window.innerWidth - 84, // 初始位置：右侧 24px + 60px 图标宽度
-  y: window.innerHeight - 84  // 初始位置：底部 24px + 60px 图标高度
-});
-const dragOffset = reactive({ x: 0, y: 0 });
-let dragStartTime = 0;
+  x: window.innerWidth - 84,
+  y: window.innerHeight - 84
+})
+const dragOffset = reactive({ x: 0, y: 0 })
+let dragStartTime = 0
 
-// TTS 相关状态
-const ttsEnabled = ref(true);
-const ttsRate = ref(1.0);
-const ttsVolume = ref(1.0);
-const ttsVoiceType = ref('narration');
-const ttsVoices = ref([]);
+// ==================== 语音识别（实时字幕）= ====================
 
-// TTS 实例
-let tts = null;
+const subtitleStore = useSubtitleStore()
 
-// 📝 字幕 Store
-const subtitleStore = useSubtitleStore();
+const speechToText = useSpeechToText({
+  mode: 'browser',
+  lang: 'zh-CN',
+  continuous: true
+})
 
-// 最近执行的命令
-const recentCommands = ref([]);
+// ==================== 语音控制（命令识别）= ====================
 
-// 识别监听器
-let recognition = null;
-let recognitionInterval = null;
-
-// 语音命令列表
-const voiceCommands = [
-  {
-    id: 'start-stream',
-    phrase: '开始直播',
-    description: '启动直播推流',
-    icon: VideoPlay
+const voiceControl = useVoiceControl({
+  wakeWord: '小助手',
+  commands: DEFAULT_COMMANDS,
+  // 命令执行回调
+  onCommand: (commandId, commandText) => {
+    console.log(`[VoiceAssistant] 语音命令已执行: ${commandId}`)
+    // TTS 播报命令结果
+    speakCommandResult(commandId)
   },
-  {
-    id: 'stop-stream',
-    phrase: '停止直播',
-    description: '停止直播推流',
-    icon: VideoStop
-  },
-  {
-    id: 'start-recording',
-    phrase: '开始录制',
-    description: '启动本地录制',
-    icon: VideoCamera
-  },
-  {
-    id: 'pause-recording',
-    phrase: '暂停录制',
-    description: '暂停录制',
-    icon: VideoPause
-  },
-  {
-    id: 'stop-recording',
-    phrase: '停止录制',
-    description: '停止本地录制',
-    icon: VideoStop
-  },
-  {
-    id: 'next-layout',
-    phrase: '切换下一个场景',
-    description: '切换到下一个布局',
-    icon: Grid
-  },
-  {
-    id: 'show-desktop',
-    phrase: '展示桌面',
-    description: '共享屏幕/桌面',
-    icon: Monitor
-  },
-  {
-    id: 'return-teaching',
-    phrase: '返回示教',
-    description: '返回示教模式',
-    icon: DocIcon
-  },
-  {
-    id: 'quick-record',
-    phrase: '一键录制',
-    description: '快速开始录制',
-    icon: VideoCamera
-  }
-];
-
-// 初始化语音识别
-const initRecognition = () => {
-  if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    recognition = new SpeechRecognition();
-    recognition.lang = 'zh-CN';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-
-    recognition.onstart = () => {
-      isListening.value = true;
-      console.log('[VoiceAssistant] 语音识别已启动');
-    };
-
-    recognition.onend = () => {
-      isListening.value = false;
-      // 如果需要持续监听，可以在这里重新启动
-      if (isListening.value) {
-        recognition.start();
-      }
-    };
-
-    recognition.onresult = (event) => {
-      let finalTranscript = '';
-      let interimTranscript = '';
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          finalTranscript += transcript;
-        } else {
-          interimTranscript += transcript;
-        }
-      }
-
-      if (interimTranscript) {
-        currentSpeech.value = interimTranscript;
-        // 📝 实时更新字幕（临时字幕）
-        subtitleStore.updateCurrentSubtitle(interimTranscript);
-      }
-
-      if (finalTranscript) {
-        currentSpeech.value = '';
-        // 📝 添加最终字幕到字幕列表
-        subtitleStore.addSubtitle({
-          text: finalTranscript,
-          startTime: new Date().toISOString(),
-          endTime: new Date().toISOString()
-        });
-        processVoiceCommand(finalTranscript);
-      }
-    };
-
-    recognition.onerror = (event) => {
-      console.error('[VoiceAssistant] 语音识别错误:', event.error);
-      if (event.error === 'not-allowed') {
-        ElMessage.error('未授权使用麦克风，请检查浏览器权限设置');
-        isListening.value = false;
-      }
-    };
-  } else {
-    console.warn('[VoiceAssistant] 浏览器不支持语音识别');
-    ElMessage.warning('您的浏览器不支持语音识别功能');
-  }
-};
-
-// 切换监听状态
-const toggleListening = () => {
-  if (!recognition) {
-    initRecognition();
-    if (!recognition) return;
-  }
-
-  if (isListening.value) {
-    recognition.stop();
-    isListening.value = false;
-    ElMessage.info('语音监听已停止');
-  } else {
-    try {
-      recognition.start();
-      ElMessage.success('语音监听已启动，说「' + wakeWord.value + '」唤醒');
-    } catch (e) {
-      console.error('[VoiceAssistant] 启动失败:', e);
+  // 识别到语音时同步更新字幕（双向写入 subtitleStore）
+  onTranscript: (text, isFinal) => {
+    if (isFinal) {
+      subtitleStore.addSubtitle({
+        text,
+        startTime: new Date().toISOString(),
+        endTime: new Date().toISOString()
+      })
+    } else {
+      subtitleStore.updateCurrentSubtitle(text)
     }
+  },
+  // 检测到唤醒词时显示提示 + TTS 语音回应
+  onWakeWordDetected: () => {
+    showToastMessage('唤醒词已检测到，请说出命令', 'success')
+    // TTS 播报唤醒回应
+    ttsSpeak('我在，请说出命令')
   }
-};
+})
 
-// 处理点击事件（区分拖拽和点击）
-const handleClick = () => {
-  // 如果拖拽时间很短，认为是点击
-  const dragDuration = Date.now() - dragStartTime;
-  if (dragDuration < 200) {
-    toggleListening();
-  }
-};
+// 从 voiceControl 解构需要的响应式状态
+const {
+  isListening,
+  currentSpeech,
+  wakeWord,
+  lastCommand,
+  recentCommands: voiceRecentCommands
+} = voiceControl
 
-// 开始拖拽
-const startDrag = (e) => {
-  // 防止拖拽时触发点击事件
-  if (e.button !== 0) return; // 只响应左键
+// 命令列表（带图标映射）
+const voiceCommands = DEFAULT_COMMANDS.map(cmd => ({
+  ...cmd,
+  icon: {
+    'VideoPlay': VideoPlay,
+    'VideoStop': VideoStop,
+    'VideoCamera': VideoCamera,
+    'VideoPause': VideoPause,
+    'Grid': Grid,
+    'Monitor': Monitor
+  }[cmd.icon] || Microphone
+}))
 
-  dragStartTime = Date.now();
-  isDragging.value = true;
+// 最近命令记录（UI 用）
+const recentCommands = ref([])
 
-  // 计算鼠标相对于元素左上角的偏移
-  const rect = e.currentTarget.getBoundingClientRect();
-  dragOffset.x = e.clientX - rect.left;
-  dragOffset.y = e.clientY - rect.top;
+// 监听 voiceControl 的 recentCommands 变化
+const syncRecentCommands = () => {
+  recentCommands.value = voiceRecentCommands.value.map(c => ({
+    time: c.time,
+    command: c.command,
+    success: c.success
+  }))
+}
 
-  // 阻止默认行为和事件冒泡
-  e.preventDefault();
-  e.stopPropagation();
+// ==================== TTS 语音播报 ====================
 
-  // 添加全局事件监听
-  document.addEventListener('mousemove', onDrag);
-  document.addEventListener('mouseup', stopDrag);
-
-  // 添加拖拽时的样式
-  document.body.style.cursor = 'grabbing';
-  document.body.style.userSelect = 'none';
-};
-
-// 拖拽中
-const onDrag = (e) => {
-  if (!isDragging.value) return;
-
-  // 计算新位置
-  let newX = e.clientX - dragOffset.x;
-  let newY = e.clientY - dragOffset.y;
-
-  // 边界限制：防止拖出屏幕
-  const iconSize = 60;
-  const maxX = window.innerWidth - iconSize;
-  const maxY = window.innerHeight - iconSize;
-
-  newX = Math.max(0, Math.min(newX, maxX));
-  newY = Math.max(0, Math.min(newY, maxY));
-
-  position.x = newX;
-  position.y = newY;
-};
-
-// 停止拖拽
-const stopDrag = () => {
-  if (!isDragging.value) return;
-
-  isDragging.value = false;
-
-  // 移除全局事件监听
-  document.removeEventListener('mousemove', onDrag);
-  document.removeEventListener('mouseup', stopDrag);
-
-  // 恢复默认样式
-  document.body.style.cursor = '';
-  document.body.style.userSelect = '';
-
-  // 保存位置到 localStorage
-  savePosition();
-};
-
-// 保存位置
-const savePosition = () => {
-  localStorage.setItem('voiceAssistantPosition', JSON.stringify(position));
-};
-
-// 加载保存的位置
-const loadPosition = () => {
-  const savedPosition = localStorage.getItem('voiceAssistantPosition');
-  if (savedPosition) {
-    try {
-      const pos = JSON.parse(savedPosition);
-      // 验证位置是否在有效范围内
-      const iconSize = 60;
-      const maxX = window.innerWidth - iconSize;
-      const maxY = window.innerHeight - iconSize;
-
-      position.x = Math.max(0, Math.min(pos.x, maxX));
-      position.y = Math.max(0, Math.min(pos.y, maxY));
-    } catch (e) {
-      console.error('[VoiceAssistant] 加载位置失败:', e);
-    }
-  }
-};
-
-// 处理语音命令
-const processVoiceCommand = (text) => {
-  console.log('[VoiceAssistant] 识别到语音:', text);
-  const normalizedText = text.toLowerCase().trim();
-
-  // 检查是否包含唤醒词
-  if (!normalizedText.includes(wakeWord.value.toLowerCase())) {
-    return;
-  }
-
-  // 移除唤醒词
-  const commandText = normalizedText.replace(wakeWord.value.toLowerCase(), '').trim();
-
-  // 匹配命令
-  const command = voiceCommands.find(cmd =>
-    commandText.includes(cmd.phrase.toLowerCase())
-  );
-
-  if (command) {
-    executeCommand(command);
-  } else {
-    ElMessage.info('未识别到有效命令');
-    addRecentCommand(text, false);
-  }
-};
-
-// 执行命令
-const executeCommand = (command) => {
-  console.log('[VoiceAssistant] 执行命令:', command.id);
-
-  // 触发相应的事件
-  switch (command.id) {
-    case 'start-stream':
-      window.dispatchEvent(new CustomEvent('voice-start-stream'));
-      break;
-    case 'stop-stream':
-      window.dispatchEvent(new CustomEvent('voice-stop-stream'));
-      break;
-    case 'start-recording':
-      window.dispatchEvent(new CustomEvent('voice-start-recording'));
-      break;
-    case 'pause-recording':
-      window.dispatchEvent(new CustomEvent('voice-pause-recording'));
-      break;
-    case 'stop-recording':
-      window.dispatchEvent(new CustomEvent('voice-stop-recording'));
-      break;
-    case 'next-layout':
-      window.dispatchEvent(new CustomEvent('voice-next-layout'));
-      break;
-    case 'show-desktop':
-      window.dispatchEvent(new CustomEvent('voice-show-desktop'));
-      break;
-    case 'return-teaching':
-      window.dispatchEvent(new CustomEvent('voice-return-teaching'));
-      break;
-    case 'quick-record':
-      window.dispatchEvent(new CustomEvent('voice-quick-record'));
-      break;
-  }
-
-  lastCommand.value = command.id;
-  addRecentCommand(command.phrase, true);
-  showToastMessage(`已执行：${command.description}`, 'success');
-
-  // TTS 播报结果
-  speakCommandResult(command);
-
-  // 3秒后清除最后执行的命令标记
-  setTimeout(() => {
-    lastCommand.value = null;
-  }, 3000);
-};
-
-// 更新唤醒词
-const updateWakeWord = () => {
-  if (!newWakeWord.value.trim()) {
-    ElMessage.warning('请输入新的唤醒词');
-    return;
-  }
-  wakeWord.value = newWakeWord.value.trim();
-  newWakeWord.value = '';
-  ElMessage.success(`唤醒词已更新为「${wakeWord.value}」`);
-  localStorage.setItem('voiceWakeWord', wakeWord.value);
-};
-
-// ==================== TTS 功能 ====================
+const isSpeaking = ref(false)
+const ttsEnabled = ref(true)
+const ttsRate = ref(1.0)
+const ttsVolume = ref(1.0)
+const ttsVoiceType = ref('narration')
+const ttsVoices = ref([])
+let tts = null
+const newWakeWord = ref('')
 
 // 初始化 TTS
 const initTTS = () => {
   if (!('speechSynthesis' in window)) {
-    console.warn('[VoiceAssistant] 浏览器不支持 TTS');
-    return;
+    console.warn('[VoiceAssistant] 浏览器不支持 TTS')
+    return
   }
+
+  // WebView2 修复：清除可能残留的 speechSynthesis 状态
+  try { window.speechSynthesis.cancel() } catch (e) { /* ignore */ }
 
   tts = new TTSService({
-    onStart: () => {
-      isSpeaking.value = true;
-    },
-    onEnd: () => {
-      isSpeaking.value = false;
-    },
+    onStart: () => { isSpeaking.value = true },
+    onEnd: () => { isSpeaking.value = false },
     onError: (e) => {
-      console.error('[VoiceAssistant] TTS 错误:', e);
-      isSpeaking.value = false;
+      console.error('[VoiceAssistant] TTS 错误:', e)
+      isSpeaking.value = false
     }
-  });
+  })
 
-  // 加载语音列表
-  loadTTSVoices();
-  console.log('[VoiceAssistant] TTS 服务已初始化');
-};
+  // 延迟加载 voices，确保 WebView2 有足够时间初始化
+  setTimeout(() => loadTTSVoices(), 300)
+  setTimeout(() => loadTTSVoices(), 1000)
+  console.log('[VoiceAssistant] TTS 服务已初始化')
+}
 
-// 加载 TTS 语音
 const loadTTSVoices = () => {
-  if (!tts) return;
-
-  // 等待语音加载
+  if (!tts) return
   const loadVoices = () => {
-    ttsVoices.value = tts.getAvailableVoices();
-  };
-
-  if (ttsVoices.value.length === 0) {
-    setTimeout(loadVoices, 100);
-  } else {
-    loadVoices();
+    ttsVoices.value = tts.getAvailableVoices()
   }
-};
+  if (ttsVoices.value.length === 0) {
+    setTimeout(loadVoices, 100)
+    setTimeout(loadVoices, 1000)
+  } else {
+    loadVoices()
+  }
+}
 
-// TTS 说话
 const ttsSpeak = (text) => {
-  if (!tts || !ttsEnabled.value) return;
+  if (!tts) {
+    console.warn('[VoiceAssistant] TTS 服务未初始化，使用备选方案')
+    tryFallbackSpeak(text)
+    return
+  }
+  if (!ttsEnabled.value) {
+    console.warn('[VoiceAssistant] TTS 已关闭，跳过播报')
+    return
+  }
+  if (!text || !text.trim()) {
+    console.warn('[VoiceAssistant] TTS 文本为空，跳过播报')
+    return
+  }
 
-  // 根据语音类型设置参数
   const presets = {
     narration: { rate: 0.9, pitch: 0.95 },
     announcement: { rate: 1.0, pitch: 1.0 },
     warning: { rate: 1.1, pitch: 1.1 },
     gentle: { rate: 0.8, pitch: 0.9 }
-  };
+  }
+  const preset = presets[ttsVoiceType.value] || presets.narration
 
-  const preset = presets[ttsVoiceType.value] || presets.narration;
+  console.log(`[VoiceAssistant] TTS 播报: "${text}", 参数: rate=${ttsRate.value * preset.rate}, volume=${ttsVolume.value}, voice=${ttsVoiceType.value}`)
 
-  tts.speak(text, {
+  const success = tts.speak(text, {
     rate: ttsRate.value * preset.rate,
     pitch: preset.pitch,
     volume: ttsVolume.value
-  });
-};
+  })
 
-// 停止 TTS 说话
-const ttsStop = () => {
-  if (tts) {
-    tts.stop();
-    isSpeaking.value = false;
+  if (!success) {
+    console.warn('[VoiceAssistant] TTSService.speak 返回 false，使用备选方案')
+    tryFallbackSpeak(text)
   }
-};
+}
 
-// 测试 TTS
-const testTTS = () => {
-  ttsSpeak('这是一段测试语音，请问您能听到吗？');
-};
+const tryFallbackSpeak = (text) => {
+  if (!('speechSynthesis' in window)) {
+    console.error('[VoiceAssistant] 备选方案：浏览器不支持 speechSynthesis')
+    return
+  }
+  const synth = window.speechSynthesis
 
-// TTS 设置变化
+  // 清除残留状态
+  try { synth.cancel() } catch (e) { /* ignore */ }
+
+  // 获取可用语音
+  const voices = synth.getVoices()
+  const chineseVoice = voices.find(v => v.lang.includes('zh') || v.lang.includes('CN'))
+
+  const utterance = new SpeechSynthesisUtterance(text)
+  utterance.lang = 'zh-CN'
+  utterance.rate = 1.0
+  utterance.volume = 1.0
+  if (chineseVoice) utterance.voice = chineseVoice
+
+  utterance.onstart = () => {
+    isSpeaking.value = true
+    console.log('[VoiceAssistant] 备选方案：开始朗读')
+  }
+  utterance.onend = () => {
+    isSpeaking.value = false
+    console.log('[VoiceAssistant] 备选方案：朗读结束')
+  }
+  utterance.onerror = (event) => {
+    isSpeaking.value = false
+    console.error('[VoiceAssistant] 备选方案：朗读错误:', event.error)
+  }
+
+  console.log(`[VoiceAssistant] 备选方案：朗读 "${text.substring(0, 30)}..."`)
+  synth.speak(utterance)
+
+  // WebView2 延迟检查
+  setTimeout(() => {
+    if (synth.paused) {
+      console.log('[VoiceAssistant] 备选方案：检测到 paused，尝试 resume')
+      try { synth.resume() } catch (e) { /* ignore */ }
+    }
+  }, 200)
+}
+
+const testTTS = () => { ttsSpeak('这是一段测试语音，请问您能听到吗？') }
+
 const onTTSSettingChange = () => {
   if (tts) {
-    tts.setConfig({
-      rate: ttsRate.value,
-      volume: ttsVolume.value
-    });
-    localStorage.setItem('ttsRate', String(ttsRate.value));
-    localStorage.setItem('ttsVolume', String(ttsVolume.value));
-    localStorage.setItem('ttsVoiceType', ttsVoiceType.value);
-    localStorage.setItem('ttsEnabled', String(ttsEnabled.value));
+    tts.setConfig({ rate: ttsRate.value, volume: ttsVolume.value })
+    localStorage.setItem('ttsRate', String(ttsRate.value))
+    localStorage.setItem('ttsVolume', String(ttsVolume.value))
+    localStorage.setItem('ttsVoiceType', ttsVoiceType.value)
+    localStorage.setItem('ttsEnabled', String(ttsEnabled.value))
   }
-};
+}
 
-// 命令执行后播报
-const speakCommandResult = (command) => {
+const speakCommandResult = (commandId) => {
   const responses = {
     'start-stream': '直播已开始',
     'stop-stream': '直播已停止',
@@ -686,111 +471,171 @@ const speakCommandResult = (command) => {
     'show-desktop': '正在展示桌面',
     'return-teaching': '已返回示教模式',
     'quick-record': '一键录制已启动'
-  };
-
-  const response = responses[command.id];
-  if (response && ttsEnabled.value) {
-    ttsSpeak(response);
   }
-};
-
-// 添加最近命令记录
-const addRecentCommand = (command, success) => {
-  const now = new Date();
-  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-
-  recentCommands.value.unshift({
-    time,
-    command,
-    success
-  });
-
-  // 只保留最近10条记录
-  if (recentCommands.value.length > 10) {
-    recentCommands.value = recentCommands.value.slice(0, 10);
+  const response = responses[commandId]
+  if (!response) {
+    console.warn(`[VoiceAssistant] 未找到命令 "${commandId}" 的播报文本`)
+    return
   }
-};
+  if (!ttsEnabled.value) {
+    console.log('[VoiceAssistant] TTS 已关闭，跳过命令结果播报')
+    return
+  }
+  console.log(`[VoiceAssistant] 播报命令结果: ${commandId} → "${response}"`)
+  ttsSpeak(response)
+}
 
-// 清空历史记录
-const clearHistory = () => {
-  recentCommands.value = [];
-  ElMessage.info('历史记录已清空');
-};
+// ==================== 快捷操作 ====================
 
-// 获取实时字幕功能
-const { toggleRealtimeSubtitle: toggleRealtimeSubtitleInternal } = useRealtimeSubtitle();
+// 切换监听（同时控制语音识别字幕 + 语音控制命令）
+const toggleListening = () => {
+  if (isListening.value) {
+    // 停止两者
+    speechToText.stopRecognition()
+    voiceControl.stopListening()
+    ElMessage.info('语音监听已停止')
+  } else {
+    // 启动两者
+    const asrOk = speechToText.startRecognition()
+    const cmdOk = voiceControl.startListening()
+    if (asrOk || cmdOk) {
+      ElMessage.success('语音监听已启动，说「' + wakeWord.value + '」唤醒')
+    }
+  }
+}
 
-// 📝 切换实时字幕
-const toggleRealtimeSubtitle = async () => {
-  await toggleRealtimeSubtitleInternal();
+// 更新唤醒词
+const updateWakeWord = () => {
+  if (!newWakeWord.value.trim()) {
+    ElMessage.warning('请输入新的唤醒词')
+    return
+  }
+  voiceControl.setWakeWord(newWakeWord.value.trim())
+  newWakeWord.value = ''
+  ElMessage.success(`唤醒词已更新为「${wakeWord.value}」`)
+}
 
-  // 动态获取store以更新消息
-  const { useSubtitleStore } = await import('@/stores/subtitleStore');
-  const localSubtitleStore = useSubtitleStore();
-  ElMessage.success(localSubtitleStore.isRealtimeSubtitleEnabled ? '实时字幕已开启' : '实时字幕已关闭');
-};
-
-// 📝 切换字幕显示
+// 切换字幕显示
 const toggleSubtitleDisplay = () => {
-  subtitleStore.toggleSubtitles();
-  ElMessage.success(subtitleStore.showSubtitles ? '字幕已显示' : '字幕已隐藏');
-};
+  subtitleStore.toggleSubtitles()
+  ElMessage.success(subtitleStore.showSubtitles ? '字幕已显示' : '字幕已隐藏')
+}
+
+// 切换实时字幕（使用 Tauri Whisper 通道）
+const toggleRealtimeSubtitle = async () => {
+  subtitleStore.isRealtimeSubtitleEnabled = !subtitleStore.isRealtimeSubtitleEnabled
+  ElMessage.success(subtitleStore.isRealtimeSubtitleEnabled ? '实时字幕已开启' : '实时字幕已关闭')
+}
+
+// 清空命令历史
+const clearHistory = () => {
+  recentCommands.value = []
+  ElMessage.info('历史记录已清空')
+}
 
 // 显示提示消息
 const showToastMessage = (message, type) => {
-  toastMessage.value = message;
-  toastType.value = type;
-  showToast.value = true;
+  toastMessage.value = message
+  toastType.value = type
+  showToast.value = true
+  setTimeout(() => { showToast.value = false }, 2000)
+}
 
-  setTimeout(() => {
-    showToast.value = false;
-  }, 2000);
-};
+// ==================== 拖拽逻辑 ====================
 
-// 生命周期
-onMounted(() => {
-  // 加载保存的唤醒词
-  const savedWakeWord = localStorage.getItem('voiceWakeWord');
-  if (savedWakeWord) {
-    wakeWord.value = savedWakeWord;
+const handleClick = () => {
+  const dragDuration = Date.now() - dragStartTime
+  if (dragDuration < 200) toggleListening()
+}
+
+const startDrag = (e) => {
+  if (e.button !== 0) return
+  dragStartTime = Date.now()
+  isDragging.value = true
+  const rect = e.currentTarget.getBoundingClientRect()
+  dragOffset.x = e.clientX - rect.left
+  dragOffset.y = e.clientY - rect.top
+  e.preventDefault()
+  e.stopPropagation()
+  document.addEventListener('mousemove', onDrag)
+  document.addEventListener('mouseup', stopDrag)
+  document.body.style.cursor = 'grabbing'
+  document.body.style.userSelect = 'none'
+}
+
+const onDrag = (e) => {
+  if (!isDragging.value) return
+  let newX = e.clientX - dragOffset.x
+  let newY = e.clientY - dragOffset.y
+  const iconSize = 60
+  newX = Math.max(0, Math.min(newX, window.innerWidth - iconSize))
+  newY = Math.max(0, Math.min(newY, window.innerHeight - iconSize))
+  position.x = newX
+  position.y = newY
+}
+
+const stopDrag = () => {
+  if (!isDragging.value) return
+  isDragging.value = false
+  document.removeEventListener('mousemove', onDrag)
+  document.removeEventListener('mouseup', stopDrag)
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  localStorage.setItem('voiceAssistantPosition', JSON.stringify(position))
+}
+
+const loadPosition = () => {
+  const savedPosition = localStorage.getItem('voiceAssistantPosition')
+  if (savedPosition) {
+    try {
+      const pos = JSON.parse(savedPosition)
+      const iconSize = 60
+      position.x = Math.max(0, Math.min(pos.x, window.innerWidth - iconSize))
+      position.y = Math.max(0, Math.min(pos.y, window.innerHeight - iconSize))
+    } catch (e) {
+      console.error('[VoiceAssistant] 加载位置失败:', e)
+    }
   }
+}
+
+// ==================== 生命周期 ====================
+
+onMounted(async () => {
+  // 加载保存的唤醒词
+  const savedWakeWord = localStorage.getItem('voiceWakeWord')
+  if (savedWakeWord) voiceControl.setWakeWord(savedWakeWord)
 
   // 加载保存的位置
-  loadPosition();
+  loadPosition()
 
-  // 加载保存的 TTS 设置
-  const savedTTSRate = localStorage.getItem('ttsRate');
-  const savedTTSVolume = localStorage.getItem('ttsVolume');
-  const savedTTSVoiceType = localStorage.getItem('ttsVoiceType');
-  const savedTTSEnabled = localStorage.getItem('ttsEnabled');
-
-  if (savedTTSRate) ttsRate.value = parseFloat(savedTTSRate);
-  if (savedTTSVolume) ttsVolume.value = parseFloat(savedTTSVolume);
-  if (savedTTSVoiceType) ttsVoiceType.value = savedTTSVoiceType;
-  if (savedTTSEnabled !== null) ttsEnabled.value = savedTTSEnabled === 'true';
-
-  // 初始化语音识别
-  initRecognition();
+  // 加载 TTS 设置
+  const savedTTSRate = localStorage.getItem('ttsRate')
+  const savedTTSVolume = localStorage.getItem('ttsVolume')
+  const savedTTSVoiceType = localStorage.getItem('ttsVoiceType')
+  const savedTTSEnabled = localStorage.getItem('ttsEnabled')
+  if (savedTTSRate) ttsRate.value = parseFloat(savedTTSRate)
+  if (savedTTSVolume) ttsVolume.value = parseFloat(savedTTSVolume)
+  if (savedTTSVoiceType) ttsVoiceType.value = savedTTSVoiceType
+  if (savedTTSEnabled !== null) ttsEnabled.value = savedTTSEnabled === 'true'
 
   // 初始化 TTS
-  initTTS();
-});
+  initTTS()
+
+  // 初始化语音识别（实时字幕）—— 仅初始化，不自动启动监听
+    // 语音监听默认关闭，用户需要时通过点击按钮开启
+    await speechToText.init()
+
+  // 同步命令历史
+  setInterval(syncRecentCommands, 1000)
+})
 
 onUnmounted(() => {
-  if (recognition) {
-    recognition.stop();
-  }
-  if (recognitionInterval) {
-    clearInterval(recognitionInterval);
-  }
-  if (tts) {
-    tts.destroy();
-  }
-
-  // 清理事件监听
-  document.removeEventListener('mousemove', onDrag);
-  document.removeEventListener('mouseup', stopDrag);
-});
+  speechToText.destroy()
+  voiceControl.destroy()
+  if (tts) tts.destroy()
+  document.removeEventListener('mousemove', onDrag)
+  document.removeEventListener('mouseup', stopDrag)
+})
 </script>
 
 <style lang="scss" scoped>
@@ -1252,6 +1097,7 @@ onUnmounted(() => {
   .toast-message {
     color: #E0E1DD;
     font-size: 13px;
+    white-space: nowrap;
   }
 }
 

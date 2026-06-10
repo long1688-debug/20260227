@@ -55,23 +55,46 @@ export class TTSService {
    * 初始化 TTS 服务
    */
   async init() {
-    // 优先尝试 Tauri TTS 插件
-    await this.initTauriPlugin();
+    // 尝试初始化 Rust 后端 TTS（Windows SAPI）
+    await this.initRustTTS();
 
-    // 如果 Tauri 插件不可用，使用浏览器原生 API
-    if (this.backend !== 'tauri') {
+    // 如果 Rust TTS 不可用，使用浏览器原生 API
+    if (this.backend !== 'rust_tts') {
       this.initBrowserTTS();
     }
   }
 
   /**
-   * 初始化 Tauri TTS 插件
-   * 注意：@tauri-apps/plugin-tts 插件当前不可用，使用浏览器原生 TTS
+   * 初始化 Rust 后端 TTS（Windows SAPI）
+   * 通过 Tauri invoke 调用 Rust 端的 tts_speak 命令
    */
-  async initTauriPlugin() {
-    // Tauri TTS 插件暂不可用，直接使用浏览器原生 TTS
-    console.log('[TTS] Tauri TTS 插件未安装，使用浏览器原生 TTS');
-    this.backend = 'browser';
+  async initRustTTS() {
+    try {
+      // 检查 Tauri invoke 是否可用
+      if (typeof window.__TAURI_INTERNALS__ === 'undefined') {
+        console.log('[TTS] 非 Tauri 环境，跳过 Rust TTS');
+        return;
+      }
+
+      const { invoke } = window.__TAURI_INTERNALS__;
+      const available = await invoke('tts_is_available');
+
+      if (available) {
+        this.backend = 'rust_tts';
+        console.log('[TTS] ✅ Windows SAPI TTS 已启用');
+        // 获取可用语音
+        try {
+          const voices = await invoke('tts_get_voices');
+          console.log('[TTS] 可用语音:', voices);
+        } catch (e) {
+          // ignore
+        }
+      } else {
+        console.log('[TTS] Windows SAPI TTS 不可用，使用浏览器 TTS');
+      }
+    } catch (e) {
+      console.log('[TTS] Rust TTS 检测失败，使用浏览器 TTS:', e.message || e);
+    }
   }
 
   /**
@@ -80,14 +103,47 @@ export class TTSService {
   initBrowserTTS() {
     if ('speechSynthesis' in window) {
       this.synth = window.speechSynthesis;
+
+      // WebView2 修复：先 cancel 清除可能残留的暂停/播放状态
+      try { this.synth.cancel(); } catch (e) { /* ignore */ }
+
+      // 预加载语音列表（某些浏览器需要先调用 getVoices 触发异步加载）
       this.loadVoices();
 
-      // 监听语音列表变化
+      // 监听语音列表变化（异步加载完成后触发）
       this.synth.onvoiceschanged = () => {
         this.loadVoices();
+        console.log(`[TTS] 语音列表已更新: ${this.voices.length} 个语音`);
+        // 语音加载完成后，检查是否有中文语音
+        if (this.voices.length > 0) {
+          const hasChinese = this.voices.some(v =>
+            v.lang.includes('zh') || v.lang.includes('CN')
+          );
+          console.log(`[TTS] 中文语音: ${hasChinese ? '可用' : '不可用'}`);
+        }
       };
 
-      console.log('[TTS] 浏览器 TTS API 已初始化');
+      // WebView2 修复：定期检查 voices 是否已加载
+      // 某些 WebView2 环境中 onvoiceschanged 可能不触发
+      this._voiceCheckTimer = setInterval(() => {
+        if (this.synth) {
+          const currentVoices = this.synth.getVoices();
+          if (currentVoices.length !== this.voices.length) {
+            this.loadVoices();
+            console.log(`[TTS] 定期检查发现语音变化: ${currentVoices.length} 个语音`);
+          }
+        }
+      }, 2000);
+
+      // 15 秒后停止定期检查
+      setTimeout(() => {
+        if (this._voiceCheckTimer) {
+          clearInterval(this._voiceCheckTimer);
+          this._voiceCheckTimer = null;
+        }
+      }, 15000);
+
+      console.log('[TTS] 浏览器 TTS API 已初始化, voices 数量:', this.voices.length);
     } else {
       console.warn('[TTS] 浏览器不支持 speechSynthesis');
     }
@@ -175,6 +231,8 @@ export class TTSService {
 
     if (this.backend === 'tauri') {
       return this.speakWithTauri(text, options);
+    } else if (this.backend === 'rust_tts') {
+      return this.speakWithRustTTS(text, options);
     } else {
       return this.speakWithBrowser(text, options);
     }
@@ -212,12 +270,52 @@ export class TTSService {
   }
 
   /**
+   * 使用 Rust 后端 Windows SAPI TTS 朗读
+   */
+  async speakWithRustTTS(text, options = {}) {
+    try {
+      const { invoke } = window.__TAURI_INTERNALS__;
+
+      this.isSpeaking = true;
+      this.onStart({ text });
+      console.log(`[TTS] Rust SAPI 朗读: ${text.substring(0, 50)}...`);
+
+      const rate = options.rate || this.config.rate;
+      const volume = options.volume ?? this.config.volume;
+
+      // Rust TTS 是同步阻塞的，在后台线程中运行
+      // 使用 setTimeout 让 UI 有机会更新
+      const result = await invoke('tts_speak', {
+        text,
+        rate,
+        volume
+      });
+
+      this.isSpeaking = false;
+      if (result) {
+        this.onEnd({ text });
+        console.log('[TTS] Rust SAPI 朗读完成');
+      }
+      return result;
+    } catch (e) {
+      console.error('[TTS] Rust SAPI TTS 错误:', e);
+      this.isSpeaking = false;
+      this.onError(e);
+      return false;
+    }
+  }
+
+  /**
    * 使用浏览器原生 API 朗读
    */
   speakWithBrowser(text, options = {}) {
     if (!this.synth) {
-      this.onError(new Error('TTS 服务不可用'));
-      return false;
+      console.error('[TTS] synth 不可用，尝试重新初始化');
+      this.initBrowserTTS();
+      if (!this.synth) {
+        this.onError(new Error('TTS 服务不可用'));
+        return false;
+      }
     }
 
     if (this.isSpeaking) {
@@ -227,6 +325,12 @@ export class TTSService {
       return true;
     }
 
+    // WebView2 修复：先 cancel + 短暂等待，清除残留状态
+    try { this.synth.cancel(); } catch (e) { /* ignore */ }
+
+    // 重新加载 voices（确保有最新语音列表）
+    this.loadVoices();
+
     // 创建语音合成对象
     const utterance = new SpeechSynthesisUtterance(text);
 
@@ -234,18 +338,30 @@ export class TTSService {
     utterance.lang = options.lang || this.config.lang;
     utterance.rate = options.rate || this.config.rate;
     utterance.pitch = options.pitch || this.config.pitch;
-    utterance.volume = options.volume || this.config.volume;
+    utterance.volume = Math.max(0, Math.min(1, options.volume ?? this.config.volume));
 
-    // 选择语音
+    // 选择语音 - 只在有可用语音时才设置
     if (options.voice) {
       utterance.voice = options.voice;
-    } else if (utterance.lang.includes('zh')) {
-      const chineseVoice = this.getChineseVoice();
-      if (chineseVoice) utterance.voice = chineseVoice;
-    } else if (utterance.lang.includes('en')) {
-      const englishVoice = this.getEnglishVoice();
-      if (englishVoice) utterance.voice = englishVoice;
+    } else if (this.voices.length > 0) {
+      if (utterance.lang.includes('zh')) {
+        const chineseVoice = this.getChineseVoice();
+        if (chineseVoice) utterance.voice = chineseVoice;
+      } else if (utterance.lang.includes('en')) {
+        const englishVoice = this.getEnglishVoice();
+        if (englishVoice) utterance.voice = englishVoice;
+      }
+    } else {
+      // WebView2 修复：voices 为空时，稍后重试
+      console.warn('[TTS] 语音列表为空，将在 500ms 后重试');
+      setTimeout(() => {
+        this.loadVoices();
+        this._retrySpeak(text, options);
+      }, 500);
+      return true;
     }
+
+    console.log(`[TTS] 朗读参数: lang=${utterance.lang}, rate=${utterance.rate}, volume=${utterance.volume}, voice=${utterance.voice?.name || 'default'}, voices=${this.voices.length}`);
 
     // 事件处理
     utterance.onstart = () => {
@@ -256,6 +372,7 @@ export class TTSService {
     };
 
     utterance.onend = () => {
+      console.log('[TTS] 朗读结束');
       this.isSpeaking = false;
       this.currentUtterance = null;
       this.onEnd({ text });
@@ -263,9 +380,17 @@ export class TTSService {
     };
 
     utterance.onerror = (event) => {
+      console.error('[TTS] 朗读错误:', event.error, 'message:', event.message, 'utterance:', event.utterance?.text?.substring(0, 30));
       this.isSpeaking = false;
       this.currentUtterance = null;
       this.onError(event);
+
+      // WebView2 修复：如果错误是 "canceled" 或 "interrupted"，尝试重试
+      if (event.error === 'canceled' || event.error === 'interrupted') {
+        console.log('[TTS] 检测到 cancel/interrupt 错误，将在 300ms 后重试');
+        setTimeout(() => this._retrySpeak(text, options), 300);
+      }
+
       this.processQueue();
     };
 
@@ -280,7 +405,84 @@ export class TTSService {
 
     // 开始朗读
     this.synth.speak(utterance);
+
+    // WebView2 修复：某些情况下 speak 可能不会自动触发
+    // 使用多个延迟检查确保语音开始播放
+    [100, 300, 600].forEach(delay => {
+      setTimeout(() => {
+        if (!this.synth) return;
+        // 如果语音还没开始（paused 状态），尝试 resume
+        if (this.synth.paused) {
+          console.log(`[TTS] 延迟${delay}ms检测到 paused 状态，尝试 resume`);
+          try { this.synth.resume(); } catch (e) { /* ignore */ }
+        }
+        // 如果 speaking 为 false 且 pending 为 false，可能被静默阻止了
+        if (!this.synth.speaking && !this.synth.pending) {
+          console.warn(`[TTS] 延迟${delay}ms检测到语音未播放，可能被浏览器阻止`);
+        }
+      }, delay);
+    });
+
     return true;
+  }
+
+  /**
+   * 重试朗读（用于 voices 为空或被 cancel 后的重试）
+   */
+  _retrySpeak(text, options = {}) {
+    if (this.isSpeaking) {
+      this.queue.push({ text, options });
+      return;
+    }
+
+    try { this.synth?.cancel(); } catch (e) { /* ignore */ }
+    this.loadVoices();
+
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = options.lang || this.config.lang;
+    utterance.rate = options.rate || this.config.rate;
+    utterance.pitch = options.pitch || this.config.pitch;
+    utterance.volume = Math.max(0, Math.min(1, options.volume ?? this.config.volume));
+
+    if (this.voices.length > 0) {
+      if (utterance.lang.includes('zh')) {
+        const chineseVoice = this.getChineseVoice();
+        if (chineseVoice) utterance.voice = chineseVoice;
+      }
+    }
+
+    utterance.onstart = () => {
+      this.isSpeaking = true;
+      this.currentUtterance = utterance;
+      this.onStart({ text });
+      console.log(`[TTS] (重试) 开始朗读: ${text.substring(0, 50)}...`);
+    };
+
+    utterance.onend = () => {
+      console.log('[TTS] (重试) 朗读结束');
+      this.isSpeaking = false;
+      this.currentUtterance = null;
+      this.onEnd({ text });
+      this.processQueue();
+    };
+
+    utterance.onerror = (event) => {
+      console.error('[TTS] (重试) 朗读错误:', event.error, event);
+      this.isSpeaking = false;
+      this.currentUtterance = null;
+      this.onError(event);
+      this.processQueue();
+    };
+
+    console.log(`[TTS] 重试朗读: ${text.substring(0, 50)}...`);
+    this.synth?.speak(utterance);
+
+    // 重试也加延迟检查
+    setTimeout(() => {
+      if (this.synth?.paused) {
+        try { this.synth.resume(); } catch (e) { /* ignore */ }
+      }
+    }, 200);
   }
 
   /**
@@ -301,6 +503,14 @@ export class TTSService {
   stop() {
     if (this.backend === 'tauri' && this.ttsPlugin) {
       this.ttsPlugin.stop();
+    } else if (this.backend === 'rust_tts') {
+      // 通过 Tauri invoke 调用 Rust 端的 tts_stop 命令
+      if (typeof window.__TAURI_INTERNALS__ !== 'undefined') {
+        const { invoke } = window.__TAURI_INTERNALS__;
+        invoke('tts_stop').catch(e => {
+          console.warn('[TTS] 调用 tts_stop 失败:', e);
+        });
+      }
     } else if (this.synth) {
       this.synth.cancel();
     }
@@ -365,10 +575,27 @@ export class TTSService {
   }
 
   /**
+   * 获取可用语音列表
+   */
+  getAvailableVoices() {
+    if (this.backend === 'tauri') {
+      return [
+        { name: 'System Default', lang: 'zh-CN', localService: true },
+        { name: 'System English', lang: 'en-US', localService: true }
+      ];
+    }
+    return this.voices;
+  }
+
+  /**
    * 销毁服务
    */
   destroy() {
     this.stop();
+    if (this._voiceCheckTimer) {
+      clearInterval(this._voiceCheckTimer);
+      this._voiceCheckTimer = null;
+    }
     this.synth = null;
     this.ttsPlugin = null;
     this.voices = [];

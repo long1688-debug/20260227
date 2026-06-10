@@ -1,6 +1,17 @@
 import { defineStore } from 'pinia'
-import { pipeline } from '@xenova/transformers'
+import { pipeline, env } from '@xenova/transformers'
 import { getCocoDatasetManager } from '@/services/coco-dataset'
+
+// 配置 HuggingFace 镜像（国内网络环境优化）
+// 如果 huggingface.co 无法访问，自动切换到 hf-mirror.com
+if (env) {
+  env.remoteHost = 'https://hf-mirror.com'
+  env.remotePathTemplate = '{model}/resolve/{revision}/'
+  // 允许本地模型缓存
+  env.allowLocalModels = true
+  env.useBrowserCache = true
+  console.log('[VisionStore] HuggingFace 镜像已配置:', env.remoteHost)
+}
 
 // YOLO 模型加载器（单例模式）
 let yoloDetector = null
@@ -96,7 +107,24 @@ async function getYoloDetector() {
         if (visionStoreRef) {
           visionStoreRef.detectionMode = 'online'
         }
-        yoloDetector = await pipeline('object-detection', 'Xenova/yolov8n')
+
+        // 第一次尝试：使用镜像（hf-mirror.com）
+        try {
+          console.log('[VisionStore] 尝试从镜像加载:', env?.remoteHost || 'hf-mirror.com')
+          yoloDetector = await pipeline('object-detection', 'Xenova/yolov8n')
+        } catch (mirrorErr) {
+          console.warn('[VisionStore] 镜像加载失败，切换到 HuggingFace 官方源:', mirrorErr?.message)
+          // 第二次尝试：使用官方 HuggingFace 源
+          if (env) {
+            env.remoteHost = 'https://huggingface.co'
+          }
+          try {
+            yoloDetector = await pipeline('object-detection', 'Xenova/yolov8n')
+          } catch (officialErr) {
+            console.error('[VisionStore] 官方源也失败:', officialErr?.message)
+            throw officialErr // 让外层 catch 处理降级
+          }
+        }
       } else {
         // 离线模式：检查本地模型
         const localAvailable = await checkLocalModelAvailable()

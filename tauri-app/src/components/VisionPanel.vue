@@ -424,7 +424,35 @@ const runSimulatedExam = async () => {
  }
 };
 // 初始化
-loadHistory();</script>
+loadHistory();
+
+// 自动初始化 COCO 数据集（完全通过 Rust 后端）
+const autoInitCoco = async () => {
+  try {
+    // 1. 设置 COCO 数据集路径（Rust 后端）
+    await tauriVision.coco.setDatasetPath(datasetPath.value);
+    console.log('[VisionPanel] COCO 路径已自动设置:', datasetPath.value);
+    
+    // 2. 验证数据集完整性（Rust 后端）
+    validationResult.value = await tauriVision.coco.validateDataset();
+    console.log('[VisionPanel] COCO 验证结果:', JSON.stringify(validationResult.value));
+    
+    // 3. 获取真实统计信息（Rust 后端读取文件系统）
+    datasetStats.value = await tauriVision.coco.getStatistics();
+    console.log('[VisionPanel] COCO 统计:', JSON.stringify(datasetStats.value));
+    
+    // 4. 预加载图片列表（Rust 后端原生读取目录）
+    const images = await tauriVision.coco.loadImages('val2017');
+    console.log(`[VisionPanel] COCO 已预加载 ${images.length} 张图片（Rust 后端）`);
+    
+    // 5. 预加载类别列表（Rust 后端解析标注JSON）
+    const categories = await tauriVision.coco.getCategories();
+    console.log(`[VisionPanel] COCO 已加载 ${categories.length} 个类别（Rust 后端）`);
+  } catch (e) {
+    console.warn('[VisionPanel] COCO 自动初始化失败:', e.message || e);
+  }
+};
+autoInitCoco();</script>
 
 <style scoped>
 .vision-panel {

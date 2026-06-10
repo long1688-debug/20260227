@@ -9,6 +9,7 @@
         @dragenter.prevent="onDragEnter"
         @dragleave="onDragLeave"
         @drop.prevent="onDrop"
+        @dblclick="handleDoubleClick"
       >
         <!-- 渲染引擎主画布 -->
         <RenderEngineWrapper
@@ -42,6 +43,13 @@
         <!-- 全局功能层（覆盖整个视频展示区域，不受布局切换影响） -->
         <GlobalSubtitle />
         <AnnotationCanvas @double-click="handleAnnotationDoubleClick" />
+
+        <!-- 云台控制覆盖层 -->
+        <PtzOverlay
+          v-model:visible="ptzOverlayVisible"
+          :device-id="ptzDeviceId"
+          :device-name="ptzDeviceName"
+        />
       </div>
 
       <!-- 字幕控制栏（固定在视频区域底部） -->
@@ -62,6 +70,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import RenderEngineWrapper from '../../render/RenderEngineWrapper.vue'  // 导入渲染引擎包装器
 import GlobalSubtitle from '../video/GlobalSubtitle.vue'
 import AnnotationCanvas from '../video/AnnotationCanvas.vue'
+import PtzOverlay from '../video/PtzOverlay.vue'
 import SubtitleControlBar from '../common/SubtitleControlBar.vue'
 
 // 定义属性
@@ -159,6 +168,11 @@ const containerWidth = ref(1280)
 const containerHeight = ref(720)
 const isFullscreen = ref(false)
 const isDragOver = ref(false)  // 🎯 拖拽悬停状态
+
+// PTZ 云台控制状态
+const ptzOverlayVisible = ref(false)
+const ptzDeviceId = ref('')
+const ptzDeviceName = ref('')
 
 // 更新容器尺寸
 const updateContainerSize = () => {
@@ -270,6 +284,40 @@ const onElementClick = (event) => {
   // 由于渲染引擎是Canvas，需要更复杂的逻辑来确定点击位置
   // 这里暂时简单处理为切换第一个元素
   emit('toggle-maximize', 1)
+}
+
+// 处理双击：判断是否为网络摄像机，决定显示PTZ还是全屏
+const handleDoubleClick = (event) => {
+  // 获取当前激活的信号源
+  const source = getActiveSource()
+  if (!source) {
+    emit('toggle-maximize', 1)
+    return
+  }
+
+  // 判断是否为网络摄像机类型
+  const isNetworkCamera = source.type === 'networkCamera' || source.type === 'netcam' || source.type === 'camera'
+
+  if (isNetworkCamera) {
+    // 检查是否有 PTZ 设备 ID
+    const deviceId = source.ptzDeviceId || source.deviceId || source.id
+    if (deviceId) {
+      ptzDeviceId.value = deviceId
+      ptzDeviceName.value = source.name || source.label || '摄像机'
+      ptzOverlayVisible.value = true
+      return
+    }
+  }
+
+  // 其他类型或非PTZ设备：触发全屏
+  emit('toggle-maximize', 1)
+}
+
+// 获取当前激活的信号源
+const getActiveSource = () => {
+  if (!props.canvasSources || props.canvasSources.length === 0) return null
+  // 返回第一个信号源（在单画面或多画面中代表当前操作目标）
+  return props.canvasSources[0]
 }
 
 const onLayoutChange = (event) => {
@@ -512,9 +560,7 @@ const calculatePipLayoutSlot = (x, y, width, height) => {
 
 // 处理 AnnotationCanvas 的双击事件
 const handleAnnotationDoubleClick = (event) => {
-  // 触发最大化/还原事件
-  // 由于渲染引擎中元素位置可能不同，这里可能需要更复杂的坐标计算
-  emit('toggle-maximize', 1) // 默认触发第一个元素的切换
+  handleDoubleClick(event)
 }
 
 // 暴露方法给父组件

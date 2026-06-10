@@ -1,0 +1,271 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Stop old backend process",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Stop-Process -Id 13084 -Force -ErrorAction SilentlyContinue; if ($?) { Write-Output 'STOPPED' } else { Write-Output 'NO_PROCESS_OR_FAILED' }\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start backend server",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Set-Location -Path 'F:\\20260227\\server'; node server.js\"",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start backend server CMD",
+			"type": "shell",
+			"command": "cmd /c \"cd /d F:\\20260227\\server && node server.js\"",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start backend server PS",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"& { Set-Location 'F:\\\\20260227\\\\server'; node .\\\\server.js }\"",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start backend via BAT",
+			"type": "shell",
+			"command": "cmd /c \"F:\\20260227\\server\\run-backend.bat\"",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check port 8080",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-NetTCPConnection -LocalPort 8080 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess | Format-List; Get-Process -Id (Get-NetTCPConnection -LocalPort 8080 -State Listen).OwningProcess -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,Path | Format-List\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Find 8080 process",
+			"type": "shell",
+			"command": "cmd /c \"netstat -ano | findstr :8080\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Identify 8080 owners",
+			"type": "shell",
+			"command": "cmd /c \"tasklist /fi \\\"pid eq 20204\\\" /fo list & echo --- & tasklist /fi \\\"pid eq 22860\\\" /fo list\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Identify 8080 owners PS",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-Process -Id 20204,22860 | Select-Object Id,ProcessName,Path | Format-List\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check 8080 free",
+			"type": "shell",
+			"command": "cmd /c \"netstat -ano | findstr :8080\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Kill 8080 PIDs",
+			"type": "shell",
+			"command": "cmd /c \"taskkill /PID 20204 /F & taskkill /PID 22860 /F\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Kill 8080 PIDs",
+			"type": "shell",
+			"command": "cmd /c 'taskkill /PID 20204 /F & taskkill /PID 22860 /F'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Kill PID 20204",
+			"type": "shell",
+			"command": "cmd /c \"taskkill /PID 20204 /F\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Kill PID 22860",
+			"type": "shell",
+			"command": "cmd /c \"taskkill /PID 22860 /F\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Verify 8080 free",
+			"type": "shell",
+			"command": "cmd /c \"netstat -ano | findstr :8080\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start backend clean",
+			"type": "shell",
+			"command": "cmd /c \"F:\\20260227\\server\\run-backend.bat\"",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Query backend Whisper status",
+			"type": "shell",
+			"command": "cmd /c \"cd /d F:\\20260227\\server && node check-status.js\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run backend status check",
+			"type": "shell",
+			"command": "cmd /c \"F:\\20260227\\server\\run-status.bat\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Cleanup temp files",
+			"type": "shell",
+			"command": "cmd /c \"del /q F:\\20260227\\server\\check-status.js F:\\20260227\\server\\run-status.bat\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Find video files",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-ChildItem -Path 'F:\\20260227' -Recurse -Include *.mp4,*.mkv,*.avi,*.webm,*.mov,*.flv,*.wmv -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName | Out-String\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "List server temp",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-ChildItem -Path 'F:\\20260227\\server\\temp' -File | Select-Object Name,Length | Format-Table -AutoSize\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "List server temp full",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-ChildItem -Path 'F:\\20260227\\server\\temp' -File | Select-Object FullName,@{Name='Size';Expression={$_.Length}} | Format-Table -AutoSize\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Dir server temp",
+			"type": "shell",
+			"command": "cmd /c \"cd /d F:\\20260227\\server\\temp && dir /b /a\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "List server temp names",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Set-Location 'F:\\20260227\\server\\temp'; Get-ChildItem -Name -Force | Out-String\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "List server temp names direct",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-ChildItem -Path 'F:\\20260227\\server\\temp' -Name -Force | Out-String\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check WAV size",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-Item -Path 'F:\\20260227\\server\\temp\\无字幕测试视频.wav' | Select-Object Name,Length | Format-Table -AutoSize\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run WAV size check",
+			"type": "shell",
+			"command": "cmd /c \"F:\\20260227\\server\\check-wav-size.bat\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run WAV size check PS",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"& 'F:\\20260227\\server\\check-wav-size.bat'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check WAV size PS",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Get-Item -Path 'F:\\20260227\\server\\temp\\无字幕测试视频.wav' | Select-Object Name,Length | Format-Table -AutoSize\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Convert WAV to MP4",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Set-Location -Path 'F:\\20260227\\server'; node .\\convert-wav-to-mp4.js\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Convert WAV to MP4 absolute",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"node 'F:\\\\20260227\\\\server\\\\convert-wav-to-mp4.js'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Convert WAV to MP4 retry",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"node 'F:\\\\20260227\\\\server\\\\convert-wav-to-mp4.js'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run subtitle generation test",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"node 'F:\\\\20260227\\\\test-subtitle-generation.js' 'F:\\\\20260227\\\\server\\\\temp\\\\test-video.mp4'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Debug backend endpoints",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"node 'F:\\\\20260227\\\\server\\\\debug-status.js'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run subtitle generation test again",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"node 'F:\\\\20260227\\\\test-subtitle-generation.js' 'F:\\\\20260227\\\\server\\\\temp\\\\test-video.mp4'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run subtitle generation test with 127.0.0.1",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"node 'F:\\\\20260227\\\\test-subtitle-generation.js' 'F:\\\\20260227\\\\server\\\\temp\\\\test-video.mp4'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Cleanup temporary test files",
+			"type": "shell",
+			"command": "powershell -NoProfile -Command \"Remove-Item -LiteralPath 'F:\\\\20260227\\\\server\\\\check-status.js' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'F:\\\\20260227\\\\server\\\\debug-status.js' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'F:\\\\20260227\\\\server\\\\convert-wav-to-mp4.js' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'F:\\\\20260227\\\\server\\\\check-wav-size.bat' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'F:\\\\20260227\\\\server\\\\run-backend.bat' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'F:\\\\20260227\\\\server\\\\run-status.bat' -ErrorAction SilentlyContinue;\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Cleanup temporary helper files",
+			"type": "shell",
+			"command": "cmd /c del /q \"F:\\20260227\\server\\check-status.js\" \"F:\\20260227\\server\\debug-status.js\" \"F:\\20260227\\server\\convert-wav-to-mp4.js\" \"F:\\20260227\\server\\check-wav-size.bat\" \"F:\\20260227\\server\\run-backend.bat\" \"F:\\20260227\\server\\run-status.bat\"",
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}

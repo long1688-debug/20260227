@@ -27,7 +27,8 @@ export class RenderSource {
       stop: [],
       error: [],
       timeUpdate: [],
-      ended: []
+      ended: [],
+      stats: []
     };
     
     console.log(`[RenderSource] 创建数据源: ${this._id}, 类型: ${this._type}`);

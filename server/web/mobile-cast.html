@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>投屏到教室</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #1a1a2e;
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .container { max-width: 480px; width: 100%; padding: 20px; text-align: center; }
+    h1 { font-size: 22px; margin-bottom: 8px; }
+    .subtitle { color: #8888aa; font-size: 14px; margin-bottom: 24px; }
+
+    .status-card {
+      background: rgba(255,255,255,0.06);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    .status-icon { font-size: 48px; margin-bottom: 12px; }
+    .status-text { font-size: 16px; margin-bottom: 4px; }
+    .status-detail { font-size: 13px; color: #8888aa; }
+
+    .preview-container {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16/9;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 20px;
+      display: none;
+    }
+    .preview-container video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .preview-label {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(0,0,0,0.6);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      background: #ff4444;
+      border-radius: 50%;
+      margin-right: 4px;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-primary { background: #4f46e5; color: #fff; }
+    .btn-primary:hover { background: #4338ca; }
+    .btn-primary:disabled { background: #333; color: #666; cursor: not-allowed; }
+    .btn-danger { background: #dc2626; color: #fff; margin-top: 12px; }
+    .btn-danger:hover { background: #b91c1c; }
+
+    .options { margin: 16px 0; text-align: left; }
+    .option-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .option-label { font-size: 14px; }
+
+    .mode-selector {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .mode-btn {
+      flex: 1;
+      padding: 12px;
+      border: 2px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      background: rgba(255,255,255,0.06);
+      color: #8888aa;
+      font-size: 14px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .mode-btn.active {
+      border-color: #4f46e5;
+      background: rgba(79,70,229,0.2);
+      color: #fff;
+    }
+    .mode-btn i { font-size: 20px; display: block; margin-bottom: 4px; }
+
+    .toggle {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      background: #333;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .toggle.active { background: #4f46e5; }
+    .toggle::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 20px;
+      height: 20px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+    .toggle.active::after { transform: translateX(20px); }
+
+    .info-box {
+      background: rgba(79,70,229,0.1);
+      border: 1px solid rgba(79,70,229,0.3);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      margin: 12px 0;
+      text-align: left;
+    }
+
+    .error-box {
+      background: rgba(220,38,38,0.1);
+      border: 1px solid rgba(220,38,38,0.3);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      margin: 12px 0;
+      text-align: left;
+      display: none;
+    }
+
+    .wechat-alert {
+      background: linear-gradient(135deg, #ff6b35 0%, #f7931e 100%);
+      border-radius: 16px;
+      padding: 24px 20px;
+      margin-bottom: 20px;
+      text-align: center;
+    }
+    .wechat-alert .alert-icon { font-size: 48px; margin-bottom: 12px; }
+    .wechat-alert .alert-title { font-size: 18px; font-weight: 700; margin-bottom: 10px; color: #fff; }
+    .wechat-alert .alert-desc { font-size: 14px; opacity: 0.95; line-height: 1.7; color: #fff; }
+    .wechat-alert .alert-steps {
+      background: rgba(255,255,255,0.15);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin: 14px 0;
+      text-align: left;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+    .wechat-alert .alert-steps ol { padding-left: 18px; margin: 0; }
+    .wechat-alert .alert-steps li { margin-bottom: 4px; }
+    .wechat-alert .alert-btn {
+      display: inline-block;
+      margin-top: 12px;
+      padding: 12px 32px;
+      background: #fff;
+      border-radius: 24px;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none;
+      color: #ff6b35;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .copy-toast {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.85);
+      color: #fff;
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-size: 15px;
+      z-index: 2000;
+      display: none;
+      backdrop-filter: blur(10px);
+    }
+
+    .loading-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(26,26,46,0.9);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    .loading-spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(255,255,255,0.1);
+      border-top-color: #4f46e5;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin-bottom: 16px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { font-size: 14px; color: #8888aa; }
+  </style>
+</head>
+<body>
+  <div class="loading-overlay" id="loading-overlay">
+    <div class="loading-spinner"></div>
+    <div class="loading-text" id="loading-text">正在连接教师端...</div>
+  </div>
+
+  <div class="container" id="main-container" style="display:none;">
+    <h1>📲 投屏到教室</h1>
+    <p class="subtitle">将您的手机屏幕或摄像头实时分享到教室大屏</p>
+
+    <div class="wechat-alert" id="wechat-alert" style="display:none;">
+      <div class="alert-icon">⚠️</div>
+      <div class="alert-title">请在浏览器中打开</div>
+      <div class="alert-desc">
+        当前 App 的内置浏览器<br>不支持屏幕共享和摄像头功能
+      </div>
+      <div class="alert-steps">
+        <ol>
+          <li>点击右上角 <b>⋯</b> 菜单</li>
+          <li>选择「<b>在浏览器中打开</b>」</li>
+          <li>使用手机自带浏览器重新打开</li>
+        </ol>
+      </div>
+      <button class="alert-btn" onclick="copyUrl()">📋 复制链接</button>
+    </div>
+
+    <div class="copy-toast" id="copy-toast">链接已复制到剪贴板</div>
+
+    <div id="state-disconnected">
+      <div class="status-card">
+        <div class="status-icon">📱</div>
+        <div class="status-text">准备投屏</div>
+        <div class="status-detail">点击下方按钮开始投屏</div>
+      </div>
+
+      <div class="mode-selector" id="mode-selector">
+        <button class="mode-btn active" id="mode-screen" onclick="selectMode('screen')">
+          <i>🖥️</i>屏幕共享
+        </button>
+        <button class="mode-btn" id="mode-camera" onclick="selectMode('camera')">
+          <i>📷</i>摄像头
+        </button>
+      </div>
+
+      <div class="options">
+        <div class="option-row">
+          <span class="option-label">🎙️ 共享麦克风</span>
+          <div class="toggle" id="toggle-audio" onclick="this.classList.toggle('active')"></div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        💡 提示：投屏时手机内容将实时显示在教室大屏上。请确保手机和教室电脑在同一WiFi网络下。
+      </div>
+
+      <div class="error-box" id="error-box"></div>
+
+      <button class="btn btn-primary" id="btn-start" onclick="startCast()">
+        开始投屏
+      </button>
+    </div>
+
+    <div id="state-casting" style="display:none;">
+      <div class="preview-container" id="preview-container">
+        <video id="preview-video" autoplay muted playsinline></video>
+        <div class="preview-label"><span class="live-dot"></span>投屏中</div>
+      </div>
+
+      <div class="status-card">
+        <div class="status-icon">🔴</div>
+        <div class="status-text" id="casting-status">正在投屏...</div>
+        <div class="status-detail" id="casting-detail"></div>
+      </div>
+
+      <button class="btn btn-danger" onclick="stopCast()">
+        停止投屏
+      </button>
+    </div>
+  </div>
+
+  <script>
+    function isWeChatBrowser() {
+      const ua = navigator.userAgent.toLowerCase();
+      return ua.includes("micromessenger") || ua.includes("wechat");
+    }
+
+    function isQQBrowser() {
+      const ua = navigator.userAgent.toLowerCase();
+      return (ua.includes("qq") && !ua.includes("mqqbrowser")) || ua.includes("mqq");
+    }
+
+    function isInAppBrowser() {
+      // 仅检测真正的App内嵌浏览器：微信、QQ
+      // 注意：手机自带浏览器（华为、小米、OPPO等）的User-Agent可能包含各种关键词，
+      // 但它们都是正常的WebView实现，支持摄像头API
+      const ua = navigator.userAgent.toLowerCase();
+      // 微信浏览器特征
+      if (ua.includes("micromessenger")) return true;
+      // QQ浏览器特征（排除手机QQ内置浏览器，保留QQ浏览器App）
+      if (ua.includes("mqq") || (ua.includes("qq") && !ua.includes("mqqbrowser"))) return true;
+      return false;
+    }
+
+    function isScreenApiSupported() {
+      return !!(navigator.mediaDevices &&
+                typeof navigator.mediaDevices.getDisplayMedia === 'function');
+    }
+
+    function isCameraApiSupported() {
+      return !!(navigator.mediaDevices &&
+                typeof navigator.mediaDevices.getUserMedia === 'function');
+    }
+
+    function copyUrl() {
+      const url = window.location.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => {
+          showCopyToast('链接已复制到剪贴板');
+        }).catch(() => {
+          fallbackCopyUrl(url);
+        });
+      } else {
+        fallbackCopyUrl(url);
+      }
+    }
+
+    function fallbackCopyUrl(text) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showCopyToast('链接已复制到剪贴板');
+      } catch (e) {
+        showCopyToast('复制失败，请手动复制地址栏链接');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    function showCopyToast(message) {
+      const toast = document.getElementById('copy-toast');
+      toast.textContent = message;
+      toast.style.display = 'block';
+      setTimeout(() => {
+        toast.style.display = 'none';
+      }, 2500);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    let sessionId = params.get("session") || "";
+    const serverIp = params.get("ip") || window.location.hostname;
+    const serverPort = params.get("port") || window.location.port || "8080";
+    const serverProtocol = window.location.protocol === "https:" ? "https:" : "http:";
+    const apiBase = serverProtocol + "//" + serverIp + ":" + serverPort;
+    let webrtcPushUrl = params.get("push") || "";
+
+    let pc = null;
+    let localStream = null;
+    let statsInterval = null;
+    let currentMode = "screen";
+    let castInfo = null;
+
+    async function init() {
+      // 仅拦截微信/QQ内嵌浏览器（它们不支持媒体API）
+      if (isInAppBrowser()) {
+        document.getElementById("loading-overlay").style.display = "none";
+        document.getElementById("main-container").style.display = "block";
+        document.getElementById("wechat-alert").style.display = "block";
+        document.getElementById("btn-start").disabled = true;
+        return;
+      }
+
+      // 检测摄像头API是否支持（所有正常浏览器都应该支持）
+      if (!isCameraApiSupported()) {
+        document.getElementById("loading-overlay").style.display = "none";
+        document.getElementById("main-container").style.display = "block";
+        document.getElementById("wechat-alert").style.display = "block";
+        document.getElementById("wechat-alert").querySelector(".alert-title").textContent = "当前浏览器不支持投屏";
+        document.getElementById("wechat-alert").querySelector(".alert-desc").innerHTML = 
+          "当前浏览器不支持摄像头访问功能<br>请使用系统自带的浏览器重新打开";
+        document.getElementById("btn-start").disabled = true;
+        return;
+      }
+
+      try {
+        document.getElementById("loading-text").textContent = "正在创建投屏会话...";
+        await createSession();
+        document.getElementById("loading-overlay").style.display = "none";
+        document.getElementById("main-container").style.display = "block";
+      } catch (error) {
+        document.getElementById("loading-text").textContent = "连接失败";
+        console.error("[投屏] 初始化失败:", error);
+        setTimeout(() => {
+          document.getElementById("loading-overlay").style.display = "none";
+          document.getElementById("main-container").style.display = "block";
+          document.getElementById("error-box").style.display = "block";
+          document.getElementById("error-box").textContent = "连接教师端失败: " + error.message;
+        }, 2000);
+      }
+    }
+
+    async function createSession() {
+      const deviceName = navigator.userAgent.includes("Android") ? "Android设备" :
+                         navigator.userAgent.includes("iPhone") ? "iPhone" :
+                         navigator.userAgent.includes("iPad") ? "iPad" : "移动设备";
+
+      const resp = await fetch(apiBase + "/api/cast-session/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_name: deviceName })
+      });
+
+      if (!resp.ok) throw new Error("无法创建投屏会话");
+      const data = await resp.json();
+      if (data.success && data.data) {
+        castInfo = data.data;
+        sessionId = castInfo.session_id;
+        webrtcPushUrl = castInfo.webrtc_push_url;
+        if (serverProtocol === "https:" && webrtcPushUrl.startsWith("http:")) {
+          webrtcPushUrl = webrtcPushUrl.replace("http:", "https:");
+        }
+        console.log("[投屏] 会话创建成功:", sessionId, "推流地址:", webrtcPushUrl);
+      } else {
+        throw new Error(data.message || "创建会话失败");
+      }
+    }
+
+    function selectMode(mode) {
+      currentMode = mode;
+      document.getElementById("mode-screen").classList.toggle("active", mode === "screen");
+      document.getElementById("mode-camera").classList.toggle("active", mode === "camera");
+    }
+
+    async function startCast() {
+      const btn = document.getElementById("btn-start");
+      btn.disabled = true;
+      btn.textContent = "正在连接...";
+
+      try {
+        // 仅拦截微信/QQ内嵌浏览器
+        if (isInAppBrowser()) {
+          throw new Error("当前浏览器不支持投屏，请使用系统浏览器重新打开");
+        }
+
+        // 检测摄像头API是否支持（基本所有浏览器都支持）
+        if (!isCameraApiSupported()) {
+          throw new Error("当前浏览器不支持摄像头访问");
+        }
+
+        // 如果选择了"屏幕共享"但浏览器不支持，提示用户手动切换到摄像头模式
+        if (currentMode === "screen" && !isScreenApiSupported()) {
+          btn.disabled = false;
+          btn.textContent = "开始投屏";
+          document.getElementById("error-box").style.display = "block";
+          document.getElementById("error-box").innerHTML = 
+            "⚠️ 当前浏览器不支持屏幕共享<br>" +
+            "请点击上方【📷 摄像头】按钮切换到摄像头模式";
+          return;
+        }
+
+        const enableAudio = document.getElementById("toggle-audio").classList.contains("active");
+        
+        if (currentMode === "screen") {
+          localStream = await navigator.mediaDevices.getDisplayMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+            audio: enableAudio
+          });
+        } else {
+          localStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: "environment" },
+            audio: enableAudio
+          });
+        }
+
+        localStream.getVideoTracks()[0].addEventListener("ended", stopCast);
+
+        document.getElementById("preview-video").srcObject = localStream;
+        document.getElementById("preview-container").style.display = "block";
+
+        let pushUrl = webrtcPushUrl;
+        if (!pushUrl && castInfo) pushUrl = castInfo.webrtc_push_url;
+        if (!pushUrl) throw new Error("无法获取推流地址");
+
+        const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+        pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" });
+
+        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        await new Promise((resolve) => {
+          if (pc.iceGatheringState === "complete") resolve();
+          else {
+            pc.addEventListener("icegatheringstatechange", () => {
+              if (pc.iceGatheringState === "complete") resolve();
+            });
+            setTimeout(resolve, 5000);
+          }
+        });
+
+        // 通过 Node.js 服务端中转，与 ZLMediaKit 交换 SDP
+        const sdpApiUrl = apiBase + "/api/cast-session/" + sessionId + "/sdp";
+        const pushResp = await fetch(sdpApiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sdp: pc.localDescription.sdp })
+        });
+
+        if (!pushResp.ok) {
+          const errData = await pushResp.json().catch(() => ({ message: pushResp.statusText }));
+          throw new Error("推流失败 (" + pushResp.status + "): " + (errData.message || pushResp.statusText));
+        }
+
+        const answerSdp = await pushResp.text();
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: answerSdp }));
+
+        try {
+          await fetch(apiBase + "/api/cast-session/" + sessionId + "/connect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              device_name: navigator.userAgent.includes("Android") ? "Android设备" :
+                           navigator.userAgent.includes("iPhone") ? "iPhone" :
+                           navigator.userAgent.includes("iPad") ? "iPad" : "移动设备",
+              cast_mode: currentMode
+            })
+          });
+        } catch (e) { console.warn("[投屏] 通知服务器失败:", e); }
+
+        document.getElementById("state-disconnected").style.display = "none";
+        document.getElementById("state-casting").style.display = "block";
+        document.getElementById("casting-status").textContent = currentMode === "screen" ? "屏幕投屏中..." : "摄像头投屏中...";
+        
+        startStats();
+        console.log("[投屏] 投屏已开始");
+
+      } catch (error) {
+        console.error("[投屏] 启动失败:", error);
+        document.getElementById("error-box").style.display = "block";
+        document.getElementById("error-box").textContent = "投屏失败: " + error.message;
+        btn.disabled = false;
+        btn.textContent = "开始投屏";
+
+        if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+        if (pc) { pc.close(); pc = null; }
+      }
+    }
+
+    async function stopCast() {
+      if (statsInterval) { clearInterval(statsInterval); statsInterval = null; }
+      if (pc) { pc.close(); pc = null; }
+      if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+
+      try {
+        await fetch(apiBase + "/api/cast-session/" + sessionId + "/disconnect", { method: "POST" });
+      } catch (e) { console.warn("[投屏] 通知服务器断开失败:", e); }
+
+      document.getElementById("state-disconnected").style.display = "block";
+      document.getElementById("state-casting").style.display = "none";
+      document.getElementById("btn-start").disabled = false;
+      document.getElementById("btn-start").textContent = "开始投屏";
+
+      console.log("[投屏] 投屏已停止");
+    }
+
+    function startStats() {
+      const detailEl = document.getElementById("casting-detail");
+      statsInterval = setInterval(async () => {
+        if (!pc) return;
+        try {
+          const stats = await pc.getStats();
+          let videoBytesSent = 0, audioBytesSent = 0;
+          stats.forEach(report => {
+            if (report.type === "outbound-rtp") {
+              if (report.kind === "video") videoBytesSent = report.bytesSent || 0;
+              if (report.kind === "audio") audioBytesSent = report.bytesSent || 0;
+            }
+          });
+          const totalMB = ((videoBytesSent + audioBytesSent) / 1024 / 1024).toFixed(1);
+          detailEl.textContent = "已推送 " + totalMB + " MB";
+        } catch (e) {}
+      }, 3000);
+    }
+
+    window.addEventListener("beforeunload", () => {
+      if (pc || localStream) {
+        navigator.sendBeacon(apiBase + "/api/cast-session/" + sessionId + "/disconnect");
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

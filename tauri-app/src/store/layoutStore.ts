@@ -142,11 +142,16 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     set({ cells: [] });
   },
 
-  bindSource: (cellId, sourceId, streamUrl) => {
+  bindSource: (cellId, sourceId, config) => {
     set((state) => ({
       cells: state.cells.map(c =>
         c.id === cellId
-          ? { ...c, sourceId, streamUrl: streamUrl || c.streamUrl }
+          ? {
+            ...c,
+            sourceId,
+            streamUrl: typeof config === 'string' ? config : config.streamUrl,
+            sourceConfig: typeof config === 'object' ? config : undefined
+          }
           : c
       )
     }));

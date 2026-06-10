@@ -175,8 +175,15 @@ export class RenderBox extends RenderElement {
         case 'document': // 🆕 文档类型
           await this._loadDocument();
           break;
+        case 'netcam': // 🆕 网络摄像头（使用 LowLatencyPlayer Canvas）
+          // 网络摄像头由 RenderSourceNetcam 初始化，不需要额外处理
+          // 渲染时直接使用 source._canvas
+          break;
         default:
-          throw new Error(`未知的源类型: ${this._source.type}`);
+          // 尝试使用 source._canvas（兼容其他使用独立 Canvas 的数据源）
+          if (!this._source?._canvas) {
+            throw new Error(`未知的源类型: ${this._source.type}`);
+          }
       }
     } catch (error) {
       console.error(`[RenderBox] 加载源失败:`, error);
@@ -383,6 +390,12 @@ export class RenderBox extends RenderElement {
     } else if (this._videoElement) {
       // 绘制视频
       this._drawVideo(context);
+    } else {
+      // 🆕 绘制网络摄像头：查找绑定的 Canvas
+      const sourceCanvas = this._findSourceCanvas();
+      if (sourceCanvas) {
+        this._drawNetcamCanvas(context, sourceCanvas);
+      }
     }
 
     // 🆕 绘制批注层
@@ -408,21 +421,32 @@ export class RenderBox extends RenderElement {
    * 渲染循环与视频刷新不同步导致的时序滞后和无效 GPU 上传
    */
   _drawVideo(context) {
+    // 如果有抠像画布，优先绘制抠像画布
+    if (this._source && this._source.segmentationCanvas) {
+      const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
+      try {
+        context.drawImage(this._source.segmentationCanvas, drawX, drawY, drawWidth, drawHeight);
+        return;
+      } catch (error) {
+        console.warn(`[RenderBox] 绘制抠像画布失败:`, error);
+      }
+    }
+
     if (!this._videoElement) return;
 
-    // video 元素至少要 HAVE_CURRENT_DATA(2) 才能渲染
-    if (this._videoElement.readyState < 2) return;
+    const readyState = this._videoElement.readyState;
+    if (readyState < 2) return;
 
     const isPaused = this._videoElement.paused;
     const currentTime = this._videoElement.currentTime;
 
-    // 不可见/透明时直接跳过
     if (!this._visible || this._opacity <= 0) return;
 
-    // 帧去重：正常工作（非暂停）时，若 currentTime 未前进则跳过绘制
     if (!isPaused) {
       const lastDrawn = _lastDrawnVideoTimes.get(this._videoElement);
-      if (lastDrawn !== undefined && currentTime <= lastDrawn) return;
+      if (lastDrawn !== undefined && currentTime <= lastDrawn) {
+        return;
+      }
     }
 
     const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
@@ -452,6 +476,38 @@ export class RenderBox extends RenderElement {
       this._width,
       this._height
     );
+  }
+
+  /**
+   * 🆕 绘制网络摄像头（LowLatencyPlayer Canvas）
+   */
+  _drawNetcamCanvas(context, sourceCanvas) {
+    if (!sourceCanvas) return;
+
+    const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
+
+    try {
+      context.drawImage(sourceCanvas, drawX, drawY, drawWidth, drawHeight);
+    } catch (error) {
+      console.warn(`[RenderBox] 绘制网络摄像头 Canvas 失败:`, error);
+    }
+  }
+
+  /**
+   * 🆕 查找源数据中绑定的 Canvas
+   * 兼容多种绑定方式：source._canvas、source._videoElement._llp_canvas
+   */
+  _findSourceCanvas() {
+    if (!this._source) return null;
+    // 1. 优先使用抠像画布（如果已启用）
+    if (this._source.segmentationCanvas) return this._source.segmentationCanvas;
+    // 2. 优先使用 source._canvas（RenderSourceNetcam 直接绑定）
+    if (this._source._canvas) return this._source._canvas;
+    // 3. 查找 source._videoElement._llp_canvas（VideoPreview 通过 LowLatencyPlayer 绑定）
+    if (this._source._videoElement?._llp_canvas) return this._source._videoElement._llp_canvas;
+    // 4. 查找 source._player._canvas（兼容 RenderSourceNetcam 内部）
+    if (this._source._player?._canvas) return this._source._player._canvas;
+    return null;
   }
 
   /**
@@ -753,9 +809,7 @@ export class RenderBox extends RenderElement {
     }
 
     try {
-      // TODO: 调用 ONVIF API
-      // 这里先模拟 PTZ 控制
-      console.log(`[RenderBox] PTZ 控制命令:`, command);
+      await this._sendPtzCommand(command);
 
       switch (command.action) {
         case 'move':
@@ -779,36 +833,126 @@ export class RenderBox extends RenderElement {
     }
   }
 
+  async _sendPtzCommand(command) {
+    const invokeFn = await ensureInvoke();
+    if (!invokeFn) {
+      throw new Error('Tauri 环境不可用');
+    }
+
+    const deviceId = this._ptzConfig?.deviceId || this._ptzConfig?.sourceId;
+    if (!deviceId) {
+      throw new Error('缺少 PTZ 设备标识');
+    }
+
+    try {
+      switch (command.action) {
+        case 'move':
+          await invokeFn('ptz_relative_move', {
+            deviceId,
+            pan: command.direction?.pan || 0,
+            tilt: command.direction?.tilt || 0,
+            zoom: command.direction?.zoom || 0,
+          });
+          break;
+        case 'zoom':
+          await this._invokePtzContinuousMove(invokeFn, deviceId, command.direction, command.speed);
+          await this._invokePtzStop(invokeFn, deviceId);
+          break;
+        case 'focus':
+          await this._invokePtzFocus(invokeFn, deviceId, command.direction, command.speed);
+          break;
+        case 'preset':
+          await invokeFn('ptz_goto_preset', {
+            deviceId,
+            presetToken: String(command.presetId),
+          });
+          break;
+        default:
+          throw new Error(`unknown`);
+      }
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  async _invokePtzContinuousMove(invokeFn, deviceId, direction, speed) {
+    const value = this._normalizeSpeed(speed);
+    let pan = 0;
+    let tilt = 0;
+    let zoom = 0;
+
+    if (direction === 'left') pan = -value;
+    else if (direction === 'right') pan = value;
+    else if (direction === 'up') tilt = value;
+    else if (direction === 'down') tilt = -value;
+    else if (direction === 'in') zoom = value;
+    else if (direction === 'out') zoom = -value;
+
+    await invokeFn('ptz_continuous_move', { deviceId, pan, tilt, zoom });
+  }
+
+  async _invokePtzStop(invokeFn, deviceId) {
+    await invokeFn('ptz_stop', { deviceId });
+  }
+
+  async _invokePtzFocus(invokeFn, deviceId, direction, speed) {
+    const value = this._normalizeSpeed(speed);
+    const offset = direction === 'near' ? value : direction === 'far' ? -value : 0;
+    await invokeFn('ptz_relative_move', {
+      deviceId,
+      pan: 0,
+      tilt: 0,
+      zoom: offset,
+    });
+  }
+
+  _normalizeSpeed(speed) {
+    const n = Number(speed);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(1, n));
+  }
+
   /**
    * 🆕 PTZ 移动
    */
   async _ptzMove(direction, speed) {
-    console.log(`[RenderBox] PTZ 移动: ${direction}, 速度: ${speed}`);
-    // TODO: 实现实际的 ONVIF 移动命令
+    await this._sendPtzCommand({
+      action: 'move',
+      direction,
+      speed
+    });
   }
 
   /**
    * 🆕 PTZ 变焦
    */
   async _ptzZoom(direction, speed) {
-    console.log(`[RenderBox] PTZ 变焦: ${direction}, 速度: ${speed}`);
-    // TODO: 实现实际的 ONVIF 变焦命令
+    await this._sendPtzCommand({
+      action: 'zoom',
+      direction,
+      speed
+    });
   }
 
   /**
    * 🆕 PTZ 对焦
    */
   async _ptzFocus(direction, speed) {
-    console.log(`[RenderBox] PTZ 对焦: ${direction}, 速度: ${speed}`);
-    // TODO: 实现实际的 ONVIF 对焦命令
+    await this._sendPtzCommand({
+      action: 'focus',
+      direction,
+      speed
+    });
   }
 
   /**
    * 🆕 PTZ 预置位
    */
   async _ptzGotoPreset(presetId) {
-    console.log(`[RenderBox] PTZ 跳转到预置位: ${presetId}`);
-    // TODO: 实现实际的 ONVIF 预置位命令
+    await this._sendPtzCommand({
+      action: 'preset',
+      presetId
+    });
   }
 
   /**

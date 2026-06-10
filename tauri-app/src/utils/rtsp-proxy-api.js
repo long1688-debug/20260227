@@ -4,25 +4,39 @@
 
 import { invoke } from '@tauri-apps/api/core'
 
+// 🎯 安全 invoke 包装，消除回调 ID 错误
+async function safeInvoke(command, args) {
+  try {
+    return await invoke(command, args)
+  } catch (error) {
+    const errMsg = error?.message || error?.toString?.() || String(error) || ''
+    if (errMsg.includes('callback id') || errMsg.includes('Couldn\'t find callback')) {
+      console.debug(`[RTSP Proxy API] 忽略回调 ID 错误 (命令: ${command})`)
+      return null
+    }
+    throw error
+  }
+}
+
 /**
  * 启动 ZLMediaKit 流媒体服务
  */
 export async function startZLMediaKit() {
-  return await invoke('start_zlmediakit')
+  return await safeInvoke('start_zlmediakit')
 }
 
 /**
  * 停止 ZLMediaKit 流媒体服务
  */
 export async function stopZLMediaKit() {
-  return await invoke('stop_zlmediakit')
+  return await safeInvoke('stop_zlmediakit')
 }
 
 /**
  * 检查 ZLMediaKit 流媒体服务状态
  */
 export async function checkZLMediaKitStatus() {
-  return await invoke('check_zlmediakit_status')
+  return await safeInvoke('check_zlmediakit_status')
 }
 
 /**
@@ -35,9 +49,12 @@ export async function checkZLMediaKitStatus() {
  * @returns {Promise<{success: boolean, streamId: string, flvUrl: string, wsUrl: string, rtspUrl: string, hlsUrl: string, webrtcUrl: string, backend: string, playMode: string}>}
  */
 export async function startRtspStreamProxy(rtspUrl, streamId, options = {}) {
-  // 使用新版 proxy_network_stream 命令替代旧版 start_rtsp_stream_proxy
-  const result = await invoke('proxy_network_stream', { 
-    streamUrl: rtspUrl, 
+  const status = await checkZLMediaKitStatus()
+  const httpPort = status?.port || 801
+  const rtspPort = status?.rtsp_port || 554
+
+  const result = await safeInvoke('proxy_network_stream', {
+    streamUrl: rtspUrl,
     streamId: streamId,
     streamType: 'NetworkCamera',
     options: {
@@ -46,8 +63,11 @@ export async function startRtspStreamProxy(rtspUrl, streamId, options = {}) {
       enableRetry: true
     }
   })
-  
-  // 将新版返回格式映射为旧版格式，保持兼容性
+
+  if (!result) {
+    return { success: false, streamId: null }
+  }
+
   return {
     success: true,
     streamId: result.id,
@@ -55,12 +75,14 @@ export async function startRtspStreamProxy(rtspUrl, streamId, options = {}) {
     flvUrl: result.flv_url,
     wsUrl: result.ws_flv_url,
     wsFlvUrl: result.ws_flv_url,
-    rtspUrl: `rtsp://127.0.0.1:554/live/${result.id}`,
-    hlsUrl: `http://127.0.0.1:801/live/${result.id}/hls.m3u8`,
+    rtspUrl: `rtsp://127.0.0.1:${rtspPort}/live/${result.id}`,
+    hlsUrl: `http://127.0.0.1:${httpPort}/live/${result.id}/hls.m3u8`,
     webrtcUrl: result.webrtc_url,
     status: result.status,
     backend: 'ZLMediaKit',
-    playMode: 'webrtc'
+    playMode: 'webrtc',
+    httpPort,
+    rtspPort
   }
 }
 
@@ -70,7 +92,8 @@ export async function startRtspStreamProxy(rtspUrl, streamId, options = {}) {
  */
 export async function stopRtspStreamProxy(streamId) {
   // 使用新版 stop_stream_proxy 命令替代旧版 stop_rtsp_stream_proxy
-  return await invoke('stop_stream_proxy', { streamId: streamId })
+  const result = await safeInvoke('stop_stream_proxy', { streamId: streamId })
+  return result || { success: true }
 }
 
 /**
@@ -79,7 +102,7 @@ export async function stopRtspStreamProxy(streamId) {
  */
 export async function getRtspStreams() {
   // 使用新版 get_active_streams 命令替代旧版 get_rtsp_streams
-  return await invoke('get_active_streams')
+  return await safeInvoke('get_active_streams') || []
 }
 
 /**
@@ -91,7 +114,7 @@ export async function getRtspStreams() {
  * @returns {Promise<{uri: string, protocol: string, timeout: string}>}
  */
 export async function getOnvifStreamUri(ip, port, username, password) {
-  return await invoke('get_onvif_stream_uri', { ip, port, username, password })
+  return await safeInvoke('get_onvif_stream_uri', { ip, port, username, password }) || null
 }
 
 /**
@@ -99,12 +122,12 @@ export async function getOnvifStreamUri(ip, port, username, password) {
  */
 export async function ensureZLMediaKitRunning() {
   const status = await checkZLMediaKitStatus()
-  if (!status.running) {
-    console.log('[ZLMediaKit] 服务未运行，正在启动...')
+  if (!status || !status.running) {
+    console.log('[ZLMediaKit] 服务未运行或检测失败，尝试启动...')
     await startZLMediaKit()
     // 等待服务启动
     await new Promise(resolve => setTimeout(resolve, 2000));
     console.log('[ZLMediaKit] 服务已启动')
   }
-  return status
+  return status || { running: false }
 }
