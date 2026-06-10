@@ -283,6 +283,7 @@ export function useRtspPlayer() {
 
   // 销毁指定源的播放器
   const destroyPlayerBySourceId = async (sourceId) => {
+    stopChaseToLive(sourceId) // 🎯 停止追帧定时器
     const player = players.value[sourceId]
     if (player && player.videoEl) {
       await destroyPlayer(player.videoEl)
@@ -292,6 +293,7 @@ export function useRtspPlayer() {
 
   // 销毁所有播放器
   const destroyAllPlayers = async () => {
+    stopAllChaseToLive() // 🎯 停止所有追帧定时器
     for (const player of Object.values(players.value)) {
       if (player.videoEl) {
         await destroyPlayer(player.videoEl)
@@ -625,7 +627,7 @@ export function useRtspPlayer() {
     try {
       // 🔧 修复：Tauri 环境中直接访问 ZLMediaKit（无需 cors 模式）
       const isTauriEnv = typeof window !== 'undefined' && window.__TAURI__ !== undefined
-      const response = await fetch('http://127.0.0.1:80/index/api/getApiList', {
+      const response = await fetch('http://127.0.0.1:801/index/api/getApiList', {
         method: 'GET',
         mode: isTauriEnv ? 'no-cors' : 'cors'
       })
@@ -670,23 +672,84 @@ export function useRtspPlayer() {
     // 如果不在 Tauri 环境中，跳过检查（假设 ZLM 已手动启动）
     if (!invokeFn) {
       console.log('[useRtspPlayer] 非Tauri环境，跳过ZLMediaKit状态检查')
-      return
+      return { success: true, message: '非Tauri环境' }
     }
 
     try {
       const status = await invokeFn('check_zlmediakit_status')
       console.log('[useRtspPlayer] ZLMediaKit状态:', status)
 
-      if (!status.running) {
-        console.log('[useRtspPlayer] ZLMediaKit未运行，尝试启动...')
-        const result = await invokeFn('start_zlmediakit')
-        console.log('[useRtspPlayer] ZLMediaKit启动结果:', result)
-
-        // 等待服务启动
-        await new Promise(resolve => setTimeout(resolve, 3000))
+      if (status.running) {
+        return { success: true, message: 'ZLMediaKit已运行' }
       }
+
+      // 输出更详细的状态信息，便于调试
+      console.log('[useRtspPlayer] ZLMediaKit进程状态:', status.process_alive ? '存活' : '不存在')
+      console.log('[useRtspPlayer] ZLMediaKit端口状态:', status.port_listening ? '监听中' : '未监听')
+
+      console.log('[useRtspPlayer] ZLMediaKit未运行，尝试启动...')
+      const result = await invokeFn('start_zlmediakit')
+      console.log('[useRtspPlayer] ZLMediaKit启动结果:', result)
+
+      // 等待服务启动（带超时检查）
+      const maxWaitTime = 10000 // 最大等待10秒（增加超时时间）
+      const checkInterval = 500 // 每500ms检查一次
+      const startTime = Date.now()
+
+      while (Date.now() - startTime < maxWaitTime) {
+        await new Promise(resolve => setTimeout(resolve, checkInterval))
+
+        try {
+          const currentStatus = await invokeFn('check_zlmediakit_status')
+          console.log('[useRtspPlayer] ZLMediaKit检查状态:', currentStatus)
+
+          if (currentStatus.running) {
+            console.log('[useRtspPlayer] ✅ ZLMediaKit服务已启动')
+            return { success: true, message: 'ZLMediaKit启动成功' }
+          }
+
+          // 如果进程不存在了，说明启动失败
+          if (!currentStatus.process_alive) {
+            console.error('[useRtspPlayer] ❌ ZLMediaKit进程已退出')
+            return { success: false, message: 'ZLMediaKit进程启动后立即退出，请检查ZLMediaKit安装和配置' }
+          }
+        } catch (e) {
+          console.warn('[useRtspPlayer] ZLMediaKit状态检查中:', e.message)
+        }
+      }
+
+      console.error('[useRtspPlayer] ❌ ZLMediaKit启动超时')
+      return { success: false, message: 'ZLMediaKit启动超时，请检查ZLMediaKit是否正确安装' }
+
     } catch (e) {
-      console.warn('[useRtspPlayer] ZLMediaKit检查/启动失败:', e)
+      console.error('[useRtspPlayer] ZLMediaKit检查/启动失败:', e)
+      console.error('[useRtspPlayer] 错误详情 - type:', typeof e)
+      console.error('[useRtspPlayer] 错误详情 - stack:', e?.stack)
+
+      // 更全面的错误信息提取
+      let errorMsg = '未知错误'
+      if (e && typeof e === 'object') {
+        if (e.message) {
+          errorMsg = e.message
+        } else if (e.msg) {
+          errorMsg = e.msg
+        } else if (e.error) {
+          errorMsg = typeof e.error === 'string' ? e.error : JSON.stringify(e.error)
+        } else {
+          try {
+            errorMsg = JSON.stringify(e)
+          } catch {
+            errorMsg = e.toString()
+          }
+        }
+      } else if (typeof e === 'string') {
+        errorMsg = e
+      } else {
+        errorMsg = String(e)
+      }
+
+      console.error('[useRtspPlayer] 提取的错误信息:', errorMsg)
+      return { success: false, message: `ZLMediaKit操作失败: ${errorMsg}` }
     }
   }
 
@@ -709,9 +772,9 @@ export function useRtspPlayer() {
       }
 
       // ZLMediaKit API: 添加 RTSP 流代理
-      // 🔧 修复：ZLMediaKit 实际监听端口是 80 而不是 801
+      // 🔧 修复：ZLMediaKit HTTP 端口为 801（与 Rust 后端和配置文件一致）
       const isTauriEnv = typeof window !== 'undefined' && window.__TAURI__ !== undefined
-      const zlmBaseUrl = isTauriEnv ? 'http://127.0.0.1:80' : ''
+      const zlmBaseUrl = isTauriEnv ? 'http://127.0.0.1:801' : ''
       const apiUrl = `${zlmBaseUrl}/index/api/addStreamProxy?secret=8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3`
       const requestBody = {
         vhost: '__defaultVhost__', // ZLMediaKit 默认虚拟主机
@@ -790,7 +853,7 @@ export function useRtspPlayer() {
       return {
         success: true,
         streamId: streamId,
-        flvUrl: `http://127.0.0.1:80/live/${streamId}.live.flv`,
+        flvUrl: `http://127.0.0.1:801/live/${streamId}.live.flv`,
         webrtcUrl: null
       }
     } catch (error) {
@@ -832,7 +895,7 @@ export function useRtspPlayer() {
         wsUrl: result.ws_flv_url,
         wsFlvUrl: result.ws_flv_url,
         rtspUrl: `rtsp://127.0.0.1:554/live/${result.id}`,
-        hlsUrl: `http://127.0.0.1:80/live/${result.id}/hls.m3u8`,
+        hlsUrl: `http://127.0.0.1:801/live/${result.id}/hls.m3u8`,
         webrtcUrl: result.webrtc_url,
         status: result.status,
         backend: 'ZLMediaKit',
@@ -868,8 +931,8 @@ export function useRtspPlayer() {
       // 🎯 修复：使用 HTTP FLV URL 而不是 RTSP URL
       // 🔧 修复：Tauri 环境中使用完整 URL
       const _isTauri = typeof window !== 'undefined' && window.__TAURI__ !== undefined
-      const _zlmBase = _isTauri ? 'http://127.0.0.1:80' : ''
-      const response = await fetch(`${_zlmBase}/index/api/getSnap?url=http://127.0.0.1:80/live/${streamId}.live.flv&timeout_sec=2&expire_sec=60`)
+      const _zlmBase = _isTauri ? 'http://127.0.0.1:801' : ''
+      const response = await fetch(`${_zlmBase}/index/api/getSnap?url=http://127.0.0.1:801/live/${streamId}.live.flv&timeout_sec=2&expire_sec=60`)
 
       // 检查响应状态
       if (!response.ok) {
@@ -1055,7 +1118,56 @@ export function useRtspPlayer() {
     return ErrorTypes.UNKNOWN
   }
 
-  // 创建 FLV 播放器
+  // 🎯 直播追帧定时器管理（sourceId → intervalId）
+  const chaseToLiveTimers = new Map()
+
+  // 🎯 启动直播追帧定时器：每1秒检查一次，如果缓冲累积超过0.3秒则跳至直播边缘
+  // 优化：更频繁检查 + 更低阈值 + 关键帧感知（跳到稍早位置确保落在I帧上）
+  const startChaseToLive = (videoEl, sourceId) => {
+    stopChaseToLive(sourceId) // 先停止旧的定时器
+
+    const timer = setInterval(() => {
+      try {
+        if (!videoEl || videoEl.paused || videoEl.ended) return
+        // 计算当前缓冲延迟
+        const buffered = videoEl.buffered
+        if (buffered.length === 0) return
+        const bufferEnd = buffered.end(buffered.length - 1)
+        const delay = bufferEnd - videoEl.currentTime
+        // 如果延迟超过0.3秒，直接跳到直播边缘前0.2秒（给I帧留出空间）
+        if (delay > 0.3) {
+          videoEl.currentTime = bufferEnd - 0.2
+          console.log(`[useRtspPlayer] 追帧: 延迟${delay.toFixed(2)}s → 跳转至直播边缘`)
+        }
+        // 额外：如果播放速率可调节且延迟持续偏高，尝试微加速播放
+        if (delay > 0.5 && videoEl.playbackRate <= 1.0) {
+          videoEl.playbackRate = 1.05 // 微加速，不引起明显音画不同步
+        } else if (delay <= 0.2 && videoEl.playbackRate > 1.0) {
+          videoEl.playbackRate = 1.0 // 恢复正常
+        }
+      } catch (e) {
+        // 忽略错误，避免定时器异常
+      }
+    }, 1000)
+
+    chaseToLiveTimers.set(sourceId, timer)
+  }
+
+  // 🎯 停止直播追帧定时器
+  const stopChaseToLive = (sourceId) => {
+    if (chaseToLiveTimers.has(sourceId)) {
+      clearInterval(chaseToLiveTimers.get(sourceId))
+      chaseToLiveTimers.delete(sourceId)
+    }
+  }
+
+  // 停止所有追帧定时器
+  const stopAllChaseToLive = () => {
+    chaseToLiveTimers.forEach((timer) => clearInterval(timer))
+    chaseToLiveTimers.clear()
+  }
+
+  // 创建 FLV 播放器（🎯 低延迟优化版）
   const createFlvPlayer = (videoEl, flvUrl, sourceId) => {
     if (!flvjs.isSupported()) {
       console.warn('[useRtspPlayer] flv.js 不支持当前环境')
@@ -1084,23 +1196,23 @@ export function useRtspPlayer() {
       hasAudio: true,
       hasVideo: true
     }, {
-      enableWorker: false,
+      enableWorker: true,                 // 🎯 优化：开启Worker，减轻主线程压力，减少卡顿
       enableStashBuffer: true,
-      stashInitialSize: 8192,           // 🔧 增大初始缓存，减少首帧问题
+      stashInitialSize: 128,              // 🎯 优化：减小到128字节，进一步降低初始缓冲延迟
       lazyLoad: false,
       lazyLoadMaxDuration: 0,
       deferLoadAfterSourceOpen: false,
       autoCleanupSourceBuffer: true,
-      autoCleanupMaxBackwardDuration: 10, // 🔧 进一步增大到10秒，减少DTS重叠触发
-      autoCleanupMinBackwardDuration: 3,   // 🔧 增大到3秒，避免频繁清理
-      liveSyncDuration: 1,               // 🔧 增加直播同步时长
-      liveSyncDurationCount: 2,          // 🔧 增加同步次数
-      fixAudioTimestampGap: true,         // 🔧 修复音频时间戳间隙
-      accurateSeek: true,                 // 🔧 精确seek
-      liveBufferLatencyChasing: true,     // 🔧 启用直播缓冲延迟追赶
-      liveBufferLatencyChasingOnPaused: true,
-      maxBufferLength: 30,               // 🔧 增加最大缓冲长度
-      minBufferLength: 1                 // 🔧 设置最小缓冲长度
+      autoCleanupMaxBackwardDuration: 1,  // 🎯 优化：更积极地清理已播放缓冲
+      autoCleanupMinBackwardDuration: 0.5,// 🎯 优化：更小的向后清理窗口
+      liveSyncDuration: 0.15,            // 🎯 优化：从0.3秒降到0.15秒，更紧地跟踪直播边缘
+      liveSyncDurationCount: 1,
+      fixAudioTimestampGap: true,
+      accurateSeek: true,
+      liveBufferLatencyChasing: true,     // 🎯 启用直播缓冲延迟追赶
+      liveBufferLatencyChasingOnPaused: false,
+      maxBufferLength: 1.5,              // 🎯 优化：从3秒降到1.5秒！大幅减少延迟累积
+      minBufferLength: 0.1               // 🎯 优化：从0.3秒降到0.1秒
     })
 
     let retryCount = 0
@@ -1170,36 +1282,57 @@ export function useRtspPlayer() {
         return
       }
 
-      // 🔧 新增：MSE 错误处理（DTS重叠、音频时间戳问题、MediaError等）
-      // 这是RTSP转FLV直播流最常见的错误，需要重建播放器来恢复
+      // 🔧 优化：MSE 错误处理（DTS重叠、音频时间戳问题、MediaError等）
+      // 采用渐进式恢复策略：先尝试轻量级seek恢复，避免重建播放器导致花屏
       if (parsedErrorType === ErrorTypes.MSE_ERROR && retryCount < MAX_RETRIES) {
         retryCount++
-        const delay = Math.min(500 * Math.pow(2, retryCount - 1), 3000)
-        console.error(`[useRtspPlayer] ❌ MSE错误（DTS重叠/MediaError），第${retryCount}次重建播放器（延迟${delay}ms）...`)
+        const delay = Math.min(300 * Math.pow(2, retryCount - 1), 2000)
+        console.error(`[useRtspPlayer] ❌ MSE错误（DTS重叠/MediaError），第${retryCount}次恢复（延迟${delay}ms）...`)
         console.error('[useRtspPlayer] 错误详情:', { errorType, errorDetail, errorInfo })
 
         lastErrorType = parsedErrorType
 
         setTimeout(async () => {
-          if (videoEl && videoEl._flvPlayer && !videoEl._isDestroying) {
-            console.log('[useRtspPlayer] 🔄 MSE错误恢复：销毁并重建FLV播放器...')
-            try {
-              await destroyPlayer(videoEl)
-
-              if (!videoEl._isDestroying) {
-                const newFlvPlayer = createFlvPlayer(videoEl, flvUrl, sourceId)
-                if (newFlvPlayer) {
-                  videoEl._flvPlayer = newFlvPlayer
-                  players.value[sourceId] = { videoEl, flvPlayer: newFlvPlayer }
-                  newFlvPlayer.attachMediaElement(videoEl)
-                  newFlvPlayer.load()
-                  newFlvPlayer.play().catch(err => {
-                    console.warn('[useRtspPlayer] MSE错误恢复播放失败:', err)
-                  })
+          if (videoEl && !videoEl._isDestroying) {
+            // 渐进式恢复策略：
+            // 第1-2次：尝试seek到直播边缘（轻量级，不花屏）
+            if (retryCount <= 2 && videoEl._flvPlayer) {
+              try {
+                console.log('[useRtspPlayer] 🔄 MSE恢复：尝试seek到直播边缘...')
+                const buffered = videoEl.buffered
+                if (buffered.length > 0) {
+                  const bufferEnd = buffered.end(buffered.length - 1)
+                  videoEl.currentTime = Math.max(0, bufferEnd - 0.3)
                 }
+                videoEl.play().catch(() => {})
+                console.log('[useRtspPlayer] ✅ MSE恢复：seek完成，继续播放')
+                return
+              } catch (seekErr) {
+                console.warn('[useRtspPlayer] ⚠️ MSE seek恢复失败:', seekErr)
               }
-            } catch (rebuildError) {
-              console.error('[useRtspPlayer] ❌ MSE错误恢复失败:', rebuildError)
+            }
+
+            // 第3次及以上：销毁并重建播放器（重量级恢复）
+            if (videoEl._flvPlayer) {
+              console.log('[useRtspPlayer] 🔄 MSE恢复：销毁并重建FLV播放器...')
+              try {
+                await destroyPlayer(videoEl)
+
+                if (!videoEl._isDestroying) {
+                  const newFlvPlayer = createFlvPlayer(videoEl, flvUrl, sourceId)
+                  if (newFlvPlayer) {
+                    videoEl._flvPlayer = newFlvPlayer
+                    players.value[sourceId] = { videoEl, flvPlayer: newFlvPlayer }
+                    newFlvPlayer.attachMediaElement(videoEl)
+                    newFlvPlayer.load()
+                    newFlvPlayer.play().catch(err => {
+                      console.warn('[useRtspPlayer] MSE错误恢复播放失败:', err)
+                    })
+                  }
+                }
+              } catch (rebuildError) {
+                console.error('[useRtspPlayer] ❌ MSE错误恢复失败:', rebuildError)
+              }
             }
           }
         }, delay)
@@ -1264,6 +1397,30 @@ export function useRtspPlayer() {
     })
 
     return flvPlayer
+  }
+
+  // 🎯 FLV 降级播放辅助函数：WebRTC 失败时使用
+  const _fallbackToFlv = (videoEl, flvUrl, sourceId, source, callbacks = {}) => {
+    const { onPlaying } = callbacks
+    console.log('[useRtspPlayer] 使用 FLV 播放:', flvUrl)
+
+    const flvPlayer = createFlvPlayer(videoEl, flvUrl, sourceId)
+    if (flvPlayer) {
+      videoEl._flvPlayer = flvPlayer
+      players.value[sourceId] = { videoEl, flvPlayer, webrtcPlayer: null, medialibPlayer: null }
+      flvPlayer.attachMediaElement(videoEl)
+      flvPlayer.load()
+      flvPlayer.play().catch(err => {
+        console.warn('[useRtspPlayer] FLV 播放失败:', err)
+        showFailedOverlay(sourceId, '播放失败')
+      })
+      hideOverlay(sourceId)
+      if (onPlaying) onPlaying(source)
+      // 🎯 启动追帧定时器，防止缓冲延迟累积
+      startChaseToLive(videoEl, sourceId)
+    } else {
+      showFailedOverlay(sourceId, '播放器创建失败')
+    }
   }
 
   // 初始化网络摄像头流
@@ -1345,13 +1502,20 @@ export function useRtspPlayer() {
       console.log(`  - source.protocol: ${source.protocol || '(空)'}`)
       console.log(`  - 最终rtspUrl: ${rtspUrl || '(空)'}`)
 
-      // 🎯 关键修复：尝试通过ONVIF获取正确的RTSP地址
-      // 无论protocol是什么，如果URL看起来像是自动生成的模板（如/stream1），都尝试ONVIF解析
-      const shouldTryOnvif =
+      // 🎯 关键修复：如果URL已经是有效的RTSP地址，直接使用，不再走ONVIF解析
+      // 只有在URL是HTTP端点（ONVIF服务端点）或模板路径时才尝试ONVIF
+      const isAlreadyRtsp = rtspUrl && /^rtsp:\/\//i.test(rtspUrl)
+
+      const shouldTryOnvif = !isAlreadyRtsp && (
         source.protocol === 'onvif' ||
         source.onvifUrl ||
         // 如果URL包含常见的模板路径，说明可能是自动生成的，需要验证
         (rtspUrl && (rtspUrl.includes('/stream1') || rtspUrl.includes('/stream2')))
+      )
+
+      if (isAlreadyRtsp) {
+        console.log('[useRtspPlayer] ✅ URL已是有效RTSP地址，直接使用，跳过ONVIF解析')
+      }
 
       if (shouldTryOnvif) {
         console.log('[useRtspPlayer] 🔍 尝试通过ONVIF获取正确的RTSP地址...')
@@ -1467,32 +1631,101 @@ export function useRtspPlayer() {
       // 🎯 回退使用 ZLMediaKit 代理播放（稳定可靠，支持 H.264/H.265）
       console.log('[useRtspPlayer] 🚀 回退使用 ZLMediaKit 代理播放')
 
+      // 🎯 关键修复：确保 ZLMediaKit 服务已启动
+      const zlmResult = await ensureZLMediaKitRunning()
+      if (!zlmResult.success) {
+        console.error('[useRtspPlayer] ❌ ZLMediaKit服务启动失败:', zlmResult.message)
+        
+        let errorMsg = `视频流服务启动失败：${zlmResult.message}`
+        let detailMsg = ''
+        
+        // 根据错误类型提供更详细的提示
+        if (zlmResult.message.includes('端口未被监听')) {
+          detailMsg = '\n\n可能的原因：\n1. ZLMediaKit 可执行文件路径不正确\n2. ZLMediaKit 缺少必要的配置文件\n3. 端口 801/554 被其他程序占用\n4. ZLMediaKit 进程启动后立即退出（可能缺少依赖）'
+        } else if (zlmResult.message.includes('启动超时')) {
+          detailMsg = '\n\n可能的原因：\n1. ZLMediaKit 启动时间过长\n2. 系统资源不足\n3. 防火墙阻止了端口访问'
+        }
+        
+        ElMessage.error({
+          message: errorMsg + detailMsg,
+          duration: 12000,
+          showClose: true
+        })
+        showFailedOverlay(sourceId, '视频流服务启动失败')
+        return
+      }
+
       // 启动 RTSP 流代理
       const proxyResult = await startRtspStreamProxy(rtspUrl, streamId, {
         username: source.username,
         password: source.password
       })
 
-      if (proxyResult?.flvUrl) {
-        console.log('[useRtspPlayer] ✅ ZLMediaKit 代理启动成功，使用 FLV 播放:', proxyResult.flvUrl)
-        const flvPlayer = createFlvPlayer(videoEl, proxyResult.flvUrl, sourceId)
-        if (flvPlayer) {
-          videoEl._flvPlayer = flvPlayer
-          players.value[sourceId] = { videoEl, flvPlayer, webrtcPlayer: null, medialibPlayer: null }
-          flvPlayer.attachMediaElement(videoEl)
-          flvPlayer.load()
-          flvPlayer.play().catch(err => {
-            console.warn('[useRtspPlayer] FLV 播放失败:', err)
-            showFailedOverlay(sourceId, '播放失败')
-          })
-          hideOverlay(sourceId)
-          if (onPlaying) onPlaying(source)
-        }
-      } else {
+      if (!proxyResult?.flvUrl) {
         console.error('[useRtspPlayer] ❌ ZLMediaKit 代理启动失败')
         showFailedOverlay(sourceId, '播放失败')
         ElMessage.error('视频流代理启动失败，请检查摄像头配置')
+        return
       }
+
+      // 🎯 优化：优先尝试 WebRTC 播放（延迟 <200ms），失败再降级到 FLV
+      const webRtcSupported = typeof RTCPeerConnection !== 'undefined' && isWebRTCSupported()
+      if (proxyResult?.webrtcUrl && webRtcSupported) {
+        console.log('[useRtspPlayer] 🎯 尝试 WebRTC 播放（低延迟模式）')
+        try {
+          const webrtcPlayer = new ZLMediaKitWebRTCPlayer(videoEl, {
+            streamId: proxyResult.streamId || streamId,
+            host: '127.0.0.1',
+            httpPort: 801,
+            enableAudio: true,
+            enableVideo: true,
+            onConnected: () => {
+              console.log('[useRtspPlayer] ✅ WebRTC 连接成功（延迟 <200ms）')
+              hideOverlay(sourceId)
+              if (onPlaying) onPlaying(source)
+            },
+            onDisconnected: () => {
+              console.warn('[useRtspPlayer] ⚠️ WebRTC 断开，降级到 FLV')
+              // 降级到 FLV
+              if (videoEl._webrtcPlayer) {
+                try { videoEl._webrtcPlayer.destroy() } catch (e) { /* ignore */ }
+                videoEl._webrtcPlayer = null
+              }
+              _fallbackToFlv(videoEl, proxyResult.flvUrl, sourceId, source, callbacks)
+            },
+            onError: (error) => {
+              console.warn('[useRtspPlayer] ⚠️ WebRTC 错误，降级到 FLV:', error?.message || error)
+              if (videoEl._webrtcPlayer) {
+                try { videoEl._webrtcPlayer.destroy() } catch (e) { /* ignore */ }
+                videoEl._webrtcPlayer = null
+              }
+              _fallbackToFlv(videoEl, proxyResult.flvUrl, sourceId, source, callbacks)
+            },
+            onStats: (stats) => {
+              if (stats?.transport?.rtt > 0) {
+                console.debug(`[useRtspPlayer] WebRTC RTT: ${stats.transport.rtt}ms`)
+              }
+            }
+          })
+
+          videoEl._webrtcPlayer = webrtcPlayer
+          players.value[sourceId] = { videoEl, flvPlayer: null, webrtcPlayer, medialibPlayer: null }
+          await webrtcPlayer.connect()
+          console.log('[useRtspPlayer] ✅ WebRTC 播放启动成功')
+          return
+        } catch (webrtcErr) {
+          console.warn('[useRtspPlayer] ⚠️ WebRTC 连接失败，降级到 FLV:', webrtcErr?.message || webrtcErr)
+          if (videoEl._webrtcPlayer) {
+            try { videoEl._webrtcPlayer.destroy() } catch (e) { /* ignore */ }
+            videoEl._webrtcPlayer = null
+          }
+        }
+      } else {
+        console.log('[useRtspPlayer] WebRTC 不可用，使用 FLV 播放')
+      }
+
+      // 🎯 FLV 降级播放
+      _fallbackToFlv(videoEl, proxyResult.flvUrl, sourceId, source, callbacks)
 
     } catch (error) {
       console.error('[useRtspPlayer] 初始化网络摄像头失败:', error)
@@ -1516,7 +1749,7 @@ export function useRtspPlayer() {
     const webrtcPlayer = new ZLMediaKitWebRTCPlayer(videoEl, {
       streamId: streamId,
       host: '127.0.0.1',
-      httpPort: 80,
+      httpPort: 801,
       enableAudio: true,
       enableVideo: true,
       onConnected: () => {

@@ -21,6 +21,12 @@ window.addEventListener('unhandledrejection', (event) => {
   const reason = event.reason;
   const message = reason?._message || reason?.message || String(reason);
 
+  // 🎯 关键修复：过滤 Tauri 回调 ID 丢失错误（页面重载时 Rust 异步操作仍在进行）
+  if (message && (message.includes('callback id') || message.includes('Couldn\'t find callback'))) {
+    // 静默处理，不影响正常使用
+    return;
+  }
+
   // 🎯 关键修复：过滤 flv.js 已知的 flushStashedSamples 空指针错误
   // 这是 flv.js 内部 Transmuxer 在播放器销毁/暂停时的已知缺陷，
   // 内部组件（remuxer）已被置为 null 但仍尝试刷新缓冲帧

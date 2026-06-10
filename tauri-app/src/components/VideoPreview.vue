@@ -256,9 +256,16 @@ async function registerCameraToDeviceManager(cameraConfig) {
   }
 }
 
+// 导入 store
+import { useSettingsStore } from '@/stores/settings.js';
+
+// 导入 MediaLib 播放器
+import { MediaLibPlayer } from '@/utils/medialib-player.js';
+
 // 🎯 初始化视频源管理器
 const videoSourceManager = useVideoSourceManager();
 const sourceStore = useSourceStore();
+const settingsStore = useSettingsStore();
 
 const props = defineProps({
   index: {
@@ -317,6 +324,8 @@ const props = defineProps({
 
 // 组件销毁状态
 const isComponentDestroyed = ref(false);
+// 🎯 调用代数计数器：每次 startNetworkCamera 调用递增，用于检测过期的异步调用
+let cameraGenerationId = 0;
 
 const emit = defineEmits([
   'sourceChanged',
@@ -619,6 +628,80 @@ const streamType = ref('');            // 流类型（FLV/WebRTC）
 const useNativeVideo = ref(true);      // 是否使用原生 video 标签
 let flvPlayer = null;                  // FLV.js 播放器实例
 let currentStreamUrl = null;           // 当前流 URL
+
+// 🎯 chase-to-live 追帧和卡顿检测定时器（模块级别，方便全局清理）
+let chaseToLiveTimer = null;
+let stallDetectionTimer = null;
+let lastStallCurrentTime = -1;
+let stallCount = 0;
+
+const stopChaseToLive = () => {
+  if (chaseToLiveTimer) {
+    clearInterval(chaseToLiveTimer);
+    chaseToLiveTimer = null;
+  }
+  if (stallDetectionTimer) {
+    clearInterval(stallDetectionTimer);
+    stallDetectionTimer = null;
+  }
+};
+
+const startChaseToLive = (videoEl) => {
+  stopChaseToLive();
+
+  // 🎯 追帧定时器：每秒检查并追赶直播边缘
+  chaseToLiveTimer = setInterval(() => {
+    try {
+      if (!videoEl || videoEl.paused || videoEl.ended) return;
+      const buffered = videoEl.buffered;
+      if (buffered.length === 0) return;
+      const bufferEnd = buffered.end(buffered.length - 1);
+      const delay = bufferEnd - videoEl.currentTime;
+
+      // 延迟超过0.3秒，直接跳到缓冲边缘前0.2秒
+      if (delay > 0.3) {
+        videoEl.currentTime = bufferEnd - 0.2;
+      }
+
+      // 延迟超过0.5秒，微加速播放
+      if (delay > 0.5 && videoEl.playbackRate <= 1.0) {
+        videoEl.playbackRate = 1.05;
+      } else if (delay <= 0.2 && videoEl.playbackRate > 1.0) {
+        videoEl.playbackRate = 1.0;
+      }
+    } catch (e) { /* 忽略DOM异常 */ }
+  }, 1000);
+
+  // 🎯 卡顿检测定时器：每2秒检查视频是否卡住
+  stallDetectionTimer = setInterval(() => {
+    try {
+      if (!videoEl || videoEl.paused || videoEl.ended) return;
+
+      const currentTime = videoEl.currentTime;
+      if (currentTime === lastStallCurrentTime && videoEl.readyState >= 2) {
+        stallCount++;
+        console.warn(`[VideoPreview] ⚠️ 检测到视频卡顿 (${stallCount}次), currentTime: ${currentTime.toFixed(2)}`);
+
+        if (stallCount >= 2) {
+          console.log('[VideoPreview] 🔧 尝试恢复卡顿的视频...');
+          const buffered = videoEl.buffered;
+          if (buffered.length > 0) {
+            const bufferEnd = buffered.end(buffered.length - 1);
+            videoEl.currentTime = Math.max(bufferEnd - 0.3, 0);
+            console.log('[VideoPreview] ✅ 已seek到缓冲边缘:', (bufferEnd - 0.3).toFixed(2));
+          }
+          if (videoEl.paused) {
+            videoEl.play().catch(() => {});
+          }
+          stallCount = 0;
+        }
+      } else {
+        stallCount = 0;
+      }
+      lastStallCurrentTime = currentTime;
+    } catch (e) { /* 忽略DOM异常 */ }
+  }, 2000);
+};
 
 // 状态
 const stream = ref(null);
@@ -1019,10 +1102,15 @@ async function ensureZLMediaKitRunning(invoke) {
 // 启动网络摄像头（RTSP流或ONVIF流）
 async function startNetworkCamera(sourceData) {
   try {
-    console.log('[VideoPreview] 启动网络摄像头:', sourceData);
+    // 🎯 递增调用代数，用于检测过期的异步调用
+    const myGeneration = ++cameraGenerationId;
+    console.log(`[VideoPreview] 启动网络摄像头 (gen:${myGeneration}):`, sourceData);
 
-    if (!videoRef.value) {
-      console.error('[VideoPreview] 视频元素不存在');
+    // 🎯 生命周期守卫：检查组件是否已销毁或本次调用已过期
+    const isStale = () => isComponentDestroyed.value || myGeneration !== cameraGenerationId;
+
+    if (!videoRef.value || isStale()) {
+      console.warn('[VideoPreview] 视频元素不存在或调用已过期，跳过');
       return;
     }
 
@@ -1039,6 +1127,51 @@ async function startNetworkCamera(sourceData) {
         streamUrl: sourceData.streamUrl
       });
     }
+
+    // 🎯 完全集成 Tauri 原生播放 - 所有环境优先使用 MediaLib
+    try {
+      console.log('[VideoPreview] 尝试使用 MediaLib 原生播放（完全集成模式）');
+
+      // 清理旧播放器
+      cleanupFlvPlayer();
+
+      // 初始化 MediaLib 播放器
+      const medialibPlayer = new MediaLibPlayer(videoRef.value);
+      await medialibPlayer.initialize();
+
+      // 🎯 异步操作后检查：组件是否仍然有效
+      if (isStale()) { console.log(`[VideoPreview] gen:${myGeneration} 已过期(MediaLib init后)`); return; }
+
+      // 获取系统设置中的分辨率配置
+      const resolution = settingsStore.getResolutionSize(settingsStore.settings.videoResolution);
+      const frameRate = settingsStore.settings.videoFrameRate;
+
+      console.log('[VideoPreview] 使用系统设置的分辨率:', resolution, '帧率:', frameRate);
+
+      // 播放 RTSP 流 - 使用系统设置的分辨率
+      const rtspUrl = sourceData.rtspUrl || sourceData.streamUrl || sourceData.url;
+      await medialibPlayer.play(rtspUrl, {
+        username: sourceData.username,
+        password: sourceData.password,
+        useTcp: true, // TCP 更稳定，适合低延迟
+        enableHardwareAccel: false, // 禁用硬件加速提高兼容性
+        bufferSize: 100, // 减小缓冲区到100ms
+        maxDelay: 200, // 最大延迟限制为200ms
+        videoWidth: resolution.width, // 使用系统设置的分辨率
+        videoHeight: resolution.height,
+        frameRate: frameRate // 使用系统设置的帧率
+      });
+
+      console.log('[VideoPreview] MediaLib 原生播放成功（完全集成模式）');
+      videoLoading.value = false;
+
+      // 保存播放器引用
+      videoRef.value._medialibPlayer = medialibPlayer;
+
+        return;
+      } catch (e) {
+        console.error('[VideoPreview] MediaLib 原生播放失败，回退到其他方案:', e);
+      }
 
     // 获取RTSP URL
     let rtspUrl = sourceData?.streamUrl || sourceData?.url;
@@ -1375,6 +1508,9 @@ async function startNetworkCamera(sourceData) {
       throw new Error('未提供视频流地址（RTSP或ONVIF服务地址）');
     }
 
+    // 🎯 ONVIF/RTSP解析完成后检查：组件是否仍然有效
+    if (isStale()) { console.log(`[VideoPreview] gen:${myGeneration} 已过期(ONVIF解析后)`); return; }
+
     // 🎯 参考eb4项目：检查连接状态，如果正在后台连接中，等待完成
     if (sourceData?.loading || sourceData?.connectionStatus === 'connecting') {
       console.log('[VideoPreview] ⏳ 信号源正在后台连接中，等待ONVIF/RTSP解析完成...')
@@ -1471,6 +1607,9 @@ async function startNetworkCamera(sourceData) {
       // 🎯 使用 ZLMediaKit 处理 RTSP 流
       await ensureZLMediaKitRunning(invoke);
 
+      // 🎯 ZLMediaKit启动后检查：组件是否仍然有效
+      if (isStale()) { console.log(`[VideoPreview] gen:${myGeneration} 已过期(ZLM启动后)`); return; }
+
       // 尝试启动RTSP代理
       // 🎯 关键修复：优先使用克隆源的 originalStreamId，复用预览区域的RTSP代理
       let streamId;
@@ -1528,11 +1667,10 @@ async function startNetworkCamera(sourceData) {
         console.log('[VideoPreview] ℹ️ RTSP URL无认证信息，尝试免密访问');
       }
 
-      // 🎯 使用 ZLMediaKit 处理 RTSP 流（替代 Node.js 代理）
+      // 🎯 使用 ZLMediaKit 处理 RTSP 流
       console.log('[VideoPreview] 🚀 使用ZLMediaKit处理RTSP流...');
 
-      // 确保ZLMediaKit服务已启动
-      await ensureZLMediaKitRunning(invoke);
+      // 🎯 移除重复的 ensureZLMediaKitRunning 调用（已在上方调用过）
 
       // 准备代理选项（包含认证信息）
       const proxyOptions = {};
@@ -1572,6 +1710,12 @@ async function startNetworkCamera(sourceData) {
           backend: 'ZLMediaKit',
           playMode: 'webrtc'
         };
+
+        // 🎯 proxy_network_stream 返回后检查：组件是否仍然有效
+        if (isStale()) {
+          console.log(`[VideoPreview] gen:${myGeneration} 已过期(proxy返回后)，放弃后续播放`);
+          return;
+        }
       } catch (err) {
         console.error('[VideoPreview] ZLMediaKit代理启动失败:', err);
 
@@ -1628,15 +1772,19 @@ async function startNetworkCamera(sourceData) {
         console.log('[VideoPreview] 使用 HTTP-FLV 模式');
       }
 
-      // 🎯 新增：等待 FLV 流就绪（ZLMediaKit 需要时间准备流）
+      // 🎯 等待 FLV 流就绪（ZLMediaKit 需要时间准备流）
       if ((playMode === 'http-flv' || playMode === 'ws-flv') && selectedUrl) {
-        console.log('[VideoPreview] ⏳ 等待 FLV 流就绪（2秒）...');
+        console.log('[VideoPreview] ⏳ 等待 FLV 流就绪（0.8秒）...');
         ElMessage.info({
           message: '正在等待视频流就绪...',
-          duration: 2000
+          duration: 1000
         });
-        // ZLMediaKit 需要时间准备流和转换格式
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        // ZLMediaKit 需要时间准备流和转换格式（2s→0.8s）
+        await new Promise(resolve => setTimeout(resolve, 800));
+
+        // 🎯 FLV等待后检查
+        if (isStale()) { console.log(`[VideoPreview] gen:${myGeneration} 已过期(FLV等待后)`); return; }
+
         console.log('[VideoPreview] FLV 流等待完成，准备初始化播放器');
       }
 
@@ -1684,31 +1832,32 @@ async function startNetworkCamera(sourceData) {
             isLive: true,
             hasAudio: true,
             hasVideo: true,
-            // 🎯 新增：优化音频同步
-            audioSync: true,                  // 启用音频同步
-            audioBufferSize: 512 * 1024        // 增加音频缓冲区大小（512KB）
           }, {
-            // 🎯 关键配置：修复flushStashedSamples错误，同时优化延迟
-            enableWorker: false,              // 禁用Worker避免跨线程错误
-            enableStashBuffer: true,          // 启用缓冲区减少DTS校正问题
-            stashInitialSize: 2048,           // 增加初始缓冲至2048字节
-            lazyLoad: false,                  // 禁用懒加载
-            lazyLoadMaxDuration: 0,           // 不限制最大持续时间
-            deferLoadAfterSourceOpen: false,  // 不延迟加载
-            // 🎯 自动清理策略 - 控制内存和延迟
-            autoCleanupSourceBuffer: true,    // 自动清理SourceBuffer
-            autoCleanupMaxBackwardDuration: 0.5, // 增加向后保留时间至0.5秒
-            autoCleanupMinBackwardDuration: 0.2,  // 增加最小保留时间至0.2秒
-            // 🎯 直播同步配置 - 优化DTS校正
-            liveSyncDuration: 0.3,            // 减少直播同步时长
-            liveSyncDurationCount: 2,         // 减少同步帧数
-            fixAudioTimestampGap: true,       // 修正音频时间戳间隙
-            // 🎯 性能优化 - 更快的帧率适应
-            statisticsInfoReportInterval: 1000, // 统计信息上报间隔1000ms
-            // 🎯 新增：音频相关优化
-            accurateSync: true,               // 启用精确同步
-            audioTimeGap: 0.2,                // 音频时间间隙阈值
-            maxAudioFrames: 3                  // 最大音频帧缓存数
+            // 🎯 低延迟优化配置（与 useRtspPlayer.js 保持一致）
+            enableWorker: true,                 // 开启Worker减轻主线程压力
+            enableStashBuffer: true,
+            stashInitialSize: 128,              // 减小初始缓冲，降低延迟（384→128）
+            lazyLoad: false,
+            lazyLoadMaxDuration: 0,
+            deferLoadAfterSourceOpen: false,
+            // 自动清理策略
+            autoCleanupSourceBuffer: true,
+            autoCleanupMaxBackwardDuration: 1,   // 缩短清理间隔（3→1秒）
+            autoCleanupMinBackwardDuration: 0.5, // 最小保留时长（1→0.5秒）
+            // 直播同步配置
+            liveSyncDuration: 0.15,             // 直播同步阈值（0.3→0.15秒）
+            liveSyncDurationCount: 2,
+            liveBufferLatencyChasing: true,      // 启用缓冲延迟追赶
+            liveBufferLatencyChasingOnPaused: false, // 暂停时不追赶，避免seek冲突
+            maxBufferLength: 1.5,               // 限制最大缓冲1.5秒（3→1.5）
+            minBufferLength: 0.1,               // 最小缓冲0.1秒（0.3→0.1）
+            // 音频同步
+            fixAudioTimestampGap: true,
+            accurateSync: true,
+            audioTimeGap: 0.2,
+            maxAudioFrames: 3,
+            accurateSeek: false,
+            statisticsInfoReportInterval: 1000
           });
 
           videoRef.value._flvPlayer = flvPlayer;  // 🎯 保存播放器实例
@@ -1863,7 +2012,11 @@ async function startNetworkCamera(sourceData) {
              try {
                const playPromise = flvPlayer.play();
                if (playPromise && playPromise.then) {
-                 playPromise.catch(error => {
+                 playPromise.then(() => {
+                   console.log('[VideoPreview] ✅ FLV播放已启动，启动追帧定时器');
+                   // 🎯 播放成功后启动 chase-to-live 和卡顿检测
+                   startChaseToLive(videoRef.value);
+                 }).catch(error => {
                    // 🎯 关键修复：忽略 AbortError（由暂停触发），不记录为错误
                    if (error.name === 'AbortError') {
                      console.log('[VideoPreview] ℹ️ 播放被暂停中断（正常流程）');
@@ -1872,6 +2025,10 @@ async function startNetworkCamera(sourceData) {
                      videoError.value = '播放启动失败: ' + error.message;
                    }
                  });
+               } else {
+                 // playPromise 不是 Promise 的情况，直接启动追帧
+                 console.log('[VideoPreview] ✅ FLV播放已启动（同步），启动追帧定时器');
+                 startChaseToLive(videoRef.value);
                }
              } catch (error) {
                console.error('[VideoPreview] FLV播放调用异常:', error);
@@ -2771,14 +2928,15 @@ function initFlvPlayer(streamUrl) {
 function safeFlvCall(player, methodName, label) {
   if (!player) return;
   try {
-    if (typeof player[methodName] === 'function') {
+    // 🎯 关键修复：检查播放器内部状态，避免调用已销毁对象的方法
+    if (typeof player[methodName] === 'function' && !player.isDestroyed) {
       player[methodName]();
     }
   } catch (e) {
     // 🎯 静默处理 flv.js 已知的内部空指针错误（flushStashedSamples 等）
     const msg = e?._message || e?.message || '';
-    if (msg.includes('flushStashedSamples') || msg.includes('null')) {
-      console.log(`[VideoPreview] ℹ️ ${label} ${methodName} 遇到 flv.js 内部错误，已忽略`);
+    if (msg.includes('flushStashedSamples') || msg.includes('null') || msg.includes('Cannot read properties of null')) {
+      console.log(`[VideoPreview] ℹ️ ${label} ${methodName} 遇到 flv.js 内部错误，已忽略:`, msg);
     } else {
       console.warn(`[VideoPreview] ${label} ${methodName} 失败:`, e?.message || e);
     }
@@ -2787,6 +2945,9 @@ function safeFlvCall(player, methodName, label) {
 
 // 🎯 清理 FLV 播放器
 function cleanupFlvPlayer() {
+  // 🎯 关键修复：清理追帧和卡顿检测定时器
+  stopChaseToLive();
+
   // 清理 videoRef 中的播放器实例
   if (videoRef.value && videoRef.value._flvPlayer) {
     const player = videoRef.value._flvPlayer;
@@ -2813,6 +2974,17 @@ function cleanupFlvPlayer() {
 
   isStreaming.value = false;
   streamConnected.value = false;
+
+  // 清理 MediaLib 播放器
+  if (videoRef.value && videoRef.value._medialibPlayer) {
+    console.log('[VideoPreview] 清理 MediaLib 播放器');
+    try {
+      videoRef.value._medialibPlayer.destroy();
+    } catch (e) {
+      console.warn('[VideoPreview] 清理 MediaLib 播放器失败:', e);
+    }
+    videoRef.value._medialibPlayer = null;
+  }
 }
 
 // ========== 同步更新方法 ==========
@@ -2920,6 +3092,9 @@ onUnmounted(() => {
   console.log('[VideoPreview] 组件卸载，清理资源')
   isComponentDestroyed.value = true; // 设置组件销毁状态
 
+  // 🎯 清理追帧和卡顿检测定时器
+  stopChaseToLive();
+
   // 清理FLV播放器
   if (videoRef.value && videoRef.value._flvPlayer) {
     console.log('[VideoPreview] 销毁FLV播放器')
@@ -2931,6 +3106,16 @@ onUnmounted(() => {
     safeFlvCall(player, 'detachMediaElement', 'unmount');
     safeFlvCall(player, 'destroy', 'unmount');
     videoRef.value._flvPlayer = null
+  }
+
+  // 🎯 清理 WebRTC 播放器
+  if (videoRef.value && videoRef.value._webrtcPlayer) {
+    try {
+      videoRef.value._webrtcPlayer.destroy();
+    } catch (e) {
+      console.warn('[VideoPreview] 清理WebRTC播放器失败:', e);
+    }
+    videoRef.value._webrtcPlayer = null;
   }
 
   // 清理进度条动画

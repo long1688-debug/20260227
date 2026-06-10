@@ -11,6 +11,17 @@ use windows::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_USER_DIRS,
     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_WITH_ALTERED_SEARCH_PATH,
 };
+// use windows::Win32::UI::WindowsAndMessaging::GetDC;
+
+// 视频帧数据结构体 - 用于序列化传递给前端
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoFrameData {
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub data: Vec<u8>,
+    pub format: String, // 添加格式标识："bgra", "rgba", "yuv420p", "grayscale"
+}
 
 // MediaLib 类型和绑定
 #[repr(C)]
@@ -420,144 +431,6 @@ impl MediaLibManager {
         }
     }
 
-    // 视频帧数据结构体 - 用于序列化传递给前端
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VideoFrameData {
-    pub width: u32,
-    pub height: u32,
-    pub stride: u32,
-    pub data: Vec<u8>,
-    pub format: String, // 添加格式标识："bgra", "rgba", "yuv420p", "grayscale"
-}
-
-// YUV转RGB转换函数
-fn yuv_to_rgb(y: u8, u: u8, v: u8) -> (u8, u8, u8) {
-    let yf = y as f32;
-    let uf = (u as i8 - 128) as f32;
-    let vf = (v as i8 - 128) as f32;
-    
-    let r = yf + 1.402 * vf;
-    let g = yf - 0.34414 * uf - 0.71414 * vf;
-    let b = yf + 1.772 * uf;
-    
-    (
-        r.max(0.0).min(255.0) as u8,
-        g.max(0.0).min(255.0) as u8,
-        b.max(0.0).min(255.0) as u8,
-    )
-}
-
-// 视频显示回调 - 将视频帧数据传递给前端
-unsafe extern "C" fn video_display_callback(
-    data: *const u8,
-    width: i32,
-    height: i32,
-    stride: i32,
-    userdata: *mut std::ffi::c_void,
-) {
-    if userdata.is_null() || data.is_null() {
-        return;
-    }
-
-    let app_handle = &*(userdata as *const AppHandle);
-
-    // 计算实际数据长度
-    let data_len = (stride as usize) * (height as usize);
-    
-    // 复制帧数据到Vec
-    let mut frame_data = Vec::with_capacity(data_len);
-    std::ptr::copy_nonoverlapping(data, frame_data.as_mut_ptr(), data_len);
-    unsafe { frame_data.set_len(data_len); }
-
-    // 🎯 检测并转换为 RGBA 格式
-    // MediaCoreX 返回的是 BGRA 格式（Windows DirectShow 标准）
-    let (output_data, format) = convert_to_rgba(&frame_data, width as usize, height as usize, stride as usize);
-
-    // 构建帧数据对象
-    let frame = VideoFrameData {
-        width: width as u32,
-        height: height as u32,
-        stride: (width * 4) as u32, // RGBA stride
-        data: output_data,
-        format,
-    };
-
-    // 发送帧数据到前端
-    let _ = app_handle.emit::<VideoFrameData>("medialib-frame", frame);
-}
-
-// 将原始帧数据转换为 RGBA 格式
-fn convert_to_rgba(raw_data: &[u8], width: usize, height: usize, stride: usize) -> (Vec<u8>, String) {
-    // 方案1: 如果 stride == width * 4，假设是 BGRA 格式（Windows DirectShow 常用）
-    if stride == width * 4 && raw_data.len() >= height * stride {
-        let mut rgba_data = Vec::with_capacity(height * width * 4);
-        
-        for y in 0..height {
-            let row_start = y * stride;
-            for x in 0..width {
-                let pixel_start = row_start + x * 4;
-                if pixel_start + 3 < raw_data.len() {
-                    // BGRA -> RGBA
-                    rgba_data.push(raw_data[pixel_start + 2]); // R
-                    rgba_data.push(raw_data[pixel_start + 1]); // G
-                    rgba_data.push(raw_data[pixel_start]);     // B
-                    rgba_data.push(raw_data[pixel_start + 3]); // A
-                }
-            }
-        }
-        return (rgba_data, "rgba".to_string());
-    }
-
-    // 方案2: 尝试作为 YUV420P 格式处理
-    let y_size = width * height;
-    let uv_size = (width / 2) * (height / 2);
-    if raw_data.len() >= y_size + uv_size * 2 {
-        let mut rgba_data = Vec::with_capacity(height * width * 4);
-        
-        let y_data = &raw_data[0..y_size];
-        let u_data = &raw_data[y_size..y_size + uv_size];
-        let v_data = &raw_data[y_size + uv_size..y_size + uv_size * 2];
-        
-        let half_width = width / 2;
-        
-        for y in 0..height {
-            for x in 0..width {
-                let y_idx = y * width + x;
-                let uv_row = y / 2;
-                let uv_col = x / 2;
-                let uv_idx = uv_row * half_width + uv_col;
-                
-                let y_val = y_data.get(y_idx).copied().unwrap_or(0);
-                let u_val = u_data.get(uv_idx).copied().unwrap_or(128);
-                let v_val = v_data.get(uv_idx).copied().unwrap_or(128);
-                
-                let (r, g, b) = yuv_to_rgb(y_val, u_val, v_val);
-                rgba_data.extend_from_slice(&[r, g, b, 255]);
-            }
-        }
-        return (rgba_data, "yuv420p".to_string());
-    }
-
-    // 方案3: 默认直接返回（假设已经是 RGBA 或灰度）
-    (raw_data.to_vec(), "unknown".to_string())
-}
-
-    // 音频输出回调（暂不处理）
-    unsafe extern "C" fn audio_output_callback(
-        _data: *const u8,
-        _bytes: usize,
-        _channels: i32,
-        _sample_rate: i32,
-        _userdata: *mut std::ffi::c_void,
-    ) {}
-
-    // 事件通知回调（暂不处理）
-    unsafe extern "C" fn event_notify_callback(
-        _ev: i32,
-        _data: *const u8,
-        _len: usize,
-        _userdata: *mut std::ffi::c_void,
-    ) {}
 
     // 默认暂停函数（当 DLL 中不存在时使用）
     unsafe extern "C" fn default_pause(_player_handle: *mut MediaLibHandle) -> bool {
@@ -587,9 +460,9 @@ fn convert_to_rgba(raw_data: &[u8], width: usize, height: usize, stride: usize) 
         let app_handle_ptr = Box::into_raw(app_handle_box) as *mut std::ffi::c_void;
 
         let output_context = PlayerOutputContext {
-            fn_video_display: Some(Self::video_display_callback),
-            fn_audio_output: Some(Self::audio_output_callback),
-            fn_event_notify: Some(Self::event_notify_callback),
+             fn_video_display: Some(video_display_callback),
+             fn_audio_output: Some(audio_output_callback),
+             fn_event_notify: Some(event_notify_callback),
             userdata: app_handle_ptr,
         };
 
@@ -751,6 +624,136 @@ fn convert_to_rgba(raw_data: &[u8], width: usize, height: usize, stride: usize) 
             .cloned()
             .collect()
     }
+}
+
+// YUV转RGB转换函数
+fn yuv_to_rgb(y: u8, u: u8, v: u8) -> (u8, u8, u8) {
+    let yf = y as f32;
+    let uf = ((u as i32) - 128) as f32;
+    let vf = ((v as i32) - 128) as f32;
+
+    let r = yf + 1.402 * vf;
+    let g = yf - 0.34414 * uf - 0.71414 * vf;
+    let b = yf + 1.772 * uf;
+
+    (
+        r.max(0.0).min(255.0) as u8,
+        g.max(0.0).min(255.0) as u8,
+        b.max(0.0).min(255.0) as u8,
+    )
+}
+
+// 将原始帧数据转换为 RGBA 格式
+fn convert_to_rgba(raw_data: &[u8], width: usize, height: usize, stride: usize) -> (Vec<u8>, String) {
+    // 方案1: 如果 stride == width * 4，假设是 BGRA 格式（Windows DirectShow 常用）
+    if stride == width * 4 && raw_data.len() >= height * stride {
+        let mut rgba_data = Vec::with_capacity(height * width * 4);
+
+        for y in 0..height {
+            let row_start = y * stride;
+            for x in 0..width {
+                let pixel_start = row_start + x * 4;
+                if pixel_start + 3 < raw_data.len() {
+                    // BGRA -> RGBA
+                    rgba_data.push(raw_data[pixel_start + 2]); // R
+                    rgba_data.push(raw_data[pixel_start + 1]); // G
+                    rgba_data.push(raw_data[pixel_start]);     // B
+                    rgba_data.push(raw_data[pixel_start + 3]); // A
+                }
+            }
+        }
+        return (rgba_data, "rgba".to_string());
+    }
+
+    // 方案2: 尝试作为 YUV420P 格式处理
+    let y_size = width * height;
+    let uv_size = (width / 2) * (height / 2);
+    if raw_data.len() >= y_size + uv_size * 2 {
+        let mut rgba_data = Vec::with_capacity(height * width * 4);
+
+        let y_data = &raw_data[0..y_size];
+        let u_data = &raw_data[y_size..y_size + uv_size];
+        let v_data = &raw_data[y_size + uv_size..y_size + uv_size * 2];
+
+        let half_width = width / 2;
+
+        for y in 0..height {
+            for x in 0..width {
+                let y_idx = y * width + x;
+                let uv_row = y / 2;
+                let uv_col = x / 2;
+                let uv_idx = uv_row * half_width + uv_col;
+
+                let y_val = y_data.get(y_idx).copied().unwrap_or(0);
+                let u_val = u_data.get(uv_idx).copied().unwrap_or(128);
+                let v_val = v_data.get(uv_idx).copied().unwrap_or(128);
+
+                let (r, g, b) = yuv_to_rgb(y_val, u_val, v_val);
+                rgba_data.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        return (rgba_data, "yuv420p".to_string());
+    }
+
+    // 方案3: 默认直接返回（假设已经是 RGBA 或灰度）
+    (raw_data.to_vec(), "unknown".to_string())
+}
+
+
+// 音频输出回调（暂不处理）
+unsafe extern "C" fn audio_output_callback(
+    _data: *const u8,
+    _bytes: usize,
+    _channels: i32,
+    _sample_rate: i32,
+    _userdata: *mut std::ffi::c_void,
+) {}
+
+// 事件通知回调（暂不处理）
+unsafe extern "C" fn event_notify_callback(
+    _ev: i32,
+    _data: *const u8,
+    _len: usize,
+    _userdata: *mut std::ffi::c_void,
+) {}
+
+// 视频显示回调 - 将视频帧数据传递给前端
+unsafe extern "C" fn video_display_callback(
+    data: *const u8,
+    width: i32,
+    height: i32,
+    stride: i32,
+    userdata: *mut std::ffi::c_void,
+) {
+    if userdata.is_null() || data.is_null() {
+        return;
+    }
+
+    let app_handle = &*(userdata as *const AppHandle);
+
+    // 计算实际数据长度
+    let data_len = (stride as usize) * (height as usize);
+
+    // 复制帧数据到Vec
+    let mut frame_data = Vec::with_capacity(data_len);
+    std::ptr::copy_nonoverlapping(data, frame_data.as_mut_ptr(), data_len);
+    frame_data.set_len(data_len);
+
+    // 🎯 检测并转换为 RGBA 格式
+    // MediaCoreX 返回的是 BGRA 格式（Windows DirectShow 标准）
+    let (output_data, format) = convert_to_rgba(&frame_data, width as usize, height as usize, stride as usize);
+
+    // 构建帧数据对象
+    let frame = VideoFrameData {
+        width: width as u32,
+        height: height as u32,
+        stride: (width * 4) as u32, // RGBA stride
+        data: output_data,
+        format,
+    };
+
+    // 发送帧数据到前端
+    let _ = app_handle.emit::<VideoFrameData>("medialib-frame", frame);
 }
 
 impl Default for MediaLibManager {

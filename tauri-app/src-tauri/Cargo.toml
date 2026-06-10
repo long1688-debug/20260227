@@ -108,8 +108,15 @@ libc = "0.2"
 
 # Windows API（用于进程控制和窗口操作）
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi"] }
-windows = { version = "0.52", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi", "wingdi", "winuser"] }
+windows = { version = "0.52", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
+
+# 🎯 低延迟视频解码依赖
+# FFmpeg 绑定（高性能解码）
+ffmpeg-next = { version = "6.1", optional = true }
+# GStreamer 绑定（跨平台流媒体）
+gstreamer = { version = "0.22", optional = true }
+gstreamer-app = { version = "0.22", optional = true }
 
 [patch.crates-io]
 # ole32-sys = { path = "patches/ole32-sys" }  # 不再需要
@@ -117,6 +124,9 @@ windows = { version = "0.52", features = ["Win32_Foundation", "Win32_UI_WindowsA
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# 低延迟视频解码器功能
+ffmpeg-decoder = ["dep:ffmpeg-next"]
+gstreamer-decoder = ["dep:gstreamer", "dep:gstreamer-app"]
 
 [profile.release]
 panic = "abort"

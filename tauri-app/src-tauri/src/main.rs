@@ -34,8 +34,10 @@ mod onvif_discovery;  // 🎯 ONVIF 设备发现和流地址探索
 mod webrtc_service;  // 🎯 WebRTC 实时传输服务
 mod vision_service;   // 🎯 视觉分析服务（COCO数据集 + 智能视觉分析 + AI评估）
 mod medialib_player;  // 🎯 MediaLib 媒体库播放器
+mod low_latency_player;  // 🎯 低延迟视频播放器（支持 < 50ms 延迟）
 
 use tauri::Manager;
+use low_latency_player::{LowLatencyPlayer, llp_start_playback, llp_stop_playback, llp_pause_playback, llp_resume_playback, llp_get_session_info, llp_get_active_sessions};
 use commands::*;
 use license::*;
 use models::*;
@@ -98,6 +100,7 @@ fn main() {
         .manage(WebRTCServiceState::new())  // 🎯 WebRTC 服务状态
         .manage(VisionServiceState::new())  // 🎯 视觉分析服务状态
         .manage(MediaLibManager::new())  // 🎯 MediaLib 媒体库播放器
+        .manage(std::sync::Mutex::new(LowLatencyPlayer::new()))  // 🎯 低延迟视频播放器
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -378,6 +381,14 @@ fn main() {
             medialib_resume_playback,
             medialib_get_session_info,
             medialib_get_active_sessions,
+
+            // 🎯 低延迟视频播放器（支持 < 50ms 延迟）
+            llp_start_playback,
+            llp_stop_playback,
+            llp_pause_playback,
+            llp_resume_playback,
+            llp_get_session_info,
+            llp_get_active_sessions,
 
             ])
         .setup(|app| {
