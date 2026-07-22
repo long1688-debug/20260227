@@ -1,5 +1,45 @@
 import { defineStore } from 'pinia'
-import apiService from '@/services/apiService'
+import { readFile, writeFile, mkdir } from '@tauri-apps/plugin-fs'
+import { appDataDir, join } from '@tauri-apps/api/path'
+
+// ============ 本地字幕文件存储辅助函数 ============
+
+/**
+ * 获取字幕数据文件路径（${appDataDir}/data/subtitles.json）
+ * 同时确保 data 目录存在
+ */
+async function getSubtitlesFilePath() {
+  const baseDir = await appDataDir()
+  const dataDir = await join(baseDir, 'data')
+  // 确保目录存在（已存在时忽略错误）
+  await mkdir(dataDir, { recursive: true }).catch(() => {})
+  return await join(dataDir, 'subtitles.json')
+}
+
+/**
+ * 读取本地字幕数据（文件不存在或解析失败时返回空数组）
+ */
+async function readAllSubtitles() {
+  try {
+    const filePath = await getSubtitlesFilePath()
+    const bytes = await readFile(filePath)
+    const text = new TextDecoder().decode(bytes)
+    const data = JSON.parse(text)
+    return Array.isArray(data) ? data : []
+  } catch (error) {
+    // 文件不存在或解析失败，返回空数组
+    return []
+  }
+}
+
+/**
+ * 写入本地字幕数据
+ */
+async function writeAllSubtitles(subtitles) {
+  const filePath = await getSubtitlesFilePath()
+  const text = JSON.stringify(subtitles, null, 2)
+  await writeFile(filePath, new TextEncoder().encode(text))
+}
 
 export const useSubtitleStore = defineStore('subtitle', {
   state: () => ({
@@ -65,32 +105,38 @@ export const useSubtitleStore = defineStore('subtitle', {
       return ''
     },
 
-    // ============ API 方法 ============
+    // ============ 本地文件存储方法 ============
 
     /**
-     * 从API加载字幕
+     * 从本地文件加载字幕
      */
     async fetchSubtitles(videoId) {
       try {
-        console.log('[SubtitleStore] 从API加载字幕:', videoId)
+        console.log('[SubtitleStore] 从本地加载字幕:', videoId)
         this.videoId = videoId
-        const result = await apiService.getSubtitles(videoId)
-        if (result && result.subtitles) {
-          this.subtitles = result.subtitles
-          console.log(`[SubtitleStore] 加载了 ${this.subtitles.length} 条字幕`)
-        }
+        const all = await readAllSubtitles()
+        this.subtitles = all.filter(s => s.videoId === videoId)
+        console.log(`[SubtitleStore] 加载了 ${this.subtitles.length} 条字幕`)
       } catch (error) {
         console.warn('[SubtitleStore] 加载字幕失败:', error)
       }
     },
 
     /**
-     * 保存字幕到API
+     * 保存字幕到本地文件
      */
     async saveSubtitles(subtitleData) {
       try {
-        console.log('[SubtitleStore] 保存字幕到API')
-        await apiService.saveSubtitle(subtitleData)
+        console.log('[SubtitleStore] 保存字幕到本地文件')
+        const all = await readAllSubtitles()
+        // 确保字幕有 id 和 videoId
+        const newSubtitle = {
+          id: subtitleData.id || Date.now(),
+          videoId: subtitleData.videoId || this.videoId,
+          ...subtitleData
+        }
+        all.push(newSubtitle)
+        await writeAllSubtitles(all)
         console.log('[SubtitleStore] 字幕保存成功')
       } catch (error) {
         console.error('[SubtitleStore] 保存字幕失败:', error)
@@ -104,12 +150,17 @@ export const useSubtitleStore = defineStore('subtitle', {
     async updateSubtitle(subtitleId, subtitleData) {
       try {
         console.log('[SubtitleStore] 更新字幕:', subtitleId)
-        await apiService.updateSubtitle(subtitleId, subtitleData)
+        const all = await readAllSubtitles()
+        const index = all.findIndex(s => s.id === subtitleId)
+        if (index !== -1) {
+          all[index] = { ...all[index], ...subtitleData }
+          await writeAllSubtitles(all)
+        }
 
         // 更新本地状态
-        const index = this.subtitles.findIndex(s => s.id === subtitleId)
-        if (index !== -1) {
-          this.subtitles[index] = { ...this.subtitles[index], ...subtitleData }
+        const localIndex = this.subtitles.findIndex(s => s.id === subtitleId)
+        if (localIndex !== -1) {
+          this.subtitles[localIndex] = { ...this.subtitles[localIndex], ...subtitleData }
         }
 
         console.log('[SubtitleStore] 字幕更新成功')
@@ -125,7 +176,9 @@ export const useSubtitleStore = defineStore('subtitle', {
     async deleteSubtitle(subtitleId) {
       try {
         console.log('[SubtitleStore] 删除字幕:', subtitleId)
-        await apiService.deleteSubtitle(subtitleId)
+        const all = await readAllSubtitles()
+        const filtered = all.filter(s => s.id !== subtitleId)
+        await writeAllSubtitles(filtered)
 
         // 更新本地状态
         this.subtitles = this.subtitles.filter(s => s.id !== subtitleId)
@@ -142,9 +195,15 @@ export const useSubtitleStore = defineStore('subtitle', {
      */
     async exportSubtitlesFromApi(videoId, format = 'srt') {
       try {
-        console.log('[SubtitleStore] 从API导出字幕:', videoId)
-        const result = await apiService.exportSubtitles(videoId, format)
-        return result
+        console.log('[SubtitleStore] 从本地导出字幕:', videoId)
+        const all = await readAllSubtitles()
+        const subs = all.filter(s => s.videoId === videoId)
+        if (format === 'srt') {
+          return subs.map((sub, index) => {
+            return `${index + 1}\n${sub.startTime} --> ${sub.endTime}\n${sub.text}\n`
+          }).join('\n')
+        }
+        return ''
       } catch (error) {
         console.error('[SubtitleStore] 导出字幕失败:', error)
         throw error

@@ -41,6 +41,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
 import AiTrackingPanel from './AiTrackingPanel.vue'
 import { useSourceStore } from '@/stores/sourceStore'
 
@@ -50,26 +51,74 @@ const sourceStore = useSourceStore()
 const selectedDeviceId = ref('')
 
 const cameraDevices = computed(() => {
-  return sourceStore.sources.filter(s =>
-    s.type === 'networkCamera' ||
-    s.type === 'camera' ||
-    s.type === 'localCamera' ||
-    s.type === 'networkStream'
-  ).map(s => ({
-    id: s.id,
-    name: s.name || '未知设备',
-    type: s.type === 'networkCamera' ? '网络摄像头' :
-          s.type === 'localCamera' ? '本地摄像头' :
-          s.type === 'networkStream' ? '网络流' : '摄像头'
-  }))
+  // 🎯 修复：按多维度去重，避免同一设备显示多个条目
+  const seenPtzIds = new Set()
+  const seenStreamUrls = new Set()
+  const seenNames = new Set()
+  const devices = []
+
+  for (const s of sourceStore.sources) {
+    // 只包含摄像头类设备
+    if (!['networkCamera', 'camera', 'localCamera', 'networkStream'].includes(s.type)) {
+      continue
+    }
+
+    // 🎯 关键修复：跳过克隆源（拖到画布上产生的副本），只显示原始信号源
+    if (s.isClone) {
+      continue
+    }
+
+    // 计算该信号源对应的PTZ设备ID
+    let ptzId = s.id
+    if ((s.type === 'networkCamera' || s.type === 'camera') && s.address) {
+      const ip = s.address.trim()
+      if (ip && ip.includes('.')) {
+        ptzId = `onvif_${ip.replace(/\./g, '_')}`
+      }
+    }
+
+    // 🎯 多维度去重：PTZ ID / streamUrl / name 任一匹配则跳过
+    const streamUrl = s.streamUrl || s.rtspUrl || s.url || ''
+    const name = s.name || ''
+    if (ptzId && seenPtzIds.has(ptzId)) continue
+    if (streamUrl && seenStreamUrls.has(streamUrl)) continue
+    if (name && seenNames.has(name)) continue
+
+    seenPtzIds.add(ptzId)
+    if (streamUrl) seenStreamUrls.add(streamUrl)
+    if (name) seenNames.add(name)
+
+    devices.push({
+      id: s.id,  // 使用原始source ID作为列表项ID
+      ptzDeviceId: ptzId,  // 保存对应的PTZ设备ID
+      name: s.name || '未知设备',
+      type: s.type === 'networkCamera' ? '网络摄像头' :
+            s.type === 'localCamera' ? '本地摄像头' :
+            s.type === 'networkStream' ? '网络流' : '摄像头'
+    })
+  }
+
+  return devices
 })
 
 const selectDevice = (deviceId) => {
   selectedDeviceId.value = deviceId
 }
 
+// 🎯 获取选中设备对应的PTZ设备ID（用于后端AI跟踪）
+const selectedPtzDeviceId = computed(() => {
+  const device = cameraDevices.value.find(d => d.id === selectedDeviceId.value)
+  return device?.ptzDeviceId || selectedDeviceId.value
+})
+
 const onTrackingStatusChange = (status) => {
   console.log('[AiTrackingWindow] 跟踪状态变化:', status)
+  // 根据跟踪状态更新 UI 提示
+  if (status?.tracking) {
+    ElMessage.success('AI 跟踪已启动')
+  } else if (status?.error) {
+    ElMessage.warning('AI 跟踪异常: ' + (status.error || '未知错误'))
+  }
 }
 
 onMounted(() => {

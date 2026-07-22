@@ -126,7 +126,7 @@ mod real_whisper {
                 // 开发模式路径
                 PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .parent()
-                    .unwrap()
+                    .unwrap_or(&std::path::Path::new("."))
                     .join("models")
                     .join(format!("ggml-{}.bin", config.model_type)),
                 PathBuf::from("models").join(format!("ggml-{}.bin", config.model_type)),
@@ -252,6 +252,25 @@ impl WhisperState {
             config: Arc::new(Mutex::new(None)),
         }
     }
+}
+
+/// 使用新配置重新初始化识别器（供 update_recognition_settings 热重载调用）
+/// 先保存配置，再尝试创建新识别器；若创建失败，旧识别器保持不变，但配置已保存
+pub async fn reinit_with_config(state: &WhisperState, config: WhisperConfig) -> Result<(), String> {
+    // 1. 保存配置
+    {
+        let mut config_guard = state.config.lock().await;
+        *config_guard = Some(config.clone());
+    }
+
+    // 2. 创建新识别器（失败时旧识别器保留，配置已保存）
+    let new_recognizer = RealWhisperRecognizer::new(config)?;
+
+    // 3. 替换识别器
+    let mut recognizer_guard = state.recognizer.lock().await;
+    *recognizer_guard = Some(new_recognizer);
+    println!("[Whisper] ✅ 识别器已热重载");
+    Ok(())
 }
 
 // ==================== Tauri 命令 ====================

@@ -162,43 +162,6 @@
         </div>
       </div>
 
-      <!-- 🎯 PTZ 调试诊断工具 -->
-      <div class="tool-section">
-        <div class="section-header">
-          <h4 class="section-title">🎥 PTZ 调试诊断</h4>
-          <el-tag size="small" type="info">后台命令</el-tag>
-        </div>
-        <div class="ptz-debug-controls">
-          <el-button type="primary" size="small" @click="runPtzSystemDiagnostic" :loading="ptzDiagnosticLoading">
-            🔍 系统诊断
-          </el-button>
-          <el-button type="info" size="small" @click="downloadPtzLogs" :loading="ptzLogLoading">
-            📥 下载日志
-          </el-button>
-          <el-button type="warning" size="small" @click="getPtzDebugInfo" :loading="ptzDebugLoading">
-            ℹ️ 设备信息
-          </el-button>
-        </div>
-        <div class="ptz-debug-result" v-if="ptzDiagnosticResult">
-          <div class="result-header">
-            <span>诊断结果</span>
-            <el-tag :type="ptzDiagnosticResult.success ? 'success' : 'danger'">
-              {{ ptzDiagnosticResult.success ? '通过' : '失败' }}
-            </el-tag>
-          </div>
-          <div class="result-content">
-            <pre>{{ JSON.stringify(ptzDiagnosticResult, null, 2) }}</pre>
-          </div>
-        </div>
-        <div class="ptz-debug-info" v-if="ptzDebugInfo">
-          <div class="result-header">
-            <span>设备信息</span>
-          </div>
-          <div class="result-content">
-            <pre>{{ JSON.stringify(ptzDebugInfo, null, 2) }}</pre>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -262,6 +225,7 @@ import {
   type QrCodeCastInfo,
   type CastSession
 } from '@/services/mobileScreenService'
+import { SOURCE_TYPES } from '@/constants/canvasSourceTypes'
 import { invoke } from '@tauri-apps/api/core'
 import { generateQrCodeDataUrl } from '@/utils/qrcodeGenerator'
 
@@ -290,13 +254,6 @@ const logoColor = ref('#4ECDC4')
 // 思维导图状态
 const mindmapLoaded = ref(false)
 const mindmapFileName = ref('')
-
-// PTZ 诊断状态
-const ptzDiagnosticLoading = ref(false)
-const ptzDiagnosticResult = ref(null)
-const ptzLogLoading = ref(false)
-const ptzDebugLoading = ref(false)
-const ptzDebugInfo = ref(null)
 
 // 计算属性
 const activeSessionsCount = computed(() => {
@@ -420,17 +377,28 @@ function isSessionInPreview(streamId: string) {
 function addCastToPreview(session: CastSession) {
   if (isSessionInPreview(session.stream_id)) return
 
+  // 优先使用 WebSocket + MSE 方案，回退到 FLV
+  const wsPlayUrl = session.ws_play_url || ''
+  const flvUrl = session.ws_flv_url || session.flv_url || ''
+
   sourceStore.addSource({
     id: session.stream_id,
     name: `${session.device_name || '手机投屏'}`,
-    type: 'mobileScreen',
-    streamId: session.stream_id,
-    stream: session.ws_flv_url || session.flv_url,
+    type: SOURCE_TYPES.MOBILE_CAST,
+    url: wsPlayUrl || flvUrl,
     status: 'online',
     addedToPreview: true,
-    connection_type: 'qrcode',
-    device_name: session.device_name,
-    session_id: session.session_id
+    properties: {
+      streamId: session.stream_id,
+      sessionId: session.session_id,
+      deviceName: session.device_name,
+      wsPlayUrl: wsPlayUrl,
+      flvUrl: flvUrl,
+      wsFlvUrl: session.ws_flv_url,
+      webrtcUrl: session.webrtc_play_url,
+      connectionType: 'qrcode',
+      status: session.status
+    }
   })
 
   ElMessage.success(`已添加 ${session.device_name || '设备'} 到预览`)
@@ -513,48 +481,6 @@ function loadMindmapFile() {
 const clearMindmap = () => {
   mindmapLoaded.value = false
   mindmapFileName.value = ''
-}
-
-// 🎯 PTZ 调试诊断方法
-const runPtzSystemDiagnostic = async () => {
-  ptzDiagnosticLoading.value = true
-  ptzDiagnosticResult.value = null
-  try {
-    const result = await invoke('run_ptz_diagnostic')
-    ptzDiagnosticResult.value = result
-  } catch (error) {
-    console.error('PTZ诊断失败:', error)
-    ptzDiagnosticResult.value = { success: false, error: error?.message || '诊断失败' }
-  } finally {
-    ptzDiagnosticLoading.value = false
-  }
-}
-
-const downloadPtzLogs = async () => {
-  ptzLogLoading.value = true
-  try {
-    await invoke('download_ptz_logs')
-    ElMessage.success('日志下载成功')
-  } catch (error) {
-    console.error('下载PTZ日志失败:', error)
-    ElMessage.error('下载失败')
-  } finally {
-    ptzLogLoading.value = false
-  }
-}
-
-const getPtzDebugInfo = async () => {
-  ptzDebugLoading.value = true
-  ptzDebugInfo.value = null
-  try {
-    const result = await invoke('get_ptz_debug_info')
-    ptzDebugInfo.value = result
-  } catch (error) {
-    console.error('获取PTZ调试信息失败:', error)
-    ptzDebugInfo.value = { error: error?.message || '获取失败' }
-  } finally {
-    ptzDebugLoading.value = false
-  }
 }
 
 onMounted(() => {
@@ -898,43 +824,6 @@ onUnmounted(() => {
         font-size: 11px;
         color: var(--text-secondary, #8B9CAF);
         line-height: 1.4;
-      }
-    }
-  }
-
-  // 🎯 PTZ 调试诊断样式
-  .ptz-debug-controls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .ptz-debug-result,
-  .ptz-debug-info {
-    margin-top: 12px;
-    padding: 12px;
-    background: var(--bg-tertiary, #2E3A4E);
-    border-radius: 6px;
-
-    .result-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-primary, #E0E1DD);
-    }
-
-    .result-content {
-      max-height: 200px;
-      overflow-y: auto;
-
-      pre {
-        font-size: 10px;
-        color: var(--text-secondary, #8B9CAF);
-        white-space: pre-wrap;
-        word-break: break-all;
       }
     }
   }

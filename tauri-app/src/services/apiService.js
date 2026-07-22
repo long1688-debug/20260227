@@ -57,5 +57,56 @@ export default {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
     return response.json();
+  },
+
+  // ==================== 学生管理 API ====================
+  async getRemoteDesktopStatus(studentId) {
+    return this.get(`/api/students/${studentId}/remote-desktop/status`)
+  },
+  async getRemoteDesktopUrl(studentId) {
+    return this.get(`/api/students/${studentId}/remote-desktop/url`)
+  },
+  async getCameraUrl(studentId) {
+    return this.get(`/api/students/${studentId}/camera/url`)
+  },
+  async toggleRemoteDesktop(studentId, enabled) {
+    return this.post(`/api/students/${studentId}/remote-desktop/toggle`, { enabled })
+  },
+  async toggleCamera(studentId, enabled) {
+    return this.post(`/api/students/${studentId}/camera/toggle`, { enabled })
+  },
+  async toggleAudio(studentId, enabled) {
+    return this.post(`/api/students/${studentId}/audio/toggle`, { enabled })
+  },
+  async getAllRemoteDesktopStatus() {
+    return this.get('/api/students/remote-desktop/status')
+  },
+  async forceRemoteDesktop(studentId) {
+    return this.post(`/api/students/${studentId}/remote-desktop/force`)
+  },
+
+  // ==================== 字幕管理 API ====================
+  async getSubtitles(recordingId) {
+    return this.get(`/api/subtitles/${recordingId}`)
+  },
+  async saveSubtitle(subtitle) {
+    return this.post('/api/subtitles', subtitle)
+  },
+  async updateSubtitle(id, subtitle) {
+    return this.put(`/api/subtitles/${id}`, subtitle)
+  },
+  async deleteSubtitle(id) {
+    return this.delete(`/api/subtitles/${id}`)
+  },
+  async exportSubtitles(recordingId, format) {
+    return this.get(`/api/subtitles/${recordingId}/export?format=${format}`)
+  },
+
+  // ==================== 录制管理 API ====================
+  async getRecordings() {
+    return this.get('/api/recordings')
+  },
+  async deleteRecording(id) {
+    return this.delete(`/api/recordings/${id}`)
   }
 };

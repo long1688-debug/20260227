@@ -9,13 +9,13 @@ class WebRTCService {
     this.localStream = null
     this.remoteStreams = new Map() // peerId -> MediaStream
     this.socket = null
-    
+
     // 动态确定WebSocket服务器地址
-    const SOCKET_BASE_URL = 
+    const SOCKET_BASE_URL =
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ?
         `ws://${window.location.hostname}:8080` :
         `ws${window.location.protocol === 'https:' ? 's' : ''}://${window.location.hostname}:${window.location.port || 8080}`);
-        
+
     this.socketUrl = SOCKET_BASE_URL + '/webrtc'
     this.connected = false
     this.participantId = null
@@ -32,13 +32,13 @@ class WebRTCService {
   async initialize(config = {}) {
     try {
       console.log('[WebRTC] 正在连接信令服务器:', this.socketUrl)
-      
+
       // 初始化WebSocket连接
       this.socket = new WebSocket(this.socketUrl)
-      
+
       // 初始化连接状态
       this.connected = false
-      
+
       // 返回Promise以等待连接建立
       return new Promise((resolve, reject) => {
         this.socket.onopen = () => {
@@ -46,7 +46,7 @@ class WebRTCService {
           this.connected = true
           resolve()
         }
-        
+
         this.socket.onmessage = async (event) => {
           try {
             const message = JSON.parse(event.data)
@@ -55,12 +55,12 @@ class WebRTCService {
             console.error('[WebRTC] 处理信令消息失败:', error)
           }
         }
-        
+
         this.socket.onerror = (error) => {
           console.error('[WebRTC] WebSocket错误:', error)
           reject(error)
         }
-        
+
         this.socket.onclose = () => {
           console.log('[WebRTC] WebSocket连接已关闭')
           this.connected = false
@@ -90,7 +90,7 @@ class WebRTCService {
       meetingName: meeting.name,
       password: meeting.password
     })
-    
+
     // 设置连接状态
     this.connected = true
   }
@@ -274,7 +274,12 @@ class WebRTCService {
     const pc = this.peers.get(from)
     if (pc && pc.signalingState !== 'stable') {
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription(message.offer))
+        // 使用 SDP 规整，避免不合法候选导致浏览器抛错
+        const { sanitizeSdp } = require('@/services/sdp-utils');
+        let sdpObj = message.offer || message.sdp || message;
+        let sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
+        const sanitized = sanitizeSdp(sdpText);
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: sdpObj.type || 'offer', sdp: sanitized }))
 
         const answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
@@ -299,7 +304,11 @@ class WebRTCService {
     const peerConnection = this.peers.get(from)
     if (peerConnection) {
       try {
-        await peerConnection.setRemoteDescription(new RTCSessionDescription(message.answer))
+        const { sanitizeSdp } = require('@/services/sdp-utils');
+        let sdpObj = message.answer || message.sdp || message;
+        let sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
+        const sanitized = sanitizeSdp(sdpText);
+        await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: sdpObj.type || 'answer', sdp: sanitized }))
       } catch (error) {
         console.error('[WebRTC] 处理 Answer 失败:', error)
       }
@@ -414,7 +423,7 @@ class WebRTCService {
         }
       })
     }
-    
+
     this.localStream = stream
     console.log('[WebRTC] 本地流已更新')
   }

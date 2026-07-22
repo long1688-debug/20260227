@@ -324,7 +324,7 @@ async function connectToLive() {
     connected.value = false;
     return;
   }
-  
+
   // 优先级：mjpegUrl (TCP) > wsFlvUrl > flvUrl > webrtcUrl > teacherUrl (旧版)
   if (props.mjpegUrl) {
     await connectViaMjpeg();
@@ -341,7 +341,7 @@ async function connectToLive() {
 async function connectViaMjpeg() {
   try {
     console.log('[LivePlayer] 使用 TCP/MJPEG 连接:', props.mjpegUrl);
-    
+
     // MJPEG 流可以直接用 <img> 标签加载，浏览器原生支持
     // 不需要任何 JavaScript 解码，延迟最低
     const img = new Image();
@@ -358,7 +358,7 @@ async function connectViaMjpeg() {
       }
     };
     img.src = props.mjpegUrl;
-    
+
     // 将 MJPEG 流渲染到 video 元素的方式：
     // 由于 MJPEG 是 HTTP 流，我们使用 <img> 元素直接显示
     // 在 video 元素的位置上方叠加一个 img 元素
@@ -367,7 +367,7 @@ async function connectViaMjpeg() {
       // 移除之前可能存在的 MJPEG img 元素
       const oldImg = container.querySelector('.mjpeg-stream-img');
       if (oldImg) oldImg.remove();
-      
+
       const mjpegImg = document.createElement('img');
       mjpegImg.className = 'mjpeg-stream-img';
       mjpegImg.src = props.mjpegUrl;
@@ -376,14 +376,14 @@ async function connectViaMjpeg() {
       container.style.position = 'relative';
       container.appendChild(mjpegImg);
     }
-    
+
     connected.value = true;
     isPlaying.value = true;
     emit('connected');
     emit('play');
-    
+
     ElMessage.success('已通过 TCP/MJPEG 连接到直播');
-    
+
   } catch (error) {
     console.error('[LivePlayer] MJPEG 连接失败:', error);
     // 回退到 FLV
@@ -406,19 +406,19 @@ async function connectViaFlv() {
       console.warn('[LivePlayer] flv.js 未安装，尝试通过全局对象');
       flvjs = window.flvjs;
     }
-    
+
     if (!flvjs || !flvjs.isSupported()) {
       console.warn('[LivePlayer] FLV.js 不可用，回退到 WebSocket 模式');
       connectViaWebSocket();
       return;
     }
-    
+
     // 优先使用 WebSocket-FLV（延迟更低），其次使用 HTTP-FLV
     const url = props.wsFlvUrl || props.flvUrl;
     const isWs = url.startsWith('ws://') || url.startsWith('wss://');
-    
+
     console.log(`[LivePlayer] 使用 ${isWs ? 'WebSocket-FLV' : 'HTTP-FLV'} 连接: ${url}`);
-    
+
     const player = flvjs.createPlayer({
       type: 'flv',
       isLive: true,
@@ -436,15 +436,15 @@ async function connectViaFlv() {
       autoCleanupMaxBackwardDuration: 1,
       autoCleanupMinBackwardDuration: 1,
     });
-    
+
     player.attachMediaElement(videoRef.value);
     player.load();
     player.play();
-    
+
     flvPlayer = player;
     connected.value = true;
     emit('connected');
-    
+
     player.on(flvjs.Events.ERROR, (errorType, errorDetail, errorInfo) => {
       console.error('[LivePlayer] FLV 播放错误:', errorType, errorDetail);
       if (errorType === flvjs.ErrorTypes.NETWORK_ERROR) {
@@ -461,13 +461,13 @@ async function connectViaFlv() {
         }, 3000);
       }
     });
-    
+
     player.on(flvjs.Events.LOADING_COMPLETE, () => {
       console.log('[LivePlayer] FLV 流加载完成');
     });
-    
+
     ElMessage.success('已通过 FLV 连接到直播');
-    
+
   } catch (error) {
     console.error('[LivePlayer] FLV 连接失败:', error);
     // 回退到旧版 WebSocket
@@ -480,11 +480,11 @@ async function connectViaFlv() {
 async function connectViaWebRTC() {
   try {
     console.log('[LivePlayer] 使用 WebRTC 连接:', props.webrtcUrl);
-    
+
     const pc = new RTCPeerConnection({
       iceServers: []
     });
-    
+
     pc.ontrack = (event) => {
       if (event.streams && event.streams[0]) {
         videoRef.value.srcObject = event.streams[0];
@@ -493,27 +493,61 @@ async function connectViaWebRTC() {
         ElMessage.success('已通过 WebRTC 连接到直播');
       }
     };
-    
+
     // 向 ZLMediaKit 发送 offer
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    
+
     const response = await fetch(props.webrtcUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/sdp' },
       body: offer.sdp
     });
-    
+
     if (!response.ok) {
       throw new Error(`WebRTC 信令失败: ${response.status}`);
     }
-    
+
     const answerSdp = await response.text();
+
+    // 客户端 SDP 规整：过滤 TCP 候选并修复常见粘连问题，避免浏览器解析失败
+    function sanitizeSdpClient(sdpText) {
+      try {
+        let text = sdpText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        text = text.replace(/(\S)(?=a=candidate:)/g, '$1\n');
+        const lines = text.split('\n');
+        const out = [];
+        for (let line of lines) {
+          if (!line.startsWith('a=candidate:')) { out.push(line); continue; }
+          let rest = line.substring('a=candidate:'.length).trim();
+          rest = rest.replace(/^candidate[\s:]*/i, '').trim();
+          rest = rest.replace(/tcptype(passive|active|so)/gi, 'tcptype $1');
+          const parts = rest.split(/\s+/).filter(p => p);
+          if (parts.length < 6) continue;
+          let transport = parts[2] || '';
+          transport = String(transport).replace(/\d+$/i, '');
+          if (transport.toLowerCase() === 'tcp') continue; // 过滤 TCP 候选
+          const foundation = parts[0] && parts[0].toLowerCase() === 'tcp' ? '1' : parts[0];
+          const componentId = parts[1] || '1';
+          const priority = parts[3] || '0';
+          const addr = parts[4] || '';
+          const port = parts[5] || '';
+          const restAttrs = parts.slice(6).join(' ');
+          out.push('a=candidate:' + [foundation, componentId, transport, priority, addr, port, restAttrs].filter(p => p !== undefined).join(' '));
+        }
+        return out.join('\r\n');
+      } catch (e) {
+        console.warn('[LivePlayer] SDP 规整失败，使用原始 SDP', e);
+        return sdpText;
+      }
+    }
+
+    const sanitized = sanitizeSdpClient(answerSdp);
     await pc.setRemoteDescription(new RTCSessionDescription({
       type: 'answer',
-      sdp: answerSdp
+      sdp: sanitized
     }));
-    
+
   } catch (error) {
     console.error('[LivePlayer] WebRTC 连接失败:', error);
     ElMessage.error('WebRTC 连接失败，尝试其他方式');
@@ -564,7 +598,7 @@ function disconnectFromLive() {
       mjpegImg.remove();
     }
   }
-  
+
   // 清理 FLV 播放器
   if (flvPlayer) {
     try {
@@ -577,7 +611,7 @@ function disconnectFromLive() {
     }
     flvPlayer = null;
   }
-  
+
   // 清理旧版 WebSocket
   if (websocket.value) {
     websocket.value.close();

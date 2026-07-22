@@ -159,7 +159,7 @@ impl TcpStreamingState {
     pub async fn stop_all(&self) {
         // 停止所有 GStreamer 进程
         let processes: Vec<(String, tokio::process::Child)> = {
-            let mut procs = self.gst_processes.lock().unwrap();
+            let mut procs = self.gst_processes.lock().unwrap_or_else(|e| e.into_inner());
             procs.drain().collect()
         };
 
@@ -171,7 +171,7 @@ impl TcpStreamingState {
 
         // 设置所有停止标志
         let flags: Vec<Arc<AtomicBool>> = {
-            let f = self.stop_flags.lock().unwrap();
+            let f = self.stop_flags.lock().unwrap_or_else(|e| e.into_inner());
             f.values().cloned().collect()
         };
         for flag in flags {
@@ -180,9 +180,9 @@ impl TcpStreamingState {
 
         // 清理帧缓冲
         {
-            let mut frames = self.frames.write().unwrap();
+            let mut frames = self.frames.write().unwrap_or_else(|e| e.into_inner());
             for (_, frame) in frames.drain() {
-                let mut frame = frame.lock().unwrap();
+                let mut frame = frame.lock().unwrap_or_else(|e| e.into_inner());
                 frame.data.clear();
                 frame.data.shrink_to_fit();
             }
@@ -190,7 +190,7 @@ impl TcpStreamingState {
 
         // 清理流信息
         {
-            let mut streams = self.active_streams.write().unwrap();
+            let mut streams = self.active_streams.write().unwrap_or_else(|e| e.into_inner());
             streams.clear();
         }
 
@@ -214,7 +214,7 @@ pub async fn start_tcp_live_streaming(
 
     // 检查是否已在直播
     {
-        let streams = state.active_streams.read().unwrap();
+        let streams = state.active_streams.read().unwrap_or_else(|e| e.into_inner());
         if streams.contains_key(&config.stream_id) {
             return Ok(streams.get(&config.stream_id).unwrap().clone());
         }
@@ -316,7 +316,7 @@ pub async fn start_tcp_live_streaming(
     // 9. 构建直播信息
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let tcp_url = format!("tcp://{}:{}", teacher_ip, port);
@@ -334,13 +334,13 @@ pub async fn start_tcp_live_streaming(
     };
 
     {
-        let mut streams = state.active_streams.write().unwrap();
+        let mut streams = state.active_streams.write().unwrap_or_else(|e| e.into_inner());
         streams.insert(config.stream_id.clone(), info.clone());
     }
 
     // 10. 初始化学生端列表
     {
-        let mut viewers = state.viewers.write().unwrap();
+        let mut viewers = state.viewers.write().unwrap_or_else(|e| e.into_inner());
         viewers.insert(config.stream_id.clone(), Vec::new());
     }
 
@@ -358,7 +358,7 @@ pub async fn stop_tcp_live_streaming(
 
     // 1. 停止 GStreamer 进程
     let child = {
-        let mut processes = state.gst_processes.lock().unwrap();
+        let mut processes = state.gst_processes.lock().unwrap_or_else(|e| e.into_inner());
         processes.remove(&stream_id)
     };
 
@@ -370,7 +370,7 @@ pub async fn stop_tcp_live_streaming(
 
     // 2. 设置停止标志（通知 TCP 服务线程和 GStreamer 线程退出）
     {
-        let flags = state.stop_flags.lock().unwrap();
+        let flags = state.stop_flags.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(flag) = flags.get(&stream_id) {
             flag.store(true, Ordering::Relaxed);
         }
@@ -378,9 +378,9 @@ pub async fn stop_tcp_live_streaming(
 
     // 3. 清理帧缓冲
     {
-        let mut frames = state.frames.write().unwrap();
+        let mut frames = state.frames.write().unwrap_or_else(|e| e.into_inner());
         if let Some(frame) = frames.remove(&stream_id) {
-            let mut frame = frame.lock().unwrap();
+            let mut frame = frame.lock().unwrap_or_else(|e| e.into_inner());
             frame.data.clear();
             frame.data.shrink_to_fit();
         }
@@ -388,15 +388,15 @@ pub async fn stop_tcp_live_streaming(
 
     // 4. 清理状态
     {
-        let mut streams = state.active_streams.write().unwrap();
+        let mut streams = state.active_streams.write().unwrap_or_else(|e| e.into_inner());
         streams.remove(&stream_id);
     }
     {
-        let mut viewers = state.viewers.write().unwrap();
+        let mut viewers = state.viewers.write().unwrap_or_else(|e| e.into_inner());
         viewers.remove(&stream_id);
     }
     {
-        let mut counters = state.viewer_counters.lock().unwrap();
+        let mut counters = state.viewer_counters.lock().unwrap_or_else(|e| e.into_inner());
         counters.remove(&stream_id);
     }
 
@@ -411,7 +411,7 @@ pub fn get_tcp_live_stream_info(
     stream_id: String,
 ) -> Result<TcpLiveInfo, String> {
     let state = app.state::<TcpStreamingState>();
-    let streams = state.active_streams.read().unwrap();
+    let streams = state.active_streams.read().unwrap_or_else(|e| e.into_inner());
     streams
         .get(&stream_id)
         .cloned()
@@ -422,7 +422,7 @@ pub fn get_tcp_live_stream_info(
 #[tauri::command]
 pub fn get_all_tcp_live_streams(app: AppHandle) -> Result<Vec<TcpLiveInfo>, String> {
     let state = app.state::<TcpStreamingState>();
-    let streams = state.active_streams.read().unwrap();
+    let streams = state.active_streams.read().unwrap_or_else(|e| e.into_inner());
     Ok(streams.values().cloned().collect())
 }
 
@@ -433,7 +433,7 @@ pub fn get_tcp_live_viewers(
     stream_id: String,
 ) -> Result<Vec<TcpViewerInfo>, String> {
     let state = app.state::<TcpStreamingState>();
-    let viewers = state.viewers.read().unwrap();
+    let viewers = state.viewers.read().unwrap_or_else(|e| e.into_inner());
     Ok(viewers.get(&stream_id).cloned().unwrap_or_default())
 }
 
@@ -450,7 +450,7 @@ pub async fn connect_to_tcp_live(
 
     // 检查直播流是否存在
     let info = {
-        let streams = state.active_streams.read().unwrap();
+        let streams = state.active_streams.read().unwrap_or_else(|e| e.into_inner());
         streams.get(&stream_id).cloned()
     };
 
@@ -460,7 +460,7 @@ pub async fn connect_to_tcp_live(
         info.tcp_url = format!("tcp://{}:{}", server_ip, server_port);
 
         // 增加观众计数
-        if let Some(counter) = state.viewer_counters.lock().unwrap().get(&stream_id) {
+        if let Some(counter) = state.viewer_counters.lock().unwrap_or_else(|e| e.into_inner()).get(&stream_id) {
             counter.fetch_add(1, Ordering::Relaxed);
         }
 
@@ -470,10 +470,10 @@ pub async fn connect_to_tcp_live(
             ip: server_ip.clone(),
             connected_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
+                .unwrap_or_default()
                 .as_secs(),
         };
-        if let Some(viewers) = state.viewers.write().unwrap().get_mut(&stream_id) {
+        if let Some(viewers) = state.viewers.write().unwrap_or_else(|e| e.into_inner()).get_mut(&stream_id) {
             viewers.push(viewer);
         }
 
@@ -482,7 +482,7 @@ pub async fn connect_to_tcp_live(
             "tcp_live_viewer_joined",
             serde_json::json!({
                 "stream_id": stream_id,
-                "viewer_count": state.viewer_counters.lock().unwrap().get(&stream_id).map(|c| c.load(Ordering::Relaxed)).unwrap_or(0)
+                "viewer_count": state.viewer_counters.lock().unwrap_or_else(|e| e.into_inner()).get(&stream_id).map(|c| c.load(Ordering::Relaxed)).unwrap_or(0)
             }),
         );
 
@@ -594,8 +594,8 @@ fn run_gst_mjpeg_pipeline(
     use gstreamer::prelude::*;
     use gstreamer_app::AppSink;
 
-    // 初始化 GStreamer
-    gstreamer::init().map_err(|e| format!("GStreamer 初始化失败: {}", e))?;
+    // GStreamer 已在 main() 中全局初始化，此处不再重复调用
+    // gstreamer::init() 是幂等的，但避免在子线程中调用更安全
 
     // 构建管道
     let pipeline = gstreamer::Pipeline::new();
@@ -767,7 +767,7 @@ fn run_gst_mjpeg_pipeline(
 
                 // 写入共享帧缓冲
                 {
-                    let mut frame = frame_clone.lock().unwrap();
+                    let mut frame = frame_clone.lock().unwrap_or_else(|e| e.into_inner());
                     let new_data = jpeg_data.to_vec();
                     if new_data.len() > frame.data.capacity() {
                         frame.data = new_data;
@@ -868,7 +868,7 @@ fn run_tcp_mjpeg_server(
                     );
                 });
 
-                client_threads.lock().unwrap().push(handle);
+                client_threads.lock().unwrap_or_else(|e| e.into_inner()).push(handle);
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -882,7 +882,7 @@ fn run_tcp_mjpeg_server(
 
         // 定期清理已完成的客户端线程
         {
-            let mut threads = client_threads.lock().unwrap();
+            let mut threads = client_threads.lock().unwrap_or_else(|e| e.into_inner());
             threads.retain(|t| !t.is_finished());
         }
     }
@@ -890,7 +890,7 @@ fn run_tcp_mjpeg_server(
     eprintln!("[TcpStreaming] TCP MJPEG 服务已停止");
 
     // 等待所有客户端线程结束
-    let threads: Vec<_> = client_threads.lock().unwrap().drain(..).collect();
+    let threads: Vec<_> = client_threads.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
     for t in threads {
         let _ = t.join();
     }
@@ -953,7 +953,7 @@ fn serve_mjpeg_to_client(
     while !stop_flag.load(Ordering::Relaxed) {
         // 从共享缓冲区读取最新帧
         let frame_data = {
-            let frame = shared_frame.lock().unwrap();
+            let frame = shared_frame.lock().unwrap_or_else(|e| e.into_inner());
             if frame.seq > last_seq && !frame.data.is_empty() {
                 last_seq = frame.seq;
                 Some(frame.data.clone())

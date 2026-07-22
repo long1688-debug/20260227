@@ -218,7 +218,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits([
-  'double-click',
   'drag-over',
   'drag-leave',
   'drop',

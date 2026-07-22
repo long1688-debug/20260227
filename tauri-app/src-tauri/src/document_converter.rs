@@ -12,9 +12,13 @@ lazy_static! {
         let mut temp = std::env::temp_dir();
         temp.push("tauri-doc-converter");
         if !temp.exists() {
-            fs::create_dir_all(&temp).unwrap_or_else(|e| {
-                panic!("无法创建临时目录: {} (路径: {:?})", e, temp);
-            });
+            match fs::create_dir_all(&temp) {
+                Ok(_) => println!("[DocumentConverter] 临时目录已创建: {:?}", temp),
+                Err(e) => {
+                    eprintln!("[DocumentConverter] 警告: 无法创建临时目录: {}，降级到系统临时目录", e);
+                    temp = std::env::temp_dir();
+                }
+            }
         }
         temp
     };

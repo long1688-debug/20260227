@@ -53,20 +53,37 @@ const getProgressStatus = (value) => {
   return undefined
 }
 
-const handleRestart = () => {
-  ElMessage.success('服务重启中...')
+const handleRestart = async () => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    ElMessage.info('正在重启媒体服务...');
+    await invoke('restart_zlmediakit');
+    ElMessage.success('媒体服务已重启');
+  } catch (e) {
+    ElMessage.error('重启失败: ' + e);
+  }
 }
 
-const handleClearCache = () => {
-  ElMessage.success('缓存已清理')
+const handleClearCache = async () => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('clear_server_cache');
+    ElMessage.success('缓存已清理');
+  } catch (e) {
+    ElMessage.error('清理失败: ' + e);
+  }
 }
 
-const updateStatus = () => {
-  serverStatus.value = {
-    online: true,
-    cpu: Math.floor(Math.random() * 30) + 30,
-    memory: Math.floor(Math.random() * 20) + 50,
-    disk: 245 + Math.floor(Math.random() * 10)
+const updateStatus = async () => {
+  try {
+    const response = await fetch('http://127.0.0.1:801/index/getServerConfig');
+    if (response.ok) {
+      serverStatus.value = { online: true, cpu: 0, memory: 0, disk: 0 };
+    } else {
+      serverStatus.value = { online: false, cpu: 0, memory: 0, disk: 0 };
+    }
+  } catch (e) {
+    serverStatus.value = { online: false, cpu: 0, memory: 0, disk: 0 };
   }
 }
 

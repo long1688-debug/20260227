@@ -17,9 +17,9 @@
             :is-recording="isRecording"
             :is-recording-paused="isRecordingPaused"
             :is-annotation-enabled="isAnnotationEnabled"
+            :is-video-subtitle-running="isVideoSubtitleRunning"
             @enable-annotation="enableAnnotationForAll"
             @disable-annotation="disableAnnotation"
-            @recording-command="handleRecordingCommand"
             @pause-recording="handlePauseAllCanvasRecording"
             @stop-recording="handleStopAllCanvasRecording"
             @show-recording-dialog="showRecordingDialog = true"
@@ -28,6 +28,7 @@
             @show-multicam-dialog="showMulticamDialog = true"
             @show-vr-dialog="showVrDialog = true"
             @show-ai-tracking="showAiTracking = true"
+            @toggle-video-subtitle="toggleVideoSubtitle"
           />
         </template>
       </TitleBar>
@@ -104,24 +105,25 @@
                 :global-subtitle="globalSubtitle"
                 :subtitle-visible="subtitleVisible"
                 :current-subtitle-text="currentSubtitleText"
-                @show-recording-dialog="showRecordingDialog = true"
-                @show-settings-dialog="showSettingsDialog = true"
-                @show-multicam-dialog="showMulticamDialog = true"
-                @show-vr-dialog="showVRDialog = true"
-                @show-chromakey-dialog="showChromakeyDialog = true"
-                @show-subtitle-dialog="showSubtitleDialog = true"
-                @show-video-to-subtitle-dialog="showVideoToSubtitleDialog = true"
-                @export-subtitles="handleExportSubtitles"
-                @import-subtitles="handleImportSubtitles"
-                @clear-subtitles="handleClearSubtitles"
                 @toggle-maximize="handleToggleMaximize"
                 @show-network-detail="handleShowNetworkDetail"
-                @drop-source="handleDropSource"
                 @drop="handleVideoGridDrop"
+                @drag-over="onDragOver"
+                @drag-leave="onDragLeave"
+                @video-drop="handleVideoGridDrop"
+                @pip-drop="handlePipDrop"
+                @pip-drag-over="handlePipDragOver"
+                @pip-drag-leave="handlePipDragLeave"
+                @recording-changed="handleRecordingChanged"
+                @set-video-preview-ref="handleSetVideoPreviewRef"
+                @set-pip-ref="handleSetPipRef"
               />
 
               <!-- 全局批注画布（覆盖整个视频区域，通过 annotationStore 控制显隐） -->
-              <AnnotationCanvas />
+              <AnnotationCanvas
+                @annotation-start="handleAnnotationStart"
+                @annotation-end="handleAnnotationEnd"
+              />
 
               <!-- 💡 全局覆盖层组件（显示在视频区域内） -->
               <TimerOverlay />
@@ -129,6 +131,20 @@
               <LogoOverlay />
               <SpotlightOverlay />
               <CastQrcodeOverlay />
+
+              <!-- 🆕 实时字幕显示条（Whisper 语音识别） -->
+              <div
+                v-if="isVideoSubtitleRunning || videoSubtitleLoading"
+                class="video-subtitle-bar"
+              >
+                <div v-if="videoSubtitleLoading" class="subtitle-loading">
+                  <el-icon class="is-loading"><Loading /></el-icon>
+                  <span>正在加载语音识别模型...</span>
+                </div>
+                <div v-else class="subtitle-text">
+                  {{ videoSubtitleText || '正在聆听...' }}
+                </div>
+              </div>
             </div>
 
             <!-- 信号源预览栏（固定在内容区底部） -->
@@ -158,8 +174,11 @@
           @rename-source="handleOpenRenameSource"
           @local-video-audio-change="handleLocalVideoAudioChange"
           @system-audio-change="handleSystemAudioChange"
+          @microphone-change="handleMicrophoneChange"
+          @speaker-change="handleSpeakerChange"
           @layout-change="handleLayoutChange"
           @record-audio-source-change="handleRecordAudioSourceChange"
+          @show-add-source="handleShowAddSourceDialog"
         >
           <template #layout>
             <div class="panel-header">
@@ -205,9 +224,30 @@
         :recording-filter="recordingFilter"
         @play-recording="handleOpenPlayback"
         @load-recordings="loadRecordings"
+        @toggle-noise-reduction="toggleNoiseReduction"
+        @set-channel-enabled="setChannelEnabled"
+        @set-channel-mute="setChannelMute"
+        @set-channel-volume="setChannelVolume"
+        @remove-audio-channel="removeAudioChannel"
+        @save-template="saveTemplate"
+        @delete-template="deleteRecordingTemplate"
+        @apply-template="applyRecordingTemplate"
+        @export-recording="exportRecording"
+        @delete-recording="deleteRecordingFromComposable"
       />
-      <SettingsDialog v-model="showSettingsDialog" :settings="settings" />
-      <SubtitleManagerDialog v-model="showSubtitleDialog" />
+      <SettingsDialog
+        v-model="showSettingsDialog"
+        :settings="settings"
+        @save-settings="handleSaveSettings"
+        @reset-settings="handleResetSettings"
+      />
+      <SubtitleManagerDialog
+        v-model="showSubtitleDialog"
+        @edit-subtitle="handleEditSubtitle"
+        @delete-subtitle="handleDeleteSubtitle"
+        @export-subtitles="handleExportSubtitles"
+        @import-subtitles="handleImportSubtitles"
+      />
       <AddSourceDialog
         v-model="showAddSourceDialog"
         :local-devices="localDevices"
@@ -221,7 +261,10 @@
         @delete-source="handleDeleteSource"
         @update-network-camera="handleUpdateNetworkCamera"
       />
-      <ScreenShareDialog v-model="showScreenShareDialog" />
+      <ScreenShareDialog
+        v-model="showScreenShareDialog"
+        @start="handleScreenShareStart"
+      />
 
       <!-- 虚拟抠像对话框 -->
       <ChromakeyDialog
@@ -229,6 +272,27 @@
         @save="handleChromakeySave"
         @ai-toggle="handleAiToggle"
         @chromakey-toggle="handleChromakeyToggle"
+      />
+
+      <!-- VR/360° 录制对话框 -->
+      <VrRecordingDialog
+        v-model="showVrDialog"
+        @start="handleVrStart"
+      />
+
+      <!-- 多机位切换对话框 -->
+      <MulticamDialog
+        v-model="showMulticamDialog"
+        @start="handleMulticamStart"
+      />
+
+      <!-- 视频转字幕对话框 -->
+      <VideoToSubtitleDialog
+        v-model="showVideoToSubtitleDialog"
+        :video-sources="sourceStore.sources.filter(s => s.type === 'video' || s.type === 'rtsp' || s.type === 'onvif')"
+        :video-to-subtitle-service="videoToSubtitleService"
+        @start="handleVideoToSubtitleStart"
+        @stop="handleVideoToSubtitleStop"
       />
 
       <!-- 多路音视频编解码对话框 -->
@@ -295,23 +359,24 @@
         <WhisperModelManager />
       </el-dialog>
 
-      <!-- 📥 模型管理浮动按钮（已隐藏） -->
-      <!-- <el-button
+      <!-- 📥 模型管理浮动按钮 -->
+      <el-button
         @click="showModelManager = true"
         circle
         title="Whisper 模型管理"
         class="model-manager-float-btn"
       >
         <el-icon><Download /></el-icon>
-      </el-button> -->
+      </el-button>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { ElMessage } from 'element-plus'
-import { UploadFilled, Refresh } from '@element-plus/icons-vue'
+import { Loading } from '@element-plus/icons-vue'
 import TitleBar from './TitleBar.vue'
 import { audioMixer } from '@/utils/audioMixer'
 // 🎯 RTSP 地址解析器（新增）
@@ -322,8 +387,6 @@ import LayoutManagementPanel from './teacher-window/panels/LayoutManagementPanel
 import SubtitleEditDialog from './teacher-window/dialogs/SubtitleEditDialog.vue'
 import SubtitleImportDialog from './teacher-window/dialogs/SubtitleImportDialog.vue'
 // 🆕 重构新增组件（第二阶段）
-import DropOverlay from './teacher-window/common/DropOverlay.vue'
-import SourceManagementShortcut from './teacher-window/common/SourceManagementShortcut.vue'
 import GlobalNotifications from './teacher-window/common/GlobalNotifications.vue'
 import TeleportedWindows from './teacher-window/common/TeleportedWindows.vue'
 import VideoGrid from './teacher-window/video/VideoGrid.vue'
@@ -354,22 +417,10 @@ import MediaCodecDialog from './teacher-window/dialogs/MediaCodecDialog.vue'
 import VideoMeetingWindow from './VideoMeetingWindow.vue'
 // 🆕 渲染引擎组件
 import RenderEngineWrapper from './render/RenderEngineWrapper.vue'
-import CameraPreview from './render/CameraPreview.vue'
 
 // 📥 Whisper 模型管理组件
 import WhisperModelManager from './WhisperModelManager.vue'
-import {
-  EditPen,
-  VideoCamera,
-  VideoPause,
-  VideoPlay,
-  VideoStop,
-  Connection,
-  FolderOpened,
-  Setting,
-  ArrowDown,
-  Download
-} from './icons'
+import { Download } from './icons'
 // ============================================
 // 核心 Composables - 必须导入才能正常工作
 // ============================================
@@ -381,15 +432,13 @@ import { useSourceDrag } from '@/composables/useSourceDrag'
 import { useSettings } from '@/composables/useSettings'
 
 // 🆕 业务逻辑 Composables（新创建）
-import { useSubtitleManager } from '@/composables/useSubtitleManager'
-import { useLayoutManager } from '@/composables/useLayoutManager'
 import { useLayoutStates } from '@/composables/useLayoutStates'
-import { useSourceManager } from '@/composables/useSourceManager'
-import { useAudioManager } from '@/composables/useAudioManager'
-import { useLiveStream } from '@/composables/useLiveStream'
 import { useTTSAnnouncements } from '@/composables/useTTS'
+import { usePtzStore } from '@/composables/usePtzStore'
 // 🎯 全局录制管理（画布录制 + 音频选择）
 import { useGlobalRecording } from '@/composables/useGlobalRecording'
+// 🆕 离线语音识别服务（Whisper Web Worker）
+import { OfflineStreamRecognitionService } from '@/services/offlineSpeechRecognition'
 
 // ============================================
 // Pinia Stores - 状态管理
@@ -407,6 +456,7 @@ import { proxyLocalVideo, proxyNetworkStream, stopStreamProxy, controlStreamAudi
 import { minimizeWindow, maximizeWindow, closeApp } from '@/utils/tauri-api.js'
 import { listCaptureDevices, filterCaptureCards, filterDocumentScanners } from '@/services/captureDeviceService'
 import { speechRecognition } from '@/services/subtitleService'
+import { videoToSubtitleService } from '@/services/videoToSubtitleService'
 
 // 🎯 提前初始化 stores（用于 window.__sourceStore 和 window.__canvasStore）
 const studentStore = useStudentStore()
@@ -425,6 +475,9 @@ const videoSourceManager = useVideoSourceManager()
 // 🆕 TTS 语音播报初始化
 // ============================================
 const tts = useTTSAnnouncements()
+
+// 🎯 PTZ 设备状态管理
+const ptzStore = usePtzStore()
 
 // ============================================
 // 初始化核心 Composables
@@ -458,11 +511,15 @@ const {
   // 音频管理
   toggleNoiseReduction,
   setChannelEnabled,
+  setChannelMute,
+  setChannelVolume,
+  removeAudioChannel,
 
   // 模板管理
   loadTemplates: loadRecordingTemplates,
   saveTemplate,
   deleteTemplate: deleteRecordingTemplate,
+  applyTemplate: applyRecordingTemplate,
 
   // 画布录制控制
   startAllCanvasRecording,
@@ -472,7 +529,13 @@ const {
 
   // 录制文件管理
   loadRecordings: loadRecordingsFromComposable,
-  deleteRecording: deleteRecordingFromComposable
+  deleteRecording: deleteRecordingFromComposable,
+  exportRecording: exportRecordingFromComposable,
+
+  // RTMP 推流
+  rtmpStreamingState,
+  startRtmpStream,
+  stopRtmpStream
 } = useRecording()
 
 const {
@@ -630,6 +693,52 @@ const onDrop = (event, index) => {
       name: event?.dataTransfer?.getData('sourceName') || 'Dropped Source'
     }
     handleDrop(event, index)
+  }
+}
+
+// ============================================
+// VideoGrid 画中画/录制/预览ref 事件处理
+// ============================================
+const handlePipDrop = (event) => {
+  try {
+    const sourceId = event.dataTransfer?.getData('sourceId')
+    const jsonData = event.dataTransfer?.getData('application/json')
+    let source = null
+    if (jsonData) {
+      source = JSON.parse(jsonData)
+    } else if (sourceId) {
+      source = sourceStore.sources.find(s => s.id === sourceId)
+    }
+    if (source) {
+      setCanvasSource(1, source.id)
+      togglePip(true)
+      ElMessage.success(`已将 "${source.name}" 设置为画中画`)
+    }
+  } catch (error) {
+    console.error('[TeacherWindow] 画中画拖放失败:', error)
+  }
+}
+
+const handlePipDragOver = (event) => {
+  // 画中画区域拖拽悬停视觉反馈可在此处理
+}
+
+const handlePipDragLeave = (event) => {
+  // 画中画区域拖拽离开处理
+}
+
+const handleSetVideoPreviewRef = ({ el, index }) => {
+  if (el && typeof setVideoPreviewRef === 'function') {
+    const sourceId = canvasSourceMap.value[index]
+    if (sourceId) {
+      setVideoPreviewRef(sourceId, el)
+    }
+  }
+}
+
+const handleSetPipRef = (el) => {
+  if (el) {
+    videoPreviewRefs.value['pip'] = el
   }
 }
 
@@ -928,9 +1037,6 @@ const openWebFeature = async (feature) => {
   }
 }
 
-const openWebFunctions = async () => {
-  await openExternal(`${WEB_FEATURES_BASE_URL}/index.html`)
-}
 
 // ============================================
 // 布局变化监听
@@ -976,44 +1082,6 @@ watch(currentLayout, (newLayout, oldLayout) => {
 //   show: false,
 //   studentName: ''
 // })
-
-// 初始化示例数据
-const initializeSampleData = () => {
-  // 初始化学生数据
-  if (students.value.length === 0) {
-    students.value = [
-      { id: 'S001', name: '张三', online: true, handRaised: false },
-      { id: 'S002', name: '李四', online: true, handRaised: false },
-      { id: 'S003', name: '王五', online: false, handRaised: false }
-    ]
-  }
-
-  // 初始化任务数据
-  if (tasks.value.length === 0) {
-    tasks.value = [
-      { id: 'T001', title: '第一章练习', status: 'completed', description: '完成第一章的练习题', submitted: 5, total: 10 },
-      { id: 'T002', title: '第二章测试', status: 'in_progress', description: '进行第二章的测试', submitted: 3, total: 10 }
-    ]
-  }
-
-  // 初始化实训数据
-  if (trainings.value.length === 0) {
-    trainings.value = [
-      { id: 'TR001', title: '基础操作训练', description: '掌握基本操作', progress: 80, status: 'success', icon: '🎯' },
-      { id: 'TR002', title: '高级功能训练', description: '学习高级功能', progress: 45, status: 'warning', icon: '🚀' }
-    ]
-  }
-
-  // 初始化视觉分析数据
-  if (analysisResults.value.length === 0) {
-    analysisResults.value = [
-      { id: 'A001', studentName: '张三', type: '专注度', focus: 85, emotion: '专注', behavior: '积极参与', time: '13:30' },
-      { id: 'A002', studentName: '李四', type: '情绪', focus: 72, emotion: '平静', behavior: '认真听讲', time: '13:35' }
-    ]
-  }
-
-  console.log('[TeacherWindow] 已初始化示例数据')
-}
 
 // 高级录制功能对话框
 const showMulticamDialog = ref(false)
@@ -1093,6 +1161,9 @@ const chromakeyConfig = reactive({
 const isMaximized = ref(false)
 const maximizedIndex = ref(null) // 使用 null 表示没有最大化
 
+// 渲染引擎就绪状态
+const isRenderReady = ref(false)
+
 // 自由布局自定义格子数量
 const customGridCount = ref(4) // 默认4个格子
 const MAX_CUSTOM_GRID_COUNT = 49
@@ -1119,6 +1190,8 @@ const selectedVideoIndex = ref(-1)
 const previewVideos = ref([])
 const isVideoSubtitleRunning = ref(false)
 const videoSubtitleText = ref('')
+const videoSubtitleLoading = ref(false)
+let videoSubtitleService = null
 
 // 网络质量详情
 const currentNetworkDetail = ref(null)
@@ -1236,7 +1309,28 @@ const startASRForAll = async () => {
       isASRRunning.value = false
       ElMessage.info('已停止语音识别')
     } else {
-      if (speechRecognition && speechRecognition.start) {
+      // 设置识别结果回调，将结果更新到字幕显示
+      if (speechRecognition) {
+        speechRecognition.onResult = (result) => {
+          const text = result.final || result.interim || ''
+          if (text) {
+            currentSubtitleText.value = text
+            globalSubtitle.value = text
+            subtitleVisible.value = true
+            // 如果有最终结果，添加到字幕列表
+            if (result.isFinal && result.final) {
+              subtitleStore.addSubtitle({
+                text: result.final,
+                startTime: new Date().toISOString(),
+                source: 'asr'
+              })
+            }
+          }
+        }
+        speechRecognition.onError = (error) => {
+          console.error('[ASR] 语音识别错误:', error)
+          ElMessage.warning('语音识别错误: ' + (error.message || '未知错误'))
+        }
         await speechRecognition.start()
       }
       isASRRunning.value = true
@@ -1263,7 +1357,14 @@ const handleStartAllCanvasRecording = async () => {
   try {
     console.log('[录制] 工具栏触发画布录制')
     const canvasElement = document.querySelector('.video-area, .video-grid, .render-overlay')
-    const started = await globalRecording.startRecording(canvasElement)
+    // 组装水印配置
+    const watermarkConfig = recordingConfig.enableWatermark ? {
+      text: recordingConfig.watermarkText,
+      position: recordingConfig.watermarkPosition,
+      fontSize: recordingConfig.watermarkFontSize,
+      color: recordingConfig.watermarkColor
+    } : null
+    const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig })
     if (!started) return
     isRecording.value = true
     isRecordingPaused.value = false
@@ -1459,7 +1560,14 @@ const handleStartRecording = async () => {
     const canvasElement = document.querySelector('.video-area, .video-grid, .render-overlay')
       || document.querySelector('.main-content')
 
-    const started = await globalRecording.startRecording(canvasElement)
+    // 组装水印配置
+    const watermarkConfig = recordingConfig.enableWatermark ? {
+      text: recordingConfig.watermarkText,
+      position: recordingConfig.watermarkPosition,
+      fontSize: recordingConfig.watermarkFontSize,
+      color: recordingConfig.watermarkColor
+    } : null
+    const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig })
     if (!started) return
 
     // 🎯 同步状态到工具栏和侧面板
@@ -1540,6 +1648,50 @@ const handleStopRecording = async () => {
 }
 
 // ============================================
+// RTMP 推流功能
+// ============================================
+const handleStartRtmpStream = async () => {
+  try {
+    // 获取主画布元素作为推流源
+    const canvasEl = canvasStore.mainCanvasElement || document.querySelector('#main-canvas')
+    if (!canvasEl) {
+      ElMessage.error('未找到可用的画布元素，无法开始推流')
+      return
+    }
+
+    const rtmpConfig = {
+      rtmp_url: recordingConfig.rtmpUrl || '',
+      stream_key: recordingConfig.streamKey || '',
+      bitrate: recordingConfig.rtmpBitrate || 4000,
+      resolution: recordingConfig.resolution || '1920x1080',
+      frame_rate: recordingConfig.frameRate || 30
+    }
+
+    if (!rtmpConfig.rtmp_url) {
+      ElMessage.warning('请先在录制管理中配置 RTMP 推流地址')
+      showRecordingDialog.value = true
+      return
+    }
+
+    await startRtmpStream(canvasEl, rtmpConfig)
+    ElMessage.success(`RTMP 推流已开始\n地址: ${rtmpConfig.rtmp_url}`)
+  } catch (error) {
+    console.error('[RTMP] 开始推流失败:', error)
+    ElMessage.error('RTMP 推流失败: ' + (error.message || error))
+  }
+}
+
+const handleStopRtmpStream = async () => {
+  try {
+    await stopRtmpStream()
+    ElMessage.success('RTMP 推流已停止')
+  } catch (error) {
+    console.error('[RTMP] 停止推流失败:', error)
+    ElMessage.error('停止 RTMP 推流失败: ' + (error.message || error))
+  }
+}
+
+// ============================================
 // 多路录制功能 - 顶部工具栏控制预览区域(单个信号源)
 // ============================================
 const handleStartMultiRecording = async () => {
@@ -1556,19 +1708,6 @@ const handleStartMultiRecording = async () => {
   }
 }
 
-const handleStopMultiRecording = async () => {
-  try {
-    console.log('[录制-预览区域] 顶部工具栏触发停止多路录制')
-    // 触发录制面板的多路录制停止
-    window.dispatchEvent(new CustomEvent('stop-multi-recording'))
-    ElMessage.success('已停止所有摄像头录制')
-    // 🆕 语音播报
-    tts.recordingStopped()
-  } catch (error) {
-    console.error('[录制-预览区域] 停止多路录制失败', error)
-    ElMessage.error('停止多路录制失败')
-  }
-}
 
 // ============================================
 // 屏幕共享功能
@@ -1973,35 +2112,65 @@ const toggleVideoSubtitle = async () => {
   try {
     if (isVideoSubtitleRunning.value) {
       // 停止识别
-      // TODO: 实现 videoToSubtitleService
-      // if (videoToSubtitleService && videoToSubtitleService.stop) {
-      //   await videoToSubtitleService.stop()
-      // }
+      if (videoSubtitleService) {
+        videoSubtitleService.stopStream()
+        videoSubtitleService.destroy()
+        videoSubtitleService = null
+      }
       isVideoSubtitleRunning.value = false
       videoSubtitleText.value = ''
       ElMessage.success('已停止视频字幕识别')
     } else {
-      // 开始识别
-      if (selectedVideoIndex.value === -1) {
-        ElMessage.warning('请先选择一个视频')
-        return
-      }
+      // 开始识别 - 使用离线 Whisper 语音识别
+      videoSubtitleLoading.value = true
+      ElMessage.info('正在加载 Whisper 语音识别模型，请稍候...')
 
-      // TODO: 实现 videoToSubtitleService
-      // if (videoToSubtitleService && videoToSubtitleService.start) {
-      //   await videoToSubtitleService.start(
-      //     previewVideos.value[selectedVideoIndex.value],
-      //     subtitleLanguage.value,
-      //     subtitleModel.value
-      //   )
-      // }
-      isVideoSubtitleRunning.value = true
-      ElMessage.success('已开始视频字幕识别')
+      videoSubtitleService = new OfflineStreamRecognitionService({
+        lang: subtitleLanguage.value || 'zh',
+        model: subtitleModel.value || 'tiny',
+        onResult: (result) => {
+          if (result.final) {
+            videoSubtitleText.value = result.final
+          }
+        },
+        onError: (err) => {
+          console.error('[TeacherWindow] 字幕识别错误:', err)
+          ElMessage.error('字幕识别错误: ' + (err.message || '未知错误'))
+          isVideoSubtitleRunning.value = false
+          videoSubtitleLoading.value = false
+        },
+        onEnd: () => {
+          console.log('[TeacherWindow] 字幕识别已结束')
+        },
+        onProgress: (progress) => {
+          if (progress.status === 'loading') {
+            videoSubtitleLoading.value = true
+          }
+        }
+      })
+
+      // 初始化模型（首次需要下载/加载，可能较慢）
+      await videoSubtitleService.init()
+
+      // 开始监听麦克风并识别
+      const started = await videoSubtitleService.startStream()
+      if (started) {
+        isVideoSubtitleRunning.value = true
+        videoSubtitleLoading.value = false
+        ElMessage.success('已开始视频字幕识别')
+      } else {
+        throw new Error('启动音频流失败')
+      }
     }
   } catch (error) {
     console.error('[TeacherWindow] 视频字幕识别失败:', error)
     ElMessage.error('操作失败: ' + error.message)
     isVideoSubtitleRunning.value = false
+    videoSubtitleLoading.value = false
+    if (videoSubtitleService) {
+      videoSubtitleService.destroy()
+      videoSubtitleService = null
+    }
   }
 }
 
@@ -2147,16 +2316,6 @@ const getVisibleCanvasIndices = (layout) => {
   return [1];
 }
 
-// 🎯 查找第一个可用的画布格子（没有被映射的格子）
-const findFirstAvailableCanvasSlot = () => {
-  const visibleIndices = getVisibleCanvasIndices(currentLayout.value);
-  for (const index of visibleIndices) {
-    if (!canvasSourceMap.value[index]) {
-      return index;
-    }
-  }
-  return -1; // 没有可用格子
-}
 
 // ============================================
 // 布局切换处理
@@ -2641,6 +2800,43 @@ const handleSystemAudioChange = ({ enabled, volume }) => {
   }
 }
 
+// 麦克风设备切换
+const handleMicrophoneChange = ({ deviceId, volume }) => {
+  try {
+    console.log('[TeacherWindow] 麦克风设备切换:', deviceId, '音量:', volume)
+
+    // 更新录制配置中的麦克风设备
+    if (recordingConfig) {
+      recordingConfig.microphoneDeviceId = deviceId
+    }
+
+    // 更新全局录制中的音频源
+    if (globalRecording?.audioSources?.microphone) {
+      globalRecording.audioSources.microphone.deviceId = deviceId
+      globalRecording.audioSources.microphone.volume = volume / 100
+    }
+  } catch (error) {
+    console.error('[TeacherWindow] 麦克风设备切换失败:', error)
+  }
+}
+
+// 扬声器设备切换
+const handleSpeakerChange = ({ deviceId, volume }) => {
+  try {
+    console.log('[TeacherWindow] 扬声器设备切换:', deviceId, '音量:', volume)
+
+    // 更新全局扬声器音量
+    const mediaElements = document.querySelectorAll('audio, video')
+    mediaElements.forEach(media => {
+      if (!media.closest('.preview-area')) {
+        media.volume = volume / 100
+      }
+    })
+  } catch (error) {
+    console.error('[TeacherWindow] 扬声器设备切换失败:', error)
+  }
+}
+
 // 监听全局音频控制选项变化
 watch(enableAudioMonitor, (enabled) => {
   console.log('[音频] 监听模式:', enabled ? '已启用' : '已禁用')
@@ -2689,30 +2885,43 @@ const selectRecordingPath = async () => {
   }
 }
 
-// 重置录制路径
-const resetRecordingPath = () => {
-  settings.value.recordingPath = './recordings'
-  ElMessage.info('录制路径已重置为默认值')
-}
-
-// 重置所有设置
-const resetAllSettings = () => {
-  try {
-    resetSettings()
-    settingsActiveTab.value = 'recording'
-    ElMessage.success('所有设置已恢复默认')
-  } catch (error) {
-    console.error('[TeacherWindow] 重置设置失败:', error)
-    ElMessage.error('重置失败')
-  }
-}
 
 // ============================================
 // 学生管理相关方法
 // ============================================
 
-const addStudent = () => {
-  ElMessage.info('添加学生功能开发中')
+const addStudent = async () => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    const { value: name } = await ElMessageBox.prompt('请输入学生姓名', '添加学生', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPattern: /.+/,
+      inputErrorMessage: '姓名不能为空'
+    })
+
+    const studentId = `student_${Date.now()}`
+    const success = studentStore.addStudent({
+      id: studentId,
+      name: name.trim(),
+      online: true,
+      handRaised: false,
+      remoteDesktopEnabled: false,
+      cameraEnabled: false,
+      audioEnabled: false
+    })
+
+    if (success) {
+      ElMessage.success(`已添加学生: ${name.trim()}`)
+    } else {
+      ElMessage.warning('添加学生失败：学生可能已存在')
+    }
+  } catch (error) {
+    if (error !== 'cancel' && error?.toString() !== 'cancel') {
+      console.error('[TeacherWindow] 添加学生失败:', error)
+      ElMessage.error('添加学生失败')
+    }
+  }
 }
 
 const answerHand = (student) => {
@@ -2720,40 +2929,141 @@ const answerHand = (student) => {
   ElMessage.success(`已回应 ${student.name} 的举手`)
 }
 
-const viewDetail = (student) => {
-  ElMessage.info(`查看 ${student.name} 的详情`)
+const viewDetail = async (student) => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    ElMessageBox.alert(
+      `姓名: ${student.name}\nID: ${student.id}\n状态: ${student.online ? '在线' : '离线'}\n${student.handRaised ? '正在举手' : ''}`,
+      '学生详情',
+      { confirmButtonText: '关闭' }
+    )
+  } catch (error) {
+    console.error('[TeacherWindow] 查看学生详情失败:', error)
+  }
 }
 
-const kickStudent = (student) => {
-  ElMessage.warning(`已移除 ${student.name}`)
+const kickStudent = async (student) => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    await ElMessageBox.confirm(
+      `确定要移除学生 ${student.name} 吗？`,
+      '移除学生',
+      { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
+    )
+    studentStore.removeStudent(student.id)
+    ElMessage.success(`已移除 ${student.name}`)
+  } catch (error) {
+    if (error !== 'cancel' && error?.toString() !== 'cancel') {
+      console.error('[TeacherWindow] 移除学生失败:', error)
+      ElMessage.error('移除学生失败')
+    }
+  }
 }
 
 // ============================================
 // 任务管理相关方法
 // ============================================
 
-const addTask = () => {
-  ElMessage.info('发布任务功能开发中')
+const addTask = async () => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    const { value: taskName } = await ElMessageBox.prompt('请输入任务名称', '发布任务', {
+      confirmButtonText: '发布',
+      cancelButtonText: '取消',
+      inputPattern: /.+/,
+      inputErrorMessage: '任务名称不能为空'
+    })
+
+    taskStore.addTask({
+      name: taskName.trim(),
+      type: '练习',
+      status: 'published'
+    })
+
+    ElMessage.success(`已发布任务: ${taskName.trim()}`)
+  } catch (error) {
+    if (error !== 'cancel' && error?.toString() !== 'cancel') {
+      console.error('[TeacherWindow] 发布任务失败:', error)
+      ElMessage.error('发布任务失败')
+    }
+  }
 }
 
-const viewTaskDetail = (task) => {
-  ElMessage.info(`查看任务: ${task.title}`)
+const viewTaskDetail = async (task) => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    ElMessageBox.alert(
+      `任务名称: ${task.name || task.title}\n类型: ${task.type || '未分类'}\n状态: ${task.status || '未知'}\n截止时间: ${task.deadline || '无'}`,
+      '任务详情',
+      { confirmButtonText: '关闭' }
+    )
+  } catch (error) {
+    console.error('[TeacherWindow] 查看任务详情失败:', error)
+  }
 }
 
 // ============================================
 // 实训管理相关方法
 // ============================================
 
-const startTraining = () => {
-  ElMessage.info('开始实训功能开发中')
+const startTraining = async () => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    await ElMessageBox.confirm(
+      '确定要开始实训吗？开始后学生将收到实训通知。',
+      '开始实训',
+      {
+        confirmButtonText: '开始实训',
+        cancelButtonText: '取消',
+        type: 'info'
+      }
+    )
+
+    // 发布实训任务到任务列表
+    taskStore.addTask({
+      name: `实训 ${new Date().toLocaleDateString()}`,
+      type: '实训',
+      status: 'published'
+    })
+
+    ElMessage.success('实训已开始，学生已收到通知')
+  } catch (error) {
+    if (error !== 'cancel' && error?.toString() !== 'cancel') {
+      console.error('[TeacherWindow] 开始实训失败:', error)
+      ElMessage.error('开始实训失败')
+    }
+  }
 }
 
-const viewTraining = (training) => {
-  ElMessage.info(`查看实训: ${training.title}`)
+const viewTraining = async (training) => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    ElMessageBox.alert(
+      `实训名称: ${training.name || training.title}\n状态: ${training.status || '未知'}\n${training.description || ''}`,
+      '实训详情',
+      { confirmButtonText: '关闭' }
+    )
+  } catch (error) {
+    console.error('[TeacherWindow] 查看实训详情失败:', error)
+  }
 }
 
-const submitTraining = (training) => {
-  ElMessage.success(`已提交实训: ${training.title}`)
+const submitTraining = async (training) => {
+  try {
+    const { ElMessageBox } = await import('element-plus')
+    await ElMessageBox.confirm(
+      `确定要提交实训 ${training.name || training.title} 吗？`,
+      '提交实训',
+      { confirmButtonText: '提交', cancelButtonText: '取消', type: 'info' }
+    )
+    trainingStore.updateTraining(training.id, { status: 'submitted', submittedAt: new Date().toISOString() })
+    ElMessage.success(`已提交实训: ${training.name || training.title}`)
+  } catch (error) {
+    if (error !== 'cancel' && error?.toString() !== 'cancel') {
+      console.error('[TeacherWindow] 提交实训失败:', error)
+      ElMessage.error('提交实训失败')
+    }
+  }
 }
 
 // ============================================
@@ -2869,26 +3179,6 @@ const updateDetectionMode = () => {
   networkStatus.value = visionStore.isOnline !== undefined ? visionStore.isOnline : navigator.onLine
 }
 
-// 重载 YOLO 模型
-const handleReloadYoloModel = async () => {
-  try {
-    ElMessage.info('正在重载 YOLO 模型...')
-    await visionStore.resetYoloModel()
-    updateDetectionMode()
-
-    const mode = visionStore.detectionMode
-    const modeText = {
-      online: '🌐 在线模式',
-      local: '💾 本地模式',
-      fallback: '⚠️ 降级模式'
-    }
-
-    ElMessage.success(`模型已重载，当前模式: ${modeText[mode] || mode}`)
-  } catch (error) {
-    console.error('[TeacherWindow] 重载 YOLO 模型失败:', error)
-    ElMessage.error('重载 YOLO 模型失败')
-  }
-}
 
 // 获取检测模式显示文本
 const getDetectionModeText = computed(() => {
@@ -2915,24 +3205,20 @@ const getNetworkStatusText = computed(() => {
 // 直播相关方法
 // ============================================
 
-// 开始直播 - 打开设置中的 RTMP 推流
+// 开始直播 - 直接启动画布直播推流（复用 SidePanel 的推流逻辑）
 const startLive = async () => {
   try {
-    activeTab.value = 'rtmp'
-    showSettingsDialog.value = true
-    ElMessage.info('请在设置中配置 RTMP 推流')
+    await handleStartStream()
   } catch (error) {
     console.error('[TeacherWindow] 开始直播失败:', error)
     ElMessage.error('开始直播失败')
   }
 }
 
-// 停止直播 - 已在 SettingsDialog 中处理
+// 停止直播 - 调用后端停止推流（复用 SidePanel 的停止逻辑）
 const stopLive = async () => {
   try {
-    isLive.value = false
-    liveStreamUrl.value = ''
-    ElMessage.success('直播已停止')
+    await handleStopStream()
   } catch (error) {
     console.error('[TeacherWindow] 停止直播失败:', error)
     ElMessage.error('停止直播失败')
@@ -2942,16 +3228,6 @@ const stopLive = async () => {
 // ============================================
 // 举手相关方法
 // ============================================
-
-// 处理第一个举手的学生
-const answerFirstHandRaise = () => {
-  if (students.value.length === 0) return
-
-  const handRaisedStudent = students.value.find(s => s.handRaised)
-  if (handRaisedStudent) {
-    handleHandRaiseAccept()
-  }
-}
 
 // 计算属性：是否有学生举手
 const anyHandRaised = computed(() => {
@@ -2964,19 +3240,14 @@ const firstHandRaisedStudentName = computed(() => {
   return student ? student.name : ''
 })
 
-// 播放举手提示音
-const playHandRaiseSound = () => {
-  if (handRaiseSound.value) {
-    handRaiseSound.value.play()
-  }
-}
 
 // 获取网络质量标签
 const getNetworkQualityTag = (quality) => {
   const tags = {
     good: 'success',
     fair: 'warning',
-    poor: 'danger'
+    poor: 'danger',
+    unknown: 'info'
   }
   return tags[quality] || 'info'
 }
@@ -2986,9 +3257,10 @@ const getNetworkQualityLabel = (quality) => {
   const labels = {
     good: '良好',
     fair: '一般',
-    poor: '较差'
+    poor: '较差',
+    unknown: '未知'
   }
-  return labels[quality] || quality
+  return labels[quality] || '未知'
 }
 
 // 获取源类型标签
@@ -3146,8 +3418,11 @@ const isHiddenInLayout = (index) => {
 
 // 获取网络质量
 const getNetworkQuality = (index) => {
-  // TODO: 根据实际网络质量数据返回
-  return 'good'
+  const quality = networkQuality.value?.[index]
+  if (!quality || quality.quality === 'unknown') {
+    return 'unknown'
+  }
+  return quality.quality || 'unknown'
 }
 
 // 获取源类型图标
@@ -3292,23 +3567,6 @@ const filteredRecordings = computed(() => {
 // 多机位和 VR 录制处理函数
 // ============================================
 
-// 多机位停止
-const handleMulticamStop = async () => {
-  try {
-    console.log('[TeacherWindow] 停止多机位录制')
-
-    if (typeof stopMulticamRecording === 'function') {
-      await stopMulticamRecording()
-      console.log('[TeacherWindow] 多机位录制已停止')
-    } else {
-      ElMessage.warning('多机位录制功能不可用')
-    }
-  } catch (error) {
-    console.error('[TeacherWindow] 停止多机位录制失败', error)
-    ElMessage.error('停止多机位录制失败')
-  }
-}
-
 // 多机位切换摄像头
 const handleMulticamSwitchCamera = async (cameraIndex) => {
   try {
@@ -3326,22 +3584,6 @@ const handleMulticamSwitchCamera = async (cameraIndex) => {
   }
 }
 
-// VR 录制停止
-const handleVrStop = async () => {
-  try {
-    console.log('[TeacherWindow] 停止 VR 录制')
-
-    if (typeof stopVrRecording === 'function') {
-      await stopVrRecording()
-      console.log('[TeacherWindow] VR 录制已停止')
-    } else {
-      ElMessage.warning('VR 录制功能不可用')
-    }
-  } catch (error) {
-    console.error('[TeacherWindow] 停止 VR 录制失败:', error)
-    ElMessage.error('停止 VR 录制失败')
-  }
-}
 
 // ============================================
 // 事件处理
@@ -3349,20 +3591,66 @@ const handleVrStop = async () => {
 
 // 处理面板切换
 const handleSwitchPanel = (e) => {
-  console.log('[TeacherWindow] 切换面板:', e.detail?.tab)
-  // 可以根据需要实现面板切换逻辑
+  const tab = e.detail?.tab
+  console.log('[TeacherWindow] 切换面板:', tab)
+  if (tab && typeof tab === 'string') {
+    activeTab.value = tab
+  }
 }
 
 // 处理举手接受
-const handleHandRaiseAccept = () => {
-  console.log('接受举手')
-  // 🎯 handRaiseNotification 已废弃，此函数保留用于兼容
+const handleHandRaiseAccept = (notification) => {
+  console.log('[TeacherWindow] 接受举手:', notification?.studentName || notification?.id)
+  try {
+    // 从通知列表中移除该通知
+    const index = handRaiseNotifications.findIndex(n => n.id === notification?.id)
+    if (index !== -1) {
+      handRaiseNotifications.splice(index, 1)
+    }
+    // 标记学生为已回应
+    if (notification?.studentId) {
+      const student = studentStore.students.find(s => s.id === notification.studentId)
+      if (student) {
+        student.handRaised = false
+        student.responded = true
+      }
+    }
+    ElMessage.success(`已接受 ${notification?.studentName || '学生'} 的举手`)
+  } catch (error) {
+    console.error('[TeacherWindow] 处理举手接受失败:', error)
+  }
 }
 
 // 处理举手拒绝
-const handleHandRaiseReject = () => {
-  console.log('拒绝举手')
-  // 🎯 handRaiseNotification 已废弃，此函数保留用于兼容
+const handleHandRaiseReject = (notification) => {
+  console.log('[TeacherWindow] 拒绝举手:', notification?.studentName || notification?.id)
+  try {
+    // 从通知列表中移除该通知
+    const index = handRaiseNotifications.findIndex(n => n.id === notification?.id)
+    if (index !== -1) {
+      handRaiseNotifications.splice(index, 1)
+    }
+    // 标记学生举手已被拒绝
+    if (notification?.studentId) {
+      const student = studentStore.students.find(s => s.id === notification.studentId)
+      if (student) {
+        student.handRaised = false
+      }
+    }
+    ElMessage.info(`已拒绝 ${notification?.studentName || '学生'} 的举手`)
+  } catch (error) {
+    console.error('[TeacherWindow] 处理举手拒绝失败:', error)
+  }
+}
+
+// 处理标注开始
+const handleAnnotationStart = () => {
+  console.debug('[TeacherWindow] 标注开始')
+}
+
+// 处理标注结束
+const handleAnnotationEnd = () => {
+  console.debug('[TeacherWindow] 标注结束')
 }
 
 // 处理关闭通知
@@ -3412,6 +3700,115 @@ const handleMulticamStart = async ({ config, outputConfig }) => {
     await startMulticamRecording(config, outputConfig)
   } catch (error) {
     console.error('启动多机位录制失败', error)
+  }
+}
+
+// 处理屏幕共享开始
+const handleScreenShareStart = async ({ type, stream }) => {
+  console.log('[TeacherWindow] 屏幕共享开始:', type)
+  try {
+    // 如果对话框已经获取了 stream，直接使用它
+    if (stream) {
+      screenShareStream.value = stream
+      const screenShareSource = {
+        id: `screen_share_${Date.now()}`,
+        name: `屏幕共享 - ${type === 'screen' ? '整个屏幕' : type === 'window' ? '窗口' : '标签页'}`,
+        type: 'screen',
+        stream: stream,
+        status: 'online',
+        audioEnabled: true,
+        volume: 100
+      }
+      addVideoSource(screenShareSource)
+      screenShareSourceId.value = screenShareSource.id
+      ElMessage.success('屏幕共享已启动')
+      showScreenShareDialog.value = false
+
+      stream.getVideoTracks()[0].onended = () => {
+        stopScreenShare()
+      }
+    } else {
+      // 对话框未获取 stream，使用 startScreenShare 函数
+      await startScreenShare(type)
+    }
+  } catch (error) {
+    console.error('[TeacherWindow] 启动屏幕共享失败:', error)
+    ElMessage.error('启动屏幕共享失败: ' + error.message)
+  }
+}
+
+// 处理视频转字幕开始
+const handleVideoToSubtitleStart = async ({ video, language, model }) => {
+  console.log('[TeacherWindow] 视频转字幕开始:', video?.name, language, model)
+  try {
+    if (video?.element) {
+      await videoToSubtitleService.startVideoSubtitle(video.element, {
+        language,
+        modelType: model || 'tiny'
+      })
+    } else if (video?.path) {
+      await videoToSubtitleService.startVideoSubtitle(video.path, {
+        language,
+        modelType: model || 'tiny'
+      })
+    } else {
+      ElMessage.warning('无法获取视频源')
+    }
+  } catch (error) {
+    console.error('[TeacherWindow] 视频转字幕失败:', error)
+    ElMessage.error('视频转字幕失败: ' + error.message)
+  }
+}
+
+// 处理视频转字幕停止
+const handleVideoToSubtitleStop = async () => {
+  console.log('[TeacherWindow] 视频转字幕停止')
+  try {
+    await videoToSubtitleService.stopVideoSubtitle()
+    ElMessage.info('视频转字幕已停止')
+  } catch (error) {
+    console.error('[TeacherWindow] 停止视频转字幕失败:', error)
+    ElMessage.error('停止失败: ' + error.message)
+  }
+}
+
+// 处理编辑字幕（从 SubtitleManagerDialog 触发）
+const handleEditSubtitle = ({ videoIndex, subtitleIndex }) => {
+  console.log('[TeacherWindow] 编辑字幕:', videoIndex, subtitleIndex)
+  editSubtitle(videoIndex, subtitleIndex)
+}
+
+// 处理删除字幕（从 SubtitleManagerDialog 触发）
+const handleDeleteSubtitle = ({ videoIndex, subtitleIndex }) => {
+  console.log('[TeacherWindow] 删除字幕:', videoIndex, subtitleIndex)
+  deleteSubtitle(videoIndex, subtitleIndex)
+}
+
+// 处理保存设置
+const handleSaveSettings = async (newSettings) => {
+  console.log('[TeacherWindow] 保存设置:', newSettings)
+  try {
+    if (newSettings) {
+      // 合并新设置到当前设置
+      Object.assign(settings, newSettings)
+    }
+    await saveSettings()
+    ElMessage.success('设置已保存')
+  } catch (error) {
+    console.error('[TeacherWindow] 保存设置失败:', error)
+    ElMessage.error('保存设置失败: ' + error.message)
+  }
+}
+
+// 处理重置设置
+const handleResetSettings = async () => {
+  console.log('[TeacherWindow] 重置设置')
+  try {
+    await resetSettings()
+    ElMessage.success('设置已重置为默认值')
+  } catch (error) {
+    console.error('[TeacherWindow] 重置设置失败:', error)
+    ElMessage.error('重置设置失败: ' + error.message)
   }
 }
 
@@ -3498,7 +3895,14 @@ const loadLocalCameraDevices = async () => {
 // 处理VR录制开始
 const handleVrStart = async ({ config }) => {
   console.log('[TeacherWindow] 开始VR录制:', config)
-  // TODO: 实现VR录制逻辑
+  try {
+    const result = await startVrRecording(config)
+    console.log('[TeacherWindow] VR录制已启动:', result)
+    ElMessage.success('VR/360° 录制已开始')
+  } catch (error) {
+    console.error('[TeacherWindow] VR录制启动失败:', error)
+    ElMessage.error('VR录制启动失败: ' + (error.message || error))
+  }
 }
 
 // 处理虚拟抠像配置保存
@@ -3531,26 +3935,26 @@ const handleAiToggle = ({ enabled, model, fps }) => {
   // 同时控制渲染引擎中的摄像头源
   if (renderEngineRef.value) {
     if (enabled) {
-      renderEngineRef.value.enableAIKeying({ fps });
+      renderEngineRef.value.enableAIKeying({ fps, model });
     } else {
       renderEngineRef.value.disableSegmentation();
     }
   }
 }
 
-const handleChromakeyToggle = ({ enabled, color, similarity, blend }) => {
-  console.log('[TeacherWindow] 绿幕抠像实时切换:', enabled, color, similarity, blend)
+const handleChromakeyToggle = ({ enabled, color, similarity, blend, background_image }) => {
+  console.log('[TeacherWindow] 绿幕抠像实时切换:', enabled, color, similarity, blend, background_image)
   recordingConfig.enableChromakey = enabled
   recordingConfig.chromakeyColor = color
   recordingConfig.chromakeySimilarity = similarity
   recordingConfig.chromakeyBlend = blend
   // 通过 sourceStore 通知 LocalCameraContent 切换绿幕抠像
-  sourceStore.triggerChromakeyToggle({ enabled, color, similarity, blend })
+  sourceStore.triggerChromakeyToggle({ enabled, color, similarity, blend, background_image })
 
   // 同时控制渲染引擎中的摄像头源
   if (renderEngineRef.value) {
     if (enabled) {
-      renderEngineRef.value.enableChromakey({ color, similarity, blend });
+      renderEngineRef.value.enableChromakey({ color, similarity, blend, background_image });
     } else {
       renderEngineRef.value.disableSegmentation();
     }
@@ -3564,26 +3968,46 @@ const handleChromakeyToggle = ({ enabled, color, similarity, blend }) => {
 // 渲染引擎就绪回调
 const onRenderReady = () => {
   console.log('[TeacherWindow] 渲染引擎就绪')
+  // 通知所有等待渲染引擎的组件
+  isRenderReady.value = true
 }
 
 // 渲染引擎错误回调
 const onRenderError = (e) => {
   console.error('[TeacherWindow] 渲染引擎错误:', e.error)
+  isRenderReady.value = false
+  ElMessage.error('渲染引擎错误: ' + (e.error?.message || e.error || '未知错误'))
 }
 
 // 数据源就绪回调
 const onSourceReady = (e) => {
   console.log('[TeacherWindow] 数据源就绪:', e.sourceId)
+  // 更新信号源流状态为已连接
+  if (e.sourceId) {
+    sourceStore.setSourceStreamStatus(e.sourceId, 'connected')
+    sourceStore.updateSource(e.sourceId, { status: 'online' })
+  }
 }
 
 // 数据源错误回调
 const onSourceError = (e) => {
   console.error('[TeacherWindow] 数据源错误:', e.sourceId, e.error)
+  if (e.sourceId) {
+    sourceStore.setSourceStreamStatus(e.sourceId, 'disconnected')
+    sourceStore.updateSource(e.sourceId, { status: 'offline' })
+  }
 }
 
 // 渲染元素点击回调
 const onRenderElementClick = (e) => {
-  console.log('[TeacherWindow] 渲染元素点击:', e.element.id)
+  console.log('[TeacherWindow] 渲染元素点击:', e.element?.id)
+  // 如果点击的是摄像头元素，选中该信号源
+  if (e.element?.sourceId) {
+    const source = sourceStore.sources.find(s => s.id === e.element.sourceId)
+    if (source) {
+      sourceStore.selectSource(source)
+    }
+  }
 }
 
 // 切换绘制模式
@@ -3891,18 +4315,6 @@ const handleOpenRenameSource = (source) => {
   showRenameSourceDialog.value = true
 }
 
-// 🎯 刷新信号源列表
-const handleRefreshSources = async () => {
-  console.log('[TeacherWindow] 刷新信号源列表')
-  try {
-    // 重新加载本地设备
-    await loadLocalCameraDevices()
-    ElMessage.success('信号源列表已刷新')
-  } catch (error) {
-    console.error('[TeacherWindow] 刷新信号源失败:', error)
-    ElMessage.error('刷新失败: ' + error.message)
-  }
-}
 
 // 🎯 手机屏幕捕获功能
 async function startMobileScreenCapture(source) {
@@ -3948,7 +4360,7 @@ async function captureMobileScreenViaWiFi(source) {
 
     // 创建一个video元素来播放流
     const videoElement = document.createElement('video')
-    videoElement.src = streamMeta.ws_flv_url || streamMeta.flv_url
+    videoElement.src = streamMeta.wsFlvUrl || streamMeta.flvUrl || streamMeta.ws_flv_url || streamMeta.flv_url
     videoElement.autoplay = true
     videoElement.muted = false
     videoElement.playsInline = true
@@ -3998,7 +4410,7 @@ async function captureMobileScreenViaUSB(source) {
 
     // 创建一个video元素来播放流
     const videoElement = document.createElement('video')
-    videoElement.src = streamMeta.ws_flv_url || streamMeta.flv_url
+    videoElement.src = streamMeta.wsFlvUrl || streamMeta.flvUrl || streamMeta.ws_flv_url || streamMeta.flv_url
     videoElement.autoplay = true
     videoElement.muted = true // USB模式可能没有音频
     videoElement.playsInline = true
@@ -4047,7 +4459,7 @@ async function captureMobileScreenViaQRCode(source) {
 
     // 创建一个video元素来播放流
     const videoElement = document.createElement('video')
-    videoElement.src = streamMeta.ws_flv_url || streamMeta.flv_url
+    videoElement.src = streamMeta.wsFlvUrl || streamMeta.flvUrl || streamMeta.ws_flv_url || streamMeta.flv_url
     videoElement.autoplay = true
     videoElement.muted = false
     videoElement.playsInline = true
@@ -4259,6 +4671,14 @@ const handleSubmitNewSource = async (formData) => {
       newSource.loading = true  // 加载标志
       newSource.retryCount = 0
 
+      // 🎯 从 URL 中提取 IP 地址（供AI跟踪等模块使用）
+      const urlToParse = newSource.onvifUrl || newSource.streamUrl || ''
+      const ipMatch = urlToParse.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/)
+      if (ipMatch) {
+        newSource.address = ipMatch[1]
+        console.log('[TeacherWindow] 从 URL 提取IP地址:', newSource.address)
+      }
+
       // ✅ 先添加到列表，让预览组件立即显示（带加载动画）
       sourceStore.addSource(newSource)
 
@@ -4268,41 +4688,6 @@ const handleSubmitNewSource = async (formData) => {
 
       // 🎯 关键：提前返回，不再等待同步解析完成
       return
-    } else if (formData.type === 'networkStream') {
-      newSource.protocol = formData.protocol
-      newSource.streamUrl = cleanUrl(formData.streamUrl)
-      newSource.bufferTime = formData.bufferTime
-      newSource.needAuth = formData.needAuth
-      newSource.authToken = formData.authToken
-    } else if (formData.type === 'mobileCamera') {
-      // 手机/平板摄像头
-      newSource.connectionType = formData.mobileConnection
-      newSource.deviceIp = formData.mobileIp
-      newSource.adbPort = formData.adbPort
-      newSource.cameraDirection = formData.cameraDirection
-      newSource.resolution = '1920x1080'
-      newSource.fps = 30
-    } else if (formData.type === 'mobileScreen') {
-      // 手机/平板屏幕投屏
-      newSource.connectionType = formData.mobileConnection
-      newSource.deviceIp = formData.mobileIp
-      newSource.adbPort = formData.adbPort
-      newSource.resolution = '1920x1080'
-      newSource.fps = 30
-
-      // 根据连接方式启动不同的屏幕捕获
-      try {
-        console.log('[TeacherWindow] 正在启动手机屏幕捕获:', newSource)
-
-        // 创建屏幕捕获流
-        const mediaStream = await startMobileScreenCapture(newSource)
-        newSource.stream = mediaStream
-        console.log('[TeacherWindow] 手机屏幕流获取成功:', mediaStream.id)
-      } catch (error) {
-        console.error('[TeacherWindow] 获取手机屏幕流失败:', error)
-        ElMessage.error('无法获取手机屏幕: ' + error.message)
-        return // 终止添加流程
-      }
     }
 
     console.log('[TeacherWindow] 创建新信号源:', newSource)
@@ -4462,51 +4847,97 @@ async function startBackgroundNetworkCameraConnection(sourceId, formData) {
     const username = formData.username || 'admin'
     const password = formData.password || 'admin'
 
-    // 🎯 关键改进：使用统一的 RTSP 解析器（三层智能探测策略）
-    console.log('[TeacherWindow] 🔍 使用智能RTSP解析器...')
-    console.log(`[TeacherWindow] ONVIF地址: ${onvifUrl}, 提取IP: ${ip}, ONVIF端口: ${onvifPort}`)
-
-    // 🎯 判断是否为搜索模式：
-    // - 自动扫描发现的摄像机（无 cameraIp，从 onvifUrl 提取IP）→ 搜索模式
-    // - 用户手动输入 cameraIp → 手动模式（仅用指定端口）
+    // 🎯 判断是否为搜索模式
     const isManualInput = !!(formData.cameraIp && formData.cameraIp.trim() !== '')
     const isScanMode = !isManualInput
 
-    console.log(`[TeacherWindow] 端口模式: ${isScanMode ? '搜索模式(多端口扫描)' : '手动模式(仅指定端口)'}, ONVIF端口: ${onvifPort}`)
+    console.log(`[TeacherWindow] ONVIF地址: ${onvifUrl}, IP: ${ip}, 端口模式: ${isScanMode ? '搜索' : '手动'}`)
 
-    const result = await resolveRtsp({
-      manufacturer: detectCameraBrand(formData, source),
-      host: ip,
-      port: 554,  // RTSP 默认端口
-      username: username,
-      password: password,
-      // 如果协议是 ONVIF，传入原始地址作为提示
-      onvifUri: formData.protocol === 'onvif' ? onvifUrl : undefined,
-      // 🎯 传入 ONVIF 服务端口
-      onvifPort: onvifPort,
-      // 🎯 搜索模式：自动扫描发现→遍历多端口；手动输入→仅用指定端口
-      scanMode: isScanMode
-    })
+    let rtspUrl = null       // 最终使用的 RTSP 地址
+    let mediaUrlsStr = null  // 所有码流地址
+    let ptzRegistered = false
 
-    // 解析成功，根据autoToggle选择码流
-    const mediaUrls = result.media_urls ? result.media_urls.split(',') : [result.uri]
-    const autoToggle = true // 子码流优先（节省带宽）
+    // ====== 第一步：先走 ptz_quick_register 一步到位（自动探测端口 + 获取RTSP + 注册PTZ）======
+    if (formData.protocol === 'onvif' && ip) {
+      try {
+        console.log(`[TeacherWindow] ⚡ 开始快速注册（含RTSP获取）: ${ip}`)
+        const ptzResult = await invoke('ptz_quick_register', {
+          ip: ip,
+          username: username,
+          password: password,
+          name: source.name || `Camera_${ip}`
+        })
+
+        if (ptzResult.registered) {
+          console.log(`[TeacherWindow] ✅ 快速注册成功: ${ptzResult.device_id} (端口 ${ptzResult.onvif_port})`)
+          source.ptzDeviceId = ptzResult.device_id
+          source.capabilities = { ...source.capabilities, supportsPtz: true }
+          ptzStore.registerPtzDevice(sourceId, ptzResult.device_id)
+          ptzStore.notifyDeviceListUpdated()
+          ptzRegistered = true
+
+          if (ptzResult.rtsp_url) {
+            rtspUrl = ptzResult.rtsp_url
+            mediaUrlsStr = ptzResult.rtsp_url
+            console.log(`[TeacherWindow] 📹 快速注册获取到RTSP: ${rtspUrl}`)
+          }
+        } else {
+          console.log('[TeacherWindow] ⚠️ 快速注册未成功，将降级走 resolveRtsp')
+        }
+      } catch (e) {
+        console.log(`[TeacherWindow] ⚠️ 快速注册异常: ${e.message}，将降级走 resolveRtsp`)
+      }
+    }
+
+    // ====== 第二步：如果快速注册没拿到 RTSP，降级走 resolveRtsp ======
+    if (!rtspUrl) {
+      console.log('[TeacherWindow] 🔍 降级使用 resolveRtsp 解析RTSP...')
+      const result = await resolveRtsp({
+        manufacturer: detectCameraBrand(formData, source),
+        host: ip,
+        port: 554,
+        username: username,
+        password: password,
+        onvifUri: formData.protocol === 'onvif' ? onvifUrl : undefined,
+        onvifPort: onvifPort,
+        scanMode: isScanMode
+      })
+
+      rtspUrl = result.uri
+      mediaUrlsStr = result.media_urls || result.uri
+      console.log('[TeacherWindow] RTSP解析成功:', { uri: result.uri, source: result.source })
+
+      // 降级成功后补注册 PTZ（如果之前没注册成功）
+      if (formData.protocol === 'onvif' && ip && !ptzRegistered) {
+        try {
+          console.log(`[TeacherWindow] ⚡ 降级后补注册PTZ: ${ip}`)
+          const ptzResult = await invoke('ptz_quick_register', {
+            ip: ip, username: username, password: password,
+            name: source.name || `Camera_${ip}`
+          })
+          if (ptzResult.registered) {
+            console.log(`[TeacherWindow] ✅ 补注册成功: ${ptzResult.device_id}`)
+            source.ptzDeviceId = ptzResult.device_id
+            source.capabilities = { ...source.capabilities, supportsPtz: true }
+            ptzStore.registerPtzDevice(sourceId, ptzResult.device_id)
+            ptzStore.notifyDeviceListUpdated()
+          }
+        } catch (e) {
+          console.log(`[TeacherWindow] ⚠️ 补注册PTZ异常: ${e.message}`)
+        }
+      }
+    }
+
+    // ====== 设置最终码流地址 ======
+    const mediaUrls = mediaUrlsStr ? mediaUrlsStr.split(',') : [rtspUrl]
+    const autoToggle = true
     const selectedUrl = autoToggle && mediaUrls.length > 1 ? mediaUrls[mediaUrls.length - 1] : mediaUrls[0]
 
     source.streamUrl = selectedUrl
     source.protocol = 'rtsp'
     source.connectionStatus = 'connected'
     source.loading = false
-    // 保存所有码流地址，供后续切换
-    source.mediaUrls = result.media_urls || result.uri
-
-    console.log('[TeacherWindow] RTSP解析成功:', {
-      uri: result.uri,
-      selectedUrl,
-      mediaUrls,
-      source: result.source,
-      valid: result.valid
-    })
+    source.mediaUrls = mediaUrlsStr || rtspUrl
 
     const streamInfo = mediaUrls.length > 1 ? `${mediaUrls.length}个码流` : 'ONVIF协议'
     ElMessage.success(`网络摄像机连接成功 (${streamInfo})`)
@@ -4719,9 +5150,6 @@ onMounted(() => {
   // 🎯 初始化默认视频源 - 已禁用，不再自动添加任何源
   // initializeDefaultVideoSources()
 
-  // 🎯 初始化示例数据 - 用于演示
-  initializeSampleData()
-
   // 🎯 暴露调试工具到 window
   exposeDebugTools()
 
@@ -4907,6 +5335,12 @@ onUnmounted(() => {
   // 清理资源
   if (speechRecognition && speechRecognition.stop) {
     speechRecognition.stop()
+  }
+  // 🆕 清理视频字幕识别服务
+  if (videoSubtitleService) {
+    videoSubtitleService.stopStream()
+    videoSubtitleService.destroy()
+    videoSubtitleService = null
   }
   if (screenShareStream.value) {
     stopScreenShare()
@@ -5113,6 +5547,8 @@ defineExpose({
   showSubtitleManager,
   startLive,
   stopLive,
+  handleStartRtmpStream,
+  handleStopRtmpStream,
   addStudent,
   addTask,
   startTraining,
@@ -5215,6 +5651,39 @@ onUnmounted(() => {
   border-radius: 8px;
   margin: 8px;
   box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.4);
+}
+
+// 🆕 实时字幕显示条
+.video-subtitle-bar {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 80%;
+  z-index: 100;
+  pointer-events: none;
+
+  .subtitle-loading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+
+  .subtitle-text {
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    padding: 10px 24px;
+    border-radius: 8px;
+    font-size: 18px;
+    line-height: 1.6;
+    text-align: center;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  }
 }
 
 // 🆕 全局预览栏（固定在内容区底部）

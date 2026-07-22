@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 
 // 配置
 const CONFIG = {
-    httpPort: 8080,
+    httpPort: parseInt(process.env.LICENSE_PORT || '8083', 10),
     licenseDataDir: path.join(__dirname, 'license_data')
 };
 
@@ -562,7 +562,7 @@ function startServer() {
         }
     });
 
-    server.listen(CONFIG.httpPort, () => {
+    server.listen(CONFIG.httpPort, '::', () => {
         console.log(`✓ 服务器运行在 http://localhost:${CONFIG.httpPort}`);
         console.log(`✓ 授权管理页面: http://localhost:${CONFIG.httpPort}/license-manager`);
         console.log(`✓ API 状态: http://localhost:${CONFIG.httpPort}/api`);

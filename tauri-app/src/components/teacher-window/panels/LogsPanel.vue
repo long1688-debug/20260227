@@ -54,32 +54,25 @@ const handleClear = () => {
   ElMessage.success('日志已清空')
 }
 
-const handleExport = () => {
-  ElMessage.success('日志已导出')
+const handleExport = async () => {
+  try {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const { writeTextFile } = await import('@tauri-apps/plugin-fs');
+    const filePath = await save({
+      filters: [{ name: '日志文件', extensions: ['log', 'txt'] }]
+    });
+    if (filePath) {
+      const content = logs.value.map(l => `[${l.time}] [${l.level.toUpperCase()}] ${l.message}`).join('\n');
+      await writeTextFile(filePath, content);
+      ElMessage.success('日志已导出');
+    }
+  } catch (e) {
+    ElMessage.error('导出失败: ' + e);
+  }
 }
 
 onMounted(() => {
-  setInterval(() => {
-    const now = new Date()
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
-    const levels = ['info', 'warning', 'error']
-    const messages = [
-      '系统运行正常',
-      '检测到网络延迟',
-      '视频流同步成功',
-      '音频设备状态检查'
-    ]
-
-    logs.value.unshift({
-      time,
-      level: levels[Math.floor(Math.random() * 3)],
-      message: messages[Math.floor(Math.random() * messages.length)]
-    })
-
-    if (logs.value.length > 50) {
-      logs.value.pop()
-    }
-  }, 5000)
+  // 日志列表初始为空，实际日志通过全局事件推入
 })
 </script>
 

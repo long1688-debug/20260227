@@ -158,6 +158,126 @@ pub async fn stop_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
     }
 }
 
+/// 重启 ZLMediaKit 服务
+/// 先停止现有进程，等待 1 秒，再重新启动
+#[tauri::command]
+pub async fn restart_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
+    println!("[ZLMediaKit] 开始重启服务...");
+
+    // 1. 停止现有服务（复用 stop_zlmediakit 逻辑）
+    let stop_msg = stop_zlmediakit(app_handle.clone()).await;
+    match &stop_msg {
+        Ok(msg) => println!("[ZLMediaKit] 停止阶段: {}", msg),
+        Err(e) => {
+            // 停止失败不直接中断，记录警告后继续尝试启动
+            println!("[ZLMediaKit] ⚠️ 停止阶段出现错误（将继续尝试启动）: {}", e);
+        }
+    }
+
+    // 2. 等待 1 秒，确保端口与资源完全释放
+    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+
+    // 3. 重新启动服务（复用 start_zlmediakit 逻辑）
+    let start_msg = start_zlmediakit(app_handle).await?;
+
+    Ok(format!(
+        "ZLMediaKit 已重启（{} -> {}）",
+        stop_msg.unwrap_or_else(|_| "已停止".to_string()),
+        start_msg
+    ))
+}
+
+/// 清理 ZLMediaKit 缓存目录
+/// 清理日志文件、HLS 流媒体分段缓存（.m3u8/.ts/.flv/.tmp）等临时文件
+#[tauri::command]
+pub async fn clear_server_cache(_app_handle: AppHandle) -> Result<serde_json::Value, String> {
+    println!("[ZLMediaKit] 开始清理缓存...");
+
+    // 定位 ZLMediaKit 可执行文件所在目录（缓存目录在其下）
+    let zlmediakit_path = find_zlmediakit_binary()?;
+    let zlmediakit_dir = std::path::Path::new(&zlmediakit_path)
+        .parent()
+        .unwrap_or(std::path::Path::new("."));
+
+    let mut cleared: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+
+    // 1. 清理日志目录中的日志文件（*.log 及 log_* 前缀文件）
+    let log_dir = zlmediakit_dir.join("log");
+    if log_dir.exists() {
+        let mut cleared_count = 0u64;
+        if let Ok(entries) = std::fs::read_dir(&log_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                let is_log = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("log"))
+                    .unwrap_or(false);
+                if is_log || name.starts_with("log_") {
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        errors.push(format!("删除日志失败 {}: {}", path.display(), e));
+                    } else {
+                        cleared_count += 1;
+                    }
+                }
+            }
+        }
+        cleared.push(format!("日志文件: {} 个", cleared_count));
+    }
+
+    // 2. 递归清理流媒体临时缓存文件（.m3u8 / .ts / .flv / .tmp）
+    //    这些是 HLS 分段、FLV 流及临时文件，可在运行时重新生成
+    //    注意：不清理 .mp4（可能是用户录像），不清理 .html/.js/.css（Web 控制台）
+    let tmp_exts = ["m3u8", "ts", "flv", "tmp"];
+    let tmp_count = remove_files_by_ext_recursive(zlmediakit_dir, &tmp_exts);
+    cleared.push(format!("流媒体临时文件: {} 个", tmp_count));
+
+    println!(
+        "[ZLMediaKit] 缓存清理完成: {}",
+        cleared.join(", ")
+    );
+
+    Ok(serde_json::json!({
+        "success": true,
+        "message": "ZLMediaKit 缓存已清理",
+        "cleared": cleared,
+        "errors": errors,
+        "cache_dir": zlmediakit_dir.to_string_lossy().to_string()
+    }))
+}
+
+/// 递归删除指定扩展名的文件，返回删除数量
+fn remove_files_by_ext_recursive(dir: &std::path::Path, exts: &[&str]) -> u64 {
+    let mut count = 0u64;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return 0,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            count += remove_files_by_ext_recursive(&path, exts);
+        } else if path.is_file() {
+            let matches = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| exts.iter().any(|t| e.eq_ignore_ascii_case(t)))
+                .unwrap_or(false);
+            if matches {
+                if std::fs::remove_file(&path).is_ok() {
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
 /// 检查 ZLMediaKit 状态
 #[tauri::command]
 pub async fn check_zlmediakit_status(app_handle: AppHandle) -> Result<serde_json::Value, String> {
@@ -192,24 +312,39 @@ pub async fn check_zlmediakit_status(app_handle: AppHandle) -> Result<serde_json
 fn find_zlmediakit_binary() -> Result<String, String> {
     // 尝试多个可能的路径
     let candidates = vec![
-        // Windows 根目录（直接安装）
-        "C:\\ZLMediaKit\\MediaServer.exe".to_string(),
-        "D:\\ZLMediaKit\\MediaServer.exe".to_string(),
-        "F:\\ZLMediaKit\\MediaServer.exe".to_string(),
-        // Windows 常见路径
-        "C:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer.exe".to_string(),
-        "C:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
-        "D:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer.exe".to_string(),
-        "D:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
-        "F:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer.exe".to_string(),
-        "F:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
-        // 开发环境 ZLMediaKit-master 编译路径
+        // 开发环境 ZLMediaKit-master 编译路径 - 优先使用 MediaServer_new.exe
+        "F:\\20260227\\ZLMediaKit-master\\release\\windows\\Debug\\MediaServer_new.exe".to_string(),
+        "F:\\20260227\\ZLMediaKit-master\\release\\windows\\Release\\MediaServer_new.exe".to_string(),
+        // 开发环境 ZLMediaKit-master 编译路径 - 备用
         "F:\\20260227\\ZLMediaKit-master\\release\\windows\\Debug\\MediaServer.exe".to_string(),
         "F:\\20260227\\ZLMediaKit-master\\release\\windows\\Release\\MediaServer.exe".to_string(),
         // 相对路径（开发环境）
+        "../ZLMediaKit/release/windows/Debug/MediaServer_new.exe".to_string(),
+        "../ZLMediaKit/release/windows/Release/MediaServer_new.exe".to_string(),
         "../ZLMediaKit/release/windows/Debug/MediaServer.exe".to_string(),
         "../ZLMediaKit/release/windows/Release/MediaServer.exe".to_string(),
+        "../../ZLMediaKit/MediaServer_new.exe".to_string(),
         "../../ZLMediaKit/MediaServer.exe".to_string(),
+        // Windows 根目录（直接安装）
+        "C:\\ZLMediaKit\\MediaServer_new.exe".to_string(),
+        "C:\\ZLMediaKit\\MediaServer.exe".to_string(),
+        "D:\\ZLMediaKit\\MediaServer_new.exe".to_string(),
+        "D:\\ZLMediaKit\\MediaServer.exe".to_string(),
+        "F:\\ZLMediaKit\\MediaServer_new.exe".to_string(),
+        "F:\\ZLMediaKit\\MediaServer.exe".to_string(),
+        // Windows 常见路径
+        "C:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer_new.exe".to_string(),
+        "C:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer.exe".to_string(),
+        "C:\\ZLMediaKit\\release\\windows\\Release\\MediaServer_new.exe".to_string(),
+        "C:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
+        "D:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer_new.exe".to_string(),
+        "D:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer.exe".to_string(),
+        "D:\\ZLMediaKit\\release\\windows\\Release\\MediaServer_new.exe".to_string(),
+        "D:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
+        "F:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer_new.exe".to_string(),
+        "F:\\ZLMediaKit\\release\\windows\\Debug\\MediaServer.exe".to_string(),
+        "F:\\ZLMediaKit\\release\\windows\\Release\\MediaServer_new.exe".to_string(),
+        "F:\\ZLMediaKit\\release\\windows\\Release\\MediaServer.exe".to_string(),
         // Linux/macOS 路径
         "/usr/local/bin/MediaServer".to_string(),
         "/opt/ZLMediaKit/MediaServer".to_string(),

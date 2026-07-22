@@ -1,7 +1,7 @@
 /**
  * 统一的摄像机数据源接口（前后端共用）
  * 所有涉及摄像机的组件都应使用此接口
- * 
+ *
  * 这是阶段1重构的核心：定义从后端到前端的统一数据格式
  */
 
@@ -18,14 +18,16 @@ export function normalizeDiscoveredCamera(device, options = {}) {
     defaultUsername = 'admin'
   } = options;
 
-  const id = device.id || `${idPrefix}_${(device.address || '').replace(/\./g, '_')}_${Date.now()}`;
-  
+  const stableAddressStem = (device.address || device.ip || device.host || device.name || '').replace(/[^a-zA-Z0-9]/g, '_');
+  const stablePortStem = device.port ? `_${device.port}` : '';
+  const id = device.id || `${idPrefix}_${stableAddressStem || 'unknown'}${stablePortStem}`;
+
   return {
     // 唯一标识
     id,
     name: device.name || `摄像机 ${device.address || ''}`,
     type: 'networkCamera',
-    
+
     // 连接信息
     address: device.address || '',
     port: device.port || null,
@@ -34,13 +36,13 @@ export function normalizeDiscoveredCamera(device, options = {}) {
     username: device.username || defaultUsername,
     password: device.password || defaultPassword,
     protocol: (device.protocol || 'rtsp').toLowerCase(),
-    
+
     // 设备信息
     manufacturer: device.manufacturer || null,
     model: device.model || null,
     serialNumber: device.serial_number || null,
     firmwareVersion: device.firmware_version || null,
-    
+
     // 能力
     capabilities: device.capabilities || {
       supportsOnvif: (device.protocol || '').toLowerCase() === 'onvif',
@@ -50,20 +52,20 @@ export function normalizeDiscoveredCamera(device, options = {}) {
       videoResolutions: [],
       videoCodecs: []
     },
-    
+
     // 状态
     status: device.status || 'discovered',
     addedToPreview: false,
-    
+
     // 元数据
     discoveredAt: device.discovered_at || new Date().toISOString(),
     discoveryMethod: device.discovery_method || 'unknown',
-    
+
     // 播放相关（初始为空，连接时填充）
     streamUrl: device.streamUrl || device.rtsp_url || null,
     originalWidth: device.originalWidth || null,
     originalHeight: device.originalHeight || null,
-    
+
     // 保留原始数据（便于调试和向后兼容）
     _raw: device
   };
@@ -77,14 +79,14 @@ export function normalizeDiscoveredCamera(device, options = {}) {
  */
 export function normalizeStoreSource(source) {
   if (!source || source.type !== 'networkCamera') return source;
-  
+
   // 获取安全的 rtspUrl：不能 fallback 到 ONVIF 设备服务端点
   const safeRtspUrl = source.rtspUrl && !/^https?:\/\/[^/]+\/onvif\//i.test(source.rtspUrl)
     ? source.rtspUrl
     : (source.streamUrl && !/^https?:\/\/[^/]+\/onvif\//i.test(source.streamUrl)
       ? source.streamUrl
       : null);
-  
+
   return {
     ...source,
     // 确保关键字段存在
@@ -124,12 +126,12 @@ export function createDragData(camera) {
  */
 export function extractFromDragData(dragData) {
   if (!dragData) return null;
-  
+
   // 如果有完整的 deviceInfo，直接返回
   if (dragData.deviceInfo && dragData.deviceInfo.type === 'networkCamera') {
     return dragData.deviceInfo;
   }
-  
+
   // 如果只有 sourceId，返回基本信息
   if (dragData.sourceId && dragData.sourceType === 'networkCamera') {
     return {
@@ -139,7 +141,7 @@ export function extractFromDragData(dragData) {
       status: 'unknown'
     };
   }
-  
+
   return null;
 }
 

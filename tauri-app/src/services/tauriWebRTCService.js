@@ -300,7 +300,10 @@ class TauriWebRTCService {
     const pc = await this.createPeerConnection(peerId);
 
     try {
-      await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp }));
+      // sanitize incoming offer SDP
+      const { sanitizeSdp } = require('@/services/sdp-utils');
+      const sanitizedOffer = sanitizeSdp(sdp);
+      await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: sanitizedOffer }));
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -373,7 +376,9 @@ class TauriWebRTCService {
         if (message.from && message.sdp) {
           const pc = this.peerConnections.get(message.from);
           if (pc) {
-            await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: message.sdp }));
+            const { sanitizeSdp } = require('@/services/sdp-utils');
+            const sanitized = sanitizeSdp(message.sdp);
+            await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: sanitized }));
           }
         }
         break;

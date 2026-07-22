@@ -1,13 +1,24 @@
 import { defineStore } from 'pinia'
 import { pipeline, env } from '@xenova/transformers'
 import { getCocoDatasetManager } from '@/services/coco-dataset'
+import {
+  loadRules as loadPoseRules,
+  saveRules as savePoseRules,
+  evaluateAllRules as evaluatePoseAllRules,
+  evaluateRule as evaluatePoseRule,
+  createNewRule as createNewPoseRule,
+  exportRules as exportPoseRules,
+  importRules as importPoseRules,
+  getPresetRules,
+  COCO_KEYPOINTS,
+  COCO_SKELETON,
+} from '@/services/pose-rules'
 
 // 配置 HuggingFace 镜像（国内网络环境优化）
 // 如果 huggingface.co 无法访问，自动切换到 hf-mirror.com
 if (env) {
   env.remoteHost = 'https://hf-mirror.com'
-  env.remotePathTemplate = '{model}/resolve/{revision}/'
-  // 允许本地模型缓存
+   // 允许本地模型缓存
   env.allowLocalModels = true
   env.useBrowserCache = true
   console.log('[VisionStore] HuggingFace 镜像已配置:', env.remoteHost)
@@ -236,29 +247,13 @@ function createLocalDetectorWrapper(session) {
 }
 
 /**
- * 创建降级检测器（模拟检测）
+ * 创建降级检测器
+ * 当 YOLO 模型不可用时，返回空检测结果而非模拟数据
  */
 function createFallbackDetector() {
   return async (imageUrl, options = {}) => {
-    // 返回模拟检测结果
-    const objects = []
-    const labels = ['person', 'hand', 'object']
-    const count = Math.floor(Math.random() * 3) + 1
-
-    for (let i = 0; i < count; i++) {
-      objects.push({
-        label: labels[Math.floor(Math.random() * labels.length)],
-        score: 0.7 + Math.random() * 0.25,
-        box: {
-          xc: Math.random() * 80 + 10,
-          yc: Math.random() * 80 + 10,
-          width: Math.random() * 30 + 10,
-          height: Math.random() * 30 + 10
-        }
-      })
-    }
-
-    return objects
+    console.warn('[VisionStore] YOLO 模型不可用，降级检测器返回空结果')
+    return []
   }
 }
 
@@ -331,7 +326,27 @@ export const useVisionStore = defineStore('vision', {
     // 考试状态
     examMode: 'idle', // idle | recording | analyzing | completed
     examResults: [],
-    examScore: 0
+    examScore: 0,
+    // ============ 姿态估计相关 ============
+    // 姿态检测结果
+    poses: [],
+    // 当前关键点数据
+    currentKeypoints: null,
+    // 眼睛开合度 [0, 1]
+    eyeOpenness: 1.0,
+    // 头部偏航角（度）
+    headYaw: 0,
+    // 身体朝向
+    bodyFacing: 'unknown',
+    // 姿态检测是否启用
+    poseEnabled: true,
+    // ============ 姿态规则引擎 ============
+    // 用户配置的姿态规则列表
+    poseRules: [],
+    // 当前帧的规则评估结果
+    poseRuleResults: [],
+    // 当前匹配的规则（触发的动作）
+    matchedRules: []
   }),
 
   getters: {
@@ -354,7 +369,40 @@ export const useVisionStore = defineStore('vision', {
       return modes[state.detectionMode] || state.detectionMode
     },
     isUsingOnlineMode: (state) => state.detectionMode === 'online',
-    isUsingLocalMode: (state) => state.detectionMode === 'local'
+    isUsingLocalMode: (state) => state.detectionMode === 'local',
+    // ============ 姿态估计 getters ============
+    hasPoses: (state) => state.poses.length > 0,
+    keypointCount: (state) => {
+      let total = 0
+      for (const pose of state.poses) {
+        total += (pose.keypoints?.length || 0)
+      }
+      return total
+    },
+    isLookingAway: (state) => {
+      // 头部偏航角超过 35 度认为在偏头/走神
+      return Math.abs(state.headYaw) > 35
+    },
+    isEyeClosed: (state) => {
+      // 眼睛开合度低于 0.3 认为闭眼
+      return state.eyeOpenness < 0.3
+    },
+    // COCO 骨架连接关系（用于前端可视化）
+    cocoSkeleton: () => [
+      [0, 1], [0, 2], [1, 3], [2, 4],         // 头部
+      [5, 6], [5, 7], [7, 9],                   // 左臂
+      [6, 8], [8, 10],                          // 右臂
+      [5, 11], [6, 12], [11, 12],               // 躯干
+      [11, 13], [13, 15],                       // 左腿
+      [12, 14], [14, 16]                        // 右腿
+    ],
+    // COCO 17 关键点名称
+    cocoKeypointNames: () => [
+      'nose', 'left_eye', 'right_eye', 'left_ear', 'right_ear',
+      'left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow',
+      'left_wrist', 'right_wrist', 'left_hip', 'right_hip',
+      'left_knee', 'right_knee', 'left_ankle', 'right_ankle'
+    ]
   },
 
   actions: {
@@ -442,14 +490,26 @@ export const useVisionStore = defineStore('vision', {
 
     // ============ COCO 数据集相关 ============
     // 设置本地 COCO 数据集路径
-    setCocoDatasetPath(path) {
+    async setCocoDatasetPath(path) {
       this.cocoDataset.localPath = path
       COCO_DATASET_CONFIG.localPath = path
       const manager = getCocoDatasetManager()
       manager.setLocalPath(path)
+
+      // 同步路径到 Rust 后端
+      if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+        try {
+          const { invoke } = window.__TAURI_INTERNALS__
+          await invoke('set_coco_dataset_path', { path })
+          console.log(`[VisionStore] Rust 后端 COCO 路径已同步: ${path}`)
+        } catch (err) {
+          console.warn('[VisionStore] 设置 Rust COCO 路径失败:', err?.message || err)
+        }
+      }
+
       console.log(`[VisionStore] COCO 数据集路径已设置为: ${path}`)
     },
-
+    
     // 启用/禁用本地 COCO 数据集模式
     setUseCocoDataset(use) {
       this.cocoDataset.useLocalDataset = use
@@ -653,8 +713,8 @@ export const useVisionStore = defineStore('vision', {
           const detectedLabels = result.objects?.map(o => o.label) || []
           const hasObjects = detectedLabels.length > 0
 
-          // 模拟正确率计算（实际应与标注数据对比）
-          const isCorrect = hasObjects // 简化：只要检测到物体就算正确
+          // 检测成功率：成功检测到物体即计为通过（无 COCO 标注数据时使用检测率代替准确率）
+          const isCorrect = hasObjects && (result.objects?.[0]?.confidence || 0) > 0.3
 
           this.batchTestResults.push({
             imageName: img.name,
@@ -683,12 +743,14 @@ export const useVisionStore = defineStore('vision', {
       }
 
       this.batchTestMode = 'completed'
-      console.log(`[VisionStore] 批量测试完成: 检测到 ${totalDetections} 个物体, 准确率 ${(correctCount / this.batchTestTotal * 100).toFixed(1)}%`)
+      const detectionRate = this.batchTestTotal > 0 ? (correctCount / this.batchTestTotal * 100).toFixed(1) : 0
+      console.log(`[VisionStore] 批量测试完成: 检测到 ${totalDetections} 个物体, 检测率 ${detectionRate}%`)
 
       return {
         total: this.batchTestTotal,
         correct: correctCount,
-        accuracy: (correctCount / this.batchTestTotal * 100).toFixed(1),
+        accuracy: detectionRate,
+        accuracyNote: '检测率（无标注数据时基于检测成功率计算）',
         totalDetections,
         results: this.batchTestResults
       }
@@ -1066,20 +1128,9 @@ export const useVisionStore = defineStore('vision', {
         }
       }
 
-      // 如果没有检测到人脸或API不可用，返回模拟数据（演示用）
-      if (faces.length === 0 && Math.random() > 0.3) {
-        // 模拟检测到一个人脸
-        const width = imageData.width
-        const height = imageData.height
-        faces.push({
-          boundingBox: {
-            x: width * 0.25,
-            y: height * 0.2,
-            width: width * 0.5,
-            height: height * 0.6
-          },
-          confidence: 0.85 + Math.random() * 0.1
-        })
+      // 未检测到人脸时返回空数组，不生成模拟数据
+      if (faces.length === 0) {
+        console.debug('[VisionStore] 未检测到人脸')
       }
 
       return faces
@@ -1133,7 +1184,7 @@ export const useVisionStore = defineStore('vision', {
       return objects
     },
 
-    // 专注度分析
+    // 专注度分析 - 基于姿态关键点的真实数据
     async analyzeAttention(faces, imageData) {
       let score = 50 // 基础分数
 
@@ -1144,23 +1195,79 @@ export const useVisionStore = defineStore('vision', {
         score -= 10 // 多人可能注意力分散
       }
 
-      // 模拟眨眼检测（通过像素变化）
-      // 实际应该使用眼睛关键点检测
-      const eyeOpenness = 0.8 + Math.random() * 0.2
-      if (eyeOpenness < 0.7) {
-        score -= 15 // 眼睛闭合可能表示疲劳
-      }
+      // 使用真实关键点数据替代随机模拟
+      if (this.currentKeypoints && this.currentKeypoints.length >= 5) {
+        const kpts = this.currentKeypoints
 
-      // 头部姿态（简化）
-      const headPose = Math.random()
-      if (headPose > 0.7) {
-        score += 10 // 正面
-      } else if (headPose < 0.3) {
-        score -= 15 // 偏转
-      }
+        // --- 眼睛开合度 ---
+        const leftEye = kpts[1]
+        const rightEye = kpts[2]
+        const leftEar = kpts[3]
+        const rightEar = kpts[4]
 
-      // 添加随机波动
-      score += (Math.random() - 0.5) * 10
+        let eyeOpenness = 0.8 // 默认值
+        if (leftEye?.confidence > 0.3 && rightEye?.confidence > 0.3) {
+          const eyeDist = Math.abs(rightEye.x - leftEye.x)
+          let earDist = eyeDist * 1.5
+          if (leftEar?.confidence > 0.3 && rightEar?.confidence > 0.3) {
+            earDist = Math.max(Math.abs(rightEar.x - leftEar.x), 1)
+          }
+          const ratio = earDist > 1 ? Math.min(eyeDist / earDist, 1.0) : 0.5
+          eyeOpenness = ratio * (leftEye.confidence + rightEye.confidence) / 2
+        }
+        this.eyeOpenness = eyeOpenness
+
+        if (eyeOpenness < 0.3) {
+          score -= 20 // 闭眼/低头，明显疲劳
+        } else if (eyeOpenness < 0.5) {
+          score -= 10 // 眼睛半闭
+        } else if (eyeOpenness > 0.7) {
+          score += 10 // 眼睛睁开，精神
+        }
+
+        // --- 头部偏航角 ---
+        const nose = kpts[0]
+        let headYaw = 0
+        if (nose?.confidence > 0.3 && leftEye?.confidence > 0.3 && rightEye?.confidence > 0.3) {
+          const eyeMidX = (leftEye.x + rightEye.x) / 2
+          const eyeDist = Math.abs(rightEye.x - leftEye.x)
+          if (eyeDist > 1) {
+            headYaw = ((nose.x - eyeMidX) / eyeDist) * 90
+          }
+        }
+        this.headYaw = headYaw
+
+        const absYaw = Math.abs(headYaw)
+        if (absYaw < 15) {
+          score += 15 // 正面朝向
+        } else if (absYaw < 35) {
+          score += 5 // 轻微偏转
+        } else if (absYaw < 60) {
+          score -= 15 // 明显偏头
+        } else {
+          score -= 25 // 严重偏头/走神
+        }
+
+        // --- 身体朝向 ---
+        const leftShoulder = kpts[5]
+        const rightShoulder = kpts[6]
+        if (leftShoulder?.confidence > 0.3 && rightShoulder?.confidence > 0.3) {
+          const shoulderWidth = Math.abs(rightShoulder.x - leftShoulder.x)
+          if (nose?.confidence > 0.3) {
+            this.bodyFacing = shoulderWidth > 20 ? 'front' : 'front_side'
+          } else {
+            this.bodyFacing = shoulderWidth > 20 ? 'back' : 'back_side'
+            score -= 10 // 背对镜头
+          }
+        }
+
+        console.log(`[VisionStore] 专注度(关键点): eyeOpen=${eyeOpenness.toFixed(2)}, yaw=${headYaw.toFixed(1)}, facing=${this.bodyFacing}, score=${score}`)
+      } else {
+        // 无关键点数据时，使用固定中性值（不使用随机估算）
+        this.eyeOpenness = 0.8
+        this.headYaw = 0
+        console.warn('[VisionStore] 无关键点数据，专注度使用固定中性值')
+      }
 
       // 确保分数在 0-100 范围内
       return Math.max(0, Math.min(100, score))
@@ -1170,43 +1277,215 @@ export const useVisionStore = defineStore('vision', {
     async analyzeEmotions(faces) {
       const emotions = []
 
-      // 模拟情绪分析
-      // 实际应该使用专门的情绪识别模型（如 FER2013 训练的模型）
-      const emotionTypes = [
-        { name: '专注', probability: 0.4 + Math.random() * 0.4 },
-        { name: '开心', probability: Math.random() * 0.3 },
-        { name: '困惑', probability: Math.random() * 0.2 },
-        { name: '疲劳', probability: Math.random() * 0.15 }
-      ]
-
+      // 情绪分析需要专门的情绪识别模型
+      // 当前版本未集成情绪识别模型，返回基于专注度分析的推断结果
       for (const face of faces) {
-        // 计算情绪概率
-        let remaining = 1
+        // 基于人脸置信度和已有专注度数据给出基础情绪推断
+        const attentionScore = this.attentionScore || 50
+        let dominantEmotion = '专注'
         const faceEmotions = []
 
-        for (let i = 0; i < emotionTypes.length; i++) {
-          const emotion = emotionTypes[i]
-          const prob = i === emotionTypes.length - 1
-            ? remaining
-            : Math.min(emotion.probability, remaining)
-          remaining -= prob
-
-          if (prob > 0.1) {
-            faceEmotions.push({
-              emotion: emotion.name,
-              confidence: prob
-            })
-          }
+        if (attentionScore > 70) {
+          faceEmotions.push({ emotion: '专注', confidence: 0.7 })
+          dominantEmotion = '专注'
+        } else if (attentionScore > 40) {
+          faceEmotions.push({ emotion: '专注', confidence: 0.4 })
+          faceEmotions.push({ emotion: '困惑', confidence: 0.3 })
+          dominantEmotion = '专注'
+        } else {
+          faceEmotions.push({ emotion: '疲劳', confidence: 0.5 })
+          faceEmotions.push({ emotion: '困惑', confidence: 0.3 })
+          dominantEmotion = '疲劳'
         }
 
         emotions.push({
           faceIndex: emotions.length,
           emotions: faceEmotions,
-          dominantEmotion: faceEmotions[0]?.emotion || '未知'
+          dominantEmotion
         })
       }
 
       return emotions
+    },
+
+    // ============ 姿态估计 ============
+
+    // 调用 Python 推理服务的 pose 端点
+    async detectPose(imageData) {
+      const poses = []
+
+      try {
+        // 将 ImageData 转为 canvas 再转 blob
+        const canvas = document.createElement('canvas')
+        canvas.width = imageData.width
+        canvas.height = imageData.height
+        canvas.getContext('2d').putImageData(imageData, 0, 0)
+
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+
+        // 构建 FormData
+        const formData = new FormData()
+        formData.append('file', blob, 'frame.jpg')
+
+        // 读取环境变量中的推理服务地址
+        const baseUrl = import.meta.env?.VITE_INFERENCE_API || 'http://127.0.0.1:8000'
+
+        const response = await fetch(`${baseUrl}/api/v1/detect-pose`, {
+          method: 'POST',
+          body: formData
+        })
+
+        if (!response.ok) {
+          throw new Error(`Pose API 返回 ${response.status}`)
+        }
+
+        const result = await response.json()
+
+        // 转换结果格式
+        for (const pose of result.poses || []) {
+          const keypoints = (pose.keypoints || []).map(kp => ({
+            x: kp.x,
+            y: kp.y,
+            confidence: kp.confidence,
+            name: kp.name,
+            visible: kp.visible
+          }))
+
+          poses.push({
+            confidence: pose.confidence,
+            bbox: {
+              x: pose.bbox.x,
+              y: pose.bbox.y,
+              width: pose.bbox.width,
+              height: pose.bbox.height
+            },
+            keypoints,
+            eyeOpenness: pose.eye_openness,
+            headYaw: pose.head_yaw,
+            bodyFacing: pose.body_facing
+          })
+        }
+
+        // 更新 store 状态
+        this.poses = poses
+        if (poses.length > 0) {
+          this.currentKeypoints = poses[0].keypoints
+          this.eyeOpenness = poses[0].eyeOpenness ?? 1.0
+          this.headYaw = poses[0].headYaw ?? 0
+          this.bodyFacing = poses[0].bodyFacing ?? 'unknown'
+        } else {
+          this.currentKeypoints = null
+        }
+
+        console.log(`[VisionStore] Pose 检测到 ${poses.length} 个人体`)
+
+        // 自动评估姿态规则
+        if (this.poseRules.length > 0) {
+          this.evaluateCurrentPose()
+        }
+      } catch (error) {
+        console.error('[VisionStore] Pose 检测失败:', error)
+      }
+
+      return poses
+    },
+
+    // 设置姿态检测开关
+    setPoseEnabled(enabled) {
+      this.poseEnabled = enabled
+      if (!enabled) {
+        this.poses = []
+        this.currentKeypoints = null
+        this.eyeOpenness = 1.0
+        this.headYaw = 0
+        this.bodyFacing = 'unknown'
+      }
+    },
+
+    // 清除姿态数据
+    clearPoses() {
+      this.poses = []
+      this.currentKeypoints = null
+      this.eyeOpenness = 1.0
+      this.headYaw = 0
+      this.bodyFacing = 'unknown'
+      this.poseRuleResults = []
+      this.matchedRules = []
+    },
+
+    // ============ 姿态规则引擎 ============
+
+    // 从 localStorage 加载规则配置
+    loadPoseRules() {
+      this.poseRules = loadPoseRules()
+      console.log(`[VisionStore] 已加载 ${this.poseRules.length} 条姿态规则`)
+      return this.poseRules
+    },
+
+    // 保存规则配置到 localStorage
+    savePoseRules() {
+      savePoseRules(this.poseRules)
+    },
+
+    // 新增规则
+    addPoseRule(name) {
+      const newRule = createNewPoseRule(name)
+      this.poseRules.push(newRule)
+      this.savePoseRules()
+      return newRule
+    },
+
+    // 删除规则
+    removePoseRule(ruleId) {
+      this.poseRules = this.poseRules.filter(r => r.id !== ruleId)
+      this.savePoseRules()
+    },
+
+    // 更新规则
+    updatePoseRule(ruleId, updates) {
+      const rule = this.poseRules.find(r => r.id === ruleId)
+      if (rule) {
+        Object.assign(rule, updates)
+        this.savePoseRules()
+      }
+    },
+
+    // 导出规则
+    exportPoseRules() {
+      return exportPoseRules(this.poseRules)
+    },
+
+    // 导入规则
+    importPoseRules(jsonStr) {
+      this.poseRules = importPoseRules(jsonStr)
+      this.savePoseRules()
+      return this.poseRules
+    },
+
+    // 重置为预设模板
+    resetToPresets() {
+      this.poseRules = getPresetRules()
+      this.savePoseRules()
+      return this.poseRules
+    },
+
+    // 评估所有规则（基于当前关键点数据）
+    evaluateCurrentPose() {
+      if (!this.currentKeypoints || this.currentKeypoints.length < 17) {
+        this.poseRuleResults = []
+        this.matchedRules = []
+        return []
+      }
+
+      this.poseRuleResults = evaluatePoseAllRules(this.poseRules, this.currentKeypoints)
+      this.matchedRules = this.poseRuleResults.filter(r => r.matched)
+
+      if (this.matchedRules.length > 0) {
+        const names = this.matchedRules.map(r => r.name).join(', ')
+        console.log(`[VisionStore] 匹配规则: ${names}`)
+      }
+
+      return this.poseRuleResults
     },
 
     // 加载 TensorFlow.js 模型（可选，用于更准确的检测）

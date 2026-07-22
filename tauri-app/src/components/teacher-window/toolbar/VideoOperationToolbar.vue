@@ -27,6 +27,17 @@
       <span>AI跟踪</span>
     </button>
 
+    <!-- 🆕 实时字幕（Whisper 语音识别） -->
+    <button
+      class="toolbar-btn"
+      :class="{ active: isVideoSubtitleRunning }"
+      @click="$emit('toggle-video-subtitle')"
+      :title="isVideoSubtitleRunning ? '停止字幕识别' : '开启实时字幕'"
+    >
+      <span>💬</span>
+      <span>{{ isVideoSubtitleRunning ? '字幕中' : '实时字幕' }}</span>
+    </button>
+
     <!-- 暂停录制 -->
     <button
       v-if="isRecording"
@@ -77,6 +88,10 @@ defineProps({
   isAnnotationEnabled: {
     type: Boolean,
     default: false
+  },
+  isVideoSubtitleRunning: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -87,6 +102,7 @@ const emit = defineEmits([
   'show-chromakey-dialog',
   'show-vr-dialog',
   'show-ai-tracking',
+  'toggle-video-subtitle',
   'pause-recording',
   'stop-recording',
   'show-recording-dialog',

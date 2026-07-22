@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "training-teaching-system",
+  "build": {
+    "beforeDevCommand": "echo [Receiver] Vite already running on port 5181"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "实训教学系统 - 接收端",
+        "width": 1920,
+        "height": 1080,
+        "minWidth": 768,
+        "minHeight": 480,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": false,
+        "center": true,
+        "visible": true,
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist"
+      }
+    ]
+  }
+}

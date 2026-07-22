@@ -171,8 +171,14 @@
   </div>
 </template>
 
-<script setup>import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+<script setup>import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { Document, Loading, ArrowLeft, ArrowRight, ZoomIn, ZoomOut, Refresh } from '@element-plus/icons-vue';
+import * as pdfjsLib from 'pdfjs-dist';
+import mammoth from 'mammoth';
+import JSZip from 'jszip';
+
+// 配置 PDF.js worker
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href;
 const props = defineProps({
  source: {
  type: Object,
@@ -263,6 +269,79 @@ const resetZoom = () => {
 const setViewMode = (mode) => {
  viewMode.value = mode;
 };
+// 获取文件 ArrayBuffer（兼容 File 对象、URL、本地路径）
+const fetchArrayBuffer = async () => {
+ if (props.source.file) {
+ return await props.source.file.arrayBuffer();
+ }
+ const url = props.source.url || props.source.path || '';
+ if (!url) throw new Error('缺少文件数据或 URL');
+ const response = await fetch(url);
+ if (!response.ok) {
+ throw new Error(`无法加载文件: ${response.status} ${response.statusText}`);
+ }
+ return await response.arrayBuffer();
+};
+// 转义 HTML 特殊字符
+const escapeHtml = (text) => {
+ const div = document.createElement('div');
+ div.textContent = text || '';
+ return div.innerHTML;
+};
+// 解析 PPTX 幻灯片 XML 为 HTML（简化版，提取文本与图片）
+const parseSlideXmlToHtml = (xml, slideWidth, slideHeight) => {
+ try {
+ const parser = new DOMParser();
+ const doc = parser.parseFromString(xml, 'text/xml');
+ const getElements = (parent, tagNames) => {
+ const results = [];
+ for (const tagName of tagNames) {
+ const found = parent.getElementsByTagName(tagName);
+ for (let i = 0; i < found.length; i++) results.push(found[i]);
+ }
+ return results;
+ };
+ const getChild = (parent, tagNames) => {
+ for (const tagName of tagNames) {
+ const found = parent.getElementsByTagName(tagName);
+ if (found.length > 0) return found[0];
+ }
+ return null;
+ };
+ const elements = [];
+ const shapes = getElements(doc, ['p:sp', 'sp']);
+ shapes.forEach(shape => {
+ const textParts = [];
+ const paragraphs = getElements(shape, ['a:p', 'p']);
+ paragraphs.forEach(p => {
+ const runs = getElements(p, ['a:r', 'r']);
+ let paragraphText = '';
+ runs.forEach(r => {
+ const t = getChild(r, ['a:t', 't']);
+ if (t && t.textContent) paragraphText += t.textContent;
+ });
+ if (paragraphText) textParts.push(paragraphText);
+ });
+ const off = getChild(shape, ['a:off', 'off']);
+ const ext = getChild(shape, ['a:ext', 'ext']);
+ let style = '';
+ if (off && ext) {
+ const x = parseInt(off.getAttribute('x') || '0') / 9525;
+ const y = parseInt(off.getAttribute('y') || '0') / 9525;
+ const cx = parseInt(ext.getAttribute('cx') || '0') / 9525;
+ const cy = parseInt(ext.getAttribute('cy') || '0') / 9525;
+ style = `position:absolute;left:${x}px;top:${y}px;width:${cx}px;height:${cy}px;`;
+ }
+ if (textParts.length > 0) {
+ const textHtml = textParts.map(t => `<div style="margin:4px 0;">${escapeHtml(t)}</div>`).join('');
+ elements.push(`<div style="${style}">${textHtml}</div>`);
+ }
+ });
+ return `<div style="position:relative;width:${slideWidth}px;height:${slideHeight}px;background:#fff;">${elements.join('')}</div>`;
+ } catch (e) {
+ return `<div style="padding:40px;color:#f56c6c;">幻灯片解析失败</div>`;
+ }
+};
 // 加载文档
 const loadDocument = async () => {
  if (!props.source)
@@ -302,55 +381,103 @@ const loadDocument = async () => {
  loading.value = false;
  }
 };
-// 加载 Word 文档（模拟分页）
+// 加载 Word 文档（使用 mammoth.js 解析 .docx）
 const loadWordDocument = async () => {
- // 模拟 Word 文档内容和分页
- const content = `
- <h1>${documentName.value}</h1>
- <p>这是一份 Word 文档的预览内容。文档查看器支持完整的翻页功能，包括：</p>
- <ul>
- <li>点击翻页按钮切换页面</li>
- <li>直接输入页码跳转</li>
- <li>使用进度条快速定位</li>
- <li>支持多种视图模式</li>
- </ul>
- <p>文档内容会根据实际内容自动分页显示。</p>
- `;
- // 模拟分页（实际应根据内容高度分页）
- pages.value = [
- { content: `<div style="padding: 40px;">${content}</div>` },
- { content: `<div style="padding: 40px;"><h2>第二页内容</h2><p>这是文档的第二页，可以包含更多的文本、图片和表格。</p><p>Word 文档支持复杂的格式设置，包括字体、颜色、对齐方式等。</p></div>` },
- { content: `<div style="padding: 40px;"><h2>第三页内容</h2><p>这是文档的第三页，展示更多内容...</p><table style="width:100%;border-collapse:collapse;"><tr><th>项目</th><th>描述</th></tr><tr><td>功能1</td><td>翻页浏览</td></tr><tr><td>功能2</td><td>缩放控制</td></tr><tr><td>功能3</td><td>视图模式</td></tr></table></div>` }
- ];
+ try {
+ const arrayBuffer = await fetchArrayBuffer();
+ const result = await mammoth.convertToHtml({ arrayBuffer });
+ const html = result.value || `<p style="color:#999;">文档内容为空</p>`;
+ // 单页展示完整内容（按内容高度自适应）
+ pages.value = [{ content: `<div style="padding:40px;line-height:1.8;">${html}</div>` }];
  currentPage.value = 0;
  updatePageInput();
-};
-// 加载 PDF 文档
-const loadPdfDocument = async () => {
- // 如果有 URL，尝试使用 iframe 加载
+ } catch (error) {
+ console.error('[DocumentViewer] Word 解析失败:', error);
+ // 降级：使用 iframe 或显示错误提示，不注入模拟内容
+ pages.value = [];
  if (sourceUrl.value) {
- // 尝试使用 PDF.js 或原生方式加载
- // 这里简化处理，使用占位页面
- pdfPages.value = [
- { index: 0 },
- { index: 1 },
- { index: 2 },
- { index: 3 }
- ];
- currentPage.value = 0;
- updatePageInput();
+ documentType.value = 'other';
+ } else {
+ pages.value = [{ content: `<div style="padding:40px;color:#f56c6c;">Word 文档解析失败：${escapeHtml(error.message)}</div>` }];
+ }
  }
 };
-// 加载 PPT 文档
-const loadPptDocument = async () => {
- slides.value = [
- { content: `<div style="padding: 40px; text-align:center;"><h1>${documentName.value}</h1><p>欢迎使用文档查看器</p></div>` },
- { content: `<div style="padding: 40px;"><h2>幻灯片 2</h2><p>这是第二张幻灯片的内容，可以包含文字、图片和图表。</p></div>` },
- { content: `<div style="padding: 40px;"><h2>幻灯片 3</h2><p>这是第三张幻灯片的内容。</p><ul><li>项目符号1</li><li>项目符号2</li><li>项目符号3</li></ul></div>` },
- { content: `<div style="padding: 40px;"><h2>幻灯片 4</h2><p>这是最后一张幻灯片。</p><p>感谢观看！</p></div>` }
- ];
+// 加载 PDF 文档（使用 pdfjs-dist 渲染到 canvas）
+const loadPdfDocument = async () => {
+ try {
+ const arrayBuffer = await fetchArrayBuffer();
+ const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+ pdfDoc.value = await loadingTask.promise;
+ const pageCount = pdfDoc.value.numPages;
+ pdfPages.value = Array.from({ length: pageCount }, (_, index) => ({ index }));
  currentPage.value = 0;
  updatePageInput();
+ // 渲染第一页
+ await nextTick();
+ await renderPdfPage(0);
+ } catch (error) {
+ console.error('[DocumentViewer] PDF 解析失败:', error);
+ pdfPages.value = [];
+ }
+};
+// 渲染指定 PDF 页面到对应 canvas
+const renderPdfPage = async (pageIndex) => {
+ if (!pdfDoc.value || pageIndex < 0 || pageIndex >= pdfPages.value.length) return;
+ try {
+ const page = await pdfDoc.value.getPage(pageIndex + 1);
+ const canvas = document.querySelector(`[ref="pdfCanvas-${pageIndex}"]`) ||
+ document.querySelectorAll('.pdf-canvas')[pageIndex];
+ if (!canvas) return;
+ const context = canvas.getContext('2d');
+ const viewport = page.getViewport({ scale: zoom.value });
+ canvas.width = viewport.width;
+ canvas.height = viewport.height;
+ await page.render({ canvasContext: context, viewport }).promise;
+ } catch (error) {
+ console.error('[DocumentViewer] 渲染 PDF 页面失败:', error);
+ }
+};
+// 加载 PPT 文档（使用 JSZip 解析 .pptx）
+const loadPptDocument = async () => {
+ try {
+ const arrayBuffer = await fetchArrayBuffer();
+ const zip = await JSZip.loadAsync(arrayBuffer);
+ const slideFiles = [];
+ Object.keys(zip.files).forEach(path => {
+ const match = path.match(/^ppt\/slides\/slide(\d+)\.xml$/);
+ if (match) slideFiles.push({ path, number: parseInt(match[1]) });
+ });
+ slideFiles.sort((a, b) => a.number - b.number);
+ if (slideFiles.length === 0) {
+ throw new Error('PPTX 文件中未找到幻灯片');
+ }
+ // 获取幻灯片尺寸
+ let slideWidth = 960, slideHeight = 540;
+ try {
+ const presentationXml = await zip.file('ppt/presentation.xml').async('text');
+ const sizeMatch = presentationXml.match(/<p:sldSz[^>]*cx="(\d+)"[^>]*cy="(\d+)"/);
+ if (sizeMatch) {
+ slideWidth = Math.round(parseInt(sizeMatch[1]) / 9525);
+ slideHeight = Math.round(parseInt(sizeMatch[2]) / 9525);
+ }
+ } catch (e) {
+ console.warn('[DocumentViewer] 无法读取幻灯片尺寸，使用默认值');
+ }
+ const parsedSlides = [];
+ for (const slideFile of slideFiles) {
+ const xmlContent = await zip.file(slideFile.path).async('text');
+ parsedSlides.push({ content: parseSlideXmlToHtml(xmlContent, slideWidth, slideHeight) });
+ }
+ slides.value = parsedSlides;
+ currentPage.value = 0;
+ updatePageInput();
+ } catch (error) {
+ console.error('[DocumentViewer] PPT 解析失败:', error);
+ slides.value = [];
+ if (sourceUrl.value) {
+ documentType.value = 'other';
+ }
+ }
 };
 // 键盘事件处理
 const handleKeydown = (e) => {
@@ -404,6 +531,18 @@ const handleKeydown = (e) => {
 watch(() => props.source, () => {
  loadDocument();
 }, { immediate: true });
+// 翻页时渲染对应 PDF 页面
+watch(currentPage, (newPage) => {
+ if (documentType.value === 'pdf' && pdfDoc.value) {
+ nextTick(() => renderPdfPage(newPage));
+ }
+});
+// 缩放变化时重新渲染当前 PDF 页面
+watch(zoom, () => {
+ if (documentType.value === 'pdf' && pdfDoc.value) {
+ nextTick(() => renderPdfPage(currentPage.value));
+ }
+});
 onMounted(() => {
  loadDocument();
  document.addEventListener('keydown', handleKeydown);

@@ -226,15 +226,15 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
 
     // 🎯 优先级2：根据品牌智能选择端口
     let brand_ports = match req.manufacturer.to_lowercase().as_str() {
-        "hikvision" | "海康威视" => vec![80, 8000, 8080],
-        "dahua" | "大华" => vec![80, 37777, 8080],
-        "tiandy" | "天地伟业" => vec![80, 8080, 34567], // 天地伟业常用端口
+        "hikvision" | "海康威视" => vec![2000, 80, 8000, 8080],
+        "dahua" | "大华" => vec![2000, 80, 37777, 8080],
+        "tiandy" | "天地伟业" => vec![2000, 80, 8080, 34567], // 天地伟业常用端口
         "axis" | "安讯士" => vec![80, 8080],
-        "uniview" | "宇视" => vec![80, 8080],
+        "uniview" | "宇视" => vec![2000, 80, 8080],
         "samsung" | "三星" => vec![80, 8080],
         "sony" | "索尼" => vec![80, 8080],
         "panasonic" | "松下" => vec![80, 8080],
-        _ => vec![], // 未知品牌，使用默认
+        _ => vec![2000, 80, 8080], // 未知品牌也优先尝试2000（国产设备最常见）
     };
 
     for &port in &brand_ports {
@@ -246,10 +246,10 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
     // 🎯 优先级3：通用ONVIF端口（按使用频率排序）
     let common_ports = if req.scan_mode {
         // 搜索模式：扫描更多端口
-        vec![80, 8080, 8000, 37777, 34567]
+        vec![2000, 80, 8080, 8000, 37777, 34567]
     } else {
-        // 手动模式：只扫描最常用的3个端口
-        vec![80, 8080, 8000]
+        // 手动模式：只扫描最常用的端口（含2000国产设备标准端口）
+        vec![2000, 80, 8080, 8000]
     };
 
     for &port in &common_ports {
@@ -299,7 +299,7 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
         if let Some(p) = req.onvif_port {
             open_ports.push(p);
         } else {
-            open_ports.push(80);
+            open_ports.push(2000); // 国产设备ONVIF标准端口
         }
     }
 

@@ -63,14 +63,18 @@ export const useAiTrackingStore = defineStore('aiTracking', {
 
     async startTracking(deviceId, targetType) {
       try {
+        console.log('[aiTrackingStore] startTracking 调用:', { deviceId, targetType })
         this.targetDeviceId = deviceId
         this.targetType = targetType || this.targetType
-        await aiTrackingService.startDeviceAiTracking(deviceId, this.targetType)
+        const result = await aiTrackingService.startDeviceAiTracking(deviceId, this.targetType)
+        console.log('[aiTrackingStore] startDeviceAiTracking 返回:', result)
         this.isTracking = true
         this.setStatus(`已启用${this.targetTypeText}跟踪`, false)
         return true
       } catch (error) {
-        this.setStatus('启用跟踪失败: ' + error.message, true)
+        console.error('[aiTrackingStore] startTracking 失败:', error)
+        const msg = error?.message || error?.toString?.() || String(error)
+        this.setStatus('启用跟踪失败: ' + msg, true)
         this.isTracking = false
         return false
       }
@@ -83,7 +87,8 @@ export const useAiTrackingStore = defineStore('aiTracking', {
         this.setStatus('已停止AI跟踪', false)
         return true
       } catch (error) {
-        this.setStatus('停止跟踪失败: ' + error.message, true)
+        const msg = error?.message || error?.toString?.() || String(error)
+        this.setStatus('停止跟踪失败: ' + msg, true)
         return false
       }
     },
@@ -109,7 +114,8 @@ export const useAiTrackingStore = defineStore('aiTracking', {
         this.setStatus('跟踪区域已设置', false)
         return true
       } catch (error) {
-        this.setStatus('设置跟踪区域失败: ' + error.message, true)
+        const msg = error?.message || error?.toString?.() || String(error)
+        this.setStatus('设置跟踪区域失败: ' + msg, true)
         return false
       }
     },

@@ -18,7 +18,8 @@
         <!-- 音频可视化 -->
         <div class="section">
           <div class="section-title">音频波形</div>
-          <AudioVisualizer :width="300" :height="80" />
+          <!-- 音量联动不需要，AudioVisualizer 仅用于可视化展示 -->
+          <AudioVisualizer :width="300" :height="80" @level-change="handleAudioLevelChange" />
         </div>
 
         <!-- 音频设置 -->
@@ -97,6 +98,12 @@ const handleSettingsChange = async (settings) => {
     ElMessage.error('保存识别设置失败');
   }
 };
+
+// 音频音量变化（仅用于可视化，不做业务处理）
+const handleAudioLevelChange = (level) => {
+  // 音量联动不需要，AudioVisualizer 仅用于可视化展示
+  console.debug('[RealtimeSubtitlePanel] 音频音量:', level)
+}
 
 // 格式化时间
 const formatTime = (timestamp) => {

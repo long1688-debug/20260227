@@ -290,62 +290,62 @@ const close = () => {
   closeApp();
 };
 
+// 数据加载状态
+const isLoading = ref(true);
+const dataSource = ref(''); // 'api' | 'tauri' | 'unavailable'
+
 // 概览数据
-const onlineServices = ref(7);
-const totalServices = ref(8);
-const activeConnections = ref(124);
-const systemUptime = ref('23天 14小时');
+const onlineServices = ref(0);
+const totalServices = ref(0);
+const activeConnections = ref(0);
+const systemUptime = ref('--');
 
 // 资源使用数据
-const cpuUsage = ref(35);
-const memoryUsed = ref('8.5 GB');
-const memoryTotal = ref('16 GB');
-const memoryPercent = ref(53);
-const diskUsed = ref('245 GB');
-const diskTotal = ref('512 GB');
-const diskPercent = ref(48);
-const networkUsage = ref(128);
-const networkPercent = ref(32);
+const cpuUsage = ref(0);
+const memoryUsed = ref('--');
+const memoryTotal = ref('--');
+const memoryPercent = ref(0);
+const diskUsed = ref('--');
+const diskTotal = ref('--');
+const diskPercent = ref(0);
+const networkUsage = ref(0);
+const networkPercent = ref(0);
 
-// 服务列表
-const services = ref([
-  { name: '流媒体服务', description: '视频流推送服务', port: 'RTMP 1935', status: 'online' },
-  { name: 'API 网关', description: 'REST API 服务', port: 'HTTP 8080', status: 'online' },
-  { name: '数据库服务', description: 'MySQL 数据库', port: '3306', status: 'online' },
-  { name: '消息队列', description: 'Redis 缓存队列', port: '6379', status: 'online' },
-  { name: '认证服务', description: 'OAuth2 认证中心', port: 'HTTP 9090', status: 'online' },
-  { name: '文件存储', description: '分布式文件存储', port: 'HTTP 9000', status: 'online' },
-  { name: 'AI 分析服务', description: '视觉分析引擎', port: 'gRPC 50051', status: 'warning' },
-  { name: '日志服务', description: '日志收集存储', port: 'UDP 514', status: 'offline' },
-]);
+// 服务定义（端口配置）
+const serviceDefinitions = [
+  { name: 'API 服务', description: 'Node.js HTTP API', port: 'HTTP 8080', url: 'http://127.0.0.1:8080/api/health', status: 'offline' },
+  { name: '流媒体服务', description: 'ZLMediaKit 流媒体', port: 'HTTP 801', url: 'http://127.0.0.1:801/api/getServerConfig', status: 'offline' },
+  { name: 'RTMP 服务', description: 'RTMP 推流服务', port: 'RTMP 1935', url: 'http://127.0.0.1:1935', status: 'offline', tcp: true },
+  { name: 'WebRTC 信令', description: 'WebRTC 信令服务', port: 'HTTP 3000', url: 'http://127.0.0.1:3000', status: 'offline' },
+  { name: '投屏服务', description: '移动端投屏页面', port: 'HTTP 8080', url: 'http://127.0.0.1:8080/mobile-cast.html', status: 'offline' },
+];
+
+const services = ref(serviceDefinitions.map(s => ({ ...s })));
 
 // 连接统计
-const studentConnections = ref(89);
-const teacherConnections = ref(12);
-const apiConnections = ref(23);
-const messageQueue = ref(156);
+const studentConnections = ref(0);
+const teacherConnections = ref(0);
+const apiConnections = ref(0);
+const messageQueue = ref(0);
 
 // 性能指标
-const avgResponseTime = ref(45);
-const requestSuccessRate = ref(99.8);
-const concurrentRequests = ref(284);
-const dataThroughput = ref(12.5);
-const cacheHitRate = ref(92);
-const dbConnections = ref(15);
-const dbMaxConnections = ref(20);
+const avgResponseTime = ref(0);
+const requestSuccessRate = ref(0);
+const concurrentRequests = ref(0);
+const dataThroughput = ref(0);
+const cacheHitRate = ref(0);
+const dbConnections = ref(0);
+const dbMaxConnections = ref(0);
 
 // 最近活动
-const recentActivities = ref([
-  { id: 1, time: '刚刚', icon: '📤', message: '学生张三提交了实验报告' },
-  { id: 2, time: '2分钟前', icon: '🔗', message: '新连接: 学生李四' },
-  { id: 3, time: '5分钟前', icon: '📊', message: 'AI分析完成: 专注度报告生成' },
-  { id: 4, time: '8分钟前', icon: '📁', message: '文件上传: 实验数据.zip' },
-  { id: 5, time: '12分钟前', icon: '🔄', message: '服务心跳检测完成' },
-]);
+const recentActivities = ref([]);
 
 // 系统健康度
-const healthScore = ref(87);
-const lastUpdateTime = ref('2024-01-15 14:32:18');
+const healthScore = ref(0);
+const lastUpdateTime = ref('--');
+
+// 系统启动时间
+const startTime = Date.now();
 
 // 图表计算
 const circumference = 2 * Math.PI * 40;
@@ -390,14 +390,175 @@ const getHealthStatus = (value) => {
   return 'good';
 };
 
-// 刷新服务状态
-const refreshServices = () => {
-  services.value = services.value.map(s => ({
-    ...s,
-    status: Math.random() > 0.1 ? 'online' : (Math.random() > 0.5 ? 'warning' : 'offline')
-  }));
+/**
+ * 检查单个服务是否在线
+ */
+const checkServiceStatus = async (service) => {
+  try {
+    if (service.tcp) {
+      // TCP 端口（如 RTMP 1935）无法通过 HTTP 检查，使用 fetch 带超时
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2000);
+      await fetch(service.url, { signal: controller.signal, mode: 'no-cors' });
+      clearTimeout(timeout);
+      return 'online';
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    const resp = await fetch(service.url, { signal: controller.signal });
+    clearTimeout(timeout);
+    return resp.ok ? 'online' : 'warning';
+  } catch {
+    return 'offline';
+  }
+};
+
+/**
+ * 从后端 API 获取系统状态
+ */
+const fetchSystemStatus = async () => {
+  isLoading.value = true;
+
+  // 并行检查所有服务状态
+  const serviceChecks = services.value.map(async (service) => {
+    const status = await checkServiceStatus(service);
+    return { ...service, status };
+  });
+  services.value = await Promise.all(serviceChecks);
   onlineServices.value = services.value.filter(s => s.status === 'online').length;
+  totalServices.value = services.value.length;
+
+  // 尝试从后端 API 获取系统资源数据
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const resp = await fetch('http://127.0.0.1:8080/api/system/status', { signal: controller.signal });
+    clearTimeout(timeout);
+
+    if (resp.ok) {
+      const data = await resp.json();
+      dataSource.value = 'api';
+
+      // 更新资源数据
+      if (data.cpu !== undefined) cpuUsage.value = Math.round(data.cpu);
+      if (data.memory) {
+        memoryUsed.value = data.memory.used || '--';
+        memoryTotal.value = data.memory.total || '--';
+        memoryPercent.value = data.memory.percent || 0;
+      }
+      if (data.disk) {
+        diskUsed.value = data.disk.used || '--';
+        diskTotal.value = data.disk.total || '--';
+        diskPercent.value = data.disk.percent || 0;
+      }
+      if (data.network) {
+        networkUsage.value = data.network.usage || 0;
+        networkPercent.value = data.network.percent || 0;
+      }
+
+      // 更新连接统计
+      if (data.connections) {
+        studentConnections.value = data.connections.students || 0;
+        teacherConnections.value = data.connections.teachers || 0;
+        apiConnections.value = data.connections.api || 0;
+        messageQueue.value = data.connections.queue || 0;
+        activeConnections.value = studentConnections.value + teacherConnections.value + apiConnections.value;
+      }
+
+      // 更新性能指标
+      if (data.performance) {
+        avgResponseTime.value = data.performance.avgResponseTime || 0;
+        requestSuccessRate.value = data.performance.successRate || 0;
+        concurrentRequests.value = data.performance.concurrent || 0;
+        dataThroughput.value = data.performance.throughput || 0;
+        cacheHitRate.value = data.performance.cacheHitRate || 0;
+        dbConnections.value = data.performance.dbConnections || 0;
+        dbMaxConnections.value = data.performance.dbMaxConnections || 0;
+      }
+
+      // 更新活动日志
+      if (data.activities && Array.isArray(data.activities)) {
+        recentActivities.value = data.activities.slice(0, 5);
+      }
+
+      // 计算健康度
+      healthScore.value = calculateHealthScore();
+    } else {
+      throw new Error('API 返回非 200 状态');
+    }
+  } catch (apiError) {
+    // 后端 API 不可用，尝试 Tauri 系统信息
+    dataSource.value = 'unavailable';
+    console.warn('[Status] 后端系统状态 API 不可用:', apiError.message);
+
+    // 尝试通过 Tauri 获取系统信息
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const sysInfo = await invoke('get_system_info');
+      if (sysInfo) {
+        dataSource.value = 'tauri';
+        cpuUsage.value = Math.round(sysInfo.cpu_usage || 0);
+        memoryUsed.value = sysInfo.memory_used ? (sysInfo.memory_used / 1024 / 1024 / 1024).toFixed(1) + ' GB' : '--';
+        memoryTotal.value = sysInfo.memory_total ? (sysInfo.memory_total / 1024 / 1024 / 1024).toFixed(1) + ' GB' : '--';
+        memoryPercent.value = sysInfo.memory_total ? Math.round((sysInfo.memory_used / sysInfo.memory_total) * 100) : 0;
+        diskUsed.value = sysInfo.disk_used ? (sysInfo.disk_used / 1024 / 1024 / 1024).toFixed(0) + ' GB' : '--';
+        diskTotal.value = sysInfo.disk_total ? (sysInfo.disk_total / 1024 / 1024 / 1024).toFixed(0) + ' GB' : '--';
+        diskPercent.value = sysInfo.disk_total ? Math.round((sysInfo.disk_used / sysInfo.disk_total) * 100) : 0;
+        healthScore.value = calculateHealthScore();
+      }
+    } catch (tauriError) {
+      // Tauri API 也不可用，保持默认值（0/--）
+      console.warn('[Status] Tauri 系统 API 也不可用');
+    }
+
+    // 连接统计从其他 API 获取
+    try {
+      const connResp = await fetch('http://127.0.0.1:8080/api/connections', { signal: AbortSignal.timeout(2000) });
+      if (connResp.ok) {
+        const connData = await connResp.json();
+        studentConnections.value = connData.students || 0;
+        teacherConnections.value = connData.teachers || 0;
+        apiConnections.value = connData.api || 0;
+        activeConnections.value = studentConnections.value + teacherConnections.value + apiConnections.value;
+      }
+    } catch {
+      // 连接统计也不可用，保持 0
+    }
+  }
+
+  // 计算运行时间
+  const uptimeMs = Date.now() - startTime;
+  const days = Math.floor(uptimeMs / 86400000);
+  const hours = Math.floor((uptimeMs % 86400000) / 3600000);
+  systemUptime.value = `${days}天 ${hours}小时`;
+
   updateTime();
+  isLoading.value = false;
+};
+
+/**
+ * 计算系统健康度
+ */
+const calculateHealthScore = () => {
+  let score = 100;
+  // CPU 影响
+  if (cpuUsage.value > 80) score -= 20;
+  else if (cpuUsage.value > 60) score -= 10;
+  // 内存影响
+  if (memoryPercent.value > 80) score -= 20;
+  else if (memoryPercent.value > 60) score -= 10;
+  // 磁盘影响
+  if (diskPercent.value > 80) score -= 15;
+  else if (diskPercent.value > 60) score -= 5;
+  // 服务在线率影响
+  const onlineRatio = totalServices.value > 0 ? onlineServices.value / totalServices.value : 0;
+  score = Math.round(score * onlineRatio);
+  return Math.max(0, Math.min(100, score));
+};
+
+// 刷新服务状态
+const refreshServices = async () => {
+  await fetchSystemStatus();
 };
 
 const updateTime = () => {
@@ -405,24 +566,12 @@ const updateTime = () => {
   lastUpdateTime.value = now.toLocaleString('zh-CN');
 };
 
-// 模拟数据更新
 let updateInterval = null;
 
-const simulateUpdate = () => {
-  cpuUsage.value = Math.floor(Math.random() * 40) + 20;
-  memoryPercent.value = Math.floor(Math.random() * 20) + 45;
-  diskPercent.value = Math.floor(Math.random() * 10) + 45;
-  networkPercent.value = Math.floor(Math.random() * 40) + 15;
-  networkUsage.value = networkPercent.value * 4;
-
-  activeConnections.value = Math.floor(Math.random() * 50) + 100;
-  healthScore.value = Math.floor(Math.random() * 15) + 80;
-
-  updateTime();
-};
-
 onMounted(() => {
-  updateInterval = setInterval(simulateUpdate, 5000);
+  fetchSystemStatus();
+  // 每 10 秒更新一次（不再使用随机模拟）
+  updateInterval = setInterval(fetchSystemStatus, 10000);
 });
 
 onUnmounted(() => {

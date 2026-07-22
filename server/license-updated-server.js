@@ -567,7 +567,7 @@ function startServer() {
 
     // 创建并启动服务器
     const server = createServer();
-    server.listen(CONFIG.httpPort, () => {
+    server.listen(CONFIG.httpPort, '::', () => {
         console.log(`✓ 服务器运行在 http://localhost:${CONFIG.httpPort}`);
         console.log(`✓ 授权管理页面: http://localhost:${CONFIG.httpPort}/license-manager`);
         console.log(`✓ API 状态: http://localhost:${CONFIG.httpPort}/api`);

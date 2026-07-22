@@ -1,6 +1,6 @@
 const { execSync } = require('child_process');
 
-const PORTS = [5181, 5182, 8080, 801, 1935, 554];
+const PORTS = [5181, 5182, 8080, 8083, 80, 1935, 554];
 
 function killProcessOnPort(port) {
   try {

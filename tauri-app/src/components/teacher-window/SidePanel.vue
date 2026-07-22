@@ -116,7 +116,10 @@
       <!-- 信号源管理面板 - 使用插槽接收父组件内容 -->
       <div v-if="activeTab === 'sources'" class="sources-panel">
         <!-- 🆕 使用独立的信号源管理快捷入口组件 -->
-        <SourceManagementShortcut @show-add-source="$emit('show-add-source')" />
+        <SourceManagementShortcut
+          @show-add-source="$emit('show-add-source')"
+          @rename="$emit('rename-source', $event)"
+        />
       </div>
     </div>
 
@@ -243,14 +246,18 @@ const streamDurationText = computed(() => {
 let systemMonitorInterval = null;
 
 // 更新系统状态
-const updateSystemStatus = () => {
-  // 模拟系统状态更新（实际应该从 useNetworkMonitor 或其他地方获取）
-  // CPU 使用率
-  cpuUsage.value = (Math.random() * 10 + 2).toFixed(1);
-
-  // 内存使用
-  const usedGB = (Math.random() * 3 + 12).toFixed(1);
-  memoryUsage.value = `${usedGB}G`;
+const updateSystemStatus = async () => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const sysInfo = await invoke('get_system_info');
+    cpuUsage.value = sysInfo.cpu_usage?.toFixed(1) || '0.0';
+    const memGB = ((sysInfo.memory_used || 0) / 1024 / 1024 / 1024).toFixed(1);
+    memoryUsage.value = `${memGB}G`;
+  } catch (e) {
+    console.warn('[SidePanel] 无法获取系统信息:', e);
+    cpuUsage.value = '--';
+    memoryUsage.value = '--';
+  }
 };
 
 // 🆕 切换直播状态

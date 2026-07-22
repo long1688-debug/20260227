@@ -48,7 +48,7 @@
 
 <script setup>
 import { computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTrainingStore } from '@/stores/trainingStore'
 
 const trainingStore = useTrainingStore()
@@ -66,11 +66,25 @@ const getProgressStatus = (progress) => {
 }
 
 const handleCreate = () => {
-  ElMessage.info('打开新建实训对话框')
+  ElMessageBox.prompt('请输入实训名称', '新建实训', {
+    confirmButtonText: '创建',
+    cancelButtonText: '取消',
+    inputPattern: /.+/,
+    inputErrorMessage: '实训名称不能为空'
+  }).then(({ value }) => {
+    trainingStore.addTraining({
+      name: value.trim()
+    })
+    ElMessage.success(`已创建实训: ${value.trim()}`)
+  }).catch(() => {})
 }
 
 const handleView = (training) => {
-  ElMessage.info(`查看实训: ${training.name}`)
+  ElMessageBox.alert(
+    `实训名称: ${training.name}<br>状态: ${training.status}<br>参与学生: ${training.studentCount || 0}<br>进度: ${training.progress || 0}%`,
+    '实训详情',
+    { dangerouslyUseHTMLString: true, confirmButtonText: '关闭' }
+  ).catch(() => {})
 }
 
 const handleStart = (training) => {

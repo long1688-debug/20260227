@@ -244,8 +244,20 @@ const handleAddStudent = () => {
     confirmButtonText: '确定',
     cancelButtonText: '取消'
   }).then(({ value }) => {
-    studentStore.addStudent({ name: value })
-    ElMessage.success('添加成功')
+    const success = studentStore.addStudent({
+      id: `student_${Date.now()}`,
+      name: value,
+      online: true,
+      handRaised: false,
+      remoteDesktopEnabled: false,
+      cameraEnabled: false,
+      audioEnabled: false
+    })
+    if (success) {
+      ElMessage.success('添加成功')
+    } else {
+      ElMessage.warning('添加失败：学生可能已存在')
+    }
   }).catch(() => {})
 }
 
@@ -306,8 +318,8 @@ const handleRemoteDesktop = (student) => {
 }
 
 /**
- * 建立远程桌面连接（模拟）
- * 创建 Canvas 模拟视频流并绑定到 video 元素
+ * 建立远程桌面连接
+ * 当前未实现 WebRTC 信令，仅提示错误
  */
 const connectRemote = async () => {
   if (!selectedStudent.value) return
@@ -316,38 +328,7 @@ const connectRemote = async () => {
   remoteConnected.value = false
 
   try {
-    // 模拟连接延迟
-    await new Promise(resolve => setTimeout(resolve, 1500))
-
-    // 创建模拟视频流
-    if (remoteVideoRef.value) {
-      const canvas = document.createElement('canvas')
-      canvas.width = 1920
-      canvas.height = 1080
-      const ctx = canvas.getContext('2d')
-
-      // 绘制模拟桌面
-      ctx.fillStyle = '#1a1a2e'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-
-      ctx.fillStyle = '#fff'
-      ctx.font = '36px Arial'
-      ctx.textAlign = 'center'
-      ctx.fillText(`远程桌面 - ${selectedStudent.value.name}`, canvas.width / 2, canvas.height / 2 - 30)
-      ctx.font = '24px Arial'
-      ctx.fillStyle = '#aaa'
-      ctx.fillText(`ID: ${selectedStudent.value.id}`, canvas.width / 2, canvas.height / 2 + 20)
-      ctx.fillText('正在显示学生桌面...', canvas.width / 2, canvas.height / 2 + 60)
-
-      remoteStream = canvas.captureStream(30)
-      remoteVideoRef.value.srcObject = remoteStream
-    }
-
-    remoteConnected.value = true
-    ElMessage.success('远程桌面连接成功')
-  } catch (error) {
-    console.error('远程桌面连接失败:', error)
-    ElMessage.error('远程桌面连接失败')
+    ElMessage.error('远程桌面连接需要 WebRTC 信令服务支持')
   } finally {
     remoteConnecting.value = false
   }
@@ -403,8 +384,8 @@ const handleCamera = (student) => {
 }
 
 /**
- * 建立摄像头连接（模拟）
- * 创建 Canvas 模拟视频流并绑定到 video 元素
+ * 建立摄像头连接
+ * 当前未实现，仅提示错误
  */
 const connectCamera = async () => {
   if (!selectedStudent.value) return
@@ -413,40 +394,7 @@ const connectCamera = async () => {
   cameraConnected.value = false
 
   try {
-    // 模拟连接延迟
-    await new Promise(resolve => setTimeout(resolve, 1000))
-
-    // 创建模拟摄像头流
-    if (cameraVideoRef.value) {
-      const canvas = document.createElement('canvas')
-      canvas.width = 640
-      canvas.height = 480
-      const ctx = canvas.getContext('2d')
-
-      // 绘制模拟摄像头画面
-      ctx.fillStyle = '#2d2d2d'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-
-      // 绘制模拟视频效果
-      ctx.fillStyle = '#4ade80'
-      ctx.beginPath()
-      ctx.arc(canvas.width / 2, canvas.height / 2, 150, 0, Math.PI * 2)
-      ctx.fill()
-
-      ctx.fillStyle = '#fff'
-      ctx.font = '24px Arial'
-      ctx.textAlign = 'center'
-      ctx.fillText(`${selectedStudent.value.name} 的摄像头`, canvas.width / 2, canvas.height / 2 + 180)
-
-      cameraStream = canvas.captureStream(30)
-      cameraVideoRef.value.srcObject = cameraStream
-    }
-
-    cameraConnected.value = true
-    ElMessage.success('摄像头连接成功')
-  } catch (error) {
-    console.error('摄像头连接失败:', error)
-    ElMessage.error('摄像头连接失败')
+    ElMessage.error('摄像头连接功能未实现')
   } finally {
     cameraConnecting.value = false
   }

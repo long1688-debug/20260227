@@ -202,80 +202,45 @@ const connect = async () => {
       username
     });
 
-    // 🎯 注意：实际应用中，这里应该集成真实的远程桌面库
-    // 例如：
-    // - RDP: 使用 webRDP 或 FreeRDP
-    // - VNC: 使用 noVNC
-    // - SSH: 使用 xterm.js
-    // 这里我们提供一个模拟实现
+    // 远程桌面协议（RDP/VNC/SSH）需要专用库支持，当前未集成。
+    // 此处以浏览器屏幕共享作为可用的远程画面来源：只有成功获取到真实流时才标记为已连接。
 
-    // 模拟连接延迟
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    // 模拟连接成功
-    isConnected.value = true;
-    isConnecting.value = false;
-
-    // 创建模拟的视频流（实际应用中应该使用真实的远程桌面流）
-    if (videoRef.value && navigator.mediaDevices?.getDisplayMedia) {
-      try {
-        // 尝试获取屏幕共享作为模拟
-        const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            cursor: props.source?.properties?.showCursor !== false ? 'always' : 'never'
-          },
-          audio: props.source?.properties?.enableAudio
-        });
-
-        videoRef.value.srcObject = stream;
-
-        stream.getVideoTracks()[0].onended = () => {
-          disconnect();
-        };
-      } catch (err) {
-        console.warn('[RemoteDesktopContent] 无法获取屏幕流，使用占位符');
-        // 创建占位符视频
-        createPlaceholderVideo();
-      }
-    } else {
-      createPlaceholderVideo();
+    if (!videoRef.value || !navigator.mediaDevices?.getDisplayMedia) {
+      throw new Error('当前环境不支持屏幕共享，无法建立远程桌面画面');
     }
 
-    ElMessage.success('远程桌面连接成功');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          cursor: props.source?.properties?.showCursor !== false ? 'always' : 'never'
+        },
+        audio: props.source?.properties?.enableAudio
+      });
+    } catch (err) {
+      throw new Error('无法获取屏幕共享流：' + (err?.message || '用户取消或权限被拒绝'));
+    }
+
+    if (!stream || stream.getVideoTracks().length === 0) {
+      throw new Error('未获取到有效的视频流');
+    }
+
+    videoRef.value.srcObject = stream;
+    stream.getVideoTracks()[0].onended = () => {
+      disconnect();
+    };
+
+    isConnected.value = true;
+    isConnecting.value = false;
+    ElMessage.success('远程桌面（屏幕共享）已连接');
   } catch (error) {
     console.error('[RemoteDesktopContent] 连接失败:', error);
     hasError.value = true;
     errorMessage.value = error.message || '无法连接到远程桌面';
+    isConnected.value = false;
     isConnecting.value = false;
     ElMessage.error('远程桌面连接失败: ' + errorMessage.value);
   }
-};
-
-/**
- * 创建占位符视频
- */
-const createPlaceholderVideo = () => {
-  if (!videoRef.value) return;
-
-  // 创建一个简单的占位视频
-  const canvas = document.createElement('canvas');
-  canvas.width = 1920;
-  canvas.height = 1080;
-  const ctx = canvas.getContext('2d');
-
-  // 绘制背景
-  ctx.fillStyle = '#1a202c';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // 绘制文字
-  ctx.fillStyle = '#a0aec0';
-  ctx.font = '48px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText('远程桌面 - ' + connectionAddress.value, canvas.width / 2, canvas.height / 2);
-
-  // 转换为视频流
-  const stream = canvas.captureStream(30);
-  videoRef.value.srcObject = stream;
 };
 
 // 监听source变化

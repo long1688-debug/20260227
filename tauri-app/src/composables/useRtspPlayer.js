@@ -337,7 +337,7 @@ export function useRtspPlayer() {
     try {
       const result = await invokeFn('test_rtsp_connection', {
         rtspUrl,
-        timeout
+        timeoutMs: timeout
       })
       if (result.success) {
         console.log(`[useRtspPlayer] ✅ RTSP URL 测试通过`)
@@ -687,8 +687,29 @@ export function useRtspPlayer() {
 
         lowLatencyPlayer.on('error', (error) => {
           console.error('[useRtspPlayer] ❌ LowLatencyPlayer 播放错误:', error)
-          showFailedOverlay(sourceId, '播放错误')
+          // 🎯 不立即显示失败，给自动重连机会
+          // 仅显示"重连中"提示而非永久错误覆盖
+          showLoadingOverlay(sourceId)
           if (onError) onError(source, error)
+        })
+
+        lowLatencyPlayer.on('reconnecting', (info) => {
+          console.log(`[useRtspPlayer] 🔁 正在重连 (第 ${info.attempt} 次，延迟 ${info.delay}ms)...`)
+          // 更新覆盖提示文字为重连中
+          const previewCard = document.querySelector(`[data-source-id="${sourceId}"]`)
+          if (previewCard) {
+            const overlay = previewCard.querySelector('.source-loading-overlay')
+            if (overlay) {
+              const textDiv = overlay.querySelector('div')
+              if (textDiv) textDiv.textContent = `正在重连 (${info.attempt}/${lowLatencyPlayer._maxReconnectAttempts})...`
+            }
+          }
+        })
+
+        lowLatencyPlayer.on('reconnected', () => {
+          console.log('[useRtspPlayer] ✅ LowLatencyPlayer 重连成功')
+          hideOverlay(sourceId)
+          if (onPlaying) onPlaying(source)
         })
 
         const sessionId = await lowLatencyPlayer.startPlayback({

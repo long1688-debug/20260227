@@ -5,6 +5,7 @@
 
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
+import apiService from '@/services/apiService';
 
 // 动态确定远程桌面WebSocket地址
 // Vite 会在构建时将 import.meta.env 替换为静态值
@@ -19,60 +20,7 @@ export const useStudentStore = defineStore('student', () => {
   /**
    * 学生列表
    */
-  const students = ref([
-    {
-      id: 'S001',
-      name: '张三',
-      online: true,
-      handRaised: true,
-      remoteDesktopEnabled: false,
-      cameraEnabled: false,
-      audioEnabled: false,
-      remoteDesktopUrl: '',
-      cameraUrl: '',
-      joinTime: '2024-02-28 10:00:00',
-      networkQuality: 'excellent'
-    },
-    {
-      id: 'S002',
-      name: '李四',
-      online: true,
-      handRaised: false,
-      remoteDesktopEnabled: true,
-      cameraEnabled: true,
-      audioEnabled: false,
-      remoteDesktopUrl: `${REMOTE_DESKTOP_BASE_URL}/remote/S002`,
-      cameraUrl: 'rtsp://127.0.0.1:554/camera/S002',
-      joinTime: '2024-02-28 10:05:00',
-      networkQuality: 'good'
-    },
-    {
-      id: 'S003',
-      name: '王五',
-      online: false,
-      handRaised: false,
-      remoteDesktopEnabled: false,
-      cameraEnabled: false,
-      audioEnabled: false,
-      remoteDesktopUrl: '',
-      cameraUrl: '',
-      joinTime: '',
-      networkQuality: 'offline'
-    },
-    {
-      id: 'S004',
-      name: '赵六',
-      online: true,
-      handRaised: false,
-      remoteDesktopEnabled: true,
-      cameraEnabled: false,
-      audioEnabled: true,
-      remoteDesktopUrl: `${REMOTE_DESKTOP_BASE_URL}/remote/S004`,
-      cameraUrl: '',
-      joinTime: '2024-02-28 10:10:00',
-      networkQuality: 'good'
-    }
-  ]);
+  const students = ref([]);
 
   // ==================== Getters ====================
 
@@ -324,12 +272,20 @@ export const useStudentStore = defineStore('student', () => {
   }
 
   /**
-   * 模拟获取学生列表（从服务器）
+   * 获取学生列表（优先从服务器，失败时使用本地数据）
    */
   async function fetchStudents() {
     console.log('[StudentStore] 正在获取学生列表...');
-    // 模拟从服务器获取数据
-    await new Promise(resolve => setTimeout(resolve, 500));
+    try {
+      const data = await apiService.get('/api/students');
+      if (Array.isArray(data) && data.length > 0) {
+        students.value = data;
+        console.log(`[StudentStore] 从服务器获取了 ${data.length} 名学生`);
+      }
+    } catch (error) {
+      // 服务器不可用时保留本地数据
+      console.debug('[StudentStore] 服务器不可用，使用本地数据');
+    }
     console.log('[StudentStore] 学生列表获取完成');
   }
 

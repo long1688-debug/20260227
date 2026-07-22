@@ -40,11 +40,13 @@ export async function checkModelAvailable() {
 /**
  * 下载/加载模型
  * 在 Tauri 环境中，这会触发 Rust 后端模型初始化
+ * @param {function} onProgress - 进度回调
+ * @param {string} modelType - 模型类型: 'isnet'（默认）或 'mobilenet'
  */
-export async function downloadModel(onProgress) {
+export async function downloadModel(onProgress, modelType = 'isnet') {
   if (isTauriEnvironment()) {
     const native = await getNativeBackend()
-    const result = await native.initSegmentationModel()
+    const result = await native.initSegmentationModel(modelType)
     if (result.success) {
       onProgress?.({ progress: 100, status: 'completed' })
     } else {
@@ -129,11 +131,12 @@ export function createSegmentedStream(videoElement, options = {}) {
 
 /**
  * 获取分割器（兼容旧接口）
+ * @param {string} modelType - 模型类型: 'isnet'（默认）或 'mobilenet'
  */
-export async function getSegmenter() {
+export async function getSegmenter(modelType = 'isnet') {
   if (isTauriEnvironment()) {
     const native = await getNativeBackend()
-    await native.initSegmentationModel()
+    await native.initSegmentationModel(modelType)
     return { ready: true }
   }
   return _getSegmenterWeb()
@@ -192,9 +195,7 @@ let ortModule = null
 let segmentFrameCount = 0
 let activeEP = null
 
-const MODEL_FILENAME = 'peoplesemsegformer.onnx'
-const MEAN = [0.485, 0.456, 0.406]
-const STD = [0.229, 0.224, 0.225]
+const MODEL_FILENAME = 'isnet_rmbg.onnx'
 
 async function _checkModelAvailableWeb() {
   // 原有的 checkModelAvailable 实现...
@@ -270,15 +271,15 @@ async function _segmentPersonWeb(imageData) {
     const processed = preprocessImage(imageData)
 
     const ort = ortModule || await import('onnxruntime-web')
-    const inputTensor = new ort.Tensor('float32', processed.data, [1, 3, 512, 512])
-    const inputName = segSession.inputNames[0]
-    const outputName = segSession.outputNames[0]
-    const feeds = { [inputName]: inputTensor }
+      const inputTensor = new ort.Tensor('float32', processed.data, [1, 3, 1024, 1024])
+      const inputName = segSession.inputNames[0]
+      const outputName = segSession.outputNames[0]
+      const feeds = { [inputName]: inputTensor }
 
-    const results = await segSession.run(feeds)
-    const output = results[outputName]
+      const results = await segSession.run(feeds)
+      const output = results[outputName]
 
-    const maskImageData = postprocessMask(output.data, 512, 512, origWidth, origHeight)
+      const maskImageData = postprocessMask(output.data, 1024, 1024, origWidth, origHeight)
     return maskImageData
   } catch (error) {
     console.error('[BackgroundSegmentation] 分割失败:', error)
@@ -389,9 +390,10 @@ function _createSegmentedStreamWeb(videoElement, options = {}) {
 }
 
 // 原有的辅助函数
+// IS-Net 模型预处理：resize 到 1024x1024，RGB [0,1] 归一化（无需 ImageNet mean/std）
 function preprocessImage(imageData) {
   const { width, height, data } = imageData
-  const targetSize = 512
+  const targetSize = 1024
 
   const srcCanvas = document.createElement('canvas')
   srcCanvas.width = width
@@ -410,17 +412,16 @@ function preprocessImage(imageData) {
   const pixelCount = targetSize * targetSize
 
   for (let i = 0; i < pixelCount; i++) {
-    const r = resizedData.data[i * 4] / 255.0
-    const g = resizedData.data[i * 4 + 1] / 255.0
-    const b = resizedData.data[i * 4 + 2] / 255.0
-    float32Data[i] = (r - MEAN[0]) / STD[0]
-    float32Data[pixelCount + i] = (g - MEAN[1]) / STD[1]
-    float32Data[2 * pixelCount + i] = (b - MEAN[2]) / STD[2]
+    // IS-Net: 仅 / 255.0 缩放到 [0,1]，不需要 ImageNet 归一化
+    float32Data[i] = resizedData.data[i * 4] / 255.0
+    float32Data[pixelCount + i] = resizedData.data[i * 4 + 1] / 255.0
+    float32Data[2 * pixelCount + i] = resizedData.data[i * 4 + 2] / 255.0
   }
 
   return { data: float32Data, width: targetSize, height: targetSize }
 }
 
+// IS-Net 后处理：sigmoid 概率输出 (0~1)，映射到 0-255 灰度 mask
 function postprocessMask(outputData, maskWidth, maskHeight, origWidth, origHeight) {
   const maskCanvas = document.createElement('canvas')
   maskCanvas.width = maskWidth
@@ -428,19 +429,15 @@ function postprocessMask(outputData, maskWidth, maskHeight, origWidth, origHeigh
   const maskCtx = maskCanvas.getContext('2d')
   const maskImageData = maskCtx.createImageData(maskWidth, maskHeight)
 
+  // IS-Net 输出 float32 sigmoid 概率：0=背景, 1=人物
+  // 将概率映射到 0-255 灰度，保留边缘平滑度
   for (let i = 0; i < maskWidth * maskHeight; i++) {
-    const label = Number(outputData[i])
-    if (label === 1) {
-      maskImageData.data[i * 4] = 255
-      maskImageData.data[i * 4 + 1] = 255
-      maskImageData.data[i * 4 + 2] = 255
-      maskImageData.data[i * 4 + 3] = 255
-    } else {
-      maskImageData.data[i * 4] = 0
-      maskImageData.data[i * 4 + 1] = 0
-      maskImageData.data[i * 4 + 2] = 0
-      maskImageData.data[i * 4 + 3] = 0
-    }
+    const prob = outputData[i]
+    const v = Math.max(0, Math.min(255, Math.round(prob * 255)))
+    maskImageData.data[i * 4] = v
+    maskImageData.data[i * 4 + 1] = v
+    maskImageData.data[i * 4 + 2] = v
+    maskImageData.data[i * 4 + 3] = v
   }
 
   maskCtx.putImageData(maskImageData, 0, 0)
@@ -450,6 +447,8 @@ function postprocessMask(outputData, maskWidth, maskHeight, origWidth, origHeigh
     scaledCanvas.width = origWidth
     scaledCanvas.height = origHeight
     const scaledCtx = scaledCanvas.getContext('2d')
+    scaledCtx.imageSmoothingEnabled = true
+    scaledCtx.imageSmoothingQuality = 'high'
     scaledCtx.drawImage(maskCanvas, 0, 0, origWidth, origHeight)
     return scaledCtx.getImageData(0, 0, origWidth, origHeight)
   }
@@ -501,27 +500,140 @@ function calculateColorDistance(r1, g1, b1, r2, g2, b2) {
   return Math.sqrt(dr * dr + dg * dg + db * db)
 }
 
+/**
+ * 计算 HSV 色彩空间中的颜色距离
+ * HSV 空间对色度（hue）的感知更均匀，蓝幕抠像效果更好
+ * @returns {number} 0-1 范围的颜色差异度
+ */
+function calculateHsvDistance(r1, g1, b1, r2, g2, b2) {
+  const hsv1 = rgbToHsv(r1, g1, b1)
+  const hsv2 = rgbToHsv(r2, g2, b2)
+
+  // 色度差异（环形距离，0-180度）
+  let hueDiff = Math.abs(hsv1.h - hsv2.h)
+  if (hueDiff > 180) hueDiff = 360 - hueDiff
+  const hueWeight = 0.7  // 色度权重最高
+
+  // 饱和度差异（0-100）
+  const satDiff = Math.abs(hsv1.s - hsv2.s)
+  const satWeight = 0.2
+
+  // 明度差异（0-100）
+  const valDiff = Math.abs(hsv1.v - hsv2.v)
+  const valWeight = 0.1
+
+  // 归一化到 0-1 范围
+  const normalizedHue = hueDiff / 180
+  const normalizedSat = satDiff / 100
+  const normalizedVal = valDiff / 100
+
+  return normalizedHue * hueWeight + normalizedSat * satWeight + normalizedVal * valWeight
+}
+
+// ==================== AI抠像 + 虚拟背景（自适应路由）====================
+
+/**
+ * 创建带虚拟背景的AI抠像视频流
+ * 自动检测环境，选择最佳后端
+ * @param {HTMLVideoElement} videoElement - 视频元素
+ * @param {Object} options - 配置选项
+ * @param {Object} options.background - 背景配置 { type, src, blurIntensity, color }
+ * @returns {Object} - { start, stop, getStream, canvas, setBackground }
+ */
+export function createSegmentedStreamWithBackground(videoElement, options = {}) {
+  if (isTauriEnvironment()) {
+    // Tauri 环境：使用 Rust 后端（DirectML GPU 加速）
+    const native = getNativeBackend()
+    // 返回包装对象，延迟初始化
+    let controller = null
+    let started = false
+
+    const wrapper = {
+      async start() {
+        const backend = await native
+        controller = backend.createSegmentedStreamWithBackground(videoElement, options)
+        await controller.start()
+        started = true
+      },
+      stop() {
+        if (controller) {
+          controller.stop()
+          controller = null
+        }
+        started = false
+      },
+      getStream() {
+        return controller?.getStream() || null
+      },
+      get canvas() {
+        return controller?.canvas || null
+      },
+      async setBackground(config) {
+        if (controller?.setBackground) {
+          await controller.setBackground(config)
+        }
+      }
+    }
+    return wrapper
+  }
+
+  // Web 环境：暂不支持带背景的抠像流，回退到普通抠像流
+  console.warn('[backgroundSegmentation] Web环境暂不支持虚拟背景，回退到普通抠像流')
+  return _createSegmentedStreamWeb(videoElement, options)
+}
+
 export function applyChromakey(imageData, chromakeyColor, similarity = 0.4, blend = 0.1) {
   const { data, width, height } = imageData
   const outputData = new Uint8ClampedArray(data.length)
   const keyColor = hexToRgb(chromakeyColor)
+
+  // 判断键控颜色是蓝色系还是绿色系，自动选择最优算法
+  const keyHsv = rgbToHsv(keyColor.r, keyColor.g, keyColor.b)
+  const isBlueKey = keyHsv.h >= 200 && keyHsv.h <= 280 && keyHsv.s > 30
+
+  // RGB 距离阈值
   const threshold = similarity * 100
   const blendRange = blend * 100
+
+  // HSV 距离阈值（仅蓝色键控时使用）
+  const hsvThreshold = similarity * 0.6
+  const hsvBlendRange = blend * 0.4
 
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i]
     const g = data[i + 1]
     const b = data[i + 2]
 
-    const distance = calculateColorDistance(r, g, b, keyColor.r, keyColor.g, keyColor.b)
-
     let alpha = 255
-    if (distance < threshold - blendRange) {
-      alpha = 0
-    } else if (distance < threshold + blendRange) {
-      const range = (threshold + blendRange) - (threshold - blendRange)
-      const pos = distance - (threshold - blendRange)
-      alpha = Math.round((pos / range) * 255)
+
+    if (isBlueKey) {
+      // 蓝色键控：使用 HSV 距离（对蓝色更敏感）
+      const hsvDist = calculateHsvDistance(r, g, b, keyColor.r, keyColor.g, keyColor.b)
+      if (hsvDist < hsvThreshold - hsvBlendRange) {
+        alpha = 0
+      } else if (hsvDist < hsvThreshold + hsvBlendRange) {
+        const range = (hsvThreshold + hsvBlendRange) - (hsvThreshold - hsvBlendRange)
+        const pos = hsvDist - (hsvThreshold - hsvBlendRange)
+        alpha = Math.round((pos / range) * 255)
+      }
+      // 同时用 RGB 距离做补充：RGB 距离很近的像素也设为透明
+      const rgbDist = calculateColorDistance(r, g, b, keyColor.r, keyColor.g, keyColor.b)
+      if (rgbDist < threshold * 0.5) {
+        alpha = 0
+      } else if (rgbDist < threshold && alpha > 0) {
+        const t = rgbDist / threshold
+        alpha = Math.min(alpha, Math.round(t * 255))
+      }
+    } else {
+      // 绿色键控：使用 RGB 欧氏距离（对绿色效果良好）
+      const distance = calculateColorDistance(r, g, b, keyColor.r, keyColor.g, keyColor.b)
+      if (distance < threshold - blendRange) {
+        alpha = 0
+      } else if (distance < threshold + blendRange) {
+        const range = (threshold + blendRange) - (threshold - blendRange)
+        const pos = distance - (threshold - blendRange)
+        alpha = Math.round((pos / range) * 255)
+      }
     }
 
     outputData[i] = r
@@ -535,19 +647,67 @@ export function applyChromakey(imageData, chromakeyColor, similarity = 0.4, blen
 
 // 绿幕抠像功能在Tauri环境下的实现
 export function createChromakeyStream(videoElement, options = {}) {
-  const { fps = 15, color = '0x00FF00', similarity = 0.4, blend = 0.1, onProgress, onError } = options
+  const { fps = 15, color = '0x00FF00', similarity = 0.4, blend = 0.1, backgroundImage: bgImagePath = null, onProgress, onError } = options
 
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
+
+  // 临时画布用于存放抠像结果（透明背景），再叠加到主画布
+  const tempCanvas = document.createElement('canvas')
+  const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true })
+
+  // 背景图片加载
+  let bgImage = null
+  let bgImageLoading = false
+
+  const loadBackgroundImage = async (imagePath) => {
+    if (!imagePath) {
+      bgImage = null
+      return
+    }
+    bgImageLoading = true
+    try {
+      // Tauri 环境下使用 convertFileSrc 将本地文件路径转为可加载的 URL
+      let imgUrl = imagePath
+      if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+        try {
+          const { convertFileSrc } = await import('@tauri-apps/api/core')
+          imgUrl = convertFileSrc(imagePath)
+        } catch {
+          // 回退：直接使用路径
+        }
+      }
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      await new Promise((resolve, reject) => {
+        img.onload = resolve
+        img.onerror = () => reject(new Error(`背景图片加载失败: ${imagePath}`))
+        img.src = imgUrl
+      })
+      bgImage = img
+      console.log('[Chromakey] 背景图片已加载:', imagePath)
+    } catch (e) {
+      console.error('[Chromakey] 背景图片加载失败:', e)
+      bgImage = null
+      if (onError) onError(e)
+    } finally {
+      bgImageLoading = false
+    }
+  }
 
   let timerId = null
   let isRunning = false
   let cachedWidth = 0
   let cachedHeight = 0
 
-  const start = () => {
+  const start = async () => {
     if (isRunning) return
     isRunning = true
+
+    // 加载背景图片（如果指定了）
+    if (bgImagePath) {
+      await loadBackgroundImage(bgImagePath)
+    }
 
     console.log('[Chromakey] 开始绿幕抠像', { color, similarity, blend })
 
@@ -567,16 +727,42 @@ export function createChromakeyStream(videoElement, options = {}) {
       if (vw !== cachedWidth || vh !== cachedHeight) {
         canvas.width = vw
         canvas.height = vh
+        tempCanvas.width = vw
+        tempCanvas.height = vh
         cachedWidth = vw
         cachedHeight = vh
       }
 
       try {
-        ctx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
-
-        const imageData = ctx.getImageData(0, 0, cachedWidth, cachedHeight)
+        // 1. 先将视频帧绘制到临时画布并执行绿幕抠像（生成透明背景）
+        tempCtx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+        const imageData = tempCtx.getImageData(0, 0, cachedWidth, cachedHeight)
         const processedData = applyChromakey(imageData, color, similarity, blend)
-        ctx.putImageData(processedData, 0, 0)
+        tempCtx.putImageData(processedData, 0, 0)
+
+        // 2. 绘制到主画布：先画背景图（如果有），再叠加抠像结果
+        ctx.clearRect(0, 0, cachedWidth, cachedHeight)
+        if (bgImage && bgImage.complete && bgImage.naturalWidth > 0) {
+          // 绘制背景图片，按 cover 方式填充
+          const imgRatio = bgImage.naturalWidth / bgImage.naturalHeight
+          const canvasRatio = cachedWidth / cachedHeight
+          let drawW = cachedWidth
+          let drawH = cachedHeight
+          let drawX = 0
+          let drawY = 0
+          if (imgRatio > canvasRatio) {
+            drawH = cachedHeight
+            drawW = drawH * imgRatio
+            drawX = (cachedWidth - drawW) / 2
+          } else {
+            drawW = cachedWidth
+            drawH = drawW / imgRatio
+            drawY = (cachedHeight - drawH) / 2
+          }
+          ctx.drawImage(bgImage, drawX, drawY, drawW, drawH)
+        }
+        // 叠加抠像后的人物（透明背景部分会透出底层背景图）
+        ctx.drawImage(tempCanvas, 0, 0)
 
         if (onProgress) onProgress()
       } catch (e) {

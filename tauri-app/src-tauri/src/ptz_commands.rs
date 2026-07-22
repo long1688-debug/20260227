@@ -8,10 +8,11 @@ use std::time::Duration;
 use tauri::{Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-/// 绝对位置移动（点击画面控制）
-/// pan: 水平位置，范围 [-1.0, 1.0]，-1为最左，1为最右
-/// tilt: 垂直位置，范围 [-1.0, 1.0]，1为最上，-1为最下
+/// 绝对位置移动（点击画面控制 / 划框变倍）
+/// pan: 水平位置/偏移，范围 [-1.0, 1.0]，-1为最左，1为最右
+/// tilt: 垂直位置/偏移，范围 [-1.0, 1.0]，1为最上，-1为最下
 /// zoom: 变焦倍数，范围 [1.0, 10.0]
+/// is_frame_zoom: 是否为划框变倍模式（true=划框变倍，false=点击移动）
 #[tauri::command]
 pub async fn ptz_move_absolute(
     device_id: String,
@@ -20,18 +21,61 @@ pub async fn ptz_move_absolute(
     zoom: f64,
     hfov: Option<f64>,
     vfov: Option<f64>,
+    is_frame_zoom: Option<bool>,
     manager: State<'_, PtzDeviceManager>,
 ) -> Result<serde_json::Value, String> {
-    match manager.absolute_move(&device_id, pan, tilt, zoom).await {
+    let frame_zoom = is_frame_zoom.unwrap_or(false);
+    log::info!("[ptz_move_absolute] 设备={} pan={:.4} tilt={:.4} zoom={:.2} is_frame_zoom={:?} -> 实际={}",
+        device_id, pan, tilt, zoom, is_frame_zoom, frame_zoom);
+    match manager.absolute_move_with_fov(&device_id, pan, tilt, zoom, hfov, vfov, frame_zoom).await {
         Ok(_) => Ok(serde_json::json!({
             "success": true,
             "message": "云台已响应",
             "pan": pan,
             "tilt": tilt,
-            "zoom": zoom
+            "zoom": zoom,
+            "isFrameZoom": frame_zoom
         })),
         Err(e) => {
             log::error!("PTZ绝对移动失败: {} - {}", device_id, e);
+            Err(format!("PTZ控制失败: {}", e))
+        }
+    }
+}
+
+/// 点击画面移动（带自动降级）
+/// 前端已完成 FOV 补偿计算，传入的 pan/tilt 是增量式绝对目标位置
+/// 优先尝试 AbsoluteMove，若设备不支持则自动降级为 RelativeMove
+/// current_pan/tilt/zoom: 前端缓存的当前位置（用于计算相对偏移量）
+#[tauri::command]
+pub async fn ptz_move_click(
+    device_id: String,
+    pan: f64,
+    tilt: f64,
+    zoom: f64,
+    current_pan: Option<f64>,
+    current_tilt: Option<f64>,
+    current_zoom: Option<f64>,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let cur_pan = current_pan.unwrap_or(0.0);
+    let cur_tilt = current_tilt.unwrap_or(0.0);
+    let cur_zoom = current_zoom.unwrap_or(1.0);
+
+    match manager
+        .absolute_move_with_fallback(&device_id, pan, tilt, zoom, cur_pan, cur_tilt, cur_zoom)
+        .await
+    {
+        Ok(method) => Ok(serde_json::json!({
+            "success": true,
+            "method": method,
+            "message": if method == "absolute" { "绝对移动成功" } else { "降级为相对移动成功" },
+            "pan": pan,
+            "tilt": tilt,
+            "zoom": zoom
+        })),
+        Err(e) => {
+            log::error!("PTZ点击移动失败: {} - {}", device_id, e);
             Err(format!("PTZ控制失败: {}", e))
         }
     }
@@ -52,13 +96,70 @@ pub async fn ptz_zoom_to_region(
     manager: State<'_, PtzDeviceManager>,
 ) -> Result<String, String> {
     let normalized_zoom = zoom.clamp(0.0, 1.0);
-    let zoom_value = 1.0 + normalized_zoom * 9.0;
+
+    // 🎯 使用设备实际 zoom 范围映射，不再硬编码 [1, 10]
+    let cam = manager
+        .get(&device_id)
+        .await
+        .ok_or_else(|| "设备未注册".to_string())?;
+    let ranges = cam.get_ptz_ranges();
+    let zoom_min = ranges.zoom_min;
+    let zoom_max = ranges.zoom_max;
+    drop(cam);
+
+    let zoom_value = zoom_min + normalized_zoom * (zoom_max - zoom_min);
+    log::info!(
+        "[{}] 画框变焦: normalized={}, device_zoom_range=[{}, {}], target_zoom={}",
+        device_id, normalized_zoom, zoom_min, zoom_max, zoom_value
+    );
 
     manager
-        .absolute_move(&device_id, pan, tilt, zoom_value)
+        .absolute_move_with_fov(&device_id, pan, tilt, zoom_value, hfov, vfov, false)
         .await
-        .map(|_| format!("云台已变焦到 {}x", zoom_value))
+        .map(|_| format!("云台已变焦到 {:.1}x", zoom_value))
         .map_err(|e| format!("PTZ变焦失败: {}", e))
+}
+
+/// 纯变焦控制（保持当前 pan/tilt 位置，仅改变 zoom）
+/// zoom: 用户空间变焦值，使用设备实际 zoom 范围限制
+#[tauri::command]
+pub async fn ptz_absolute_zoom(
+    device_id: String,
+    zoom: f64,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    // 先获取设备的 zoom 范围
+    let cam = manager
+        .get(&device_id)
+        .await
+        .ok_or_else(|| format!("设备未注册: {}", device_id))?;
+    let ranges = cam.get_ptz_ranges();
+    let zoom_min = ranges.zoom_min;
+    let zoom_max = ranges.zoom_max;
+    drop(cam);
+
+    // 将 zoom 限制到设备的实际范围
+    let zoom_clamped = zoom.clamp(zoom_min, zoom_max);
+
+    // 获取当前位置
+    let position = manager
+        .get_current_position(&device_id)
+        .await
+        .map_err(|e| format!("获取当前位置失败: {}", e))?;
+
+    manager
+        .absolute_move(&device_id, position.pan, position.tilt, zoom_clamped)
+        .await
+        .map(|_| {
+            serde_json::json!({
+                "success": true,
+                "message": format!("已变焦到 {}", zoom_clamped),
+                "pan": position.pan,
+                "tilt": position.tilt,
+                "zoom": zoom_clamped
+            })
+        })
+        .map_err(|e| format!("变焦失败: {}", e))
 }
 
 /// 相对移动
@@ -239,10 +340,73 @@ pub async fn ptz_set_invert_tilt(
         .map_err(|e| format!("设置Tilt方向反转失败: {}", e))
 }
 
+#[tauri::command]
+pub async fn ptz_set_ptz_ranges(
+    device_id: String,
+    pan_min: f64,
+    pan_max: f64,
+    tilt_min: f64,
+    tilt_max: f64,
+    zoom_min: f64,
+    zoom_max: f64,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .set_ptz_ranges(&device_id, pan_min, pan_max, tilt_min, tilt_max, zoom_min, zoom_max, None, None)
+        .await
+        .map(|_| format!("PTZ坐标系范围已设置: pan=[{}, {}], tilt=[{}, {}], zoom=[{}, {}]", 
+            pan_min, pan_max, tilt_min, tilt_max, zoom_min, zoom_max))
+        .map_err(|e| format!("设置PTZ坐标系范围失败: {}", e))
+}
+
 /// 列出所有已注册设备
 #[tauri::command]
 pub async fn ptz_list_devices(manager: State<'_, PtzDeviceManager>) -> Result<Vec<String>, String> {
     Ok(manager.list_devices().await)
+}
+
+/// 获取 PTZ 设备的详细状态和范围信息（调试用）
+#[tauri::command]
+pub async fn ptz_get_device_info(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let cam = manager
+        .get(&device_id)
+        .await
+        .ok_or_else(|| format!("设备未注册: {}", device_id))?;
+
+    let status = cam.get_status().await.unwrap_or(crate::ptz::onvif::PtzPosition { pan: 0.0, tilt: 0.0, zoom: 1.0 });
+    let ranges = cam.get_ptz_ranges();
+
+    // 🎯 自动检测并校正 zoom 范围：设备返回 [0,1] 范围的 zoom，但配置仍是默认 [1,10]
+    let (zoom_min, zoom_max) = if status.zoom >= 0.0 && status.zoom <= 1.0 && ranges.is_zoom_range_default() {
+        log::warn!("[{}] 🔄 自动校正 zoom 范围: 设备返回 zoom={}，配置为默认 [1,10]，校正为 [0,1]",
+            device_id, status.zoom);
+        let _ = manager.set_ptz_ranges(&device_id,
+            ranges.pan_min, ranges.pan_max,
+            ranges.tilt_min, ranges.tilt_max,
+            0.0, 1.0,
+            None, None).await;
+        (0.0, 1.0)
+    } else {
+        (ranges.zoom_min, ranges.zoom_max)
+    };
+
+    Ok(serde_json::json!({
+        "device_id": device_id,
+        "current_pan": status.pan,
+        "current_tilt": status.tilt,
+        "current_zoom": status.zoom,
+        "pan_min": ranges.pan_min,
+        "pan_max": ranges.pan_max,
+        "tilt_min": ranges.tilt_min,
+        "tilt_max": ranges.tilt_max,
+        "zoom_min": zoom_min,
+        "zoom_max": zoom_max,
+        "pan_range": ranges.pan_max - ranges.pan_min,
+        "tilt_range": ranges.tilt_max - ranges.tilt_min,
+    }))
 }
 
 /// 检测设备是否支持 PTZ 云台功能
@@ -344,6 +508,265 @@ pub async fn update_camera_config(
         log::info!("✅ 新设备已注册: {}", new_id);
         Ok(format!("新设备已成功注册，ID: {}", new_id))
     }
+}
+
+/// 🎯 设置设备的 ONVIF 配置（更新已注册设备或注册新设备）
+/// config 为 JSON 对象，可包含字段: username, password, ip, port, name
+/// 复用 update_camera_config 的注册/更新逻辑
+#[tauri::command]
+pub async fn set_device_onvif_config(
+    device_id: String,
+    config: serde_json::Value,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    log::info!("[set_device_onvif_config] 更新设备 ONVIF 配置: {}", device_id);
+
+    // 从 config JSON 中提取可选字段
+    let name = config.get("name").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let username = config.get("username").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let password = config.get("password").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let ip = config.get("ip").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let port = config.get("port").and_then(|v| v.as_u64()).map(|p| p as u16);
+
+    // 复用 update_camera_config 的注册/更新逻辑
+    let existing_camera = manager.get(&device_id).await;
+
+    if let Some(camera) = existing_camera {
+        // 情况 1：设备已存在，执行更新
+        let new_ip = ip.unwrap_or_else(|| camera.ip().to_string());
+        let new_port = port.unwrap_or(camera.port());
+        let new_username = username.unwrap_or_else(|| camera.username().to_string());
+        let new_password = password.unwrap_or_else(|| camera.password().to_string());
+        let new_name = name.unwrap_or_else(|| camera.id.clone());
+
+        let preserved_rtsp_url = manager.get_rtsp_url(&device_id).await;
+
+        // 注销旧设备
+        manager.unregister(&device_id).await;
+
+        // 注册新设备（保留原有 profile_token）
+        let new_camera = OnvifCamera::new(
+            &new_name,
+            &new_ip,
+            new_port,
+            &new_username,
+            &new_password,
+            camera.profile_token(),
+        );
+
+        let new_id = new_camera.id.clone();
+        manager.register(new_camera).await;
+
+        if let Some(rtsp_url) = preserved_rtsp_url {
+            let _ = manager.set_rtsp_url(&new_id, rtsp_url).await;
+        }
+
+        log::info!("✅ 设备 ONVIF 配置已更新: {} -> {}", device_id, new_id);
+        Ok(format!("设备 ONVIF 配置已更新，新ID: {}", new_id))
+    } else {
+        // 情况 2：设备不存在，作为新设备注册
+        let new_ip = ip.ok_or("注册新设备时 config 中必须提供 ip")?;
+        let new_username = username.ok_or("注册新设备时 config 中必须提供 username")?;
+        let new_password = password.ok_or("注册新设备时 config 中必须提供 password")?;
+        let new_port = port.unwrap_or(80);
+        let new_name = name.unwrap_or_else(|| device_id.clone());
+
+        let new_camera = OnvifCamera::new(
+            &new_name,
+            &new_ip,
+            new_port,
+            &new_username,
+            &new_password,
+            "",
+        );
+
+        let new_id = new_camera.id.clone();
+        manager.register(new_camera).await;
+
+        log::info!("✅ 新设备已通过 ONVIF 配置注册: {}", new_id);
+        Ok(format!("新设备已成功注册，ID: {}", new_id))
+    }
+}
+
+/// 解析 ONVIF 设备 URL，返回 (ip, port)
+/// 例: "http://192.168.1.100:80/onvif/device_service" -> ("192.168.1.100", 80)
+fn parse_onvif_device_url(device_url: &str) -> Result<(String, u16), String> {
+    let parsed = url::Url::parse(device_url)
+        .map_err(|e| format!("无效的设备 URL: {}", e))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "设备 URL 缺少主机地址".to_string())?
+        .to_string();
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    Ok((host, port))
+}
+
+/// 根据 URL 获取摄像机实例
+/// 优先复用已注册设备（避免重复探测 Profile Token），否则构造临时实例并探测
+async fn get_onvif_camera_by_url(
+    manager: &PtzDeviceManager,
+    ip: &str,
+    port: u16,
+    username: &str,
+    password: &str,
+) -> Result<OnvifCamera, String> {
+    // 1. 优先在已注册设备中按 IP 匹配（复用已探测的 Profile Token）
+    for id in manager.list_devices().await {
+        if let Some(cam) = manager.get(&id).await {
+            if cam.ip() == ip {
+                return Ok(cam);
+            }
+        }
+    }
+
+    // 2. 未注册：构造临时实例并最佳努力探测 Profile Token
+    log::info!(
+        "[onvif_ptz] 设备 {}:{} 未注册，构造临时实例并探测 Profile Token",
+        ip,
+        port
+    );
+    let mut camera = OnvifCamera::new(ip, ip, port, username, password, "");
+    match camera.detect_and_set_profile_token().await {
+        Ok(()) => Ok(camera),
+        Err(e) => {
+            log::warn!(
+                "[onvif_ptz] Profile Token 探测失败({})，将使用空 token 继续尝试",
+                e
+            );
+            Ok(camera)
+        }
+    }
+}
+
+/// 🎯 ONVIF PTZ 控制（按设备 URL 直接控制，无需预先注册）
+/// action 支持: left / right / up / down / zoom_in / zoom_out / stop
+/// speed 为移动速度 [0.0, 1.0]，默认 0.5
+#[tauri::command]
+pub async fn onvif_ptz(
+    device_url: String,
+    username: String,
+    password: String,
+    action: String,
+    speed: Option<f64>,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let (ip, port) = parse_onvif_device_url(&device_url)?;
+    let speed = speed.unwrap_or(0.5).clamp(0.0, 1.0);
+    let action_lower = action.to_lowercase();
+
+    // 获取摄像机实例（优先复用已注册设备）
+    let camera = get_onvif_camera_by_url(&manager, &ip, port, &username, &password).await?;
+
+    // stop 动作：直接停止
+    if action_lower == "stop" {
+        return camera
+            .stop()
+            .await
+            .map(|_| {
+                serde_json::json!({
+                    "success": true,
+                    "action": "stop",
+                    "device_url": device_url
+                })
+            })
+            .map_err(|e| format!("ONVIF PTZ 停止失败: {}", e));
+    }
+
+    // 根据动作计算 pan/tilt/zoom 速度向量
+    let (pan, tilt, zoom) = match action_lower.as_str() {
+        "left" => (-speed, 0.0, 0.0),
+        "right" => (speed, 0.0, 0.0),
+        "up" => (0.0, speed, 0.0),
+        "down" => (0.0, -speed, 0.0),
+        "zoom_in" | "zoomin" => (0.0, 0.0, speed),
+        "zoom_out" | "zoomout" => (0.0, 0.0, -speed),
+        other => {
+            return Err(format!(
+                "不支持的 PTZ 动作: {}（支持: left/right/up/down/zoom_in/zoom_out/stop）",
+                other
+            ));
+        }
+    };
+
+    // 转发到已有 PTZ 连续移动控制逻辑
+    camera
+        .continuous_move(pan, tilt, zoom)
+        .await
+        .map(|_| {
+            serde_json::json!({
+                "success": true,
+                "action": action,
+                "speed": speed,
+                "pan": pan,
+                "tilt": tilt,
+                "zoom": zoom,
+                "device_url": device_url
+            })
+        })
+        .map_err(|e| format!("ONVIF PTZ 控制失败: {}", e))
+}
+
+/// 🎯 停止 ONVIF PTZ 移动（按设备 URL 直接控制）
+#[tauri::command]
+pub async fn onvif_ptz_stop(
+    device_url: String,
+    username: String,
+    password: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let (ip, port) = parse_onvif_device_url(&device_url)?;
+
+    let camera = get_onvif_camera_by_url(&manager, &ip, port, &username, &password).await?;
+
+    camera
+        .stop()
+        .await
+        .map(|_| {
+            serde_json::json!({
+                "success": true,
+                "action": "stop",
+                "device_url": device_url
+            })
+        })
+        .map_err(|e| format!("ONVIF PTZ 停止失败: {}", e))
+}
+
+/// 🎯 ONVIF 获取预置位列表（按设备 URL 直接查询，无需预先注册）
+#[tauri::command]
+pub async fn onvif_get_presets(
+    device_url: String,
+    username: String,
+    password: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<Vec<String>, String> {
+    let (ip, port) = parse_onvif_device_url(&device_url)?;
+    let camera = get_onvif_camera_by_url(&manager, &ip, port, &username, &password).await?;
+
+    let presets = camera
+        .get_presets()
+        .await
+        .map_err(|e| format!("获取预置位失败: {}", e))?;
+
+    Ok(presets.iter().map(|p| p.token.clone()).collect())
+}
+
+/// 🎯 ONVIF 跳转到预置位（按设备 URL 直接控制，无需预先注册）
+#[tauri::command]
+pub async fn onvif_goto_preset(
+    device_url: String,
+    username: String,
+    password: String,
+    preset_token: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    let (ip, port) = parse_onvif_device_url(&device_url)?;
+    let camera = get_onvif_camera_by_url(&manager, &ip, port, &username, &password).await?;
+
+    camera
+        .goto_preset(&preset_token)
+        .await
+        .map(|_| format!("已跳转到预置位: {}", preset_token))
+        .map_err(|e| format!("跳转预置位失败: {}", e))
 }
 
 /// 🎯 删除已注册的摄像机
@@ -1696,6 +2119,13 @@ fn determine_recommended_config(
     }
 }
 
+/// 向诊断结果中添加步骤记录（独立函数，避免闭包借用冲突）
+fn push_diagnostic_step(diagnostics: &mut serde_json::Value, step: serde_json::Value) {
+    if let Some(arr) = diagnostics["steps"].as_array_mut() {
+        arr.push(step);
+    }
+}
+
 /// 🎯 ONVIF 完整流程诊断命令
 /// 按标准 ONVIF 流程逐步执行：GetCapabilities -> GetProfiles -> GetStreamUri
 /// 输出每一步的详细日志，帮助定位问题
@@ -1783,15 +2213,12 @@ pub async fn diagnose_onvif_flow(
                 let media_url = parse_media_service_url_from_xml(&body);
                 if let Some(url) = media_url {
                     log::info!("✅ [步骤1] 成功解析 Media URL: {}", url);
-                    diagnostics["steps"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(serde_json::json!({
-                            "step": 1,
-                            "name": "GetCapabilities",
-                            "success": true,
-                            "media_service_url": url
-                        }));
+                    push_diagnostic_step(&mut diagnostics, serde_json::json!({
+                        "step": 1,
+                        "name": "GetCapabilities",
+                        "success": true,
+                        "media_service_url": url
+                    }));
                     diagnostics["media_service_url"] = serde_json::json!(url);
 
                     // 继续步骤 2
@@ -1835,7 +2262,7 @@ pub async fn diagnose_onvif_flow(
                                 log::info!("📋 [步骤2] 找到 Profile Tokens: {:?}", tokens);
 
                                 if !tokens.is_empty() {
-                                    diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
+                                    push_diagnostic_step(&mut diagnostics, serde_json::json!({
                                         "step": 2,
                                         "name": "GetProfiles",
                                         "success": true,
@@ -1892,7 +2319,7 @@ pub async fn diagnose_onvif_flow(
                                                     // 解析 RTSP URI
                                                     if let Some(rtsp_uri) = parse_stream_uri_from_xml(&uri_body) {
                                                         log::info!("✅ [步骤3] 成功获取 RTSP 地址: {}", rtsp_uri);
-                                                        diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
+                                                        push_diagnostic_step(&mut diagnostics, serde_json::json!({
                                                             "step": 3,
                                                             "name": "GetStreamUri",
                                                             "success": true,
@@ -1922,7 +2349,7 @@ pub async fn diagnose_onvif_flow(
                                     }
                                 } else {
                                     log::warn!("⚠️ [步骤2] 无法解析 Profile Tokens");
-                                    diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
+                                    push_diagnostic_step(&mut diagnostics, serde_json::json!({
                                         "step": 2,
                                         "name": "GetProfiles",
                                         "success": false,
@@ -1931,7 +2358,7 @@ pub async fn diagnose_onvif_flow(
                                 }
                             } else {
                                 log::warn!("⚠️ [步骤2] GetProfiles 返回错误: {}", profiles_status.as_u16());
-                                diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
+                                push_diagnostic_step(&mut diagnostics, serde_json::json!({
                                     "step": 2,
                                     "name": "GetProfiles",
                                     "success": false,
@@ -1941,7 +2368,7 @@ pub async fn diagnose_onvif_flow(
                         }
                         Err(e) => {
                             log::warn!("⚠️ [步骤2] 请求失败: {}", e);
-                            diagnostics["steps"].as_array_mut().unwrap().push(serde_json::json!({
+                            push_diagnostic_step(&mut diagnostics, serde_json::json!({
                                 "step": 2,
                                 "name": "GetProfiles",
                                 "success": false,
@@ -1951,40 +2378,31 @@ pub async fn diagnose_onvif_flow(
                     }
                 } else {
                     log::warn!("⚠️ [步骤1] 无法解析 Media URL");
-                    diagnostics["steps"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(serde_json::json!({
-                            "step": 1,
-                            "name": "GetCapabilities",
-                            "success": false,
-                            "error": "无法从响应中解析 Media URL"
-                        }));
-                }
-            } else {
-                log::warn!("⚠️ [步骤1] GetCapabilities 返回错误: {}", status.as_u16());
-                diagnostics["steps"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(serde_json::json!({
+                    push_diagnostic_step(&mut diagnostics, serde_json::json!({
                         "step": 1,
                         "name": "GetCapabilities",
                         "success": false,
-                        "error": format!("HTTP {}", status.as_u16())
+                        "error": "无法解析 Media URL"
                     }));
+                }
+            } else {
+                log::warn!("⚠️ [步骤1] GetCapabilities 返回错误: {}", status.as_u16());
+                push_diagnostic_step(&mut diagnostics, serde_json::json!({
+                    "step": 1,
+                    "name": "GetCapabilities",
+                    "success": false,
+                    "error": format!("HTTP {}", status.as_u16())
+                }));
             }
         }
         Err(e) => {
             log::error!("❌ [步骤1] 请求失败: {}", e);
-            diagnostics["steps"]
-                .as_array_mut()
-                .unwrap()
-                .push(serde_json::json!({
-                    "step": 1,
-                    "name": "GetCapabilities",
-                    "success": false,
-                    "error": e.to_string()
-                }));
+            push_diagnostic_step(&mut diagnostics, serde_json::json!({
+                "step": 1,
+                "name": "GetCapabilities",
+                "success": false,
+                "error": e.to_string()
+            }));
         }
     }
 
@@ -2419,6 +2837,25 @@ pub async fn register_onvif_device_with_rtsp(
         }
     }
 
+    // 🎯 获取 PTZ 坐标系范围（用于正确映射点击坐标到设备实际位置）
+    match camera.get_ptz_configuration_options().await {
+        Ok(ranges) => {
+            log::info!(
+                "✅ [{}] 已获取 PTZ 坐标系范围: pan=[{}, {}], tilt=[{}, {}], zoom=[{}, {}]",
+                device_name,
+                ranges.pan_min, ranges.pan_max,
+                ranges.tilt_min, ranges.tilt_max,
+                ranges.zoom_min, ranges.zoom_max
+            );
+        }
+        Err(e) => {
+            log::warn!(
+                "⚠️ [{}] 获取 PTZ 坐标系范围失败（使用默认值 [-1,1]）: {}",
+                device_name, e
+            );
+        }
+    }
+
     // 注册设备到管理器
     manager.register(camera).await;
 
@@ -2552,7 +2989,17 @@ pub async fn ptz_start_ai_tracking(
     device_id: String,
     target_type: String,
     manager: State<'_, PtzDeviceManager>,
+    tracker: State<'_, AiTracker>,
 ) -> Result<String, String> {
+    // 🎯 修复：同时设置 AiTracker 的设备ID和目标类型，确保帧处理时能下发PTZ命令
+    tracker.set_target_device(&device_id);
+    tracker.set_target_type(&target_type);
+    tracker.set_tracking_enabled(true);
+    log::info!(
+        "[ptz_start_ai_tracking] 启用AI跟踪，设备={}, 目标={}, 同时设置AiTracker状态",
+        device_id, target_type
+    );
+
     manager
         .start_ai_tracking(&device_id, &target_type)
         .await
@@ -2565,7 +3012,12 @@ pub async fn ptz_start_ai_tracking(
 pub async fn ptz_stop_ai_tracking(
     device_id: String,
     manager: State<'_, PtzDeviceManager>,
+    tracker: State<'_, AiTracker>,
 ) -> Result<String, String> {
+    // 🎯 修复：同时停止 AiTracker 的跟踪
+    tracker.set_tracking_enabled(false);
+    log::info!("[ptz_stop_ai_tracking] 停止AI跟踪，设备={}", device_id);
+
     manager
         .stop_ai_tracking(&device_id)
         .await
@@ -2720,7 +3172,10 @@ pub async fn ptz_system_diagnostic(
         diagnostics.push(diag);
     }
 
+    let success = !devices.is_empty();
+
     Ok(serde_json::json!({
+        "success": success,
         "timestamp": chrono::Utc::now().to_rfc3339(),
         "total_devices": devices.len(),
         "device_diagnostics": diagnostics,
@@ -2729,6 +3184,29 @@ pub async fn ptz_system_diagnostic(
             "arch": std::env::consts::ARCH,
         }
     }))
+}
+
+#[tauri::command]
+pub async fn run_ptz_diagnostic(
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    ptz_system_diagnostic(manager).await
+}
+
+#[tauri::command]
+pub async fn download_ptz_logs() -> Result<serde_json::Value, String> {
+    ptz_download_logs().await
+}
+
+#[tauri::command]
+pub async fn get_ptz_debug_info(
+    device_id: Option<String>,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    match device_id {
+        Some(id) => ptz_get_debug_info(id, manager).await,
+        None => ptz_get_all_debug_info(manager).await,
+    }
 }
 
 // ========== 应用层 AI 跟踪命令（VisionAI）==========
@@ -2871,4 +3349,451 @@ pub async fn ai_get_tracking_status(
         "detection_count": status.detection_count,
         "model_loaded": tracker.is_model_loaded()
     }))
+}
+
+// ========== 聚焦控制命令 ==========
+
+/// 开始连续聚焦
+/// speed: [-1.0, 1.0]，正=远焦(Far)，负=近焦(Near)
+#[tauri::command]
+pub async fn ptz_start_focus(
+    device_id: String,
+    speed: f64,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .start_focus(&device_id, speed)
+        .await
+        .map(|_| "聚焦指令已发送".into())
+        .map_err(|e| format!("聚焦失败: {}", e))
+}
+
+/// 停止聚焦
+#[tauri::command]
+pub async fn ptz_stop_focus(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .stop_focus(&device_id)
+        .await
+        .map(|_| "聚焦已停止".into())
+        .map_err(|e| format!("停止聚焦失败: {}", e))
+}
+
+/// 设置自动/手动聚焦模式
+/// auto_mode: true=自动聚焦, false=手动聚焦
+#[tauri::command]
+pub async fn ptz_set_auto_focus(
+    device_id: String,
+    auto_mode: bool,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .set_auto_focus(&device_id, auto_mode)
+        .await
+        .map(|_| format!("已切换为{}聚焦", if auto_mode { "自动" } else { "手动" }))
+        .map_err(|e| format!("设置聚焦模式失败: {}", e))
+}
+
+// ========== 标准复位命令 ==========
+
+/// GotoHomePosition（标准 ONVIF 复位命令）
+#[tauri::command]
+pub async fn ptz_goto_home(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .goto_home_position(&device_id)
+        .await
+        .map(|_| "云台已复位到初始位置".into())
+        .map_err(|e| format!("复位失败: {}", e))
+}
+
+// ========== 快速注册 ==========
+
+/// 一键快速注册 ONVIF 云台设备
+/// 只需提供 IP + 用户名 + 密码，自动探测端口/ProfileToken/PTZ服务地址/RTSP流地址
+#[tauri::command]
+pub async fn ptz_quick_register(
+    ip: String,
+    username: String,
+    password: String,
+    name: Option<String>,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let device_name = name.unwrap_or_else(|| format!("ONVIF_{}", ip));
+    log::info!("🚀 快速注册开始: {} ({})", device_name, ip);
+
+    // 第1步：并行探测多个常见端口的可达性
+    let common_ports: Vec<u16> = vec![2000, 80, 8080, 8000];
+    let mut port_handles = Vec::new();
+    for &p in &common_ports {
+        let ip_clone = ip.clone();
+        port_handles.push(tokio::spawn(async move {
+            let result = tokio::time::timeout(
+                std::time::Duration::from_millis(1500),
+                tokio::net::TcpStream::connect((&ip_clone[..], p)),
+            ).await;
+            (p, matches!(result, Ok(Ok(_))))
+        }));
+    }
+
+    let mut reachable_ports = Vec::new();
+    for handle in port_handles {
+        if let Ok((port, ok)) = handle.await {
+            if ok {
+                log::info!("✅ 端口 {} 可达 ({})", port, ip);
+                reachable_ports.push(port);
+            }
+        }
+    }
+
+    if reachable_ports.is_empty() {
+        return Err(format!(
+            "所有常见端口均不可达 ({})，请检查：\n1. 设备是否在线\n2. ONVIF 是否已启用\n3. 网络是否连通",
+            ip
+        ));
+    }
+
+    // 第2步：在每个可达端口上验证 ONVIF 服务
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .connect_timeout(std::time::Duration::from_secs(2))
+        .build()
+        .map_err(|e| format!("创建HTTP客户端失败: {}", e))?;
+
+    let soap = r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:tds="http://www.onvif.org/ver10/device/wsdl">
+  <s:Body>
+    <tds:GetCapabilities/>
+  </s:Body>
+</s:Envelope>"#;
+
+    let mut verified_port: Option<u16> = None;
+    let mut detected_ptz_url: Option<String> = None;
+    let mut detected_media_url: Option<String> = None;
+    let mut detected_imaging_url: Option<String> = None;
+
+    for &p in &reachable_ports {
+        let test_urls = [
+            format!("http://{}:{}/onvif/device_service", ip, p),
+            format!("http://{}:{}/onvif/device", ip, p),
+        ];
+
+        for url in &test_urls {
+            match client
+                .post(url)
+                .header("Content-Type", "application/soap+xml; charset=utf-8")
+                .body(soap.to_string())
+                .send()
+                .await
+            {
+                Ok(res) if res.status().is_success() => {
+                    let body = res.text().await.unwrap_or_default();
+                    detected_ptz_url = PtzDeviceManager::parse_xaddr_from_xml(&body, "PTZ");
+                    detected_media_url = PtzDeviceManager::parse_xaddr_from_xml(&body, "Media");
+                    detected_imaging_url = PtzDeviceManager::parse_xaddr_from_xml(&body, "Imaging");
+                    verified_port = Some(p);
+                    log::info!("✅ ONVIF 服务验证成功: {}:{} (ptz={:?}, media={:?})", ip, p, detected_ptz_url.is_some(), detected_media_url.is_some());
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if verified_port.is_some() {
+            break;
+        }
+    }
+
+    let onvif_port = verified_port.ok_or_else(|| {
+        format!("端口 {:?} 上未检测到 ONVIF 服务 ({})", reachable_ports, ip)
+    })?;
+
+    // 第3步：创建相机实例
+    let id = format!("onvif_{}", ip.replace('.', "_"));
+    let mut camera = OnvifCamera::new(&id, &ip, onvif_port, &username, &password, "profile_1");
+
+    // 第4步：设置缓存的 PTZ 服务地址（避免后续重新探测）
+    if let Some(ref ptz_url) = detected_ptz_url {
+        let fixed = if ptz_url.contains(":554/") || ptz_url.contains(":8554/") {
+            ptz_url.replacen(":554/", &format!(":{}/", onvif_port), 1)
+                .replacen(":8554/", &format!(":{}/", onvif_port), 1)
+        } else {
+            ptz_url.clone()
+        };
+        camera.set_ptz_service_url(fixed);
+    }
+
+    // 第5步：自动检测 ProfileToken（优先选含 PTZConfiguration 的 Profile）
+    match camera.detect_and_set_profile_token().await {
+        Ok(()) => log::info!("✅ ProfileToken: {}", camera.profile_token()),
+        Err(e) => log::warn!("⚠️ ProfileToken 检测失败: {}（使用默认值）", e),
+    }
+
+    // 第6步：获取 PTZ 坐标系范围
+    match camera.get_ptz_configuration_options().await {
+        Ok(ranges) => log::info!("✅ PTZ 范围: pan=[{},{}], tilt=[{},{}], zoom=[{},{}]",
+            ranges.pan_min, ranges.pan_max, ranges.tilt_min, ranges.tilt_max,
+            ranges.zoom_min, ranges.zoom_max),
+        Err(e) => log::warn!("⚠️ PTZ 范围获取失败（使用默认值）: {}", e),
+    }
+
+    // 第7步：设置 Imaging 服务地址缓存
+    if let Some(ref imaging_url) = detected_imaging_url {
+        camera.set_imaging_url(Some(imaging_url.clone()));
+    }
+
+    // 第8步：注册到管理器
+    let device_id = camera.id.clone();
+    manager.register(camera).await;
+    log::info!("✅ 设备注册成功: {} (port={})", device_id, onvif_port);
+
+    // 第8.5步：自动探测 FOV
+    match manager.detect_and_set_fov(&device_id).await {
+        Some((hfov, vfov)) => {
+            log::info!("✅ FOV 自动探测成功: {} -> hfov={:.1}°, vfov={:.1}°", device_id, hfov, vfov);
+        }
+        None => {
+            log::info!("⚠️ FOV 自动探测失败: {}，使用默认值 hfov=60°, vfov=34°（可通过校准向导调整）", device_id);
+        }
+    }
+
+    // 第9步：获取 RTSP 流地址
+    let rtsp_url = match manager.get(&device_id).await {
+        Some(cam) => {
+            match cam.get_stream_uri().await {
+                Ok(stream_uri) => {
+                    let normalized = cam.normalize_rtsp_uri(&stream_uri.uri);
+                    let _ = manager.set_rtsp_url(&device_id, normalized.clone()).await;
+                    log::info!("✅ RTSP 地址: {}", normalized);
+                    Some(normalized)
+                }
+                Err(e) => {
+                    log::warn!("⚠️ 获取 RTSP 地址失败: {}", e);
+                    None
+                }
+            }
+        }
+        None => None,
+    };
+
+    Ok(serde_json::json!({
+        "device_id": device_id,
+        "registered": true,
+        "rtsp_url": rtsp_url,
+        "onvif_port": onvif_port,
+        "message": format!("设备 {} 已注册 (端口 {}){}", device_name, onvif_port,
+            if rtsp_url.is_some() { "并获取了RTSP地址" } else { "" })
+    }))
+}
+
+// ============================================================
+// 🎯 FOV (视场角) 管理命令
+// ============================================================
+
+/// 获取设备 FOV 参数
+#[tauri::command]
+pub async fn ptz_get_device_fov(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    match manager.get_device_fov(&device_id).await {
+        Some((hfov, vfov)) => Ok(serde_json::json!({
+            "hfov": hfov,
+            "vfov": vfov,
+            "source": "device_config"
+        })),
+        None => Err("设备未注册或FOV不可用".to_string()),
+    }
+}
+
+/// 手动设置设备 FOV 参数（用于校准或手动输入）
+#[tauri::command]
+pub async fn ptz_set_device_fov(
+    device_id: String,
+    hfov: f64,
+    vfov: f64,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    match manager.set_device_fov(&device_id, hfov, vfov).await {
+        Ok(_) => {
+            log::info!("✅ FOV 已手动设置: {} -> hfov={:.1}°, vfov={:.1}°", device_id, hfov, vfov);
+            Ok(serde_json::json!({
+                "success": true,
+                "hfov": hfov,
+                "vfov": vfov,
+                "source": "manual"
+            }))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// 自动探测设备 FOV（通过 ONVIF GetVideoSourceConfigurations）
+/// 探测成功后自动更新到设备实例
+#[tauri::command]
+pub async fn ptz_detect_device_fov(
+    device_id: String,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    match manager.detect_and_set_fov(&device_id).await {
+        Some((hfov, vfov)) => {
+            log::info!("✅ FOV 自动探测成功: {} -> hfov={:.1}°, vfov={:.1}°", device_id, hfov, vfov);
+            Ok(serde_json::json!({
+                "success": true,
+                "hfov": hfov,
+                "vfov": vfov,
+                "source": "auto_detect"
+            }))
+        }
+        None => {
+            log::info!("⚠️ FOV 自动探测失败: {}，保持默认值", device_id);
+            Ok(serde_json::json!({
+                "success": false,
+                "message": "设备不支持FOV自动探测，请手动设置或使用校准向导",
+                "source": "auto_detect"
+            }))
+        }
+    }
+}
+
+/// 🎯 FOV 校准向导命令
+/// 原理：用户点击画面边缘的已知位置 → 摄像机移动 → 对比预期角度与实际位移 → 反推 FOV
+///
+/// 校准流程：
+/// 1. 前端让用户点击画面最右边缘中心点（normX=1.0, normY=0.5）
+/// 2. 后端记录点击前的 pan 位置，用当前 FOV 计算偏移并执行 AbsoluteMove
+/// 3. 等待移动完成后获取新 pan 位置
+/// 4. 实际 pan 位移 / 预期 pan 位移 = 当前 FOV / 实际 FOV
+/// 5. 反推实际 FOV 并更新
+#[tauri::command]
+pub async fn ptz_calibrate_fov(
+    device_id: String,
+    // 用户点击的归一化坐标 (x=水平[-1,1], y=垂直[-1,1])
+    click_x: f64,
+    click_y: f64,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<serde_json::Value, String> {
+    let cam = manager.get(&device_id).await
+        .ok_or_else(|| "设备未注册".to_string())?;
+
+    // 当前 FOV
+    let current_hfov = cam.hfov();
+    let current_vfov = cam.vfov();
+    let ptz_ranges = cam.get_ptz_ranges().clone();
+    let before_position = {
+        let cached = cam.cached_position_lock();
+        cached.clone()
+    };
+    let before_pan = before_position.pan;
+    let before_tilt = before_position.tilt;
+
+    drop(cam);
+
+    // 用当前 FOV 计算预期偏移并执行移动（与 absolute_move_with_fov 逻辑一致）
+    // 点击点距画面中心的归一化偏移: p = click_x
+    // 预期偏移角度 = p * (current_fov / 2)
+    // 归一化坐标偏移 = 偏移角度 / 全景角度 * 全景范围
+    let pan_full_range = ptz_ranges.pan_max - ptz_ranges.pan_min;
+    let tilt_full_range = ptz_ranges.tilt_max - ptz_ranges.tilt_min;
+
+    // 全景角度假设：归一化设备通常对应 360° 水平、180° 垂直
+    let pan_full_deg = 360.0;
+    let tilt_full_deg = 180.0;
+
+    let expected_pan_offset = click_x * (current_hfov / 2.0) / pan_full_deg * pan_full_range;
+    let expected_tilt_offset = click_y * (current_vfov / 2.0) / tilt_full_deg * tilt_full_range;
+
+    // 执行移动
+    manager.absolute_move_with_fov(
+        &device_id,
+        click_x,
+        click_y,
+        0.0, // 不变焦
+        Some(current_hfov),
+        Some(current_vfov),
+        false, // 点击移动模式
+    ).await.map_err(|e| format!("校准移动失败: {}", e))?;
+
+    // 等待摄像机移动完成
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+
+    // 获取移动后位置
+    let after_cam = manager.get(&device_id).await
+        .ok_or_else(|| "设备未注册".to_string())?;
+    let after_position = {
+        let cached = after_cam.cached_position_lock();
+        cached.clone()
+    };
+    drop(after_cam);
+
+    let actual_pan_delta = (after_position.pan - before_pan).abs();
+    let actual_tilt_delta = (after_position.tilt - before_tilt).abs();
+
+    log::info!(
+        "[FOV校准] {} 预期偏移: pan={:.6}, tilt={:.6} | 实际偏移: pan={:.6}, tilt={:.6}",
+        device_id, expected_pan_offset, expected_tilt_offset, actual_pan_delta, actual_tilt_delta
+    );
+
+    // 反推实际 FOV
+    // actual_delta / expected_delta = actual_fov / current_fov
+    // actual_fov = current_fov * actual_delta / expected_delta
+    let mut calibrated_hfov = current_hfov;
+    let mut calibrated_vfov = current_vfov;
+    let mut calibrated = false;
+
+    if expected_pan_offset.abs() > 0.001 && actual_pan_delta > 0.001 {
+        let ratio = actual_pan_delta / expected_pan_offset;
+        // 限制合理范围
+        if ratio > 0.1 && ratio < 10.0 {
+            calibrated_hfov = (current_hfov * ratio).clamp(10.0, 180.0);
+            calibrated = true;
+        }
+    }
+
+    if expected_tilt_offset.abs() > 0.001 && actual_tilt_delta > 0.001 {
+        let ratio = actual_tilt_delta / expected_tilt_offset;
+        if ratio > 0.1 && ratio < 10.0 {
+            calibrated_vfov = (current_vfov * ratio).clamp(10.0, 180.0);
+            calibrated = true;
+        }
+    }
+
+    if calibrated {
+        manager.set_device_fov(&device_id, calibrated_hfov, calibrated_vfov).await
+            .map_err(|e| e)?;
+
+        log::info!(
+            "[FOV校准] {} ✅ 校准完成: hfov {:.1}° -> {:.1}°, vfov {:.1}° -> {:.1}°",
+            device_id, current_hfov, calibrated_hfov, current_vfov, calibrated_vfov
+        );
+
+        Ok(serde_json::json!({
+            "success": true,
+            "calibrated": true,
+            "previous_hfov": current_hfov,
+            "previous_vfov": current_vfov,
+            "hfov": calibrated_hfov,
+            "vfov": calibrated_vfov,
+            "source": "calibration",
+            "click_point": { "x": click_x, "y": click_y },
+            "actual_pan_delta": actual_pan_delta,
+            "actual_tilt_delta": actual_tilt_delta,
+            "expected_pan_offset": expected_pan_offset,
+            "expected_tilt_offset": expected_tilt_offset
+        }))
+    } else {
+        Ok(serde_json::json!({
+            "success": true,
+            "calibrated": false,
+            "message": "位移量过小或设备未响应，请尝试点击画面更边缘的位置",
+            "hfov": current_hfov,
+            "vfov": current_vfov,
+            "actual_pan_delta": actual_pan_delta,
+            "actual_tilt_delta": actual_tilt_delta
+        }))
+    }
 }

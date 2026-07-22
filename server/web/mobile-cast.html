@@ -1,11 +1,17 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>投屏到教室</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>投屏到教师端</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background: #1a1a2e;
@@ -16,19 +22,46 @@
       align-items: center;
       justify-content: center;
     }
-    .container { max-width: 480px; width: 100%; padding: 20px; text-align: center; }
-    h1 { font-size: 22px; margin-bottom: 8px; }
-    .subtitle { color: #8888aa; font-size: 14px; margin-bottom: 24px; }
+
+    .container {
+      max-width: 480px;
+      width: 100%;
+      padding: 20px;
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 22px;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: #8888aa;
+      font-size: 14px;
+      margin-bottom: 24px;
+    }
 
     .status-card {
-      background: rgba(255,255,255,0.06);
+      background: rgba(255, 255, 255, 0.06);
       border-radius: 16px;
       padding: 24px;
       margin-bottom: 20px;
     }
-    .status-icon { font-size: 48px; margin-bottom: 12px; }
-    .status-text { font-size: 16px; margin-bottom: 4px; }
-    .status-detail { font-size: 13px; color: #8888aa; }
+
+    .status-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+    }
+
+    .status-text {
+      font-size: 16px;
+      margin-bottom: 4px;
+    }
+
+    .status-detail {
+      font-size: 13px;
+      color: #8888aa;
+    }
 
     .preview-container {
       position: relative;
@@ -40,20 +73,23 @@
       margin-bottom: 20px;
       display: none;
     }
+
     .preview-container video {
       width: 100%;
       height: 100%;
       object-fit: contain;
     }
+
     .preview-label {
       position: absolute;
       top: 8px;
       left: 8px;
-      background: rgba(0,0,0,0.6);
+      background: rgba(0, 0, 0, 0.6);
       padding: 4px 10px;
       border-radius: 6px;
       font-size: 12px;
     }
+
     .live-dot {
       display: inline-block;
       width: 8px;
@@ -63,7 +99,18 @@
       margin-right: 4px;
       animation: blink 1s infinite;
     }
-    @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    @keyframes blink {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.3;
+      }
+    }
 
     .btn {
       display: block;
@@ -76,44 +123,78 @@
       cursor: pointer;
       transition: all 0.2s;
     }
-    .btn-primary { background: #4f46e5; color: #fff; }
-    .btn-primary:hover { background: #4338ca; }
-    .btn-primary:disabled { background: #333; color: #666; cursor: not-allowed; }
-    .btn-danger { background: #dc2626; color: #fff; margin-top: 12px; }
-    .btn-danger:hover { background: #b91c1c; }
 
-    .options { margin: 16px 0; text-align: left; }
+    .btn-primary {
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: #4338ca;
+    }
+
+    .btn-primary:disabled {
+      background: #333;
+      color: #666;
+      cursor: not-allowed;
+    }
+
+    .btn-danger {
+      background: #dc2626;
+      color: #fff;
+      margin-top: 12px;
+    }
+
+    .btn-danger:hover {
+      background: #b91c1c;
+    }
+
+    .options {
+      margin: 16px 0;
+      text-align: left;
+    }
+
     .option-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 10px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     }
-    .option-label { font-size: 14px; }
+
+    .option-label {
+      font-size: 14px;
+    }
 
     .mode-selector {
       display: flex;
       gap: 8px;
       margin-bottom: 20px;
     }
+
     .mode-btn {
       flex: 1;
       padding: 12px;
-      border: 2px solid rgba(255,255,255,0.1);
+      border: 2px solid rgba(255, 255, 255, 0.1);
       border-radius: 12px;
-      background: rgba(255,255,255,0.06);
+      background: rgba(255, 255, 255, 0.06);
       color: #8888aa;
       font-size: 14px;
       cursor: pointer;
       transition: all 0.2s;
     }
+
     .mode-btn.active {
       border-color: #4f46e5;
-      background: rgba(79,70,229,0.2);
+      background: rgba(79, 70, 229, 0.2);
       color: #fff;
     }
-    .mode-btn i { font-size: 20px; display: block; margin-bottom: 4px; }
+
+    .mode-btn i {
+      font-size: 20px;
+      display: block;
+      margin-bottom: 4px;
+    }
 
     .toggle {
       position: relative;
@@ -124,7 +205,11 @@
       cursor: pointer;
       transition: background 0.2s;
     }
-    .toggle.active { background: #4f46e5; }
+
+    .toggle.active {
+      background: #4f46e5;
+    }
+
     .toggle::after {
       content: "";
       position: absolute;
@@ -136,11 +221,14 @@
       border-radius: 50%;
       transition: transform 0.2s;
     }
-    .toggle.active::after { transform: translateX(20px); }
+
+    .toggle.active::after {
+      transform: translateX(20px);
+    }
 
     .info-box {
-      background: rgba(79,70,229,0.1);
-      border: 1px solid rgba(79,70,229,0.3);
+      background: rgba(79, 70, 229, 0.1);
+      border: 1px solid rgba(79, 70, 229, 0.3);
       border-radius: 10px;
       padding: 12px;
       font-size: 13px;
@@ -149,8 +237,8 @@
     }
 
     .error-box {
-      background: rgba(220,38,38,0.1);
-      border: 1px solid rgba(220,38,38,0.3);
+      background: rgba(220, 38, 38, 0.1);
+      border: 1px solid rgba(220, 38, 38, 0.3);
       border-radius: 10px;
       padding: 12px;
       font-size: 13px;
@@ -166,11 +254,28 @@
       margin-bottom: 20px;
       text-align: center;
     }
-    .wechat-alert .alert-icon { font-size: 48px; margin-bottom: 12px; }
-    .wechat-alert .alert-title { font-size: 18px; font-weight: 700; margin-bottom: 10px; color: #fff; }
-    .wechat-alert .alert-desc { font-size: 14px; opacity: 0.95; line-height: 1.7; color: #fff; }
+
+    .wechat-alert .alert-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+    }
+
+    .wechat-alert .alert-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      color: #fff;
+    }
+
+    .wechat-alert .alert-desc {
+      font-size: 14px;
+      opacity: 0.95;
+      line-height: 1.7;
+      color: #fff;
+    }
+
     .wechat-alert .alert-steps {
-      background: rgba(255,255,255,0.15);
+      background: rgba(255, 255, 255, 0.15);
       border-radius: 10px;
       padding: 12px 16px;
       margin: 14px 0;
@@ -178,8 +283,16 @@
       font-size: 13px;
       line-height: 1.8;
     }
-    .wechat-alert .alert-steps ol { padding-left: 18px; margin: 0; }
-    .wechat-alert .alert-steps li { margin-bottom: 4px; }
+
+    .wechat-alert .alert-steps ol {
+      padding-left: 18px;
+      margin: 0;
+    }
+
+    .wechat-alert .alert-steps li {
+      margin-bottom: 4px;
+    }
+
     .wechat-alert .alert-btn {
       display: inline-block;
       margin-top: 12px;
@@ -192,14 +305,15 @@
       color: #ff6b35;
       border: none;
       cursor: pointer;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
     }
+
     .copy-toast {
       position: fixed;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      background: rgba(0,0,0,0.85);
+      background: rgba(0, 0, 0, 0.85);
       color: #fff;
       padding: 14px 28px;
       border-radius: 12px;
@@ -207,6 +321,7 @@
       z-index: 2000;
       display: none;
       backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
     }
 
     .loading-overlay {
@@ -215,37 +330,52 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(26,26,46,0.9);
+      background: rgba(26, 26, 46, 0.9);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       z-index: 1000;
     }
+
+    .hidden {
+      display: none;
+    }
+
     .loading-spinner {
       width: 40px;
       height: 40px;
-      border: 3px solid rgba(255,255,255,0.1);
+      border: 3px solid rgba(255, 255, 255, 0.1);
       border-top-color: #4f46e5;
       border-radius: 50%;
       animation: spin 1s linear infinite;
       margin-bottom: 16px;
     }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .loading-text { font-size: 14px; color: #8888aa; }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .loading-text {
+      font-size: 14px;
+      color: #8888aa;
+    }
   </style>
 </head>
+
 <body>
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-spinner"></div>
     <div class="loading-text" id="loading-text">正在连接教师端...</div>
   </div>
 
-  <div class="container" id="main-container" style="display:none;">
+  <div class="container hidden" id="main-container">
     <h1>📲 投屏到教室</h1>
     <p class="subtitle">将您的手机屏幕或摄像头实时分享到教室大屏</p>
 
-    <div class="wechat-alert" id="wechat-alert" style="display:none;">
+    <div class="wechat-alert hidden" id="wechat-alert">
       <div class="alert-icon">⚠️</div>
       <div class="alert-title">请在浏览器中打开</div>
       <div class="alert-desc">
@@ -297,7 +427,7 @@
       </button>
     </div>
 
-    <div id="state-casting" style="display:none;">
+    <div id="state-casting" class="hidden">
       <div class="preview-container" id="preview-container">
         <video id="preview-video" autoplay muted playsinline></video>
         <div class="preview-label"><span class="live-dot"></span>投屏中</div>
@@ -316,6 +446,25 @@
   </div>
 
   <script>
+    // ⚠️ 关键修复：手机投屏必须使用 HTTPS
+    // getUserMedia / getDisplayMedia 在移动端浏览器中要求安全上下文（Secure Context）
+    // HTTP 页面中 navigator.mediaDevices 为 undefined，导致提示"浏览器不支持"
+    // 当从局域网 IP 通过 HTTP 访问时，自动重定向到 HTTPS
+    (function () {
+      const isLocalhost = window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1' ||
+        window.location.hostname === '[::1]';
+      const isHttp = window.location.protocol === 'http:';
+      const isNotLocal = !isLocalhost && window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/);
+
+      if (isHttp && isNotLocal) {
+        // 从局域网 IP 通过 HTTP 访问，重定向到 HTTPS
+        const httpsUrl = window.location.href.replace('http://', 'https://').replace(/:(\d+)\//, ':8443/');
+        console.log('[投屏] 检测到 HTTP 访问，重定向到 HTTPS:', httpsUrl);
+        window.location.replace(httpsUrl);
+      }
+    })();
+
     function isWeChatBrowser() {
       const ua = navigator.userAgent.toLowerCase();
       return ua.includes("micromessenger") || ua.includes("wechat");
@@ -326,26 +475,48 @@
       return (ua.includes("qq") && !ua.includes("mqqbrowser")) || ua.includes("mqq");
     }
 
-    function isInAppBrowser() {
-      // 仅检测真正的App内嵌浏览器：微信、QQ
-      // 注意：手机自带浏览器（华为、小米、OPPO等）的User-Agent可能包含各种关键词，
-      // 但它们都是正常的WebView实现，支持摄像头API
+    function isQQExternalBrowser() {
       const ua = navigator.userAgent.toLowerCase();
-      // 微信浏览器特征
+      return ua.includes("mqqbrowser") && !ua.includes("micromessenger");
+    }
+
+    function isSafariBrowser() {
+      const ua = navigator.userAgent.toLowerCase();
+      return ua.includes("safari") && !ua.includes("chrome") && !ua.includes("android");
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function isInAppBrowser() {
+      const ua = navigator.userAgent.toLowerCase();
       if (ua.includes("micromessenger")) return true;
-      // QQ浏览器特征（排除手机QQ内置浏览器，保留QQ浏览器App）
-      if (ua.includes("mqq") || (ua.includes("qq") && !ua.includes("mqqbrowser"))) return true;
+      if (ua.includes("mqq") && !ua.includes("mqqbrowser")) return true;
+      return isGenericWebView();
+    }
+
+    function isGenericWebView() {
+      const ua = navigator.userAgent.toLowerCase();
+      // WebView 通用特征 —— 仅依赖这些可靠的 WebView 标识
+      // "; wv)" 是 Android WebView 的标准标识，"webview"/"inapp" 是常见变体
+      if (ua.includes("webview") || ua.includes("; wv)") || ua.includes("inapp")) return true;
+      // 非浏览器 App 的 UA 特征（不含 Chrome/Safari/Firefox/Edgium 等浏览器引擎标识时大概率是 WebView）
+      if (ua.includes("micromessenger") || ua.includes("mqq")) return true;
+      if (ua.includes("dingtalk") || ua.includes("alipay")) return true;
+      if (ua.includes("baiduboxapp") || ua.includes("bytedance") || ua.includes("douyin")) return true;
       return false;
     }
 
     function isScreenApiSupported() {
       return !!(navigator.mediaDevices &&
-                typeof navigator.mediaDevices.getDisplayMedia === 'function');
+        typeof navigator.mediaDevices.getDisplayMedia === 'function');
     }
 
     function isCameraApiSupported() {
       return !!(navigator.mediaDevices &&
-                typeof navigator.mediaDevices.getUserMedia === 'function');
+        typeof navigator.mediaDevices.getUserMedia === 'function');
     }
 
     function copyUrl() {
@@ -401,25 +572,37 @@
     let castInfo = null;
 
     async function init() {
-      // 仅拦截微信/QQ内嵌浏览器（它们不支持媒体API）
-      if (isInAppBrowser()) {
-        document.getElementById("loading-overlay").style.display = "none";
-        document.getElementById("main-container").style.display = "block";
-        document.getElementById("wechat-alert").style.display = "block";
-        document.getElementById("btn-start").disabled = true;
+      const isWeChat = isWeChatBrowser();
+      const isSafari = isSafariBrowser();
+
+      // 不再基于 UA 拦截任何浏览器，兼容微信/QQ扫码打开
+      // 仅通过 API 能力检测判断是否支持投屏
+
+      if (!isCameraApiSupported()) {
+        // 检查是否因为非安全上下文（HTTP）导致 API 不可用
+        const isSecureContext = window.isSecureContext;
+        const isLocalhost = window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1';
+        const isHttpAccess = window.location.protocol === 'http:' && !isLocalhost;
+
+        if (isHttpAccess) {
+          // HTTP 访问导致 API 不可用，引导用户使用 HTTPS
+          showInAppAlert('insecure_context');
+        } else if (isWeChat) {
+          showInAppAlert('wechat');
+        } else if (isQQBrowser()) {
+          showInAppAlert('qq');
+        } else {
+          showInAppAlert('generic');
+        }
         return;
       }
 
-      // 检测摄像头API是否支持（所有正常浏览器都应该支持）
-      if (!isCameraApiSupported()) {
+      if (isSafari && !isScreenApiSupported()) {
         document.getElementById("loading-overlay").style.display = "none";
         document.getElementById("main-container").style.display = "block";
-        document.getElementById("wechat-alert").style.display = "block";
-        document.getElementById("wechat-alert").querySelector(".alert-title").textContent = "当前浏览器不支持投屏";
-        document.getElementById("wechat-alert").querySelector(".alert-desc").innerHTML = 
-          "当前浏览器不支持摄像头访问功能<br>请使用系统自带的浏览器重新打开";
-        document.getElementById("btn-start").disabled = true;
-        return;
+        document.getElementById("mode-screen").style.display = "none";
+        document.getElementById("mode-camera").click();
       }
 
       try {
@@ -439,10 +622,76 @@
       }
     }
 
+    function showInAppAlert(type) {
+      document.getElementById("loading-overlay").style.display = "none";
+      document.getElementById("main-container").style.display = "block";
+      document.getElementById("wechat-alert").style.display = "block";
+      document.getElementById("btn-start").disabled = true;
+
+      const alertTitle = document.getElementById("wechat-alert").querySelector(".alert-title");
+      const alertDesc = document.getElementById("wechat-alert").querySelector(".alert-desc");
+      const alertSteps = document.getElementById("wechat-alert").querySelector(".alert-steps");
+      const alertBtn = document.getElementById("wechat-alert").querySelector(".alert-btn");
+
+      if (type === 'insecure_context') {
+        alertTitle.textContent = "需要使用 HTTPS 访问";
+        alertDesc.innerHTML = "当前通过 HTTP 访问，浏览器不允许使用摄像头/屏幕共享<br>请使用 HTTPS 地址访问本页面";
+        alertSteps.innerHTML = `
+          <ol>
+            <li>将地址栏中的 <b>http://</b> 改为 <b>https://</b></li>
+            <li>将端口号 <b>8080</b> 改为 <b>8443</b></li>
+            <li>如果浏览器提示证书不安全，点击「<b>高级</b>」→「<b>继续访问</b>」</li>
+            <li>或在教师端重新生成二维码（自动使用 HTTPS）</li>
+          </ol>
+        `;
+        // 提供一键跳转 HTTPS 的按钮
+        const currentUrl = window.location.href;
+        const httpsUrl = currentUrl.replace('http://', 'https://').replace(/:(\d+)\//, ':8443/');
+        alertBtn.onclick = function () { window.location.href = httpsUrl; };
+        alertBtn.textContent = "🔒 切换到 HTTPS";
+      } else if (type === 'wechat') {
+        alertTitle.textContent = "请在浏览器中打开";
+        alertDesc.innerHTML = "微信内置浏览器不支持屏幕共享和摄像头功能";
+        alertSteps.innerHTML = `
+          <ol>
+            <li>点击右上角 <b>⋯</b> 菜单</li>
+            <li>选择「<b>在浏览器中打开</b>」</li>
+            <li>使用手机自带浏览器重新打开</li>
+          </ol>
+        `;
+        alertBtn.onclick = copyUrl;
+        alertBtn.textContent = "📋 复制链接";
+      } else if (type === 'qq') {
+        alertTitle.textContent = "请在浏览器中打开";
+        alertDesc.innerHTML = "QQ内置浏览器不支持屏幕共享和摄像头功能";
+        alertSteps.innerHTML = `
+          <ol>
+            <li>点击右上角 <b>⋮</b> 菜单</li>
+            <li>选择「<b>用浏览器打开</b>」</li>
+            <li>使用手机自带浏览器重新打开</li>
+          </ol>
+        `;
+        alertBtn.onclick = copyUrl;
+        alertBtn.textContent = "📋 复制链接";
+      } else if (type === 'generic') {
+        alertTitle.textContent = "请在系统浏览器中打开";
+        alertDesc.innerHTML = "当前 App 的内置浏览器不支持投屏功能<br>请使用系统自带浏览器打开本页面";
+        alertSteps.innerHTML = `
+          <ol>
+            <li>点击右上角 <b>⋯</b> 菜单</li>
+            <li>选择「<b>在浏览器中打开</b>」</li>
+            <li>或复制链接后粘贴到 Chrome / Safari 中打开</li>
+          </ol>
+        `;
+        alertBtn.onclick = copyUrl;
+        alertBtn.textContent = "📋 复制链接";
+      }
+    }
+
     async function createSession() {
       const deviceName = navigator.userAgent.includes("Android") ? "Android设备" :
-                         navigator.userAgent.includes("iPhone") ? "iPhone" :
-                         navigator.userAgent.includes("iPad") ? "iPad" : "移动设备";
+        navigator.userAgent.includes("iPhone") ? "iPhone" :
+          navigator.userAgent.includes("iPad") ? "iPad" : "移动设备";
 
       const resp = await fetch(apiBase + "/api/cast-session/create", {
         method: "POST",
@@ -477,14 +726,10 @@
       btn.textContent = "正在连接...";
 
       try {
-        // 仅拦截微信/QQ内嵌浏览器
-        if (isInAppBrowser()) {
-          throw new Error("当前浏览器不支持投屏，请使用系统浏览器重新打开");
-        }
+        // 仅通过 API 能力检测，不基于 UA 拦截
 
-        // 检测摄像头API是否支持（基本所有浏览器都支持）
         if (!isCameraApiSupported()) {
-          throw new Error("当前浏览器不支持摄像头访问");
+          throw new Error("当前浏览器不支持摄像头访问，请使用系统浏览器或复制链接到 Chrome/Safari 中打开");
         }
 
         // 如果选择了"屏幕共享"但浏览器不支持，提示用户手动切换到摄像头模式
@@ -492,14 +737,14 @@
           btn.disabled = false;
           btn.textContent = "开始投屏";
           document.getElementById("error-box").style.display = "block";
-          document.getElementById("error-box").innerHTML = 
+          document.getElementById("error-box").innerHTML =
             "⚠️ 当前浏览器不支持屏幕共享<br>" +
             "请点击上方【📷 摄像头】按钮切换到摄像头模式";
           return;
         }
 
         const enableAudio = document.getElementById("toggle-audio").classList.contains("active");
-        
+
         if (currentMode === "screen") {
           localStream = await navigator.mediaDevices.getDisplayMedia({
             video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
@@ -521,8 +766,21 @@
         if (!pushUrl && castInfo) pushUrl = castInfo.webrtc_push_url;
         if (!pushUrl) throw new Error("无法获取推流地址");
 
-        const iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+        // 使用多个 STUN 服务器提高成功率
+        const iceServers = [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" },
+          { urls: "stun:stun2.l.google.com:19302" }
+        ];
         pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" });
+
+        // 添加 ICE 调试监听
+        pc.addEventListener("iceconnectionstatechange", () => {
+          console.log("[投屏] ICE 连接状态:", pc.iceConnectionState);
+        });
+        pc.addEventListener("connectionstatechange", () => {
+          console.log("[投屏] 连接状态:", pc.connectionState);
+        });
 
         localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
 
@@ -553,7 +811,68 @@
         }
 
         const answerSdp = await pushResp.text();
-        await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: answerSdp }));
+
+        // 在设置远端描述前进行简单的 SDP 规整：过滤 TCP 候选并修复常见粘连问题
+        function sanitizeSdp(sdpText) {
+          try {
+            let text = sdpText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+            text = text.replace(/(\S)(?=a=candidate:)/g, '$1\n');
+            const lines = text.split('\n');
+            const out = [];
+            for (let line of lines) {
+              if (!line.startsWith('a=candidate:')) { out.push(line); continue; }
+              let rest = line.substring('a=candidate:'.length).trim();
+              while (/^candidate[:\s]*/i.test(rest)) {
+                rest = rest.replace(/^candidate[:\s]*/i, '').trim();
+              }
+              rest = rest.replace(/tcptype\s*(passive|active|so)/gi, 'tcptype $1');
+              const parts = rest.split(/\s+/).filter(p => p);
+              if (parts.length < 6) continue; // 丢弃非法行
+              let foundation = parts[0] || '1';
+              let componentId = parts[1] || '1';
+              let transport = parts[2] || '';
+              const priority = parts[3] || '0';
+              const addr = parts[4] || '';
+              const port = parts[5] || '';
+              const restAttrs = parts.slice(6).join(' ');
+              if (/^(tcp|udp)\d+$/i.test(transport)) {
+                transport = transport.replace(/\d+$/i, '');
+              }
+              if (transport.toLowerCase() === 'tcp') {
+                continue;
+              }
+              if (!/^[0-9]+$/.test(foundation) || foundation.toLowerCase() === 'tcp' || foundation.toLowerCase() === 'candidate') {
+                foundation = '1';
+              }
+              out.push('a=candidate:' + [foundation, componentId, transport, priority, addr, port, restAttrs].filter(p => p !== undefined && p !== '').join(' '));
+            }
+            return out.join('\r\n');
+          } catch (e) {
+            console.warn('[投屏] SDP 规整失败，使用原始 SDP', e);
+            return sdpText;
+          }
+        }
+
+        const sanitized = sanitizeSdp(answerSdp);
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: sanitized }));
+
+        // 监控 ICE 连接状态
+        await new Promise((resolve, reject) => {
+          const checkState = () => {
+            const state = pc.iceConnectionState;
+            console.log("[投屏] ICE 状态:", state);
+            if (state === "connected" || state === "completed") {
+              resolve();
+            } else if (state === "failed" || state === "disconnected" || state === "closed") {
+              reject(new Error("ICE 连接失败: " + state));
+            }
+          };
+          pc.addEventListener("iceconnectionstatechange", checkState);
+          // 初始检查
+          setTimeout(checkState, 100);
+          // 超时处理 - 缩短到5秒以更快反馈失败并触发重试提示
+          setTimeout(() => reject(new Error("ICE 连接超时")), 5000);
+        });
 
         try {
           await fetch(apiBase + "/api/cast-session/" + sessionId + "/connect", {
@@ -561,8 +880,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               device_name: navigator.userAgent.includes("Android") ? "Android设备" :
-                           navigator.userAgent.includes("iPhone") ? "iPhone" :
-                           navigator.userAgent.includes("iPad") ? "iPad" : "移动设备",
+                navigator.userAgent.includes("iPhone") ? "iPhone" :
+                  navigator.userAgent.includes("iPad") ? "iPad" : "移动设备",
               cast_mode: currentMode
             })
           });
@@ -571,16 +890,26 @@
         document.getElementById("state-disconnected").style.display = "none";
         document.getElementById("state-casting").style.display = "block";
         document.getElementById("casting-status").textContent = currentMode === "screen" ? "屏幕投屏中..." : "摄像头投屏中...";
-        
+
         startStats();
         console.log("[投屏] 投屏已开始");
 
       } catch (error) {
         console.error("[投屏] 启动失败:", error);
-        document.getElementById("error-box").style.display = "block";
-        document.getElementById("error-box").textContent = "投屏失败: " + error.message;
+        const errEl = document.getElementById("error-box");
+        errEl.style.display = "block";
+        // 显示可读化的错误信息并提供重试按钮
+        errEl.innerHTML = `投屏失败: ${escapeHtml(error.message || String(error))} <div style="margin-top:8px;"><button id="error-retry-btn" style="margin-right:8px;">重试</button><button id="error-close-btn">关闭</button></div>`;
         btn.disabled = false;
         btn.textContent = "开始投屏";
+
+        // 绑定重试与关闭事件
+        setTimeout(() => {
+          const retryBtn = document.getElementById('error-retry-btn');
+          const closeBtn = document.getElementById('error-close-btn');
+          if (retryBtn) retryBtn.addEventListener('click', () => { errEl.style.display = 'none'; startCast(); });
+          if (closeBtn) closeBtn.addEventListener('click', () => { errEl.style.display = 'none'; });
+        }, 50);
 
         if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
         if (pc) { pc.close(); pc = null; }
@@ -619,7 +948,7 @@
           });
           const totalMB = ((videoBytesSent + audioBytesSent) / 1024 / 1024).toFixed(1);
           detailEl.textContent = "已推送 " + totalMB + " MB";
-        } catch (e) {}
+        } catch (e) { }
       }, 3000);
     }
 
@@ -632,4 +961,5 @@
     init();
   </script>
 </body>
+
 </html>

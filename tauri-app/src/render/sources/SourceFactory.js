@@ -11,6 +11,7 @@ import { RenderSourceWincap } from './RenderSourceWincap.js';
 import { RenderSourceAirplay } from './RenderSourceAirplay.js';
 import { RenderSourceMindMap } from './RenderSourceMindMap.js';
 import { RenderSourceWeb } from './RenderSourceWeb.js';
+import { RenderSourceDocument } from './RenderSourceDocument.js';
 
 export class SourceFactory {
   /**
@@ -40,6 +41,12 @@ export class SourceFactory {
         return new RenderSourceMindMap(options);
       case 'web':
         return new RenderSourceWeb(options);
+      case 'document':
+      case 'pdf':
+      case 'word':
+      case 'excel':
+      case 'ppt':
+        return new RenderSourceDocument(options);
       default:
         throw new Error(`未知的数据源类型: ${type}`);
     }
@@ -58,7 +65,8 @@ export class SourceFactory {
       { type: 'wincap', name: '窗口捕获', description: '应用窗口' },
       { type: 'airplay', name: 'AirPlay', description: 'AirPlay投屏' },
       { type: 'mindmap', name: '思维导图', description: '思维导图内容' },
-      { type: 'web', name: '网页', description: '网页内容' }
+      { type: 'web', name: '网页', description: '网页内容' },
+      { type: 'document', name: '文档', description: 'PDF/Word/Excel/PPT 文档' }
     ];
   }
   
@@ -85,5 +93,6 @@ export const SOURCE_TYPES = {
   WINCAP: 'wincap',
   AIRPLAY: 'airplay',
   MINDMAP: 'mindmap',
-  WEB: 'web'
+  WEB: 'web',
+  DOCUMENT: 'document'
 };

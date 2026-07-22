@@ -49,13 +49,9 @@ export class RenderSourceAirplay extends RenderSource {
    * 建立 AirPlay 连接
    */
   async _establishConnection() {
-    // 模拟 AirPlay 连接过程
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        // 模拟成功连接
-        resolve();
-      }, 1000);
-    });
+    if (typeof window.WebKitPlaybackTargetAvailabilityEvent === 'undefined') {
+      throw new Error('当前浏览器不支持 AirPlay 投屏，请使用 Safari 浏览器');
+    }
   }
   
   /**
@@ -152,19 +148,17 @@ export class RenderSourceAirplay extends RenderSource {
   
   /**
    * 静态方法：获取可用的 AirPlay 设备列表
+   * AirPlay 设备发现需要原生平台 API 支持，Web 环境下无法自动发现
+   * 用户通过浏览器原生的 AirPlay 按钮手动选择设备
    */
   static async getDevices() {
-    try {
-      // 实际项目中需要使用原生 AirPlay API 获取设备列表
-      // 这里返回模拟数据
-      return [
-        { id: 'airplay-1', name: '客厅 Apple TV', type: 'apple-tv' },
-        { id: 'airplay-2', name: '卧室 HomePod', type: 'homepod' },
-        { id: 'airplay-3', name: '办公室显示器', type: 'display' }
-      ];
-    } catch (error) {
-      console.error('[RenderSourceAirplay] 获取设备列表失败:', error);
-      return [];
+    // Web 环境下无法自动发现 AirPlay 设备
+    // 检查浏览器是否支持 AirPlay
+    if (typeof window !== 'undefined' && window.WebKitPlaybackTargetAvailabilityEvent) {
+      console.log('[RenderSourceAirplay] 浏览器支持 AirPlay，请通过原生 AirPlay 按钮选择设备');
+    } else {
+      console.warn('[RenderSourceAirplay] 当前环境不支持 AirPlay 自动发现');
     }
+    return [];
   }
 }

@@ -882,18 +882,20 @@ pub async fn generate_cast_qrcode(
     let server_ip = local_ips.first().cloned().unwrap_or_else(|| host.clone());
 
     // Node.js 服务器端口（提供投屏页面和会话 API）
-    let node_port: u16 = 8080;
+    // ⚠️ 手机投屏必须使用 HTTPS，因为 getUserMedia/getDisplayMedia
+    //    在移动端浏览器中要求安全上下文（Secure Context）才能使用
+    let node_port: u16 = 8443;
 
     // 通用门户 URL（不包含 session，每个设备访问时创建自己的会话）
     let cast_page_url = format!(
-        "http://{}:{}/mobile-cast",
+        "https://{}:{}/mobile-cast",
         server_ip,
         node_port
     );
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let qr_info = QrCodeCastInfo {
@@ -944,10 +946,12 @@ pub async fn create_cast_session(
     let server_ip = local_ips.first().cloned().unwrap_or_else(|| host.clone());
 
     // Node.js 服务器端口
-    let node_port: u16 = 8080;
+    // ⚠️ 手机投屏必须使用 HTTPS，因为 getUserMedia/getDisplayMedia
+    //    在移动端浏览器中要求安全上下文（Secure Context）才能使用
+    let node_port: u16 = 8443;
 
     let cast_page_url = format!(
-        "http://{}:{}/mobile-cast?session={}&push={}",
+        "https://{}:{}/mobile-cast?session={}&push={}",
         server_ip,
         node_port,
         session_id,
@@ -956,7 +960,7 @@ pub async fn create_cast_session(
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let qr_info = QrCodeCastInfo {

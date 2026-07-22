@@ -49,6 +49,13 @@ export class LowLatencyPlayer {
     this._targetElement = null;
     this._reconnectTimer = null;
     this._firstFrameReceived = false;
+    // 🎯 自动重连状态
+    this._reconnectAttempts = 0;
+    this._maxReconnectAttempts = 5;
+    this._reconnectDelay = 2000;  // 初始重连延迟 2 秒
+    this._reconnectMaxDelay = 15000;  // 最大重连延迟 15 秒
+    this._isAutoReconnecting = false;
+    this._lastOptions = null;  // 保存启动参数，供重连使用
   }
 
   /**
@@ -133,6 +140,9 @@ export class LowLatencyPlayer {
     this._targetElement = targetElement || null;
     this._firstFrameReceived = false;
     this.isPlaying = false;
+    this._lastOptions = options;  // 🎯 保存参数供重连使用
+    this._reconnectAttempts = 0;
+    this._isAutoReconnecting = false;
 
     try {
       // 处理认证信息
@@ -156,7 +166,7 @@ export class LowLatencyPlayer {
         maxDelay
       });
 
-      // 注册错误事件监听器
+      // 注册错误事件监听器（含自动重连逻辑）
       this.unlistenError = await listen('llp_error', (event) => {
         const errSessionId = event.payload?.session_id || event.payload?.sessionId;
         if (this.sessionId && errSessionId && errSessionId !== this.sessionId) {
@@ -164,6 +174,8 @@ export class LowLatencyPlayer {
         }
         console.error('[LowLatencyPlayer] 收到 llp_error 事件:', event.payload);
         this.emit('error', new Error(`播放错误: ${event.payload.error}`));
+        // 🎯 自动重连：收到致命错误后尝试重新建立流
+        this._scheduleReconnect();
       });
 
       // 调用后端命令
@@ -260,6 +272,94 @@ export class LowLatencyPlayer {
         this._targetElement.innerHTML = '';
         this._targetElement.appendChild(this.imgElement);
       }
+    }
+  }
+
+  /**
+   * 🎯 调度自动重连（指数退避）
+   * 收到 llp_error 致命错误后调用，尝试重新建立 GStreamer 管道
+   */
+  _scheduleReconnect() {
+    // 防止重复调度
+    if (this._isAutoReconnecting || this._reconnectTimer) return;
+
+    if (this._reconnectAttempts >= this._maxReconnectAttempts) {
+      console.warn(`[LowLatencyPlayer] 已达最大重连次数 (${this._maxReconnectAttempts})，停止自动重连`);
+      this._isAutoReconnecting = false;
+      return;
+    }
+
+    this._isAutoReconnecting = true;
+    this._reconnectAttempts++;
+
+    // 指数退避: 2s, 4s, 8s, 15s (cap), 15s
+    const delay = Math.min(
+      this._reconnectDelay * Math.pow(2, this._reconnectAttempts - 1),
+      this._reconnectMaxDelay
+    );
+
+    console.log(`[LowLatencyPlayer] 🔁 将在 ${delay}ms 后尝试第 ${this._reconnectAttempts} 次重连...`);
+    this.emit('reconnecting', { attempt: this._reconnectAttempts, delay });
+
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      this._doReconnect();
+    }, delay);
+  }
+
+  /**
+   * 🎯 执行重连：清理旧会话 → 重新启动播放
+   */
+  async _doReconnect() {
+    if (!this._lastOptions) {
+      console.warn('[LowLatencyPlayer] 无可用的启动参数，无法重连');
+      this._isAutoReconnecting = false;
+      return;
+    }
+
+    console.log(`[LowLatencyPlayer] 🔁 开始第 ${this._reconnectAttempts} 次重连...`);
+
+    try {
+      // 1. 清理旧的错误监听器
+      if (this.unlistenError) {
+        try { await this.unlistenError(); } catch (e) { /* ignore */ }
+        this.unlistenError = null;
+      }
+
+      // 2. 停止旧的后端会话（如果还存在）
+      if (this.sessionId) {
+        await safeInvoke('llp_stop_playback', { sessionId: this.sessionId });
+        this.sessionId = null;
+      }
+
+      // 3. 停止统计轮询
+      if (this.statsInterval) {
+        clearInterval(this.statsInterval);
+        this.statsInterval = null;
+      }
+
+      // 4. 重置播放状态（保留 DOM 元素和参数）
+      this.isPlaying = false;
+      this._firstFrameReceived = false;
+      this.mjpegUrl = null;
+
+      // 5. 短暂等待，让 GStreamer 管道完全释放
+      await new Promise(r => setTimeout(r, 500));
+
+      // 6. 重新启动播放（不重置 _reconnectAttempts，startPlayback 中成功后会重置）
+      await this.startPlayback(this._lastOptions);
+
+      // 7. 重连成功
+      console.log('[LowLatencyPlayer] ✅ 重连成功');
+      this._isAutoReconnecting = false;
+      this._reconnectAttempts = 0;
+      this.emit('reconnected');
+
+    } catch (error) {
+      console.error(`[LowLatencyPlayer] ❌ 第 ${this._reconnectAttempts} 次重连失败:`, error);
+      this._isAutoReconnecting = false;
+      // 继续尝试下一次重连
+      this._scheduleReconnect();
     }
   }
 

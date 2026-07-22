@@ -3,6 +3,7 @@
  */
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import apiService from '@/services/apiService';
 
 export const useClassStore = defineStore('class', () => {
   // 状态
@@ -16,13 +17,15 @@ export const useClassStore = defineStore('class', () => {
     loading.value = true;
     error.value = null;
     try {
-      // TODO: 从 API 获取班级列表
-      const response = await fetch('/api/classes');
-      const data = await response.json();
-      classes.value = data;
+      const data = await apiService.get('/api/classes');
+      if (Array.isArray(data)) {
+        classes.value = data;
+      }
     } catch (err) {
       error.value = err.message;
-      console.error('[ClassStore] 获取班级列表失败:', err);
+      // 服务器不可用时列表保持为空，不注入默认班级
+      console.debug('[ClassStore] 服务器不可用，列表保持为空');
+      classes.value = [];
     } finally {
       loading.value = false;
     }
@@ -33,24 +36,44 @@ export const useClassStore = defineStore('class', () => {
     console.log('[ClassStore] 选择班级:', classId);
   };
 
-  const addClass = (classData) => {
-    classes.value.push(classData);
-    console.log('[ClassStore] 添加班级:', classData);
-  };
-
-  const updateClass = (classId, updates) => {
-    const index = classes.value.findIndex(c => c.id === classId);
-    if (index !== -1) {
-      classes.value[index] = { ...classes.value[index], ...updates };
-      console.log('[ClassStore] 更新班级:', classId, updates);
+  const addClass = async (classData) => {
+    try {
+      const result = await apiService.post('/api/classes', classData);
+      classes.value.push(result);
+      console.log('[ClassStore] 添加班级:', classData);
+    } catch (err) {
+      // 服务器不可用时本地添加
+      const newClass = { id: Date.now(), ...classData };
+      classes.value.push(newClass);
+      console.log('[ClassStore] 本地添加班级:', newClass);
     }
   };
 
-  const deleteClass = (classId) => {
+  const updateClass = async (classId, updates) => {
     const index = classes.value.findIndex(c => c.id === classId);
     if (index !== -1) {
-      classes.value.splice(index, 1);
-      console.log('[ClassStore] 删除班级:', classId);
+      try {
+        await apiService.put(`/api/classes/${classId}`, updates);
+        classes.value[index] = { ...classes.value[index], ...updates };
+        console.log('[ClassStore] 更新班级:', classId, updates);
+      } catch (err) {
+        classes.value[index] = { ...classes.value[index], ...updates };
+        console.log('[ClassStore] 本地更新班级:', classId, updates);
+      }
+    }
+  };
+
+  const deleteClass = async (classId) => {
+    const index = classes.value.findIndex(c => c.id === classId);
+    if (index !== -1) {
+      try {
+        await apiService.delete(`/api/classes/${classId}`);
+        classes.value.splice(index, 1);
+        console.log('[ClassStore] 删除班级:', classId);
+      } catch (err) {
+        classes.value.splice(index, 1);
+        console.log('[ClassStore] 本地删除班级:', classId);
+      }
     }
   };
 

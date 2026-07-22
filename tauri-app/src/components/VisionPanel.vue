@@ -224,8 +224,10 @@
         </div>
 
         <div class="exam-section">
-          <h4>📝 模拟考试评分</h4>
-          <button class="btn btn-primary" @click="runSimulatedExam">运行模拟考试</button>
+          <h4>📝 考试检测评分</h4>
+          <button class="btn btn-primary" :disabled="isExamRecording" @click="runSimulatedExam">
+            {{ isExamRecording ? '检测中...' : '运行考试检测' }}
+          </button>
           
           <div v-if="examScore" class="result-card">
             <h4>考试评分结果</h4>
@@ -252,6 +254,7 @@
 
 <script setup>import { ref, reactive } from 'vue';
 import { tauriVision, COCO_LABELS } from '@/services';
+import { useVisionStore } from '@/stores/visionStore';
 const tabs = [
  { id: 'coco', name: 'COCO 数据集', icon: '📁' },
  { id: 'analysis', name: '智能视觉分析', icon: '🔍' },
@@ -279,6 +282,7 @@ const newObject = ref('');
 const batchCount = ref(10);
 const batchResult = ref(null);
 const examScore = ref(null);
+const isExamRecording = ref(false);
 // COCO 数据集方法
 const browseDatasetPath = async () => {
  const { open } = await import('@tauri-apps/api/dialog');
@@ -393,34 +397,49 @@ const startBatchTest = async () => {
  }
 };
 const runSimulatedExam = async () => {
- // 生成模拟考试帧数据
+ // 考试检测：从 visionStore 实时收集真实检测结果（不再生成随机模拟数据）
+ const visionStore = useVisionStore();
  const examResults = [];
- for (let i = 0; i < 30; i++) {
- const objects = [];
- const labels = examConfig.required_objects;
- // 随机生成检测结果
- for (const label of labels) {
- if (Math.random() > 0.3) {
- objects.push({
- label,
- confidence: 0.5 + Math.random() * 0.45,
- bbox: { x: 0, y: 0, width: 0, height: 0 }
- });
- }
- }
- examResults.push({
- objects,
- timestamp: Date.now()
- });
- }
+ const durationMs = (examConfig.duration || 60) * 1000;
+ const sampleInterval = 1000; // 每秒采集一帧真实检测结果
+ const startTime = Date.now();
+ isExamRecording.value = true;
  try {
- // 保存配置
- await tauriVision.evaluation.setExamConfig(examConfig);
- // 分析考试结果
- examScore.value = await tauriVision.evaluation.analyzeExamResults(examResults);
+   // 设置考试配置
+   await tauriVision.evaluation.setExamConfig(examConfig);
+
+   // 考试检测期间持续从 visionStore 收集真实检测结果
+   while (Date.now() - startTime < durationMs) {
+     // 从 visionStore 获取当前真实检测结果（objects 结构与考试所需格式一致）
+     const objects = (visionStore.objects || []).map(obj => ({
+       label: obj.label,
+       confidence: obj.confidence,
+       bbox: obj.bbox || { x: 0, y: 0, width: 0, height: 0 }
+     }));
+
+     // 仅记录检测到物体的帧
+     if (objects.length > 0) {
+       examResults.push({
+         objects,
+         timestamp: Date.now()
+       });
+     }
+
+     await new Promise(resolve => setTimeout(resolve, sampleInterval));
+   }
+
+   if (examResults.length === 0) {
+     console.warn('[VisionPanel] 考试期间未采集到真实检测结果，请确认视觉分析已启动');
+   }
+
+   // 基于真实考试结果分析评分
+   examScore.value = await tauriVision.evaluation.analyzeExamResults(examResults);
  }
  catch (e) {
- console.error('模拟考试失败:', e);
+   console.error('考试检测失败:', e);
+ }
+ finally {
+   isExamRecording.value = false;
  }
 };
 // 初始化

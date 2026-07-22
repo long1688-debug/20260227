@@ -79,29 +79,19 @@ const systemStatus = ref({
 })
 
 const networkStatus = ref({
-  upload: 12.5,
-  download: 45.8,
-  latency: 23
+  upload: 0,
+  download: 0,
+  latency: 0
 })
 
-const recentEvents = ref([
-  { id: 1, time: '23:20:15', message: '摄像头-3 已连接' },
-  { id: 2, time: '23:19:32', message: '学生 张三 加入课堂' },
-  { id: 3, time: '23:18:45', message: '开始推流到 rtmp://...' }
-])
+const recentEvents = ref([])
 
 const handleRefresh = () => {
-  ElMessage.success('状态已刷新')
+  ElMessage.info('正在检测网络状态...')
 }
 
 onMounted(() => {
-  setInterval(() => {
-    networkStatus.value = {
-      upload: (Math.random() * 5 + 10).toFixed(1),
-      download: (Math.random() * 10 + 40).toFixed(1),
-      latency: Math.floor(Math.random() * 10 + 20)
-    }
-  }, 3000)
+  // 网络数据通过 props 从父组件 useNetworkMonitor 传入，不再随机生成
 })
 </script>
 

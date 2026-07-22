@@ -70,7 +70,7 @@ impl StreamState {
     pub fn generate_stream_id(prefix: &str) -> String {
         let timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .unwrap_or_default()
             .as_millis();
         format!("{}_{}", prefix, timestamp)
     }
@@ -386,7 +386,7 @@ async fn add_stream_proxy(
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let meta = StreamMeta {
@@ -654,7 +654,7 @@ pub async fn proxy_webrtc_push(
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let meta = StreamMeta {
@@ -851,7 +851,7 @@ pub async fn proxy_local_camera(
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let meta = StreamMeta {
@@ -1091,7 +1091,7 @@ pub async fn proxy_teacher_window_capture(
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let meta = StreamMeta {
@@ -1213,7 +1213,7 @@ async fn proxy_mobile_screen_wifi(
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let meta = StreamMeta {
@@ -1241,83 +1241,23 @@ async fn proxy_mobile_screen_wifi(
 
 /// USB模式：使用ADB捕获屏幕
 async fn proxy_mobile_screen_usb(
-    state: &tauri::State<'_, StreamState>,
+    _state: &tauri::State<'_, StreamState>,
     stream_id: &str,
     opts: &MobileScreenOptions,
     _client: &Client,
-    host: &str,
-    port: u16,
+    _host: &str,
+    _port: u16,
     _secret: &str,
 ) -> Result<StreamMeta, String> {
     let adb_port = opts.adb_port.unwrap_or(5555);
-    let resolution = opts.resolution.as_deref().unwrap_or("1920x1080");
-    let _framerate = opts.framerate.unwrap_or(30);
-
     println!(
-        "[手机投屏-USB] 启动ADB屏幕捕获 (端口: {}, 分辨率: {})...",
-        adb_port, resolution
+        "[手机投屏-USB] 流 {} 请求 ADB 端口 {}，但手机投屏功能未实现",
+        stream_id, adb_port
     );
-
-    // 构建 GStreamer 命令使用 ADB 捕获屏幕
-    // 注意：这需要手机上运行 scrcpy-server 或类似的ADB屏幕捕获服务
-    let _rtmp_url = format!("rtmp://{}/live/{}", host, stream_id);
-
-    // ADB screen capture command (简化版本，实际需要更复杂的实现)
-    let _adb_command = format!(
-        "adb -s {}:{} shell screenrecord --size {} --bit-rate 4M --output-format h264 -",
-        "localhost",
-        adb_port,
-        resolution.replace("x", "x")
-    );
-
-    // 在实际实现中，这里需要：
-    // 1. 检查ADB连接
-    // 2. 启动screenrecord或scrcpy
-    // 3. 将输出通过GStreamer推送到ZLMediaKit
-
-    // 暂时返回一个模拟的元信息
-    let app_name = opts.app.as_deref().unwrap_or("live");
-    let flv_url = format!(
-        "http://{}:{}/{}/{}.live.flv",
-        host, port, app_name, stream_id
-    );
-
-    let ws_flv_url = format!("ws://{}:{}/{}/{}.live.flv", host, port, app_name, stream_id);
-
-    let webrtc_url = format!(
-        "http://{}:{}/index/api/webrtc?app={}&stream={}&type=play",
-        host, port, app_name, stream_id
-    );
-
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-
-    let meta = StreamMeta {
-        id: stream_id.to_string(),
-        stream_type: StreamType::MobileScreen,
-        source_url: format!("adb://localhost:{}", adb_port),
-        flv_url: flv_url.clone(),
-        webrtc_url,
-        ws_flv_url: ws_flv_url.clone(),
-        status: "active".into(),
-        has_audio: opts.enable_audio.unwrap_or(false), // ADB屏幕捕获通常不包含音频
-        has_video: true,
-        created_at: now,
-    };
-
-    // 保存到状态
-    {
-        let mut streams = state.active_streams.lock().await;
-        streams.insert(stream_id.to_string(), meta.clone());
-    }
-
-    println!(
-        "[手机投屏-USB] 推流成功: adb://localhost:{} -> {}",
-        adb_port, flv_url
-    );
-    Ok(meta)
+    // 手机投屏（USB/ADB 模式）需要 scrcpy/ADB 支持来捕获手机屏幕并推流到 ZLMediaKit。
+    // 当前后端未集成 scrcpy-server 与 ADB 屏幕捕获管线，因此返回明确错误，
+    // 不构造任何假播放 URL，避免前端拿到无法播放的地址。
+    Err("手机投屏功能需要 scrcpy/ADB 支持，当前环境未配置".to_string())
 }
 
 /// 二维码模式：生成连接信息
@@ -1352,7 +1292,7 @@ async fn proxy_mobile_screen_qrcode(
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     let meta = StreamMeta {
@@ -1394,11 +1334,11 @@ pub async fn register_mobile_connection(
         device_type: device_type.unwrap_or_else(|| "unknown".to_string()),
         connected_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .unwrap_or_default()
             .as_secs(),
         last_heartbeat: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .unwrap_or_default()
             .as_secs(),
         status: "connected".to_string(),
     };
@@ -1429,7 +1369,7 @@ pub async fn mobile_heartbeat(app: AppHandle, connection_id: String) -> Result<b
     if let Some(conn) = connections.get_mut(&connection_id) {
         conn.last_heartbeat = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .unwrap_or_default()
             .as_secs();
         Ok(true)
     } else {

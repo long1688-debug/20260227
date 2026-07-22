@@ -26,7 +26,7 @@ impl AudioBuffer {
     }
 
     pub fn push(&self, data: &[f32]) {
-        let mut buffer = self.buffer.lock().unwrap();
+        let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
         for &sample in data {
             buffer.push_back(sample);
             // 保持缓冲区大小
@@ -37,7 +37,7 @@ impl AudioBuffer {
     }
 
     pub fn take(&self, count: usize) -> Vec<f32> {
-        let mut buffer = self.buffer.lock().unwrap();
+        let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = Vec::with_capacity(count.min(buffer.len()));
         for _ in 0..count.min(buffer.len()) {
             if let Some(sample) = buffer.pop_front() {
@@ -48,7 +48,7 @@ impl AudioBuffer {
     }
 
     pub fn len(&self) -> usize {
-        let buffer = self.buffer.lock().unwrap();
+        let buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
         buffer.len()
     }
 }
@@ -77,7 +77,7 @@ pub async fn start_audio_capture(
     app_handle: AppHandle,
     state: tauri::State<'_, AudioCaptureState>,
 ) -> Result<(), String> {
-    let mut is_capturing = state.is_capturing.lock().unwrap();
+    let mut is_capturing = state.is_capturing.lock().unwrap_or_else(|e| e.into_inner());
 
     if *is_capturing {
         return Err("音频捕获已在运行".to_string());
@@ -115,7 +115,7 @@ pub async fn start_audio_capture(
                     &config.into(),
                     move |data: &[f32], _: &cpal::InputCallbackInfo| {
                         // 检查是否仍在捕获
-                        let capturing = is_capturing_clone.lock().unwrap();
+                        let capturing = is_capturing_clone.lock().unwrap_or_else(|e| e.into_inner());
                         if !*capturing {
                             return;
                         }
@@ -124,7 +124,7 @@ pub async fn start_audio_capture(
                         // 处理音频数据
                         let mut processed_data = data.to_vec();
                         {
-                            let mut proc = processor.lock().unwrap();
+                            let mut proc = processor.lock().unwrap_or_else(|e| e.into_inner());
                             proc.process(&mut processed_data);
                         }
 
@@ -151,7 +151,7 @@ pub async fn start_audio_capture(
                     &config.into(),
                     move |data: &[i16], _: &cpal::InputCallbackInfo| {
                         // 检查是否仍在捕获
-                        let capturing = is_capturing_clone.lock().unwrap();
+                        let capturing = is_capturing_clone.lock().unwrap_or_else(|e| e.into_inner());
                         if !*capturing {
                             return;
                         }
@@ -163,7 +163,7 @@ pub async fn start_audio_capture(
 
                         // 处理音频数据
                         {
-                            let mut proc = processor.lock().unwrap();
+                            let mut proc = processor.lock().unwrap_or_else(|e| e.into_inner());
                             proc.process(&mut f32_data);
                         }
 
@@ -190,7 +190,7 @@ pub async fn start_audio_capture(
                     &config.into(),
                     move |data: &[u16], _: &cpal::InputCallbackInfo| {
                         // 检查是否仍在捕获
-                        let capturing = is_capturing_clone.lock().unwrap();
+                        let capturing = is_capturing_clone.lock().unwrap_or_else(|e| e.into_inner());
                         if !*capturing {
                             return;
                         }
@@ -204,7 +204,7 @@ pub async fn start_audio_capture(
 
                         // 处理音频数据
                         {
-                            let mut proc = processor.lock().unwrap();
+                            let mut proc = processor.lock().unwrap_or_else(|e| e.into_inner());
                             proc.process(&mut f32_data);
                         }
 
@@ -236,7 +236,7 @@ pub async fn start_audio_capture(
 // 停止音频捕获
 #[tauri::command]
 pub fn stop_audio_capture(state: tauri::State<'_, AudioCaptureState>) -> Result<(), String> {
-    let mut is_capturing = state.is_capturing.lock().unwrap();
+    let mut is_capturing = state.is_capturing.lock().unwrap_or_else(|e| e.into_inner());
     *is_capturing = false;
     Ok(())
 }
@@ -246,6 +246,6 @@ pub fn stop_audio_capture(state: tauri::State<'_, AudioCaptureState>) -> Result<
 pub fn get_audio_capture_status(
     state: tauri::State<'_, AudioCaptureState>,
 ) -> Result<bool, String> {
-    let is_capturing = state.is_capturing.lock().unwrap();
+    let is_capturing = state.is_capturing.lock().unwrap_or_else(|e| e.into_inner());
     Ok(*is_capturing)
 }

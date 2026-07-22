@@ -330,6 +330,18 @@ async function detectHardware() {
   
   try {
     hardwareCaps.value = await detectHardwareAcceleration()
+
+    // 获取 GPU 信号量状态
+    try {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const gpuStatus = await invoke('get_gpu_semaphore_status')
+      if (gpuStatus && hardwareCaps.value) {
+        hardwareCaps.value.gpu_semaphore_status = gpuStatus
+      }
+    } catch (e) {
+      console.debug('[MediaCodecDialog] GPU 信号量状态获取失败')
+    }
+
     ElMessage.success('硬件检测完成')
     
     // 自动为现有流设置推荐的硬件加速

@@ -181,6 +181,18 @@ class SyncStateReplicator {
         master.lastPlayTime = master.video.currentTime;
       }
     });
+
+    // 🎯 关键修复：监听 seeked 事件，用户拖动进度条时立即同步 Slave
+    // seeked 事件在视频 seek 操作完成后触发（包括用户拖动进度条、代码设置 currentTime）
+    // 不使用 seeking 事件是因为 seeking 在 seek 过程中可能多次触发，而 seeked 只触发一次
+    master.video.addEventListener('seeked', () => {
+      if (master.isActive) {
+        const masterTime = master.video.currentTime;
+        console.log(`[严格同步器] ⏩ Master seeked: ${sourceId}, currentTime=${masterTime.toFixed(2)}s`);
+        // 立即同步所有 Slave 的 currentTime
+        this.syncToSlaves(sourceId, 'seeked');
+      }
+    });
   }
 
   /**
@@ -305,6 +317,51 @@ class SyncStateReplicator {
     // 🎯 设置从属事件监听器
     this.setupSlaveEventListeners(canvasId, sourceId);
 
+    // 🎯 关键修复：监听 loadedmetadata 事件，视频加载完成后立即 seek 到 Master 当前时间
+    // 解决本地视频拖拽到画布后从头播放的问题：Slave 视频需要先加载元数据才能 seek
+    const onLoadedMetadata = () => {
+      const master = this.masters.get(sourceId);
+      if (master && master.video && slave.syncEnabled) {
+        const masterTime = master.video.currentTime;
+        const slaveTime = videoElement.currentTime;
+        const timeDiff = Math.abs(masterTime - slaveTime);
+        if (timeDiff > this.syncThreshold) {
+          console.log(`[严格同步器] loadedmetadata 立即 seek: Master=${masterTime.toFixed(2)}s, Slave=${slaveTime.toFixed(2)}s, 差值=${timeDiff.toFixed(2)}s`);
+          videoElement.currentTime = masterTime;
+          slave.lastSyncedTime = Date.now();
+        }
+        // 同步播放/暂停状态
+        if (master.video.paused && !videoElement.paused) {
+          videoElement.pause();
+        } else if (!master.video.paused && videoElement.paused) {
+          videoElement.play().catch(e => {
+            if (e.name !== 'AbortError') {
+              console.error(`[严格同步器] loadedmetadata 后播放失败: ${e.message}`);
+            }
+          });
+        }
+      }
+      // 只需监听一次
+      videoElement.removeEventListener('loadedmetadata', onLoadedMetadata);
+    };
+    videoElement.addEventListener('loadedmetadata', onLoadedMetadata);
+
+    // 🎯 如果视频已经加载完成（readyState >= 1），立即尝试同步
+    // 避免已加载的视频错过 loadedmetadata 事件
+    if (videoElement.readyState >= 1) {
+      const master = this.masters.get(sourceId);
+      if (master && master.video && slave.syncEnabled) {
+        const masterTime = master.video.currentTime;
+        const slaveTime = videoElement.currentTime;
+        const timeDiff = Math.abs(masterTime - slaveTime);
+        if (timeDiff > this.syncThreshold) {
+          console.log(`[严格同步器] 视频已加载，立即 seek: Master=${masterTime.toFixed(2)}s, Slave=${slaveTime.toFixed(2)}s`);
+          videoElement.currentTime = masterTime;
+          slave.lastSyncedTime = Date.now();
+        }
+      }
+    }
+
     console.log(`[严格同步器] ✅ 从属注册成功: ${canvasId} -> ${sourceId}`);
   }
 
@@ -357,11 +414,11 @@ class SyncStateReplicator {
     }
   }
 
-/**
-    * 同步从属到主控
-    * @param {number} canvasId - 画布ID
-    * @param {string} sourceId - 信号源ID
-    */
+  /**
+      * 同步从属到主控
+      * @param {number} canvasId - 画布ID
+      * @param {string} sourceId - 信号源ID
+      */
   syncSlaveToMaster(canvasId, sourceId) {
     const master = this.masters.get(sourceId);
     const slave = this.getSlave(canvasId, sourceId);
@@ -387,13 +444,25 @@ class SyncStateReplicator {
         });
       }
     }
+
+    // 🎯 关键修复：立即同步 currentTime，解决本地视频拖拽到画布后从头播放的问题
+    // 当 Slave 视频刚加载完成时，currentTime 为 0，而 Master 可能已播放到任意位置
+    // 必须在注册时立即 seek，不能只依赖 50ms 周期同步
+    if (!slave.video._lowLatencyPlayer && master.video.readyState >= 2 && slave.video.readyState >= 2) {
+      const timeDiff = Math.abs(master.video.currentTime - slave.video.currentTime);
+      if (timeDiff > this.syncThreshold) {
+        console.log(`[严格同步器] 立即同步时间: Master=${master.video.currentTime.toFixed(2)}s, Slave=${slave.video.currentTime.toFixed(2)}s, 差值=${timeDiff.toFixed(2)}s`);
+        slave.video.currentTime = master.video.currentTime;
+        slave.lastSyncedTime = Date.now();
+      }
+    }
   }
 
-/**
-    * 同步到从属
-    * @param {string} sourceId - 信号源ID
-    * @param {string} eventType - 事件类型 ('play' | 'pause' | undefined)
-    */
+  /**
+      * 同步到从属
+      * @param {string} sourceId - 信号源ID
+      * @param {string} eventType - 事件类型 ('play' | 'pause' | undefined)
+      */
   syncToSlaves(sourceId, eventType) {
     const master = this.masters.get(sourceId);
     const slaves = this.slaveGroups.get(sourceId);
@@ -418,6 +487,28 @@ class SyncStateReplicator {
       } else if (eventType === 'pause') {
         if (!slave.video.paused) {
           slave.video.pause();
+        }
+      } else if (eventType === 'seeked') {
+        // 🎯 关键修复：Master seeked 事件 - 立即同步 Slave 的 currentTime
+        // 用户拖动进度条时，需要所有 Slave 立即跳转到相同位置
+        if (!slave.video._lowLatencyPlayer && slave.video.readyState >= 1) {
+          const targetTime = master.video.currentTime;
+          const timeDiff = Math.abs(targetTime - slave.video.currentTime);
+          if (timeDiff > this.syncThreshold) {
+            console.log(`[严格同步器] ⏩ seeked 同步: Slave ${canvasId} 从 ${slave.video.currentTime.toFixed(2)}s 跳转到 ${targetTime.toFixed(2)}s`);
+            slave.video.currentTime = targetTime;
+            slave.lastSyncedTime = Date.now();
+          }
+          // 同步播放/暂停状态
+          if (master.video.paused && !slave.video.paused) {
+            slave.video.pause();
+          } else if (!master.video.paused && slave.video.paused) {
+            slave.video.play().catch(e => {
+              if (e.name !== 'AbortError') {
+                console.error(`[严格同步器] seeked 后从属播放失败: ${e.message}`);
+              }
+            });
+          }
         }
       } else {
         // 🎯 同步播放/暂停状态

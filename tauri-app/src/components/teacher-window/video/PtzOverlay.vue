@@ -21,6 +21,8 @@
             @mousedown="startContinuous('up_left')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('up_left')"
+            @touchend.prevent="stopContinuous"
             title="左上"
           >
             <span>↖</span>
@@ -30,6 +32,8 @@
             @mousedown="startContinuous('up')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('up')"
+            @touchend.prevent="stopContinuous"
             title="上"
           >
             <span>▲</span>
@@ -39,6 +43,8 @@
             @mousedown="startContinuous('up_right')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('up_right')"
+            @touchend.prevent="stopContinuous"
             title="右上"
           >
             <span>↗</span>
@@ -52,6 +58,8 @@
             @mousedown="startContinuous('left')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('left')"
+            @touchend.prevent="stopContinuous"
             title="左"
           >
             <span>◀</span>
@@ -64,6 +72,8 @@
             @mousedown="startContinuous('right')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('right')"
+            @touchend.prevent="stopContinuous"
             title="右"
           >
             <span>▶</span>
@@ -77,6 +87,8 @@
             @mousedown="startContinuous('down_left')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('down_left')"
+            @touchend.prevent="stopContinuous"
             title="左下"
           >
             <span>↙</span>
@@ -86,6 +98,8 @@
             @mousedown="startContinuous('down')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('down')"
+            @touchend.prevent="stopContinuous"
             title="下"
           >
             <span>▼</span>
@@ -95,6 +109,8 @@
             @mousedown="startContinuous('down_right')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
+            @touchstart.prevent="startContinuous('down_right')"
+            @touchend.prevent="stopContinuous"
             title="右下"
           >
             <span>↘</span>
@@ -263,28 +279,35 @@ async function handleReset() {
   if (!props.deviceId) return
 
   try {
-    // 复位：跳转到预置位1（通常摄像机复位位）
-    await invoke('ptz_goto_preset', {
-      deviceId: props.deviceId,
-      presetToken: '1'
+    // 优先使用标准 ONVIF GotoHomePosition
+    await invoke('ptz_goto_home', {
+      deviceId: props.deviceId
     })
     zoomLevel.value = 1.0
     showStatus('已复位', false)
   } catch (err) {
-    // 尝试另一种方式：使用绝对位置回到中心
+    // 降级1：跳转到预置位1
     try {
-      await invoke('ptz_move_absolute', {
+      await invoke('ptz_goto_preset', {
         deviceId: props.deviceId,
-        clickX: 0.5,
-        clickY: 0.5,
-        zoom: 1.0,
-        hfov: 120.0,
-        vfov: 90.0
+        presetToken: '1'
       })
       zoomLevel.value = 1.0
       showStatus('已复位', false)
     } catch (err2) {
-      showStatus('复位失败', true)
+      // 降级2：使用绝对位置回到中心
+      try {
+        await invoke('ptz_move_absolute', {
+          deviceId: props.deviceId,
+          pan: 0,
+          tilt: 0,
+          zoom: 1.0
+        })
+        zoomLevel.value = 1.0
+        showStatus('已复位', false)
+      } catch (err3) {
+        showStatus('复位失败', true)
+      }
     }
   }
 }

@@ -2,7 +2,7 @@ import { ref, reactive, computed, onMounted, onUnmounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 // 🎯 迁移：使用 useVideoSync 替代 useVideoStore
 import { useVideoSync } from '@/composables/useVideoSync';
-import { isSourceRecordable } from '@/constants/sourceTypes';
+import { isSourceRecordable, getSourceTypeLabel } from '@/constants/sourceTypes';
 import {
   startCanvasRecording as tauriStartCanvasRecording,
   startPreviewRecording as tauriStartPreviewRecording,
@@ -24,6 +24,8 @@ import {
 import { generateVideoFilename, finalizeVideo, getVideoDir, onVideoFinalized, onVideosCleaned, listRecordedVideos, deleteRecordedVideo } from '@/utils/video-management-api';
 // 导入 Tauri shell API 用于打开文件位置
 import { open } from '@tauri-apps/plugin-shell';
+// 导入 Tauri 文件写入 API（用于保存录制二进制文件）
+import { writeBinaryFile } from '@/utils/tauri-api';
 
 /**
  * 录制管理 Composable - Tauri增强版
@@ -525,8 +527,8 @@ export function useRecording() {
    */
   const savePreviewRecordingFile = async (index, blob, sourceName, sourceType) => {
     try {
-      // 确定信号源类型标签
-      const typeLabel = sourceType === 'camera' ? '摄像头' : '远程桌面';
+      // 确定信号源类型标签（使用统一的类型标签映射）
+      const typeLabel = getSourceTypeLabel(sourceType) || `信号源_${index}`;
       const context = 'preview'; // 预览区域
 
       // 清理信号源名称
@@ -542,16 +544,36 @@ export function useRecording() {
       const dir = await getVideoDir();
       const fullPath = `${dir}/${filename}`;
 
-      // Tauri v2 暂不支持直接写入二进制文件，使用前端下载方案
-      console.log('[预览录制] 使用前端下载方案保存文件');
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-      const savedPath = filename;
-      console.log(`[预览录制] 文件已触发下载: ${filename}`);
+      // 使用 Tauri v2 原生二进制写入，将录制文件保存到录制目录
+      // finalize_video 依赖该文件存在于录制目录中
+      let savedPath = filename;
+      try {
+        if (window.__TAURI__) {
+          const arrayBuffer = await blob.arrayBuffer();
+          const uint8Array = Array.from(new Uint8Array(arrayBuffer));
+          await writeBinaryFile(fullPath, uint8Array);
+          savedPath = fullPath;
+          console.log(`[预览录制] 文件已通过原生 API 保存: ${fullPath}`);
+        } else {
+          // 浏览器模式回退：触发前端下载
+          console.log('[预览录制] 浏览器模式，使用前端下载方案保存文件');
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          a.click();
+          URL.revokeObjectURL(url);
+          console.log(`[预览录制] 文件已触发下载: ${filename}`);
+        }
+      } catch (writeError) {
+        console.error('[预览录制] 原生写入失败，回退到下载方案:', writeError);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
 
       // 计算真实时长
       const state = previewRecordingStates.value.get(index);
@@ -1474,8 +1496,10 @@ export function useRecording() {
 
   /**
    * 开始RTMP推流
+   * @param {Element} sourceElement - 要捕获的 DOM 元素
+   * @param {Object} rtmpConfigOverride - 可选，覆盖默认的 RTMP 配置（rtmp_url, stream_key, bitrate 等）
    */
-  const startRtmpStream = async (sourceElement, config) => {
+  const startRtmpStream = async (sourceElement, rtmpConfigOverride = null) => {
     try {
       const sessionId = `rtmp_${Date.now()}`;
 
@@ -1485,6 +1509,37 @@ export function useRecording() {
       const y = Math.round(rect.top);
       const width = Math.round(rect.width);
       const height = Math.round(rect.height);
+
+      // 组装嵌套 RecordingConfig（自动合并 recordingConfig 和 RTMP 专用配置）
+      const rtmpStreamConfig = {
+        enabled: true,
+        rtmp_url: rtmpConfigOverride?.rtmp_url || recordingConfig.rtmpUrl || '',
+        stream_key: rtmpConfigOverride?.stream_key || recordingConfig.streamKey || '',
+        bitrate: rtmpConfigOverride?.bitrate || recordingConfig.rtmpBitrate || 4000,
+        resolution: rtmpConfigOverride?.resolution || recordingConfig.resolution || '1920x1080',
+        frame_rate: rtmpConfigOverride?.frame_rate || recordingConfig.frameRate || 30
+      };
+
+      const config = {
+        output_format: recordingConfig.outputFormat || 'mp4',
+        encoder: recordingConfig.encoder || 'h264',
+        preset: recordingConfig.preset || 'medium',
+        crf: recordingConfig.crf || 23,
+        resolution: rtmpStreamConfig.resolution,
+        frame_rate: rtmpStreamConfig.frame_rate,
+        video_bitrate: rtmpStreamConfig.bitrate,
+        audio_enabled: recordingConfig.enableAudioMix !== false,
+        audio_channels: audioChannels.value.filter(ch => ch.enabled && !ch.muted),
+        watermark: recordingConfig.enableWatermark ? {
+          text: recordingConfig.watermarkText,
+          position: recordingConfig.watermarkPosition,
+          font_size: recordingConfig.watermarkFontSize,
+          color: recordingConfig.watermarkColor
+        } : null,
+        chromakey: null,
+        rtmp_stream: rtmpStreamConfig,
+        vr_config: null
+      };
 
       const streamUrl = await tauriStartRtmp(sessionId, x, y, width, height, config);
 
@@ -1528,15 +1583,46 @@ export function useRecording() {
 
   /**
    * 开始VR/360°视频录制
+   * @param {Object} config - 录制配置（包含 vr_config 字段，可选 camera_device）
    */
-  const startVrRecording = async (cameraDevice, config) => {
+  const startVrRecording = async (config) => {
     try {
       const sessionId = `vr_${Date.now()}`;
-      const outputPath = await tauriStartVr(sessionId, cameraDevice, config);
+      const cameraDevice = config.camera_device || null;
+
+      // 组装完整的 RecordingConfig
+      const fullConfig = {
+        output_format: recordingConfig.outputFormat || 'mp4',
+        encoder: recordingConfig.encoder || 'h264',
+        preset: recordingConfig.preset || 'medium',
+        crf: recordingConfig.crf || 23,
+        resolution: config.resolution || recordingConfig.resolution || '3840x1920',
+        frame_rate: config.frame_rate || recordingConfig.frameRate || 30,
+        video_bitrate: config.bitrate || 12000,
+        audio_enabled: recordingConfig.enableAudioMix !== false,
+        audio_channels: audioChannels.value.filter(ch => ch.enabled && !ch.muted),
+        watermark: recordingConfig.enableWatermark ? {
+          text: recordingConfig.watermarkText,
+          position: recordingConfig.watermarkPosition,
+          font_size: recordingConfig.watermarkFontSize,
+          color: recordingConfig.watermarkColor
+        } : null,
+        chromakey: null,
+        rtmp_stream: null,
+        vr_config: config.vr_config || {
+          enabled: true,
+          projection: 'equirectangular',
+          fov: 360,
+          stereo_mode: 'mono',
+          input_type: 'dual_fisheye'
+        }
+      };
+
+      const outputPath = await tauriStartVr(sessionId, cameraDevice, fullConfig);
 
       vrRecordingState.isRecording = true;
       vrRecordingState.sessionId = sessionId;
-      vrRecordingState.projection = config.vr_config?.projection || 'equirectangular';
+      vrRecordingState.projection = fullConfig.vr_config?.projection || 'equirectangular';
 
       ElMessage.success('VR/360°视频录制已开始');
       return { sessionId, outputPath };

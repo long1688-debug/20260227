@@ -150,9 +150,13 @@ export async function pushWebRTCStream(
     }
 
     const answerSdp = await response.text()
+    // 使用共享的 sdp-utils 规整 answer
+    // 这里使用 CommonJS require 因为工具模块以 CommonJS 导出
+    const { sanitizeSdp } = require('@/services/sdp-utils')
+    const sanitized = sanitizeSdp(answerSdp)
     await pc.setRemoteDescription(new RTCSessionDescription({
       type: 'answer',
-      sdp: answerSdp
+      sdp: sanitized
     }))
 
     console.log('[WebRTC推流] 推流成功')

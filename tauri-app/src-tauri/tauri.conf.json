@@ -49,7 +49,7 @@
     "targets": "msi",
     "resources": [
       "../models/yolov8n.onnx",
-      "../models/peoplesemsegformer.onnx",
+      "../models/isnet_rmbg.onnx",
       "../models/ggml-base.bin"
     ],
     "icon": [

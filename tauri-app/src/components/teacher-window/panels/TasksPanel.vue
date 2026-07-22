@@ -55,7 +55,7 @@
 
 <script setup>
 import { computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTaskStore } from '@/stores/taskStore'
 
 const taskStore = useTaskStore()
@@ -67,11 +67,42 @@ const getStatusType = (status) => {
 }
 
 const handleAddTask = () => {
-  ElMessage.info('打开新建任务对话框')
+  ElMessageBox.prompt('请输入任务名称', '新建任务', {
+    confirmButtonText: '创建',
+    cancelButtonText: '取消',
+    inputPattern: /.+/,
+    inputErrorMessage: '任务名称不能为空'
+  }).then(({ value }) => {
+    ElMessageBox.prompt('请选择任务类型（练习/测试/报告/实训）', '任务类型', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputValue: '练习',
+      inputPlaceholder: '练习 / 测试 / 报告 / 实训'
+    }).then(({ value: taskType }) => {
+      taskStore.addTask({
+        name: value.trim(),
+        type: taskType.trim() || '练习',
+        status: 'draft'
+      })
+      ElMessage.success(`已创建任务: ${value.trim()}`)
+    }).catch(() => {
+      taskStore.addTask({ name: value.trim(), type: '练习', status: 'draft' })
+      ElMessage.success(`已创建任务: ${value.trim()}`)
+    })
+  }).catch(() => {})
 }
 
 const handleEdit = (task) => {
-  ElMessage.info(`编辑任务: ${task.name}`)
+  ElMessageBox.prompt('请输入新的任务名称', '编辑任务', {
+    confirmButtonText: '保存',
+    cancelButtonText: '取消',
+    inputValue: task.name,
+    inputPattern: /.+/,
+    inputErrorMessage: '任务名称不能为空'
+  }).then(({ value }) => {
+    taskStore.updateTask(task.id, { name: value.trim() })
+    ElMessage.success('任务已更新')
+  }).catch(() => {})
 }
 
 const handlePublish = (task) => {

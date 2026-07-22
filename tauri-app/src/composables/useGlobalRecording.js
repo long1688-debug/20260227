@@ -44,7 +44,7 @@ export function useGlobalRecording() {
   /**
    * 开始录制 — 只启动全局画布录制
    */
-  const startRecording = async (canvasElement = null) => {
+  const startRecording = async (canvasElement = null, options = {}) => {
     if (isRecording.value) {
       ElMessage.warning('录制正在进行中')
       return
@@ -55,7 +55,7 @@ export function useGlobalRecording() {
 
     // ─── 画布录制 ───
     try {
-      canvasStarted = await startCanvasGlobalRecording(canvasElement)
+      canvasStarted = await startCanvasGlobalRecording(canvasElement, options.watermark || null)
       console.log('[全局录制] 画布录制已启动')
     } catch (error) {
       console.warn('[全局录制] 画布录制启动失败:', error)
@@ -90,7 +90,7 @@ export function useGlobalRecording() {
    * 画布录制 - 捕获整个画布区域
    * @returns {boolean} 是否成功启动
    */
-  const startCanvasGlobalRecording = async (canvasElement) => {
+  const startCanvasGlobalRecording = async (canvasElement, watermarkConfig = null) => {
     let rect
     if (canvasElement) {
       rect = canvasElement.getBoundingClientRect()
@@ -106,7 +106,7 @@ export function useGlobalRecording() {
     const config = buildRecordingConfig(null, {
       width: Math.round(rect.width),
       height: Math.round(rect.height)
-    })
+    }, watermarkConfig)
 
     const outputPath = await tauriStartCanvasRecording({
       session_id: sessionId,
@@ -209,7 +209,7 @@ export function useGlobalRecording() {
 
   // ==================== 辅助方法 ====================
 
-  const buildRecordingConfig = (source, canvasSize = null) => {
+  const buildRecordingConfig = (source, canvasSize = null, watermarkConfig = null) => {
     const audioChannels = []
 
     if (audioSources.microphone.enabled) {
@@ -240,6 +240,14 @@ export function useGlobalRecording() {
       })
     }
 
+    // 构造水印配置（如果传入）
+    const watermark = watermarkConfig ? {
+      text: watermarkConfig.text || '',
+      position: watermarkConfig.position || 'bottom-right',
+      font_size: watermarkConfig.fontSize || 24,
+      color: watermarkConfig.color || '#FFFFFF'
+    } : null
+
     return {
       output_format: 'mp4',
       encoder: 'h264',
@@ -250,7 +258,7 @@ export function useGlobalRecording() {
       video_bitrate: 4000,
       audio_enabled: audioChannels.length > 0,
       audio_channels: audioChannels,
-      watermark: null,
+      watermark,
       chromakey: null,
       rtmp_stream: null,
       vr_config: null

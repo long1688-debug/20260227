@@ -196,9 +196,7 @@
           </template>
         </el-alert>
         <div style="margin-top: 20px;">
-          <p style="color: #909399; font-size: 14px;">联系方式</p>
-          <p>📞 售后服务电话：400-XXX-XXXX</p>
-          <p>📧 邮箱：support@example.com</p>
+          <p style="color: #909399; font-size: 14px;">如需获取正式许可证，请联系系统管理员或软件供应商。</p>
         </div>
       </div>
       <template #footer>
@@ -284,13 +282,9 @@ async function checkLicenseStatus() {
         trialInfo.value = status.trial;
       }
     } else {
-      // 浏览器模式下的模拟数据
-      machineCode.value = 'BROWSER-MOCKUP-' + Math.random().toString(36).substr(2, 9).toUpperCase();
+      // 浏览器模式下无法获取真实机器码，提示使用桌面应用
+      machineCode.value = '（请在桌面应用中查看机器码）';
       isActivated.value = false;
-      trialInfo.value = {
-        start_time: Date.now(),
-        remaining: 24 * 60 * 60 * 1000 // 24小时
-      };
     }
   } catch (error) {
     console.error('检查许可证状态失败:', error);

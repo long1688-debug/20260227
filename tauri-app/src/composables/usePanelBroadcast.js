@@ -192,17 +192,24 @@ export function usePanelBroadcast(options = {}) {
 
   /**
    * 启动观众数量模拟
+   * 已移除 Math.random 模拟逻辑，观众数保持初始值 0，
+   * 直到通过 updateViewerCount(count) 收到真实信令数据
    */
   const startViewerCountSimulation = () => {
     stopViewerCountSimulation()
-    viewerCountTimer = setInterval(() => {
-      if (isBroadcasting.value) {
-        // 模拟：每3秒有30%概率增加1个观众，最多10个
-        if (Math.random() > 0.7 && viewerCount.value < 10) {
-          viewerCount.value++
-        }
-      }
-    }, 3000)
+    // 不再使用随机数模拟观众数变化，等待真实信令数据
+    console.debug('[PanelBroadcast] 观众数等待真实信令数据更新')
+  }
+
+  /**
+   * 更新真实观众数（供外部信令数据调用）
+   * @param {number} count - 真实观众数
+   */
+  const updateViewerCount = (count) => {
+    const num = Number(count)
+    if (!Number.isNaN(num) && num >= 0) {
+      viewerCount.value = Math.floor(num)
+    }
   }
 
   /**
@@ -265,6 +272,7 @@ export function usePanelBroadcast(options = {}) {
     startBroadcast,
     stopBroadcast,
     sendCurrentFrame,
+    updateViewerCount,
     formattedDuration,
     statusText,
     destroy

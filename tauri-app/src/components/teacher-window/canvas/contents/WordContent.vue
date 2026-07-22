@@ -255,27 +255,29 @@ const loadWord = async () => {
   try {
     console.log('[WordContent] 加载 Word 文档:', props.source.name);
 
-    // 模拟 Word 文档内容（实际应使用 mammoth.js 解析）
-    const documentContent = `
-      <h1>${props.source.name}</h1>
-      <p>这是一份 Word 文档的预览内容。文档查看器支持完整的翻页功能。</p>
-      <h2>主要功能</h2>
-      <ul>
-        <li>🖱️ 点击翻页按钮切换页面</li>
-        <li>🔢 直接输入页码跳转</li>
-        <li>📊 使用进度条快速定位</li>
-        <li>🔍 支持缩放控制</li>
-        <li>⌨️ 支持键盘快捷键</li>
-      </ul>
-      <p>Word 文档支持富文本格式，包括字体样式、颜色、对齐方式、表格等。</p>
-    `;
+    const fileUrl = props.source.url || props.source.path || '';
+    if (!fileUrl) {
+      throw new Error('Word 文件路径为空');
+    }
 
-    // 模拟分页
-    pages.value = [
-      { content: `<div style="padding: 40px;">${documentContent}</div>` },
-      { content: `<div style="padding: 40px;"><h2>第二页 - 表格示例</h2><p>以下是一个表格示例：</p><table style="width:100%;border-collapse:collapse;"><tr><th>功能模块</th><th>描述</th><th>状态</th></tr><tr><td>翻页浏览</td><td>支持多种翻页方式</td><td>✅ 完成</td></tr><tr><td>缩放控制</td><td>支持放大缩小</td><td>✅ 完成</td></tr><tr><td>视图模式</td><td>单页/双页切换</td><td>🔄 进行中</td></tr></table></div>` },
-      { content: `<div style="padding: 40px;"><h2>第三页 - 更多内容</h2><p>这是文档的第三页，可以包含更多详细信息。</p><p>文档翻页功能已完善，支持：</p><ol><li>鼠标点击翻页</li><li>键盘快捷键翻页</li><li>页码输入跳转</li><li>进度条拖拽定位</li></ol></div>` }
-    ];
+    // 使用 mammoth 解析 Word 文档
+    const mammoth = await import('mammoth');
+
+    const response = await fetch(fileUrl);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    const result = await mammoth.convertToHtml({ arrayBuffer });
+
+    if (result.messages && result.messages.length > 0) {
+      console.warn('[WordContent] 解析警告:', result.messages);
+    }
+
+    // 将 HTML 内容模拟分页（简单按高度估算分页）
+    const htmlContent = result.value || '<p>文档内容为空</p>';
+    pages.value = splitHtmlIntoPages(htmlContent);
 
     currentPage.value = 0;
     updatePageInput();
@@ -286,6 +288,46 @@ const loadWord = async () => {
   } finally {
     loading.value = false;
   }
+};
+
+// 将 HTML 内容简单分页
+const splitHtmlIntoPages = (html) => {
+  // 如果内容较短，不分页
+  if (html.length < 3000) {
+    return [{ content: `<div style="padding: 40px;">${html}</div>` }];
+  }
+
+  // 简单按段落分割分页
+  const tempDiv = document.createElement('div');
+  tempDiv.innerHTML = html;
+  const children = Array.from(tempDiv.children);
+
+  const pages = [];
+  let currentPageContent = [];
+  let currentLength = 0;
+  const charsPerPage = 2500;
+
+  children.forEach((child) => {
+    const childHtml = child.outerHTML;
+    if (currentLength + childHtml.length > charsPerPage && currentPageContent.length > 0) {
+      pages.push({
+        content: `<div style="padding: 40px;">${currentPageContent.join('')}</div>`
+      });
+      currentPageContent = [childHtml];
+      currentLength = childHtml.length;
+    } else {
+      currentPageContent.push(childHtml);
+      currentLength += childHtml.length;
+    }
+  });
+
+  if (currentPageContent.length > 0) {
+    pages.push({
+      content: `<div style="padding: 40px;">${currentPageContent.join('')}</div>`
+    });
+  }
+
+  return pages.length > 0 ? pages : [{ content: `<div style="padding: 40px;">${html}</div>` }];
 };
 
 // 监听 source 变化

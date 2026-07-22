@@ -37,7 +37,7 @@ export async function acquireSharedCameraStream(deviceId, videoConstraints = nul
 
   // 清理已失效的缓存
   if (cached) {
-    try { cached.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    try { cached.stream.getTracks().forEach(t => t.stop()); } catch (e) { console.warn('[SharedCameraStream] 流停止失败:', e) }
     sharedCameraStreams.delete(deviceId);
   }
 
@@ -87,7 +87,7 @@ export function releaseSharedCameraStream(deviceId) {
   console.log('[sharedCameraStream] release stream', deviceId, 'count:', cached.count);
 
   if (cached.count <= 0) {
-    try { cached.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    try { cached.stream.getTracks().forEach(t => t.stop()); } catch (e) { console.warn('[SharedCameraStream] 流停止失败:', e) }
     sharedCameraStreams.delete(deviceId);
     console.log('[sharedCameraStream] fully released stream', deviceId);
   }

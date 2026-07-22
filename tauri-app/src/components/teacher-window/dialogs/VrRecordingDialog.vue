@@ -35,6 +35,21 @@
         </el-select>
       </el-form-item>
 
+      <!-- 摄像头设备选择 -->
+      <el-form-item label="摄像头设备">
+        <el-select v-model="selectedCamera" :loading="loadingCameras" placeholder="选择本地摄像头">
+          <el-option
+            v-for="cam in cameraDevices"
+            :key="cam.deviceId"
+            :label="cam.label"
+            :value="cam.deviceId"
+          />
+        </el-select>
+        <div class="form-tip">
+          用于VR录制的本地摄像头设备（如USB全景相机）
+        </div>
+      </el-form-item>
+
       <!-- 投影方式 -->
       <el-form-item label="投影方式">
         <el-select v-model="config.vr_config.projection">
@@ -158,7 +173,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRecording } from '@/composables/useRecording'
 
@@ -189,6 +204,42 @@ const config = reactive({
   bitrate: 12000
 })
 
+// 摄像头设备列表
+const cameraDevices = ref([])
+const selectedCamera = ref('')
+const loadingCameras = ref(false)
+
+// 获取本地摄像头设备列表
+const loadCameraDevices = async () => {
+  loadingCameras.value = true
+  try {
+    // 先请求权限，确保能获取到设备标签
+    await navigator.mediaDevices.getUserMedia({ video: true })
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    cameraDevices.value = devices
+      .filter(d => d.kind === 'videoinput')
+      .map(d => ({
+        deviceId: d.deviceId,
+        label: d.label || `摄像头 ${d.deviceId.slice(0, 8)}...`
+      }))
+    if (cameraDevices.value.length > 0 && !selectedCamera.value) {
+      selectedCamera.value = cameraDevices.value[0].deviceId
+    }
+  } catch (error) {
+    console.warn('[VR录制] 获取摄像头列表失败:', error)
+    ElMessage.warning('无法访问摄像头设备，请检查权限')
+  } finally {
+    loadingCameras.value = false
+  }
+}
+
+// 对话框显示时加载摄像头列表
+watch(() => props.modelValue, (val) => {
+  if (val) {
+    loadCameraDevices()
+  }
+})
+
 const onInputChange = () => {
   const typeMap = {
     dual_fisheye: 3840,
@@ -201,8 +252,13 @@ const onInputChange = () => {
 
 const handleStart = async () => {
   try {
-    await startVrRecording(config)
-    emit('start', { config })
+    // 将选中的摄像头设备加入配置
+    const configWithCamera = {
+      ...config,
+      camera_device: selectedCamera.value || null
+    }
+    await startVrRecording(configWithCamera)
+    emit('start', { config: configWithCamera })
     visible.value = false
     ElMessage.success('VR录制已开始')
   } catch (error) {

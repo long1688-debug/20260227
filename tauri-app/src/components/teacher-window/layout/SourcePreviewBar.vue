@@ -137,6 +137,43 @@
               </div>
             </template>
 
+            <!-- AirPlay镜像预览 -->
+            <template v-else-if="source.type === 'airplay'">
+              <div class="camera-preview-wrapper">
+                <video
+                  :ref="el => setVideoRef(source.id, el)"
+                  :key="`${source.id}-airplay`"
+                  autoplay
+                  muted
+                  playsinline
+                  class="video-element"
+                  @timeupdate="emitVideoEvent('timeupdate', $event, source)"
+                  @play="emitVideoEvent('play', $event, source)"
+                  @pause="emitVideoEvent('pause', $event, source)"
+                  @seeked="emitVideoEvent('seeked', $event, source)"
+                ></video>
+              </div>
+            </template>
+
+            <!-- 手机WiFi投屏预览 -->
+            <template v-else-if="source.type === 'mobileCast'">
+              <div class="camera-preview-wrapper">
+                <video
+                  :ref="el => setVideoRef(source.id, el)"
+                  :key="`${source.id}-mobileCast`"
+                  autoplay
+                  muted
+                  playsinline
+                  class="video-element"
+                  @error="onMobileCastVideoError($event, source)"
+                  @timeupdate="emitVideoEvent('timeupdate', $event, source)"
+                  @play="emitVideoEvent('play', $event, source)"
+                  @pause="emitVideoEvent('pause', $event, source)"
+                  @seeked="emitVideoEvent('seeked', $event, source)"
+                ></video>
+              </div>
+            </template>
+
             <!-- 文档预览 -->
             <template v-else-if="['pdf', 'ppt', 'word', 'excel', 'txt', 'image'].includes(source.type)">
               <div class="document-preview-wrapper">
@@ -190,9 +227,19 @@
               </div>
               <div class="source-actions">
                 <el-button
+                  type="primary"
+                  size="small"
+                  circle
+                  title="重命名"
+                  @click.stop="handleRenameSource(source)"
+                >
+                  <el-icon><Edit /></el-icon>
+                </el-button>
+                <el-button
                   type="danger"
                   size="small"
                   circle
+                  title="从预览移除"
                   @click.stop="removeFromPreview(source)"
                 >
                   <el-icon><Close /></el-icon>
@@ -219,12 +266,13 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Close, Monitor, Document, VideoCamera } from '@element-plus/icons-vue'
+import { Close, Monitor, Document, VideoCamera, Edit } from '@element-plus/icons-vue'
 import { useSourceStore } from '@/stores/sourceStore'
 import PptContent from '@/components/teacher-window/canvas/contents/PptContent.vue'
 import WordContent from '@/components/teacher-window/canvas/contents/WordContent.vue'
 import ExcelContent from '@/components/teacher-window/canvas/contents/ExcelContent.vue'
 import { useRtspPlayer } from '@/composables/useRtspPlayer'
+import { createMseCastPlayer } from '@/utils/mseCastPlayer'
 
 const sourceStore = useSourceStore()
 
@@ -593,6 +641,19 @@ const onMouseDown = (event, source) => {
     }, 0);
   }
 
+  // 🎯 关键修复：捕获视频状态（播放位置、播放状态等），与 onDragStart 保持一致
+  // 确保鼠标拖拽路径也能传递 videoState，实现本地视频拖拽同步
+  const videoEl = videoRefMap.value[source.id]
+  if (videoEl) {
+    source.videoState = {
+      currentTime: videoEl.currentTime || 0,
+      paused: videoEl.paused !== false,
+      volume: videoEl.volume || 1,
+      muted: videoEl.muted || false,
+      playbackRate: videoEl.playbackRate || 1
+    }
+  }
+
   // 🎯 发出 mouse-down 事件，isFromPreview 设为 true 表示从预览区域拖拽
   emit('mouse-down', event, source, true)
 }
@@ -604,6 +665,18 @@ const onTouchStart = (event, source) => {
 
   console.log('[SourcePreviewBar] 触摸开始:', source.name)
 
+  // 🎯 关键修复：捕获视频状态，与 onDragStart 保持一致
+  const videoEl = videoRefMap.value[source.id]
+  if (videoEl) {
+    source.videoState = {
+      currentTime: videoEl.currentTime || 0,
+      paused: videoEl.paused !== false,
+      volume: videoEl.volume || 1,
+      muted: videoEl.muted || false,
+      playbackRate: videoEl.playbackRate || 1
+    }
+  }
+
   // 🎯 发出触摸事件给父组件
   emit('touch-start', event, source)
 }
@@ -614,6 +687,11 @@ const removeFromPreview = (source) => {
   emit('remove-source', source)
 
   ElMessage.success(`已从预览移除 "${source.name}"`)
+}
+
+// 🎯 重命名信号源 - 发出 rename-source 事件给父组件（打开重命名对话框）
+const handleRenameSource = (source) => {
+  emit('rename-source', source)
 }
 
 // 获取信号源类型标签
@@ -758,6 +836,8 @@ const initNetworkCameraStream = async (source, videoEl) => {
 
 // 手机投屏 FLV 流播放器缓存
 const mobileScreenFlvPlayers = {}
+const mobileCastMsePlayers = new Map() // key: `${sourceId}_${videoEl._mseId}` → player
+let mseIdCounter = 0
 
 // 初始化手机投屏 FLV 流（二维码投屏方式）
 const initMobileScreenFlvStream = async (source, videoEl) => {
@@ -819,6 +899,113 @@ const initMobileScreenFlvStream = async (source, videoEl) => {
     console.error('[SourcePreviewBar] 初始化手机投屏 FLV 播放器失败:', error)
     videoEl.src = flvUrl
     videoEl.load()
+  }
+}
+
+// 手机投屏 video 元素错误处理
+const onMobileCastVideoError = (event, source) => {
+  const videoEl = event.target
+  const err = videoEl?.error
+  console.error('[SourcePreviewBar] mobileCast video 错误:', {
+    code: err?.code,
+    message: err?.message,
+    src: videoEl?.src?.substring(0, 50),
+    readyState: videoEl?.readyState,
+    networkState: videoEl?.networkState,
+    sourceId: source?.id
+  })
+  // 错误码参考:
+  // 1 = MEDIA_ERR_ABORTED
+  // 2 = MEDIA_ERR_NETWORK
+  // 3 = MEDIA_ERR_DECODE
+  // 4 = MEDIA_ERR_SRC_NOT_SUPPORTED
+}
+
+// 初始化手机 WiFi 投屏 MSE 流（WebSocket + MediaRecorder 方案）
+const initMobileCastMseStream = async (source, videoEl) => {
+  if (!videoEl || !source) return
+
+  const sourceId = source.id
+
+  const wsUrl = source.properties?.wsPlayUrl || source.properties?.ws_play_url || source.wsPlayUrl || ''
+  if (!wsUrl) {
+    console.warn('[SourcePreviewBar] 手机 WiFi 投屏无 WebSocket 地址')
+    return
+  }
+
+  // 为每个 videoEl 分配唯一 ID，支持同 sourceId 的多个 video 元素
+  if (!videoEl._mseId) {
+    videoEl._mseId = ++mseIdCounter
+  }
+  const playerKey = `${sourceId}_${videoEl._mseId}`
+
+  // 如果当前 videoEl 已有播放器且 URL 未变，跳过
+  const existingPlayer = mobileCastMsePlayers.get(playerKey)
+  if (existingPlayer) {
+    if (videoEl._mseWsUrl === wsUrl) {
+      console.log(`[SourcePreviewBar] 手机投屏 MSE 已初始化且 URL 未变，跳过 (key=${playerKey})`)
+      return
+    }
+    console.log(`[SourcePreviewBar] 手机投屏 MSE URL 已变更，销毁旧播放器 (key=${playerKey})`)
+    try {
+      existingPlayer.stop()
+    } catch (e) {
+      console.warn('[SourcePreviewBar] 销毁旧 MSE 播放器出错:', e.message)
+    }
+    mobileCastMsePlayers.delete(playerKey)
+  }
+
+  console.log(`[SourcePreviewBar] 初始化手机 WiFi 投屏 MSE 流: ${source.name} WS URL: ${wsUrl} key: ${playerKey}`)
+
+  try {
+    const player = createMseCastPlayer(videoEl, wsUrl)
+
+    player.on('ready', () => {
+      console.log('[SourcePreviewBar] 手机 WiFi 投屏 MSE 就绪')
+      isPlaying.value[sourceId] = true
+      // 就绪后广播 MediaStream，供其他 video 元素（如主画布）通过 captureStream 获取
+      try {
+        const stream = videoEl.captureStream() || videoEl.mozCaptureStream?.()
+        if (stream) {
+          // 注册到全局注册表（用于时序问题：VideoPreview 可能晚于 ready 事件订阅）
+          if (typeof window !== 'undefined') {
+            if (!window.__mobileCastStreams) window.__mobileCastStreams = {}
+            window.__mobileCastStreams[sourceId] = stream
+          }
+          // 通过全局事件总线广播
+          window.dispatchEvent(new CustomEvent('mobileCast-stream-ready', {
+            detail: { sourceId, stream }
+          }))
+          console.log('[SourcePreviewBar] 已广播 mobileCast MediaStream, tracks:', stream.getVideoTracks().length)
+        }
+      } catch (e) {
+        console.warn('[SourcePreviewBar] captureStream 失败:', e.message)
+      }
+    })
+
+    player.on('error', (err) => {
+      console.error('[SourcePreviewBar] 手机 WiFi 投屏 MSE 错误:', err?.message)
+      isPlaying.value[sourceId] = false
+    })
+
+    player.on('ended', () => {
+      console.log('[SourcePreviewBar] 手机 WiFi 投屏 MSE 已结束')
+      isPlaying.value[sourceId] = false
+    })
+
+    player.on('waiting', (data) => {
+      console.log('[SourcePreviewBar] 手机 WiFi 投屏等待推流:', data?.message)
+    })
+
+    await player.start()
+    mobileCastMsePlayers.set(playerKey, player)
+    videoEl._msePlayer = player
+    videoEl._mseWsUrl = wsUrl
+
+    console.log('[SourcePreviewBar] 手机 WiFi 投屏 MSE 初始化完成')
+  } catch (error) {
+    console.error('[SourcePreviewBar] 初始化手机 WiFi 投屏 MSE 失败:', error)
+    isPlaying.value[sourceId] = false
   }
 }
 
@@ -885,6 +1072,19 @@ const cleanupSourceResources = (sourceId) => {
     }
     delete mobileScreenFlvPlayers[sourceId]
   }
+
+  // 9. 清理手机 WiFi 投屏 MSE 播放器（所有该 sourceId 下的播放器）
+  for (const [key, player] of mobileCastMsePlayers) {
+    if (key.startsWith(sourceId + '_')) {
+      try {
+        player.stop()
+        console.log(`[SourcePreviewBar] 销毁手机 WiFi 投屏 MSE 播放器: ${key}`)
+      } catch (error) {
+        console.warn(`[SourcePreviewBar] 销毁手机 WiFi 投屏 MSE 播放器出错: ${error.message}`)
+      }
+      mobileCastMsePlayers.delete(key)
+    }
+  }
 }
 
 // 🎯 存储上一次的预览源列表，用于检测被移除的源
@@ -937,6 +1137,26 @@ const handlePreviewSourcesChange = async (newSources) => {
         // 二维码投屏方式：使用 FLV 流
         initMobileScreenFlvStream(source, videoEl)
       }
+    } else if (source.type === 'airplay' && videoEl) {
+      // 🎯 处理 AirPlay 镜像投屏流
+      console.log('[SourcePreviewBar] 检测到 AirPlay 投屏，加载流:', source.name)
+      initMobileScreenFlvStream(source, videoEl)
+    } else if (source.type === 'mobileCast') {
+      if (videoEl) {
+        console.log('[SourcePreviewBar] 检测到手机 WiFi 投屏，加载 MSE 流:', source.name)
+        initMobileCastMseStream(source, videoEl)
+      } else {
+        // Video element not ready yet, retry after a tick
+        console.warn('[SourcePreviewBar] mobileCast videoEl 未就绪，重试:', source.name)
+        setTimeout(() => {
+          const retryEl = videoRefMap.value[source.id]
+          if (retryEl) {
+            initMobileCastMseStream(source, retryEl)
+          } else {
+            console.warn('[SourcePreviewBar] mobileCast videoEl 重试仍未就绪:', source.name)
+          }
+        }, 300)
+      }
     }
   })
 }
@@ -944,13 +1164,13 @@ const handlePreviewSourcesChange = async (newSources) => {
 // 监听预览源变化，初始化视频元素并清理被移除源的资源
 watch(
   () => previewSources.value,
-  (newSources) => {
+  () => {
     // 🎯 防抖处理：避免频繁变化时重复初始化
     if (previewSourcesDebounceTimer) {
       clearTimeout(previewSourcesDebounceTimer)
     }
     previewSourcesDebounceTimer = setTimeout(() => {
-      handlePreviewSourcesChange(newSources)
+      handlePreviewSourcesChange(previewSources.value)
     }, 200)  // 🎯 200ms防抖延迟
   },
   { deep: true }

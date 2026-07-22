@@ -112,12 +112,34 @@ export function useAudioMixerControl() {
 
   /**
    * 更新各个源的电平
+   * 从 audioMixer 获取各信号源的 AnalyserNode，计算真实 RMS 电平
+   * 若 audioMixer 未提供 getAnalyser 方法或分析器不存在，电平设为 0
    */
   const updateSourceLevels = () => {
     const sources = audioMixer.getRegisteredSources()
     sources.forEach(sourceId => {
-      // 这里可以添加更详细的电平分析
-      const level = Math.random() * 30 + 10 // 模拟电平
+      let level = 0
+
+      // 检查 audioMixer 是否提供 getAnalyser(sourceId) 方法
+      if (typeof audioMixer.getAnalyser === 'function') {
+        const analyser = audioMixer.getAnalyser(sourceId)
+        if (analyser) {
+          // 获取时域数据（0-255，128 为静音基准）
+          const dataArray = new Uint8Array(analyser.frequencyBinCount)
+          analyser.getByteTimeDomainData(dataArray)
+
+          // 计算 RMS（均方根）电平
+          let sumSquares = 0
+          for (let i = 0; i < dataArray.length; i++) {
+            const normalized = (dataArray[i] - 128) / 128 // 归一化到 -1 ~ 1
+            sumSquares += normalized * normalized
+          }
+          const rms = Math.sqrt(sumSquares / dataArray.length)
+          // 转换为 0-100 的电平值
+          level = Math.min(100, Math.round(rms * 100))
+        }
+      }
+
       sourceLevels.value.set(sourceId, level)
     })
   }

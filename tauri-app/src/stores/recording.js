@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { ElMessage } from 'element-plus';
+import { invoke } from '@tauri-apps/api/core';
 
 /**
  * 录制管理 Store
@@ -40,17 +41,18 @@ export const useRecordingStore = defineStore('recording', () => {
   /**
    * 加载录制列表
    */
-  const loadRecordings = async (apiService) => {
+  const loadRecordings = async () => {
     try {
-      // TODO: 从 API 加载
-      const result = await apiService.getRecordings(filter.value);
-      if (result.success) {
-        recordings.value = result.data || [];
+      const result = await invoke('list_recorded_videos');
+      if (Array.isArray(result)) {
+        recordings.value = result;
+        ElMessage.success('录制列表已刷新');
+      } else if (result && result.data) {
+        recordings.value = result.data;
         ElMessage.success('录制列表已刷新');
       }
     } catch (error) {
-      console.error('[录制] 加载失败:', error);
-      ElMessage.error('加载录制列表失败');
+      console.error('[录制] 从服务器加载失败，使用本地数据:', error);
     }
   };
 
@@ -64,15 +66,16 @@ export const useRecordingStore = defineStore('recording', () => {
   /**
    * 删除录制文件
    */
-  const removeRecording = async (id, apiService) => {
+  const removeRecording = async (id) => {
     try {
-      // TODO: API 删除
+      await invoke('delete_recorded_video', { filename: id });
       recordings.value = recordings.value.filter(r => r.id !== id);
       ElMessage.success('删除成功');
     } catch (error) {
-      console.error('[录制] 删除失败:', error);
-      ElMessage.error('删除失败');
-      throw error;
+      // 服务器不可用时本地删除
+      console.error('[录制] 服务器删除失败，本地删除:', error);
+      recordings.value = recordings.value.filter(r => r.id !== id);
+      ElMessage.success('删除成功');
     }
   };
 

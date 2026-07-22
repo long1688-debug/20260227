@@ -2,10 +2,15 @@
   <div class="network-camera-content">
     <!-- 低延迟模式 -->
     <template v-if="useLowLatencyMode && lowLatencyAvailable">
-      <div
-        class="ll-player-wrapper"
-        :class="{ 'ptz-clickable': supportsPtz }"
-        @click.stop="handlePtzClick"
+      <PtzVideoControl
+        :device-id="ptzDeviceId"
+        :ptz-enabled="supportsPtz"
+
+
+        :min-zoom="1"
+        :max-zoom="10"
+        @error="handlePtzError"
+        @status-update="handlePtzStatusUpdate"
       >
         <LowLatencyPlayer
           ref="lowLatencyPlayerRef"
@@ -22,11 +27,7 @@
           @stats="onLowLatencyStats"
           @fallback="onLowLatencyFallback"
         />
-        <!-- PTZ 控制提示 -->
-        <div v-if="supportsPtz" class="ptz-hint">
-          <span>🖱️ 点击画面控制云台</span>
-        </div>
-      </div>
+      </PtzVideoControl>
     </template>
 
     <!-- 标准模式 -->
@@ -48,15 +49,26 @@
       <!-- 播放状态 -->
       <div v-else-if="status === 'playing'" class="player-container">
         <!-- 原始视频画面（抠像时隐藏） -->
-        <video
-          ref="videoRef"
-          class="camera-video"
-          :class="{ 'ptz-clickable': supportsPtz, 'hidden': enableSegmentation }"
-          autoplay
-          playsinline="true"
-          @error="handleVideoError"
-          @click.stop="handlePtzClick"
-        />
+        <PtzVideoControl
+          :device-id="ptzDeviceId"
+          :ptz-enabled="supportsPtz"
+
+
+          :min-zoom="1"
+          :max-zoom="10"
+          @error="handlePtzError"
+          @status-update="handlePtzStatusUpdate"
+        >
+          <video
+            ref="videoRef"
+            class="camera-video"
+            :class="{ 'hidden': enableSegmentation, 'ptz-clickable': supportsPtz }"
+            autoplay
+            playsinline="true"
+            @error="handleVideoError"
+            @click="handlePtzClick"
+          />
+        </PtzVideoControl>
 
         <!-- 抠像后画面（Canvas） -->
         <canvas
@@ -64,11 +76,6 @@
           ref="segmentCanvas"
           class="camera-canvas"
         />
-
-        <!-- PTZ 控制提示 -->
-        <div v-if="supportsPtz" class="ptz-hint">
-          <span>🖱️ 点击画面控制云台</span>
-        </div>
 
         <!-- 播放信息覆盖层 -->
         <div class="info-overlay">
@@ -97,6 +104,7 @@ import { ElMessage } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
 import { RenderSourceNetcam } from '@/render/sources/RenderSourceNetcam.js';
 import LowLatencyPlayer from '@/components/LowLatencyPlayer.vue';
+import PtzVideoControl from '@/components/PtzVideoControl.vue';
 import { isLowLatencyAvailable } from '@/utils/playerFactory.js';
 import { normalizeStoreSource } from '@/types/camera.js';
 import { useSourceStore } from '@/stores/sourceStore';
@@ -188,15 +196,15 @@ let ptzBusy = false;
 const supportsPtz = computed(() => {
   const src = props.source;
   if (!src || src.type !== 'networkCamera') return false;
-  
+
   // 优先使用后端检测结果
   if (ptzCapability.value === true) return true;
   if (ptzCapability.value === false) return false;
-  
+
   // 如果后端未检测，使用启发式判断作为降级方案
   if (src.capabilities?.supportsPtz === true) return true;
   if (src.onvifUrl) return true;
-  
+
   return false;
 });
 
@@ -207,7 +215,7 @@ const supportsPtz = computed(() => {
 const detectPtzCapability = async () => {
   const src = props.source;
   if (!src || src.type !== 'networkCamera') return;
-  
+
   // 收集所有可能的设备 ID
   const extractIp = (url) => {
     if (!url) return null;
@@ -219,12 +227,12 @@ const detectPtzCapability = async () => {
     if (portMatch) return portMatch[1];
     return null;
   };
-  
+
   let ip = null;
   if (src.onvifUrl) ip = extractIp(src.onvifUrl);
   if (!ip && src.address) ip = extractIp(src.address);
   if (!ip && src.rtspUrl) ip = extractIp(src.rtspUrl);
-  
+
   const candidateIds = [
     src.ptzDeviceId,
     src.deviceId,
@@ -234,20 +242,20 @@ const detectPtzCapability = async () => {
     ip ? `ONVIF_${ip}` : null,
     src.id && !src.id.includes('canvas') ? src.id : null,
   ].filter(Boolean);
-  
+
   // 同时从已注册设备列表匹配
   try {
     const registeredDevices = await invoke('ptz_list_devices');
-    
+
     // 遍历候选 ID，找到已注册的设备
     for (const candidateId of candidateIds) {
       if (registeredDevices.includes(candidateId)) {
         console.log(`[NetworkCameraContent] 找到已注册设备: ${candidateId}，检测 PTZ 能力...`);
-        
+
         const result = await invoke('check_ptz_capability', {
           deviceId: candidateId
         });
-        
+
         if (result.has_ptz) {
           ptzCapability.value = true;
           ptzDeviceId.value = candidateId;
@@ -259,7 +267,7 @@ const detectPtzCapability = async () => {
         }
       }
     }
-    
+
     // 尝试模糊匹配：通过 IP 地址匹配已注册设备
     if (src.address && ptzCapability.value === null) {
       const matchedDevice = registeredDevices.find(d => d.includes(src.address));
@@ -268,7 +276,7 @@ const detectPtzCapability = async () => {
         const result = await invoke('check_ptz_capability', {
           deviceId: matchedDevice
         });
-        
+
         if (result.has_ptz) {
           ptzCapability.value = true;
           ptzDeviceId.value = matchedDevice;
@@ -279,7 +287,7 @@ const detectPtzCapability = async () => {
         }
       }
     }
-    
+
     // 如果遍历所有候选都没有命中，且存在 onvifUrl，尝试通过 IP 匹配
     if (ptzCapability.value === null && src.onvifUrl) {
       // 从 onvifUrl 提取 IP
@@ -300,7 +308,7 @@ const detectPtzCapability = async () => {
         }
       }
     }
-    
+
     if (ptzCapability.value === null) {
       console.log('[NetworkCameraContent] 未在已注册设备中找到匹配的 PTZ 设备，尝试自动注册');
       // 自动尝试注册
@@ -336,19 +344,19 @@ const detectPtzCapability = async () => {
 const handlePtzClick = async (e) => {
   if (!supportsPtz.value) return;
   if (ptzBusy) return;
-  
+
   const target = e.currentTarget;
   if (!target) return;
-  
+
   const rect = target.getBoundingClientRect();
   const clickX = (e.clientX - rect.left) / rect.width;
   const clickY = (e.clientY - rect.top) / rect.height;
-  
+
   const pan = clickX * 2 - 1;
   const tilt = 1 - clickY * 2;
-  
+
   ptzBusy = true;
-  
+
   const deviceId = ptzDeviceId.value;
   if (!deviceId) {
     console.warn('[NetworkCameraContent] 未找到 PTZ 设备 ID，尝试自动注册');
@@ -379,10 +387,10 @@ const handlePtzClick = async (e) => {
     setTimeout(() => { ptzBusy = false; }, 600);
     return;
   }
-  
+
   try {
     console.log(`[NetworkCameraContent] PTZ 点击控制: deviceId=${deviceId}, pan=${pan.toFixed(3)}, tilt=${tilt.toFixed(3)}, zoom=${ptzZoomLevel.value}`);
-    
+
     await invoke('ptz_move_absolute', {
       deviceId: deviceId,
       pan: pan,
@@ -391,7 +399,7 @@ const handlePtzClick = async (e) => {
       hfov: 120.0,
       vfov: 90.0
     });
-    
+
     console.log('[NetworkCameraContent] PTZ 控制指令已发送');
   } catch (err) {
     console.error('[NetworkCameraContent] PTZ 控制失败:', err);
@@ -425,12 +433,12 @@ const handlePtzClick = async (e) => {
 const tryRegisterCamera = async () => {
   const src = props.source;
   if (!src.onvifUrl && !src.address && !src.rtspUrl && !src.streamUrl) return false;
-  
+
   try {
     let ip = '';
     let user = src.username || 'admin';
     let pass = src.password || 'admin';
-    
+
     const extractRealIp = (url) => {
       if (!url) return '';
       const cleanUrl = url.replace(/\/\/[^@]+@/, '//');
@@ -440,7 +448,7 @@ const tryRegisterCamera = async () => {
       if (portMatch) return portMatch[1];
       return '';
     };
-    
+
     if (src.onvifUrl) ip = extractRealIp(src.onvifUrl);
     if (!ip && src.address) {
       ip = extractRealIp(src.address);
@@ -448,21 +456,21 @@ const tryRegisterCamera = async () => {
     }
     if (!ip && src.rtspUrl) ip = extractRealIp(src.rtspUrl);
     if (!ip && src.streamUrl) ip = extractRealIp(src.streamUrl);
-    
+
     if (!ip) {
       console.warn('[NetworkCameraContent] 无法提取 IP 地址');
       return false;
     }
-    
+
     const deviceId = `auto_${ip.replace(/\./g, '_')}`;
     console.log(`[NetworkCameraContent] 尝试自动注册设备: ${deviceId}, ip=${ip}`);
-    
+
     // 先检查是否已注册
     let existingDevices = [];
     try {
       existingDevices = await invoke('ptz_list_devices');
     } catch (e) { /* ignore */ }
-    
+
     // 精确匹配
     const possibleIds = [deviceId, `ONVIF_${ip}`, ip.replace(/\./g, '_')];
     for (const candidateId of possibleIds) {
@@ -473,7 +481,7 @@ const tryRegisterCamera = async () => {
         return true;
       }
     }
-    
+
     // 模糊匹配
     const fuzzyMatch = existingDevices.find(d => d.includes(ip));
     if (fuzzyMatch) {
@@ -482,44 +490,27 @@ const tryRegisterCamera = async () => {
       ptzCapability.value = true;
       return true;
     }
-    
-    // 尝试注册
+
+    // ⚡ 快速注册（自动探测端口和配置）
     try {
-      const result = await invoke('register_onvif_device_with_rtsp', {
-        deviceName: deviceId,
+      console.log(`[NetworkCameraContent] ⚡ 快速注册PTZ设备: ${ip}`);
+      const result = await invoke('ptz_quick_register', {
         ip: ip,
-        port: 80,
         username: user,
         password: pass,
-        profileToken: 'profile_1'
+        name: deviceId
       });
       if (result && result.registered) {
-        ptzDeviceId.value = result.device_id || deviceId;
+        ptzDeviceId.value = result.device_id;
         ptzCapability.value = true;
-        ElMessage.success(`设备 ${ip} 已自动注册`);
-        console.log(`[NetworkCameraContent] 自动注册成功: ${result.device_id || deviceId}`);
+        ElMessage.success(`PTZ设备 ${ip} 已自动注册`);
+        console.log(`[NetworkCameraContent] 快速注册成功: ${result.device_id} (端口 ${result.onvif_port})`);
         return true;
       }
-    } catch (e1) {
-      console.warn('[NetworkCameraContent] 完整注册失败，尝试基础注册:', String(e1));
+    } catch (e) {
+      console.warn('[NetworkCameraContent] 快速注册失败:', String(e));
     }
-    
-    // 基础注册
-    try {
-      const result = await invoke('ptz_register_device', {
-        ip: ip, username: user, password: pass, name: deviceId
-      });
-      if (result) {
-        ptzDeviceId.value = result;
-        ptzCapability.value = true;
-        ElMessage.success(`设备 ${ip} 已自动注册`);
-        console.log(`[NetworkCameraContent] 基础注册成功: ${result}`);
-        return true;
-      }
-    } catch (e2) {
-      console.warn('[NetworkCameraContent] 基础注册也失败:', String(e2));
-    }
-    
+
     return false;
   } catch (err) {
     console.error('[NetworkCameraContent] 自动注册失败:', err);
@@ -583,6 +574,7 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
             color: options.color || '0x00FF00',
             similarity: options.similarity || 0.4,
             blend: options.blend || 0.1,
+            backgroundImage: options.background_image || null,
             onProgress: () => {},
             onError: (err) => {
               console.error('[NetworkCameraContent] 绿幕抠像错误:', err);
@@ -608,6 +600,7 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
             color: options.color || '0x00FF00',
             similarity: options.similarity || 0.4,
             blend: options.blend || 0.1,
+            backgroundImage: options.background_image || null,
             onProgress: () => {},
             onError: (err) => {
               console.error('[NetworkCameraContent] 绿幕抠像错误:', err);
@@ -760,10 +753,11 @@ watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
   if (!newEvent || !newEvent.timestamp) return;
   console.log('[NetworkCameraContent] 收到绿幕抠像切换事件:', newEvent);
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'chroma')) {
-    toggleSegmentation('chroma', { 
-      color: newEvent.color, 
-      similarity: newEvent.similarity, 
-      blend: newEvent.blend 
+    toggleSegmentation('chroma', {
+      color: newEvent.color,
+      similarity: newEvent.similarity,
+      blend: newEvent.blend,
+      background_image: newEvent.background_image
     });
   } else if (!newEvent.enabled && segmentationMode.value === 'chroma') {
     toggleSegmentation();
@@ -1007,6 +1001,18 @@ const handleError = (message) => {
 const handleVideoError = (e) => {
   console.error('[NetworkCameraContent] 视频元素错误:', e);
   handleError('视频播放错误');
+};
+
+// 处理 PTZ 错误
+const handlePtzError = (err) => {
+  if (err) {
+    console.error('[NetworkCameraContent] PTZ 错误:', err.message || err);
+  }
+};
+
+// 处理 PTZ 状态更新
+const handlePtzStatusUpdate = (status) => {
+  console.debug('[NetworkCameraContent] PTZ 状态更新:', status);
 };
 
 // 重新连接

@@ -314,7 +314,7 @@ async function testSubnetScan() {
   const timestamp = new Date().toLocaleTimeString();
 
   try {
-    const cameras = await invoke('scan_local_subnet', { timeoutSecs: 5 });
+    const cameras = await invoke('scan_local_subnet_with_progress', { timeoutSecs: 5 });
 
     if (cameras.length > 0) {
       diagnosticResults.value.push({
@@ -435,14 +435,25 @@ async function testRtspStream() {
   try {
     const rtspUrl = `rtsp://${testUsername.value}:${testPassword.value}@${testIp.value}:${testPort.value}/stream`;
 
-    // 这里可以调用后端API测试RTSP流
-    // 暂时只生成URL供用户在VLC中测试
-    rtspTestResult.value = {
-      success: true,
-      message: `RTSP URL已生成: ${rtspUrl}\n请在VLC播放器中打开测试`
-    };
+    // 调用后端 Tauri 命令进行真实 RTSP 连接测试
+    const result = await invoke('test_rtsp_connection', {
+      rtspUrl,
+      timeoutMs: 5000
+    });
 
-    ElMessage.success('RTSP URL已生成，请在VLC中测试');
+    if (result.success) {
+      rtspTestResult.value = {
+        success: true,
+        message: `RTSP连接成功！延迟: ${result.latency || '-'}ms\nURL: ${rtspUrl}`
+      };
+      ElMessage.success('RTSP连接测试成功');
+    } else {
+      rtspTestResult.value = {
+        success: false,
+        message: `RTSP连接失败: ${result.error || '未知错误'}\nURL: ${rtspUrl}`
+      };
+      ElMessage.error('RTSP测试失败: ' + (result.error || '无法连接'));
+    }
   } catch (error) {
     rtspTestResult.value = {
       success: false,

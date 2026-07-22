@@ -9,6 +9,10 @@
 const _lastDrawnVideoTimes = new WeakMap();
 
 import { RenderElement } from '../RenderElement.js';
+import * as pdfjsLib from 'pdfjs-dist';
+
+// 设置 PDF.js worker（pdfjs-dist v4 使用 .mjs 格式）
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href;
 
 export class RenderBox extends RenderElement {
   constructor(options = {}) {
@@ -38,6 +42,12 @@ export class RenderBox extends RenderElement {
     // 🆕 文档渲染支持
     this._documentRenderer = null;
     this._documentCanvas = null;
+
+    // 🆕 PDF 渲染支持
+    this._pdfDoc = null;            // pdfjs 文档对象
+    this._pdfCurrentPage = 1;       // 当前页码
+    this._pdfTotalPages = 0;        // 总页数
+    this._pdfRenderTask = null;     // 当前渲染任务（用于取消未完成的渲染）
 
     // 加载状态
     this._isLoading = false;
@@ -113,6 +123,18 @@ export class RenderBox extends RenderElement {
     }
     this._image = null;
     this._stream = null;
+
+    // 🆕 释放 PDF 资源
+    if (this._pdfRenderTask) {
+      try { this._pdfRenderTask.cancel(); } catch (e) { /* ignore */ }
+      this._pdfRenderTask = null;
+    }
+    if (this._pdfDoc) {
+      this._pdfDoc.destroy().catch(() => { });
+      this._pdfDoc = null;
+    }
+    this._pdfTotalPages = 0;
+    this._pdfCurrentPage = 1;
   }
 
   /**
@@ -327,11 +349,120 @@ export class RenderBox extends RenderElement {
 
   /**
    * 🆕 以 PDF 方式加载文档
+   * 使用 pdfjs-dist 将 PDF 页面渲染到 _documentCanvas 上
    */
   async _loadPdfAsDocument(ctx) {
-    // TODO: 集成 pdf.js
-    // 这里先显示占位符
-    this._renderDocumentPlaceholder(ctx, 'PDF 文档');
+    const url = this._source.url || this._source.path;
+    if (!url) {
+      console.warn('[RenderBox] PDF 文档缺少 url/path，显示占位符');
+      this._renderDocumentPlaceholder(ctx, 'PDF 文档');
+      return;
+    }
+
+    try {
+      console.log('[RenderBox] 加载 PDF 文档:', url);
+      const loadingTask = pdfjsLib.getDocument(url);
+      this._pdfDoc = await loadingTask.promise;
+      this._pdfTotalPages = this._pdfDoc.numPages;
+      this._pdfCurrentPage = this._source.page || 1;
+
+      console.log(`[RenderBox] PDF 已加载: ${this._pdfTotalPages} 页, 当前第 ${this._pdfCurrentPage} 页`);
+      await this._renderPdfPage(ctx);
+    } catch (error) {
+      console.error('[RenderBox] 加载 PDF 失败:', error);
+      this._renderDocumentPlaceholder(ctx, 'PDF 加载失败');
+    }
+  }
+
+  /**
+   * 🆕 渲染当前 PDF 页面到 _documentCanvas
+   */
+  async _renderPdfPage(ctx) {
+    if (!this._pdfDoc || !this._documentCanvas) return;
+
+    // 取消上一次未完成的渲染任务
+    if (this._pdfRenderTask) {
+      try {
+        this._pdfRenderTask.cancel();
+      } catch (e) {
+        // RenderingCancelledException 是正常的，忽略
+      }
+      this._pdfRenderTask = null;
+    }
+
+    try {
+      const page = await this._pdfDoc.getPage(this._pdfCurrentPage);
+
+      // 计算适应 _documentCanvas 的 scale（保持纵横比 contain 模式）
+      const viewport0 = page.getViewport({ scale: 1 });
+      const canvasW = this._documentCanvas.width;
+      const canvasH = this._documentCanvas.height;
+      const scale = Math.min(canvasW / viewport0.width, canvasH / viewport0.height);
+      const viewport = page.getViewport({ scale });
+
+      // 清空 canvas 背景
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvasW, canvasH);
+
+      // 居中绘制
+      const offsetX = (canvasW - viewport.width) / 2;
+      const offsetY = (canvasH - viewport.height) / 2;
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+
+      this._pdfRenderTask = page.render({
+        canvasContext: ctx,
+        viewport: viewport
+      });
+
+      await this._pdfRenderTask.promise;
+      this._pdfRenderTask = null;
+      ctx.restore();
+
+      console.log(`[RenderBox] PDF 第 ${this._pdfCurrentPage} 页渲染完成`);
+    } catch (error) {
+      if (error.name === 'RenderingCancelledException') {
+        console.log('[RenderBox] PDF 渲染已取消（正常）');
+      } else {
+        console.error('[RenderBox] 渲染 PDF 页面失败:', error);
+      }
+      this._pdfRenderTask = null;
+    }
+  }
+
+  /**
+   * 🆕 设置 PDF 当前页码
+   */
+  setPage(pageNum) {
+    if (!this._pdfDoc) return;
+    if (pageNum < 1 || pageNum > this._pdfTotalPages) return;
+    this._pdfCurrentPage = pageNum;
+    if (this._documentCanvas) {
+      const ctx = this._documentCanvas.getContext('2d');
+      this._renderPdfPage(ctx).then(() => {
+        if (this._parent && this._parent.requestRedraw) {
+          this._parent.requestRedraw();
+        }
+      });
+    }
+  }
+
+  /**
+   * 🆕 下一页
+   */
+  nextPage() {
+    if (this._pdfCurrentPage < this._pdfTotalPages) {
+      this.setPage(this._pdfCurrentPage + 1);
+    }
+  }
+
+  /**
+   * 🆕 上一页
+   */
+  prevPage() {
+    if (this._pdfCurrentPage > 1) {
+      this.setPage(this._pdfCurrentPage - 1);
+    }
   }
 
   /**
@@ -985,6 +1116,10 @@ export class RenderBox extends RenderElement {
     if (this._documentCanvas) {
       this._documentCanvas = null;
     }
+
+    // 🆕 清理 PDF 资源（_detachSource 已处理，此处确保兜底）
+    this._pdfDoc = null;
+    this._pdfRenderTask = null;
 
     // 🆕 清理 PTZ 配置
     this._ptzConfig = null;

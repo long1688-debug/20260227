@@ -379,7 +379,11 @@ class EnhancedWebRTCService {
     if (!pc) return;
 
     try {
-      await pc.setRemoteDescription(new RTCSessionDescription(message.sdp));
+      const { sanitizeSdp } = require('@/services/sdp-utils');
+      const sdpObj = message.sdp || message;
+      const sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
+      const sanitized = sanitizeSdp(sdpText);
+      await pc.setRemoteDescription(new RTCSessionDescription({ type: (sdpObj.type || 'offer'), sdp: sanitized }));
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -399,7 +403,11 @@ class EnhancedWebRTCService {
     if (!pc) return;
 
     try {
-      await pc.setRemoteDescription(new RTCSessionDescription(message.sdp));
+      const { sanitizeSdp } = require('@/services/sdp-utils');
+      const sdpObj = message.sdp || message;
+      const sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
+      const sanitized = sanitizeSdp(sdpText);
+      await pc.setRemoteDescription(new RTCSessionDescription({ type: (sdpObj.type || 'answer'), sdp: sanitized }));
     } catch (error) {
       console.error('[WebRTC] 处理 Answer 失败:', error);
     }
@@ -698,9 +706,11 @@ class EnhancedWebRTCService {
       });
 
       const answerSdp = await response.text();
+      const { sanitizeSdp } = require('@/services/sdp-utils');
+      const sanitizedAnswer = sanitizeSdp(answerSdp);
       await pc.setRemoteDescription(new RTCSessionDescription({
         type: 'answer',
-        sdp: answerSdp
+        sdp: sanitizedAnswer
       }));
 
       console.log('[WebRTC] 广播流已启动:', result.streamId);
@@ -734,9 +744,11 @@ class EnhancedWebRTCService {
     });
 
     const answerSdp = await response.text();
+    const { sanitizeSdp } = require('@/services/sdp-utils');
+    const sanitized = sanitizeSdp(answerSdp);
     await pc.setRemoteDescription(new RTCSessionDescription({
       type: 'answer',
-      sdp: answerSdp
+      sdp: sanitized
     }));
 
     return stream;

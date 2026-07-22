@@ -60,6 +60,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue';
 import { Document, Loading, Warning } from '@element-plus/icons-vue';
+import * as XLSX from 'xlsx';
 
 const props = defineProps({
   source: {
@@ -83,28 +84,45 @@ const currentSheetData = computed(() => {
 // 方法
 const loadExcel = async () => {
   if (!props.source) return;
-  
+
   loading.value = true;
   error.value = '';
-  
+
   try {
     console.log('[ExcelContent] 加载 Excel 文件:', props.source.name);
-    
-    // TODO: 实现 Excel 解析逻辑
-    // 可以使用 SheetJS (xlsx.js) 库来解析 .xlsx 文件
-    
-    // 临时占位实现
-    sheets.value = [
-      {
-        name: 'Sheet1',
-        data: [
-          ['A1', 'B1', 'C1'],
-          ['A2', 'B2', 'C2'],
-          ['A3', 'B3', 'C3']
-        ]
-      }
-    ];
-    
+
+    const fileUrl = props.source.url || props.source.path || '';
+    if (!fileUrl) {
+      throw new Error('Excel 文件路径为空');
+    }
+
+    // 获取文件数据
+    const response = await fetch(fileUrl);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+
+    // 解析所有工作表
+    const parsedSheets = [];
+    workbook.SheetNames.forEach((sheetName) => {
+      const worksheet = workbook.Sheets[sheetName];
+      // 将工作表转换为二维数组，保留空单元格
+      const data = XLSX.utils.sheet_to_json(worksheet, {
+        header: 1,
+        defval: ''
+      });
+      parsedSheets.push({
+        name: sheetName,
+        data: data
+      });
+    });
+
+    sheets.value = parsedSheets;
+    currentSheetIndex.value = 0;
+
   } catch (err) {
     console.error('[ExcelContent] 加载失败:', err);
     error.value = 'Excel 文件加载失败: ' + err.message;

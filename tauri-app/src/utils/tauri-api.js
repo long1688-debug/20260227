@@ -230,6 +230,15 @@ export async function writeFile(path, content) {
   return invoke('write_file', { path, content });
 }
 
+/**
+ * 写入二进制文件（用于保存录制视频 Blob 等）
+ * @param {string} path - 文件绝对路径
+ * @param {Uint8Array|number[]} data - 二进制数据
+ */
+export async function writeBinaryFile(path, data) {
+  return invoke('write_binary_file', { path, data });
+}
+
 export async function checkFileExists(path) {
   return invoke('file_exists', { path });
 }

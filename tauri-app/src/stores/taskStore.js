@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import apiService from '@/services/apiService'
 
 export const useTaskStore = defineStore('task', {
   state: () => ({
@@ -7,11 +8,15 @@ export const useTaskStore = defineStore('task', {
 
   actions: {
     async fetchTasks() {
-      this.tasks = [
-        { id: 1, name: '第一章练习', type: '练习', status: 'published', deadline: '2026-04-20 23:59' },
-        { id: 2, name: '期中测试', type: '测试', status: 'draft', deadline: '2026-04-25 23:59' },
-        { id: 3, name: '实验报告', type: '报告', status: 'published', deadline: '2026-04-30 23:59' }
-      ]
+      try {
+        const data = await apiService.get('/api/tasks')
+        if (Array.isArray(data)) {
+          this.tasks = data
+        }
+      } catch (error) {
+        console.debug('[TaskStore] 服务器不可用，列表保持为空')
+        this.tasks = []
+      }
     },
 
     addTask(task) {

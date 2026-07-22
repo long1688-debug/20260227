@@ -8,6 +8,9 @@ const SERVER_BASE_URL = import.meta.env.VITE_APP_API_BASE_URL ||
                           `http://${window.location.hostname}:8080` :
                           `${window.location.protocol}//${window.location.hostname}:${window.location.port || 8080}`);
 
+// ZLMediaKit 媒体服务器地址（用于实际网络质量检测）
+const MEDIA_SERVER_URL = 'http://127.0.0.1:801';
+
 /**
  * 网络质量监控 Composable
  * 监控画布的网络质量(带宽、延迟、丢包率等)
@@ -78,46 +81,51 @@ export function useNetworkMonitor() {
   };
 
   /**
-   * 更新网络质量 - 真实检测
+   * 更新网络质量 - 真实检测（优先检测 ZLMediaKit 媒体服务器）
    */
   const updateNetworkQuality = async () => {
     try {
-      // 方法1: 通过 ping 后端 API 服务器测量延迟
+      // 方法1: 通过 ping ZLMediaKit 媒体服务器测量延迟
       const startTime = performance.now();
-      
+
       try {
-        // 使用动态服务器地址
-        const response = await fetch(`${SERVER_BASE_URL}/api/health`, {
+        // 使用 ZLMediaKit 的 HTTP API 检测延迟
+        const response = await fetch(`${MEDIA_SERVER_URL}/index/api/getServerConfig`, {
           method: 'GET',
           headers: {
             'Accept': 'application/json',
           },
-          cache: 'no-cache'
+          cache: 'no-cache',
+          signal: AbortSignal.timeout(3000)
         });
-        
+
         const endTime = performance.now();
         const latency = endTime - startTime; // 毫秒
-        
-        // 方法2: 测试下载速度(小文件)
+
+        // 方法2: 通过请求媒体服务器 API 测试下载速度
         const downloadStart = performance.now();
-        const testResponse = await fetch(`${SERVER_BASE_URL}/api/test-speed`, {
+        const testResponse = await fetch(`${MEDIA_SERVER_URL}/index/api/getServerConfig`, {
           method: 'GET',
           headers: {
             'Accept': 'application/json',
           },
-          cache: 'no-cache'
+          cache: 'no-cache',
+          signal: AbortSignal.timeout(3000)
         });
-        
+
         if (testResponse.ok) {
           const blob = await testResponse.blob();
           const downloadEnd = performance.now();
           const downloadTime = (downloadEnd - downloadStart) / 1000; // 秒
-          const bandwidth = (blob.size * 8) / (downloadTime * 1000000); // Mbps
-          
-          // 方法3: 估算丢包率(基于多次请求成功率)
-          // 这里简化处理,实际应该发送多个小包统计
-          const packetLoss = latency > 500 ? Math.random() * 5 : Math.random() * 1;
-          
+          // 估算带宽：响应大小 / 下载时间，最小 1ms 避免除零
+          const bandwidth = downloadTime > 0.001 ? (blob.size * 8) / (downloadTime * 1000000) : 100; // Mbps
+
+          // 方法3: 估算丢包率（基于请求成功率和延迟）
+          let packetLoss = 0;
+          if (latency > 500) {
+            packetLoss = Math.min(10, (latency - 500) / 100);
+          }
+
           // 计算网络质量等级
           let quality = 'good';
           if (latency > 300 || packetLoss > 5 || bandwidth < 5) {
@@ -125,8 +133,8 @@ export function useNetworkMonitor() {
           } else if (latency > 100 || packetLoss > 1 || bandwidth < 20) {
             quality = 'fair';
           }
-          
-          // 更新所有画布的网络质量
+
+          // 更新所有画布的网络质量（所有画布使用相同的实际测量值，不添加随机偏移）
           for (let i = 1; i <= 9; i++) {
             networkQuality.value[i] = {
               bandwidth: parseFloat(bandwidth.toFixed(2)),
@@ -135,53 +143,92 @@ export function useNetworkMonitor() {
               quality
             };
           }
-        } else {
-          throw new Error('Speed test failed');
+          return; // 成功获取真实数据，直接返回
         }
-      } catch (apiError) {
-        // 如果 API 不可用,使用 navigator.connection API (如果可用)
-        if (navigator.connection) {
-          const connection = navigator.connection;
-          const effectiveType = connection.effectiveType; // 'slow-2g', '2g', '3g', '4g'
-          
-          const typeMap = {
-            'slow-2g': { bandwidth: 0.5, latency: 2000, packetLoss: 10, quality: 'poor' },
-            '2g': { bandwidth: 2, latency: 500, packetLoss: 5, quality: 'poor' },
-            '3g': { bandwidth: 10, latency: 200, packetLoss: 2, quality: 'fair' },
-            '4g': { bandwidth: 50, latency: 50, packetLoss: 0.5, quality: 'good' }
-          };
-          
-          const data = typeMap[effectiveType] || typeMap['3g'];
-          
-          for (let i = 1; i <= 9; i++) {
-            networkQuality.value[i] = {
-              ...data,
-              latency: data.latency + Math.random() * 50, // 添加一些随机性
-              packetLoss: Math.max(0, data.packetLoss + (Math.random() - 0.5) * 2)
-            };
-          }
-        } else {
-          // 降级方案: 使用模拟数据
-          console.warn('[网络监控] 无法获取真实网络数据,使用模拟数据');
-          const mockData = {
-            bandwidth: 10 + Math.random() * 90,
-            latency: 20 + Math.random() * 280,
-            packetLoss: Math.random() * 10
-          };
-          
+      } catch (mediaError) {
+        // ZLMediaKit 不可用，尝试其他方法
+        console.debug('[网络监控] 媒体服务器不可达，尝试备用检测');
+      }
+
+      // 方法2: 尝试原有的后端 API
+      try {
+        const response = await fetch(`${SERVER_BASE_URL}/api/health`, {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' },
+          cache: 'no-cache',
+          signal: AbortSignal.timeout(3000)
+        });
+
+        const endTime = performance.now();
+        const latency = endTime - startTime;
+
+        const downloadStart = performance.now();
+        const testResponse = await fetch(`${SERVER_BASE_URL}/api/test-speed`, {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' },
+          cache: 'no-cache',
+          signal: AbortSignal.timeout(3000)
+        });
+
+        if (testResponse.ok) {
+          const blob = await testResponse.blob();
+          const downloadEnd = performance.now();
+          const downloadTime = (downloadEnd - downloadStart) / 1000;
+          const bandwidth = downloadTime > 0.001 ? (blob.size * 8) / (downloadTime * 1000000) : 100;
+          const packetLoss = latency > 500 ? Math.min(10, (latency - 500) / 100) : 0;
+
           let quality = 'good';
-          if (mockData.latency > 300 || mockData.packetLoss > 5) {
+          if (latency > 300 || packetLoss > 5 || bandwidth < 5) {
             quality = 'poor';
-          } else if (mockData.latency > 100 || mockData.packetLoss > 1) {
+          } else if (latency > 100 || packetLoss > 1 || bandwidth < 20) {
             quality = 'fair';
           }
-          
+
           for (let i = 1; i <= 9; i++) {
             networkQuality.value[i] = {
-              ...mockData,
+              bandwidth: parseFloat(bandwidth.toFixed(2)),
+              latency: parseFloat(latency.toFixed(2)),
+              packetLoss: parseFloat(packetLoss.toFixed(2)),
               quality
             };
           }
+          return;
+        }
+      } catch (apiError) {
+        // API 也不可用
+      }
+
+      // 方法3: 使用 navigator.connection API (如果可用)
+      if (navigator.connection) {
+        const connection = navigator.connection;
+        const effectiveType = connection.effectiveType;
+
+        const typeMap = {
+          'slow-2g': { bandwidth: 0.5, latency: 2000, packetLoss: 10, quality: 'poor' },
+          '2g': { bandwidth: 2, latency: 500, packetLoss: 5, quality: 'poor' },
+          '3g': { bandwidth: 10, latency: 200, packetLoss: 2, quality: 'fair' },
+          '4g': { bandwidth: 50, latency: 50, packetLoss: 0.5, quality: 'good' }
+        };
+
+        const data = typeMap[effectiveType] || typeMap['4g'];
+
+        for (let i = 1; i <= 9; i++) {
+          networkQuality.value[i] = {
+            ...data
+          };
+        }
+      } else {
+        // 最终降级: 标记为未知状态，不使用随机数
+        console.warn('[网络监控] 无法获取真实网络数据，标记为未知状态');
+        const unknownData = {
+          bandwidth: 0,
+          latency: 0,
+          packetLoss: 0,
+          quality: 'unknown'
+        };
+
+        for (let i = 1; i <= 9; i++) {
+          networkQuality.value[i] = { ...unknownData };
         }
       }
     } catch (error) {

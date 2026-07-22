@@ -51,9 +51,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { Connection, Loading, WarningFilled, ZoomIn, ZoomOut, FullScreen } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
+import MindElixir from 'mind-elixir';
+import 'mind-elixir/style';
+import { inferAndConvert, readMindmapFile, createEmptyMindmap } from '@/utils/mindmapConverter';
 
 const props = defineProps({
   source: Object
@@ -79,31 +82,64 @@ const isValidSource = computed(() => {
 });
 
 /**
- * 缩放控制
+ * 初始化 mind-elixir 实例
+ */
+const initMindElixir = () => {
+  if (!mindmapCanvas.value) return null;
+
+  // 销毁旧实例
+  destroyMindElixir();
+
+  // 创建新实例
+  mindmapInstance = new MindElixir({
+    el: mindmapCanvas.value,
+    direction: 2,        // 左右展开
+    editable: false,     // 画布中只读
+    toolBar: false,      // 不显示内置工具栏
+    contextMenu: false,  // 不显示右键菜单
+    allowUndo: false
+  });
+
+  return mindmapInstance;
+};
+
+/**
+ * 销毁 mind-elixir 实例
+ */
+const destroyMindElixir = () => {
+  if (mindmapInstance) {
+    try {
+      mindmapInstance.destroy();
+    } catch (e) {
+      console.warn('[MindmapContent] 销毁实例失败:', e);
+    }
+    mindmapInstance = null;
+  }
+};
+
+/**
+ * 缩放控制 - 使用 mind-elixir 内置 scale 方法
  */
 const zoomIn = () => {
+  if (!mindmapInstance) return;
   if (zoomLevel.value < 200) {
     zoomLevel.value = Math.min(200, zoomLevel.value + 10);
-    applyZoom();
+    mindmapInstance.scale(zoomLevel.value / 100);
   }
 };
 
 const zoomOut = () => {
+  if (!mindmapInstance) return;
   if (zoomLevel.value > 50) {
     zoomLevel.value = Math.max(50, zoomLevel.value - 10);
-    applyZoom();
+    mindmapInstance.scale(zoomLevel.value / 100);
   }
 };
 
 const fitToScreen = () => {
+  if (!mindmapInstance) return;
   zoomLevel.value = 100;
-  applyZoom();
-};
-
-const applyZoom = () => {
-  if (mindmapCanvas.value) {
-    mindmapCanvas.value.style.transform = `scale(${zoomLevel.value / 100})`;
-  }
+  mindmapInstance.scaleFit();
 };
 
 /**
@@ -125,32 +161,46 @@ const retryLoad = () => {
  * 加载思维导图
  */
 const loadMindmap = async () => {
-  if (!isValidSource.value || !mindmapCanvas.value) return;
+  if (!isValidSource.value) return;
 
   isLoading.value = true;
   hasError.value = false;
 
   try {
     const file = props.source.file;
-    const fileName = file?.name || '';
-    const fileExt = fileName.split('.').pop()?.toLowerCase();
+    console.log('[MindmapContent] 加载思维导图文件:', file?.name);
 
-    // 🎯 注意：实际应用中，这里应该集成真实的思维导图库
-    // 例如：MindElixir, MindMap.js, KityMinder等
-    // 这里我们提供一个简单的模拟实现
+    // 读取文件内容
+    const { content, ext } = await readMindmapFile(file);
 
-    // 模拟加载延迟
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    // 等待 DOM 更新确保容器已渲染
+    await nextTick();
 
-    // 根据文件类型选择不同的解析方式
-    if (fileExt === 'json') {
-      await loadFromJson(file);
-    } else if (fileExt === 'xml' || fileExt === 'mm') {
-      await loadFromXml(file);
-    } else {
-      // 默认使用JSON格式
-      await loadFromJson(file);
+    // 初始化 mind-elixir 实例
+    const instance = initMindElixir();
+    if (!instance) {
+      throw new Error('无法创建思维导图实例');
     }
+
+    // 根据文件格式转换数据
+    let mindmapData;
+    try {
+      mindmapData = await inferAndConvert(content, ext);
+    } catch (convertError) {
+      console.warn('[MindmapContent] 格式转换失败，使用默认空导图:', convertError.message);
+      mindmapData = createEmptyMindmap('加载失败 - 请使用正确格式');
+    }
+
+    // 初始化思维导图数据
+    instance.init(mindmapData);
+    instance.toCenter();
+
+    // 尝试适应屏幕
+    setTimeout(() => {
+      if (instance && instance.scaleFit) {
+        instance.scaleFit();
+      }
+    }, 200);
 
     isLoading.value = false;
     console.log('[MindmapContent] 思维导图加载成功');
@@ -159,94 +209,8 @@ const loadMindmap = async () => {
     hasError.value = true;
     errorMessage.value = error.message || '文件解析失败';
     isLoading.value = false;
+    destroyMindElixir();
   }
-};
-
-/**
- * 从JSON加载
- */
-const loadFromJson = async (file) => {
-  // 实际应用中应该使用真实文件解析
-  console.log('[MindmapContent] 从JSON加载:', file.name);
-
-  // 创建模拟的思维导图
-  createSimulatedMindmap();
-};
-
-/**
- * 从XML加载
- */
-const loadFromXml = async (file) => {
-  // 实际应用中应该使用真实XML解析
-  console.log('[MindmapContent] 从XML加载:', file.name);
-
-  // 创建模拟的思维导图
-  createSimulatedMindmap();
-};
-
-/**
- * 创建模拟的思维导图（示例）
- */
-const createSimulatedMindmap = () => {
-  if (!mindmapCanvas.value) return;
-
-  // 清空容器
-  mindmapCanvas.value.innerHTML = '';
-
-  // 创建SVG画布
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('width', '100%');
-  svg.setAttribute('height', '100%');
-  svg.style.background = '#f5f5f5';
-
-  // 创建示例节点
-  const nodes = [
-    { id: 'root', x: 400, y: 300, text: '中心主题', color: '#4299e1', size: 24 },
-    { id: 'node1', x: 200, y: 200, text: '分支1', color: '#48bb78', size: 16, parent: 'root' },
-    { id: 'node2', x: 600, y: 200, text: '分支2', color: '#ed8936', size: 16, parent: 'root' },
-    { id: 'node3', x: 200, y: 400, text: '分支3', color: '#9f7aea', size: 16, parent: 'root' },
-    { id: 'node4', x: 600, y: 400, text: '分支4', color: '#f56565', size: 16, parent: 'root' },
-  ];
-
-  // 绘制连线
-  const connections = nodes.filter(node => node.parent);
-  connections.forEach(node => {
-    const parent = nodes.find(n => n.id === node.parent);
-    if (parent) {
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      line.setAttribute('x1', parent.x);
-      line.setAttribute('y1', parent.y);
-      line.setAttribute('x2', node.x);
-      line.setAttribute('y2', node.y);
-      line.setAttribute('stroke', '#a0aec0');
-      line.setAttribute('stroke-width', '2');
-      svg.appendChild(line);
-    }
-  });
-
-  // 绘制节点
-  nodes.forEach(node => {
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    circle.setAttribute('cx', node.x);
-    circle.setAttribute('cy', node.y);
-    circle.setAttribute('r', node.size * 2);
-    circle.setAttribute('fill', node.color);
-    circle.setAttribute('opacity', '0.8');
-    svg.appendChild(circle);
-
-    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    text.setAttribute('x', node.x);
-    text.setAttribute('y', node.y);
-    text.setAttribute('fill', 'white');
-    text.setAttribute('text-anchor', 'middle');
-    text.setAttribute('dominant-baseline', 'middle');
-    text.setAttribute('font-size', node.size);
-    text.setAttribute('font-weight', 'bold');
-    text.textContent = node.text;
-    svg.appendChild(text);
-  });
-
-  mindmapCanvas.value.appendChild(svg);
 };
 
 // 监听source变化
@@ -259,8 +223,15 @@ watch(() => props.source?.id, (newId, oldId) => {
 // 组件挂载时加载思维导图
 onMounted(() => {
   if (isValidSource.value) {
-    loadMindmap();
+    nextTick(() => {
+      loadMindmap();
+    });
   }
+});
+
+// 组件卸载时清理资源
+onUnmounted(() => {
+  destroyMindElixir();
 });
 </script>
 
@@ -285,8 +256,6 @@ onMounted(() => {
       width: 100%;
       height: 100%;
       overflow: auto;
-      transition: transform 0.3s ease;
-      transform-origin: center center;
     }
 
     .toolbar {

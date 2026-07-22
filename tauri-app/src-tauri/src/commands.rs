@@ -180,6 +180,16 @@ pub fn write_file(path: PathBuf, content: String) -> Result<(), String> {
     std::fs::write(&path, content).map_err(|e| format!("Failed to write file: {}", e))
 }
 
+/// 写入二进制文件（用于保存录制的视频 Blob 等二进制数据）
+#[tauri::command]
+pub fn write_binary_file(path: PathBuf, data: Vec<u8>) -> Result<(), String> {
+    // 确保父目录存在
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
+    }
+    std::fs::write(&path, data).map_err(|e| format!("Failed to write binary file: {}", e))
+}
+
 #[tauri::command]
 pub fn file_exists(path: PathBuf) -> bool {
     path.exists()

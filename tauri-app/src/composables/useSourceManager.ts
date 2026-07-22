@@ -12,6 +12,7 @@
 
 import { ref, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { listCaptureDevices, filterCaptureCards, filterDocumentScanners } from '@/services/captureDeviceService'
 
 /**
  * 信号源类型枚举
@@ -216,16 +217,17 @@ export function useSourceManager(options: UseSourceManagerOptions = {}): UseSour
    */
   const refreshDevices = async () => {
     try {
-      // TODO: 此处可以注入 apiService 或直接调用后端接口
-      // const devices = await apiService.getCaptureDevices()
-      // captureDevices.value = devices.filter(d => d.device_type === 'CaptureCard')
-      // scannerDevices.value = devices.filter(d => d.device_type === 'Scanner')
-      
       console.log('[信号源管理] 刷新设备列表')
       ElMessage.info('设备列表刷新中...')
+      
+      const devices = await listCaptureDevices()
+      captureDevices.value = filterCaptureCards(devices)
+      scannerDevices.value = filterDocumentScanners(devices)
+      
+      ElMessage.success(`设备列表已刷新（采集卡: ${captureDevices.value.length}，高拍仪: ${scannerDevices.value.length}）`)
     } catch (error) {
       console.error('[信号源管理] 刷新设备列表失败:', error)
-      ElMessage.error('刷新设备列表失败')
+      ElMessage.error('刷新设备列表失败: ' + (error.message || error))
     }
   }
 

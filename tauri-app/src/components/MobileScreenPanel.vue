@@ -91,6 +91,60 @@
         </div>
       </div>
 
+      <!-- AirPlay镜像投屏区域 -->
+      <div class="wifi-section">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h4>🍎 AirPlay 镜像投屏</h4>
+          <el-button
+            type="primary"
+            size="small"
+            @click="toggleAirPlay"
+            :loading="airPlayLoading"
+          >
+            {{ airPlayStatus.is_running ? '⏹ 停止服务' : '▶ 启动服务' }}
+          </el-button>
+        </div>
+
+        <div v-if="airPlayStatus.is_running" class="airplay-service-info">
+          <el-tag type="success" size="small">服务运行中</el-tag>
+          <span style="margin-left: 8px; font-size: 12px; color: #606266;">
+            当前活跃会话: {{ airPlayStatus.active_sessions }}
+          </span>
+        </div>
+
+        <div class="airplay-info">
+          <p>📱 <strong>苹果设备（iPhone/iPad/Mac）</strong>可直接使用系统镜像功能投屏：</p>
+          <ol style="margin: 8px 0 8px 24px; padding: 0;">
+            <li>确保苹果设备和教室电脑连接<strong>同一WiFi网络</strong></li>
+            <li>从屏幕底部上滑打开<strong>控制中心</strong></li>
+            <li>点击<strong>屏幕镜像</strong>（或 AirPlay）</li>
+            <li>选择名为<strong>"实训教学系统"</strong>的设备</li>
+          </ol>
+          <p class="airplay-note">💡 提示：AirPlay 镜像会自动在大屏上显示您的整个屏幕内容</p>
+        </div>
+
+        <!-- AirPlay活跃会话列表 -->
+        <div v-if="airPlaySessions.length > 0" class="airplay-sessions">
+          <div
+            v-for="session in airPlaySessions"
+            :key="session.session_id"
+            class="session-item"
+          >
+            <div class="session-info">
+              <span class="session-label">🍎</span>
+              <span>{{ session.device_name || session.device_ip || 'AirPlay设备' }}</span>
+              <el-tag :type="session.status === 'active' ? 'success' : 'warning'" size="small">
+                {{ session.status === 'active' ? '投屏中' : session.status }}
+              </el-tag>
+            </div>
+            <div class="session-actions">
+              <el-button type="text" size="small" @click="playAirPlayStream(session)">播放</el-button>
+              <el-button type="danger" size="small" @click="disconnectAirPlay(session.session_id)">断开</el-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- WiFi投屏区域 -->
       <div class="wifi-section">
         <h4>🌐 WiFi投屏</h4>
@@ -129,9 +183,10 @@
                 {{ session.status === 'active' ? '推流中' : '等待' }}
               </el-tag>
             </div>
-            <el-button type="danger" size="small" @click="stopWifiCapture(session.stream_id)">
-              停止
-            </el-button>
+            <div class="session-actions">
+              <el-button type="primary" size="small" @click="playWifiStream(session)">播放到画布</el-button>
+              <el-button type="danger" size="small" @click="stopWifiCapture(session.stream_id)">停止</el-button>
+            </div>
           </div>
         </div>
       </div>
@@ -165,6 +220,7 @@
               </div>
             </div>
             <div class="session-actions">
+              <el-button type="primary" size="small" @click="playWifiStream(session)">播放到画布</el-button>
               <el-button size="small" @click="copyStreamUrl(session.stream_id)">复制URL</el-button>
               <el-button type="danger" size="small" @click="stopSession(session.stream_id)">停止</el-button>
             </div>
@@ -186,6 +242,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { invoke } from '@tauri-apps/api/core'
+import { useCanvasStore } from '@/stores/canvasStore'
+import { useSourceStore } from '@/stores/sourceStore'
+import { SOURCE_TYPES } from '@/constants/canvasSourceTypes'
 import {
   listAdbDevices,
   startMobileScreenCapture,
@@ -197,6 +257,26 @@ import {
   type MobileScreenOptions
 } from '@/services/mobileScreenService'
 
+const canvasStore = useCanvasStore()
+const sourceStore = useSourceStore()
+
+interface AirPlayStatus {
+  is_running: boolean
+  active_sessions: number
+}
+
+interface AirPlaySession {
+  session_id: string
+  stream_id: string
+  device_name: string | null
+  device_ip: string | null
+  status: string
+  flv_url: string
+  ws_flv_url: string
+  webrtc_url: string
+  created_at: number
+}
+
 // 设备列表
 const devices = ref<AdbDevice[]>([])
 const loadingDevices = ref(false)
@@ -205,6 +285,11 @@ const loadingDevices = ref(false)
 const wifiDeviceIp = ref('')
 const wifiPort = ref(8554)
 const wifiCaptureType = ref<'screen' | 'camera'>('screen')
+
+// AirPlay配置
+const airPlayStatus = ref<AirPlayStatus>({ is_running: false, active_sessions: 0 })
+const airPlaySessions = ref<AirPlaySession[]>([])
+const airPlayLoading = ref(false)
 
 // 设备配置（每个设备独立配置）
 interface DeviceConfig {
@@ -302,11 +387,11 @@ function getSessionStatusTypeFromSession(session: MobileScreenStatus): string {
   }
 }
 
-// 获取会话流URL（简化版）
+// 获取会话流URL（优先使用 ZLMediaKit 返回的真实地址）
 function getSessionStreamUrl(serial: string): string {
   const session = getDeviceSession(serial)
   if (!session) return ''
-  return `http://localhost:801/live/${session.stream_id}.live.flv`
+  return session.ws_flv_url || session.flv_url || `http://localhost:801/live/${session.stream_id}.live.flv`
 }
 
 // WiFi会话列表
@@ -420,7 +505,8 @@ async function stopSession(streamId: string) {
 
 // 复制流URL
 function copyStreamUrl(streamId: string) {
-  const url = `http://localhost:801/live/${streamId}.live.flv`
+  const session = allSessions.value.find(s => s.stream_id === streamId)
+  const url = session?.ws_flv_url || session?.flv_url || `http://localhost:801/live/${streamId}.live.flv`
   navigator.clipboard.writeText(url).then(() => {
     ElMessage.success('URL已复制')
   }).catch(() => {
@@ -450,10 +536,159 @@ function stopRefreshTimer() {
   }
 }
 
+// AirPlay 相关函数
+async function toggleAirPlay() {
+  airPlayLoading.value = true
+  try {
+    if (airPlayStatus.value.is_running) {
+      await invoke('stop_airplay_service')
+      ElMessage.success('AirPlay服务已停止')
+    } else {
+      const result: any = await invoke('start_airplay_service')
+      if (result.success) {
+        ElMessage.success(result.message)
+      } else {
+        ElMessage.error(result.message || '启动失败')
+      }
+    }
+    await refreshAirPlayStatus()
+  } catch (error: any) {
+    ElMessage.error(`操作失败: ${error}`)
+  } finally {
+    airPlayLoading.value = false
+  }
+}
+
+async function refreshAirPlayStatus() {
+  try {
+    const result: any = await invoke('get_airplay_status')
+    airPlayStatus.value = {
+      is_running: result.is_running,
+      active_sessions: result.active_sessions
+    }
+  } catch (error) {
+    console.error('[AirPlay] 获取状态失败:', error)
+  }
+}
+
+async function refreshAirPlaySessions() {
+  try {
+    const result: any = await invoke('get_airplay_sessions')
+    airPlaySessions.value = result
+  } catch (error) {
+    console.error('[AirPlay] 获取会话失败:', error)
+  }
+}
+
+async function disconnectAirPlay(sessionId: string) {
+  try {
+    await invoke('disconnect_airplay_session', { session_id: sessionId })
+    ElMessage.success('已断开AirPlay连接')
+    await refreshAirPlaySessions()
+    await refreshAirPlayStatus()
+  } catch (error: any) {
+    ElMessage.error(`断开失败: ${error}`)
+  }
+}
+
+async function playAirPlayStream(session: AirPlaySession) {
+  try {
+    const deviceName = session.device_name || session.device_ip || 'AirPlay设备'
+
+    const existingSource = sourceStore.sources.find(
+      s => s.type === SOURCE_TYPES.AIRPLAY && s.properties?.streamId === session.stream_id
+    )
+
+    if (existingSource) {
+      if (existingSource.addedToPreview) {
+        ElMessage.success(`${deviceName} 已在预览区域`)
+      } else {
+        existingSource.addedToPreview = true
+        ElMessage.success(`${deviceName} 已添加到预览区域`)
+      }
+      return
+    }
+
+    const flvUrl = session.flv_url
+
+    sourceStore.addSource({
+      id: `airplay_${session.stream_id}`,
+      name: deviceName,
+      type: SOURCE_TYPES.AIRPLAY,
+      url: flvUrl,
+      status: 'online',
+      addedToPreview: true,
+      properties: {
+        streamId: session.stream_id,
+        sessionId: session.session_id,
+        deviceName: deviceName,
+        flvUrl: flvUrl,
+        wsFlvUrl: session.ws_flv_url,
+        webrtcUrl: session.webrtc_url,
+        status: session.status
+      }
+    })
+
+    ElMessage.success(`${deviceName} 已添加到预览区域，请拖拽到画布`)
+  } catch (error: any) {
+    ElMessage.error(`添加失败: ${error}`)
+    console.error('[AirPlay] 播放失败:', error)
+  }
+}
+
+async function playWifiStream(session: any) {
+  try {
+    const deviceName = session.device_name || '手机投屏'
+
+    const existingSource = sourceStore.sources.find(
+      s => s.type === SOURCE_TYPES.MOBILE_CAST && s.properties?.streamId === session.stream_id
+    )
+
+    if (existingSource) {
+      if (existingSource.addedToPreview) {
+        ElMessage.success(`${deviceName} 已在预览区域`)
+      } else {
+        existingSource.addedToPreview = true
+        ElMessage.success(`${deviceName} 已添加到预览区域`)
+      }
+      return
+    }
+
+    // 优先使用 WebSocket + MSE 方案（如果后端提供了 ws_play_url）
+    const wsPlayUrl = session.ws_play_url || ''
+    const flvUrl = session.ws_flv_url || session.flv_url || `http://localhost:801/live/${session.stream_id}.live.flv`
+
+    sourceStore.addSource({
+      id: `mobile_${session.stream_id}`,
+      name: deviceName,
+      type: SOURCE_TYPES.MOBILE_CAST,
+      url: wsPlayUrl || flvUrl,
+      status: 'online',
+      addedToPreview: true,
+      properties: {
+        streamId: session.stream_id,
+        deviceName: deviceName,
+        wsPlayUrl: wsPlayUrl,
+        flvUrl: flvUrl,
+        wsFlvUrl: session.ws_flv_url,
+        webrtcUrl: session.webrtc_url,
+        status: session.status
+      }
+    })
+
+    ElMessage.success(`${deviceName} 已添加到预览区域，请拖拽到画布`)
+  } catch (error: any) {
+    ElMessage.error(`添加失败: ${error}`)
+    console.error('[WiFi] 播放失败:', error)
+  }
+}
+
 // 生命周期
 onMounted(() => {
   loadDevices()
   refreshSessions()
+  refreshAirPlayStatus()
+  refreshAirPlaySessions()
   startRefreshTimer()
 })
 
@@ -589,6 +824,51 @@ onUnmounted(() => {
   margin: 0 0 12px 0;
   font-size: 14px;
   color: #303133;
+}
+
+.airplay-info {
+  font-size: 13px;
+  color: #606266;
+  line-height: 1.6;
+}
+
+.airplay-info p {
+  margin: 0 0 6px 0;
+}
+
+.airplay-info ol {
+  font-size: 12px;
+}
+
+.airplay-info ol li {
+  margin-bottom: 4px;
+}
+
+.airplay-note {
+  background: #fffbe6;
+  border-left: 3px solid #e6a23c;
+  padding: 8px 12px;
+  margin-top: 8px !important;
+  border-radius: 0 4px 4px 0;
+  font-size: 12px;
+}
+
+.airplay-service-info {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.airplay-sessions {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-actions {
+  display: flex;
+  gap: 4px;
 }
 
 .wifi-form {

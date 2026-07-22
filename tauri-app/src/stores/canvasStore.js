@@ -182,6 +182,33 @@ export const useCanvasStore = defineStore('canvas', () => {
         };
         break;
         
+      // ========== AirPlay镜像类型 ==========
+      case SOURCE_TYPES.AIRPLAY:
+        typeSpecificDefaults = {
+          properties: {
+            streamId: '',
+            sessionId: '',
+            deviceName: '',
+            flvUrl: '',
+            wsFlvUrl: '',
+            webrtcUrl: '',
+            status: ''
+          }
+        };
+        break;
+        
+      // ========== 手机WiFi投屏类型 ==========
+      case SOURCE_TYPES.MOBILE_CAST:
+        typeSpecificDefaults = {
+          properties: {
+            streamId: '',
+            deviceName: '',
+            flvUrl: '',
+            status: ''
+          }
+        };
+        break;
+        
       // ========== 思维导图类型 ==========
       case SOURCE_TYPES.MINDMAP:
         typeSpecificDefaults = {

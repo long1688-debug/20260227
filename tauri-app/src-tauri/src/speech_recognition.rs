@@ -3,7 +3,7 @@
 // 从 AudioBuffer 中获取音频数据，定期识别并通过 Tauri 事件发送结果到前端
 
 use crate::audio_capture::AudioCaptureState;
-use crate::whisper_wrapper::WhisperState;
+use crate::whisper_wrapper::{WhisperConfig, WhisperState};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
@@ -74,7 +74,7 @@ pub async fn start_speech_recognition(
 
             // 检查音频捕获是否在运行
             let is_capturing_active = {
-                let capturing = is_capturing.lock().unwrap();
+                let capturing = is_capturing.lock().unwrap_or_else(|e| e.into_inner());
                 *capturing
             };
 
@@ -213,4 +213,103 @@ pub async fn get_speech_recognition_status(
 ) -> Result<bool, String> {
     let is_recognizing = state.is_recognizing.lock().await;
     Ok(*is_recognizing)
+}
+
+/// 更新语音识别设置（语言、模型大小、翻译开关、采样率等）
+/// 接收一个 JSON 对象 settings，更新 Whisper 配置
+/// 若识别器正在运行，则尝试热重载以使新配置立即生效
+#[tauri::command]
+pub async fn update_recognition_settings(
+    settings: serde_json::Value,
+    whisper_state: tauri::State<'_, WhisperState>,
+) -> Result<String, String> {
+    // 读取当前配置（无则使用默认值）
+    let mut current_config: WhisperConfig = {
+        let guard = whisper_state.config.lock().await;
+        guard.clone().unwrap_or_default()
+    };
+
+    let mut changed: Vec<String> = Vec::new();
+
+    // 语言（兼容 language）
+    if let Some(language) = settings.get("language").and_then(|v| v.as_str()) {
+        if current_config.language != language {
+            current_config.language = language.to_string();
+            changed.push(format!("language={}", language));
+        }
+    }
+
+    // 模型大小/类型（兼容 modelType / model_type / modelSize / model_size）
+    if let Some(model_type) = settings
+        .get("modelType")
+        .or_else(|| settings.get("model_type"))
+        .or_else(|| settings.get("modelSize"))
+        .or_else(|| settings.get("model_size"))
+        .and_then(|v| v.as_str())
+    {
+        if current_config.model_type != model_type {
+            current_config.model_type = model_type.to_string();
+            // 模型类型变更后需重新解析路径
+            current_config.model_path = None;
+            changed.push(format!("model_type={}", model_type));
+        }
+    }
+
+    // 翻译开关
+    if let Some(translate) = settings.get("translate").and_then(|v| v.as_bool()) {
+        if current_config.translate != translate {
+            current_config.translate = translate;
+            changed.push(format!("translate={}", translate));
+        }
+    }
+
+    // 采样率（兼容 sampleRate / sample_rate）
+    if let Some(sample_rate) = settings
+        .get("sampleRate")
+        .or_else(|| settings.get("sample_rate"))
+        .and_then(|v| v.as_u64())
+    {
+        let sr = sample_rate as u32;
+        if current_config.sample_rate != sr {
+            current_config.sample_rate = sr;
+            changed.push(format!("sample_rate={}", sr));
+        }
+    }
+
+    // 自定义模型路径（兼容 modelPath / model_path）
+    if let Some(model_path) = settings
+        .get("modelPath")
+        .or_else(|| settings.get("model_path"))
+        .and_then(|v| v.as_str())
+    {
+        let p = model_path.to_string();
+        if current_config.model_path.as_deref() != Some(p.as_str()) {
+            current_config.model_path = Some(p.clone());
+            changed.push(format!("model_path={}", p));
+        }
+    }
+
+    if changed.is_empty() {
+        return Ok("语音识别配置无变化".to_string());
+    }
+
+    // 判断识别器是否正在运行
+    let is_active = whisper_state.recognizer.lock().await.is_some();
+
+    let note = if is_active {
+        // 识别器运行中：尝试热重载（失败时配置已保存，旧识别器保留）
+        match crate::whisper_wrapper::reinit_with_config(whisper_state.inner(), current_config).await {
+            Ok(()) => "（识别器已热重载，新配置立即生效）".to_string(),
+            Err(e) => format!("（识别器热重载失败，配置已保存，将在下次 init_whisper 后生效: {}）", e),
+        }
+    } else {
+        // 识别器未运行：仅保存配置
+        let mut cfg = whisper_state.config.lock().await;
+        *cfg = Some(current_config);
+        "（识别器未运行，将在下次 init_whisper 后生效）".to_string()
+    };
+
+    let msg = format!("语音识别配置已更新: {}{}", changed.join(", "), note);
+    println!("[SpeechRecognition] {}", msg);
+    Ok(msg)
 }

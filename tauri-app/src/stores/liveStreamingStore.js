@@ -59,9 +59,9 @@ export const useLiveStreamingStore = defineStore('liveStreaming', () => {
    */
   const ensureZLMediaKitRunning = async () => {
     try {
-      // 先通过 HTTP 快速检查 ZLMediaKit 是否在运行（端口80）
+      // 先通过 HTTP 快速检查 ZLMediaKit 是否在运行（端口801）
       try {
-        const resp = await fetch('http://127.0.0.1:80/api/getServerConfig', { 
+        const resp = await fetch('http://127.0.0.1:801/api/getServerConfig', { 
           method: 'GET',
           signal: AbortSignal.timeout(2000) 
         })
@@ -164,6 +164,16 @@ export const useLiveStreamingStore = defineStore('liveStreaming', () => {
         // 启动计时器
         startDurationTimer()
         
+        // 获取详细流信息
+        try {
+          const detailedInfo = await invoke('get_live_stream_info', { streamId })
+          if (detailedInfo) {
+            Object.assign(tcpInfo, detailedInfo)
+          }
+        } catch (e) {
+          console.debug('[LiveStreamingStore] 获取详细流信息失败，使用基础信息')
+        }
+
         console.log('[LiveStreamingStore] TCP 直播已开始, mjpeg_url:', streamInfo.mjpeg_url)
         return tcpInfo
         
@@ -302,8 +312,12 @@ export const useLiveStreamingStore = defineStore('liveStreaming', () => {
     rtmpConfig.value = { ...rtmpConfig.value, ...config }
     console.log('[LiveStreamingStore] 保存 RTMP 配置:', rtmpConfig.value)
     
-    // TODO: 持久化保存到本地存储
-    // localStorage.setItem('rtmpConfig', JSON.stringify(rtmpConfig.value))
+    // 持久化保存到本地存储
+    try {
+      localStorage.setItem('rtmpConfig', JSON.stringify(rtmpConfig.value))
+    } catch (e) {
+      console.error('[LiveStreamingStore] 持久化保存失败:', e)
+    }
   }
   
   /**

@@ -51,13 +51,30 @@
         <el-icon><MagicStick /></el-icon>
         {{ enableSegmentation ? '关闭抠像' : '开启抠像' }}
       </el-button>
+      <el-button
+        v-if="enableSegmentation && virtualBackground"
+        size="small"
+        type="warning"
+        @click="clearBackground"
+      >
+        清除背景
+      </el-button>
+      <el-button
+        v-if="enableSegmentation"
+        size="small"
+        :type="isRecording ? 'danger' : 'success'"
+        @click="toggleRecording"
+      >
+        <el-icon><VideoCamera v-if="!isRecording" /><VideoPause v-else /></el-icon>
+        {{ isRecording ? `录制中 ${formatDuration(recordingDuration)}` : '录制视频' }}
+      </el-button>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, watch, onMounted, onUnmounted, computed, nextTick } from 'vue';
-import { Camera, Loading, Warning, MagicStick } from '@element-plus/icons-vue';
+import { Camera, Loading, Warning, MagicStick, VideoCamera, VideoPause } from '@element-plus/icons-vue';
 import { useSourceStore } from '@/stores/sourceStore';
 import {
   isSharedStreamUsable as isUsableStream,
@@ -68,9 +85,11 @@ import {
 import {
   createSegmentedStream,
   createChromakeyStream,
+  createSegmentedStreamWithBackground,
   getSegmenterStatus,
   isSegmenterAvailable
 } from '@/utils/backgroundSegmentation';
+import { createVideoComposer, saveVideoBlob } from '@/utils/videoComposer';
 
 const props = defineProps({
   source: {
@@ -90,6 +109,13 @@ const enableSegmentation = ref(false);
 const segmentLoading = ref(false);
 const loadingText = ref('正在启动摄像头...');
 const segmentationMode = ref(null);
+// 虚拟背景配置
+const virtualBackground = ref(null);
+// 录制状态
+const isRecording = ref(false);
+const recordingDuration = ref(0);
+let recordingTimer = null;
+let videoComposer = null;
 let startToken = 0;
 let segmentationController = null;
 
@@ -259,7 +285,7 @@ const startCamera = async () => {
 
 const toggleSegmentation = async (mode = 'ai', options = {}) => {
   if (segmentLoading.value) return;
-  
+
   if (enableSegmentation.value) {
     if (segmentationController) {
       segmentationController.stop();
@@ -267,9 +293,14 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
     }
     enableSegmentation.value = false;
     segmentationMode.value = null;
+    virtualBackground.value = null;
+    // 停止录制
+    if (isRecording.value) {
+      await stopRecording();
+    }
   } else {
     segmentLoading.value = true;
-    
+
     try {
       if (mode === 'ai') {
         loadingText.value = '正在加载AI模型...';
@@ -282,14 +313,28 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
       } else {
         loadingText.value = '正在启动绿幕抠像...';
       }
-      
+
       await nextTick();
-      
+
       if (!videoEl.value) {
         throw new Error('视频元素未就绪');
       }
-      
-      if (mode === 'ai') {
+
+      // 构建虚拟背景配置
+      const bgConfig = buildBackgroundConfig(options);
+
+      // AI模式：如果有虚拟背景，使用 createSegmentedStreamWithBackground
+      if (mode === 'ai' && bgConfig && bgConfig.type !== 'none') {
+        segmentationController = createSegmentedStreamWithBackground(videoEl.value, {
+          fps: options.fps || 15,
+          background: bgConfig,
+          onProgress: () => {},
+          onError: (err) => {
+            console.error('[LocalCameraContent] AI抠像+虚拟背景错误:', err);
+          }
+        });
+        virtualBackground.value = bgConfig;
+      } else if (mode === 'ai') {
         segmentationController = createSegmentedStream(videoEl.value, {
           fps: options.fps || 15,
           onProgress: () => {},
@@ -298,16 +343,22 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
           }
         });
       } else {
+        // 绿幕模式：构建背景配置
+        const chromaBgImage = options.background_type === 'image' ? options.background_image : null;
         segmentationController = createChromakeyStream(videoEl.value, {
           fps: 15,
           color: options.color || '0x00FF00',
           similarity: options.similarity || 0.4,
           blend: options.blend || 0.1,
+          backgroundImage: chromaBgImage,
           onProgress: () => {},
           onError: (err) => {
             console.error('[LocalCameraContent] 绿幕抠像错误:', err);
           }
         });
+        if (bgConfig && bgConfig.type !== 'none') {
+          virtualBackground.value = bgConfig;
+        }
       }
 
       await segmentationController.start();
@@ -339,13 +390,153 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
         console.warn('[LocalCameraContent] segmentCanvas 未就绪，画布无法显示');
       }
 
-      console.log(`[LocalCameraContent] ${mode === 'ai' ? 'AI' : '绿幕'}抠像功能已启用`);
+      console.log(`[LocalCameraContent] ${mode === 'ai' ? 'AI' : '绿幕'}抠像功能已启用${virtualBackground.value ? ' (含虚拟背景)' : ''}`);
     } catch (err) {
       console.error('[LocalCameraContent] 启用抠像失败:', err);
       error.value = '启用抠像失败: ' + (err instanceof Error ? err.message : '未知错误');
     } finally {
       segmentLoading.value = false;
       loadingText.value = '正在启动摄像头...';
+    }
+  }
+};
+
+/**
+ * 从抠像选项构建虚拟背景配置
+ */
+const buildBackgroundConfig = (options) => {
+  const bgType = options.background_type || 'none';
+  if (bgType === 'none') return null;
+
+  switch (bgType) {
+    case 'image':
+      return options.background_image ? { type: 'image', src: options.background_image } : null;
+    case 'video':
+      return options.background_video ? { type: 'video', src: options.background_video, loop: true } : null;
+    case 'blur':
+      return { type: 'blur', blurIntensity: options.blur_intensity || 15 };
+    case 'color':
+      return { type: 'color', color: options.background_color || '#000000' };
+    default:
+      return null;
+  }
+};
+
+/**
+ * 清除虚拟背景
+ */
+const clearBackground = async () => {
+  virtualBackground.value = null;
+  if (segmentationController && segmentationController.setBackground) {
+    await segmentationController.setBackground({ type: 'none' });
+  }
+  console.log('[LocalCameraContent] 虚拟背景已清除');
+};
+
+/**
+ * 动态切换虚拟背景
+ */
+const switchBackground = async (bgConfig) => {
+  if (!segmentationController || !segmentationController.setBackground) {
+    console.warn('[LocalCameraContent] 当前抠像模式不支持动态切换背景');
+    return;
+  }
+  await segmentationController.setBackground(bgConfig);
+  virtualBackground.value = bgConfig;
+  console.log('[LocalCameraContent] 虚拟背景已切换:', bgConfig.type);
+};
+
+/**
+ * 格式化录制时长
+ */
+const formatDuration = (seconds) => {
+  const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+  const s = (seconds % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+};
+
+/**
+ * 切换录制状态
+ */
+const toggleRecording = async () => {
+  if (isRecording.value) {
+    await stopRecording();
+  } else {
+    await startRecording();
+  }
+};
+
+/**
+ * 开始录制
+ */
+const startRecording = async () => {
+  if (!segmentationController || !segmentationController.canvas) {
+    console.error('[LocalCameraContent] 无法录制：抠像画布未就绪');
+    return;
+  }
+
+  try {
+    const canvas = segmentationController.canvas;
+    const stream = canvas.captureStream(15);
+
+    videoComposer = createVideoComposer(stream, {
+      format: 'webm',
+      videoBitsPerSecond: 2500000,
+      onProgress: (progress) => {
+        // 录制进度回调
+      },
+      onError: (err) => {
+        console.error('[LocalCameraContent] 录制错误:', err);
+        stopRecording();
+      }
+    });
+
+    videoComposer.start();
+    isRecording.value = true;
+    recordingDuration.value = 0;
+
+    // 录制计时器
+    recordingTimer = setInterval(() => {
+      recordingDuration.value++;
+    }, 1000);
+
+    console.log('[LocalCameraContent] 视频录制已开始');
+  } catch (e) {
+    console.error('[LocalCameraContent] 启动录制失败:', e);
+  }
+};
+
+/**
+ * 停止录制
+ */
+const stopRecording = async () => {
+  if (!videoComposer) return;
+
+  try {
+    const blob = await videoComposer.stop();
+    videoComposer = null;
+
+    if (recordingTimer) {
+      clearInterval(recordingTimer);
+      recordingTimer = null;
+    }
+    isRecording.value = false;
+
+    // 保存视频文件
+    if (blob && blob.size > 0) {
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const filename = `virtual-background-${timestamp}.webm`;
+      await saveVideoBlob(blob, filename);
+      console.log('[LocalCameraContent] 视频已保存:', filename);
+    }
+
+    recordingDuration.value = 0;
+  } catch (e) {
+    console.error('[LocalCameraContent] 停止录制失败:', e);
+    isRecording.value = false;
+    if (recordingTimer) {
+      clearInterval(recordingTimer);
+      recordingTimer = null;
     }
   }
 };
@@ -371,10 +562,15 @@ watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
   if (!newEvent || !newEvent.timestamp) return
   console.log('[LocalCameraContent] 收到绿幕抠像切换事件:', newEvent)
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'chroma')) {
-    toggleSegmentation('chroma', { 
-      color: newEvent.color, 
-      similarity: newEvent.similarity, 
-      blend: newEvent.blend 
+    toggleSegmentation('chroma', {
+      color: newEvent.color,
+      similarity: newEvent.similarity,
+      blend: newEvent.blend,
+      background_image: newEvent.background_image,
+      background_video: newEvent.background_video,
+      background_type: newEvent.background_type,
+      blur_intensity: newEvent.blur_intensity,
+      background_color: newEvent.background_color,
     })
   } else if (!newEvent.enabled && segmentationMode.value === 'chroma') {
     toggleSegmentation()
@@ -390,6 +586,14 @@ onUnmounted(() => {
   if (segmentationController) {
     segmentationController.stop();
     segmentationController = null;
+  }
+  // 清理录制
+  if (isRecording.value) {
+    stopRecording();
+  }
+  if (recordingTimer) {
+    clearInterval(recordingTimer);
+    recordingTimer = null;
   }
   stopCamera();
 });
@@ -464,5 +668,8 @@ onUnmounted(() => {
   bottom: 12px;
   right: 12px;
   z-index: 10;
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 </style>

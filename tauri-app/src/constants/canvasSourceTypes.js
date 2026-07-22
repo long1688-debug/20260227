@@ -17,6 +17,10 @@ export const SOURCE_TYPES = {
   LOCAL_VIDEO: 'localVideo',         // 🎬 本地视频
   NETWORK_STREAM: 'networkStream',   // 📺 网络流
   
+  // 投屏类
+  AIRPLAY: 'airplay',                // 🍎 AirPlay镜像投屏
+  MOBILE_CAST: 'mobileCast',         // 📱 手机WiFi投屏
+  
   // 文档类
   IMAGE: 'image',                    // 🖼️ 图片文件
   PDF: 'pdf',                        // 📄 PDF文档
@@ -49,6 +53,10 @@ export const SOURCE_TYPE_LABELS = {
   [SOURCE_TYPES.LOCAL_VIDEO]: '本地视频',
   [SOURCE_TYPES.NETWORK_STREAM]: '网络流',
   
+  // 投屏类
+  [SOURCE_TYPES.AIRPLAY]: 'AirPlay镜像',
+  [SOURCE_TYPES.MOBILE_CAST]: '手机投屏',
+  
   // 文档类
   [SOURCE_TYPES.IMAGE]: '图片',
   [SOURCE_TYPES.PDF]: 'PDF文档',
@@ -80,6 +88,10 @@ export const SOURCE_TYPE_ICONS = {
   // 视频类
   [SOURCE_TYPES.LOCAL_VIDEO]: 'VideoPlay',
   [SOURCE_TYPES.NETWORK_STREAM]: 'VideoPlay',
+  
+  // 投屏类
+  [SOURCE_TYPES.AIRPLAY]: 'VideoPlay',
+  [SOURCE_TYPES.MOBILE_CAST]: 'VideoPlay',
   
   // 文档类
   [SOURCE_TYPES.IMAGE]: 'Picture',

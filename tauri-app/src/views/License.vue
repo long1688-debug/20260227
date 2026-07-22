@@ -138,7 +138,7 @@ async function loadMachineCode() {
       const { invoke } = await import('@tauri-apps/api/core')
       machineCode.value = await invoke('get_machine_code')
     } else {
-      machineCode.value = 'BROWSER-MOCKUP-' + Math.random().toString(36).substr(2, 9).toUpperCase()
+      machineCode.value = '（请在桌面应用中查看机器码）'
     }
   } catch (error) {
     console.error('Failed to load machine code:', error)

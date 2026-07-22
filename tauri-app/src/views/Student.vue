@@ -371,6 +371,7 @@
 <script setup>
 import { ref, reactive, onMounted, nextTick } from 'vue';
 import ForcedLivePlayer from '../components/ForcedLivePlayer.vue';
+import apiService from '../services/apiService';
 
 const activeMenu = ref('connect');
 const videoRef = ref(null);
@@ -431,15 +432,12 @@ const isTeacherConnected = ref(false);
 const connectionDuration = ref('00:00:00');
 let connectionTimer = null;
 
-const studentInfo = reactive({
-  name: '张三',
-  id: 'S2024001'
-});
+const studentInfo = reactive({});
 
 const connection = reactive({
   serverIP: '127.0.0.1',
   serverPort: '8082',
-  studentId: 'S2024001',
+  studentId: '',
   password: ''
 });
 
@@ -451,21 +449,11 @@ const menuItems = [
   { key: 'records', label: '记录', icon: '📊' }
 ];
 
-const tasks = ref([
-  { id: 1, title: '完成实验一', description: '完成基础电路连接实验', completed: false },
-  { id: 2, title: '提交报告', description: '提交实验报告文档', completed: false },
-  { id: 3, title: '在线测试', description: '完成章节测试题', completed: true }
-]);
+const tasks = ref([]);
 
-const chatMessages = ref([
-  { sender: '教师', content: '同学们请注意，今天课程内容是...', time: '10:00', fromMe: false },
-  { sender: '李四', content: '老师，我有点不明白', time: '10:05', fromMe: false }
-]);
+const chatMessages = ref([]);
 
-const records = ref([
-  { date: '2024-02-28', duration: '45 分钟', tasks: '3 个', score: '95' },
-  { date: '2024-02-27', duration: '60 分钟', tasks: '2 个', score: '88' }
-]);
+const records = ref([]);
 
 const toggleCamera = () => {
   cameraEnabled.value = !cameraEnabled.value;
@@ -559,8 +547,19 @@ const notifyRemoteDesktopChange = async (type, enabled) => {
   if (!isConnected.value) return;
 
   try {
-    // 模拟发送到服务器
-    console.log(`[Student] 远程${type}状态变更: ${enabled ? '启用' : '禁用'}`);
+    if (signalingWs && signalingWs.readyState === WebSocket.OPEN) {
+      const message = {
+        type: 'remote-desktop-change',
+        sourceType: type,
+        enabled: enabled,
+        studentId: connection.studentId || '',
+        timestamp: Date.now()
+      };
+      signalingWs.send(JSON.stringify(message));
+      console.log(`[Student] 远程${type}状态变更已发送: ${enabled ? '启用' : '禁用'}`);
+    } else {
+      console.warn(`[Student] 信令服务器未连接，无法发送远程${type}状态变更`);
+    }
   } catch (error) {
     console.error('通知服务器失败:', error);
   }
@@ -717,7 +716,55 @@ const handleConnect = async () => {
   }
 };
 
+// 从后端加载当前学生信息、任务、聊天记录、学习记录
+// API 不可用时保持空状态（不注入任何模拟数据）
+const loadStudentData = async () => {
+  // 学生基本信息
+  try {
+    const data = await apiService.get('/api/students/me')
+    if (data && typeof data === 'object') {
+      Object.assign(studentInfo, data)
+      if (data.studentId && !connection.studentId) {
+        connection.studentId = data.studentId
+      }
+    }
+  } catch (e) {
+    console.debug('[Student] 加载学生信息失败，保持空状态')
+  }
+
+  // 任务 / 聊天记录 / 学习记录
+  await Promise.all([
+    (async () => {
+      try {
+        const data = await apiService.get('/api/students/me/tasks')
+        if (Array.isArray(data)) tasks.value = data
+      } catch (e) {
+        console.debug('[Student] 加载任务失败，保持空状态')
+      }
+    })(),
+    (async () => {
+      try {
+        const data = await apiService.get('/api/students/me/chat-messages')
+        if (Array.isArray(data)) chatMessages.value = data
+      } catch (e) {
+        console.debug('[Student] 加载聊天记录失败，保持空状态')
+      }
+    })(),
+    (async () => {
+      try {
+        const data = await apiService.get('/api/students/me/records')
+        if (Array.isArray(data)) records.value = data
+      } catch (e) {
+        console.debug('[Student] 加载学习记录失败，保持空状态')
+      }
+    })()
+  ])
+}
+
 onMounted(() => {
+  // 从后端加载学生数据（失败时保持空状态）
+  loadStudentData()
+
   // 🎯 监听 WebSocket 广播的直播流状态变化
   connectToSignalingServer();
   

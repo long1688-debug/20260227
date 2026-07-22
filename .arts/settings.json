@@ -1,0 +1,49 @@
+{
+  "editor.formatOnSave": true,
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+  "files.encoding": "utf8",
+  "files.eol": "\n",
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true,
+  "javascript.format.enable": true,
+  "javascript.format.semicolons": "always",
+  "javascript.format.singleQuote": true,
+  "typescript.format.enable": true,
+  "typescript.format.semicolons": "always",
+  "typescript.format.singleQuote": true,
+  "json.format.enable": true,
+  "json.format.keepLines": false,
+  "emmet.includeLanguages": {
+    "vue": "html",
+    "vue-html": "html"
+  },
+  "vetur.validation.template": false,
+  "vue.validate.template": false,
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/out": true,
+    "**/data": true,
+    "**/coverage": true,
+    "**/*.log": true
+  },
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/dist/**": true,
+    "**/out/**": true,
+    "**/data/**": true,
+    "**/.git/**": true
+  },
+  "terminal.integrated.env.windows": {
+    "NODE_ENV": "development"
+  },
+  "npm.packageManager": "npm",
+  "npm.runScript.enable": true,
+  "npm.scriptExplorerAction": "run",
+  "debug.console.fontSize": 14,
+  "debug.toolBarColor": "#235894",
+  "Codegeex.RepoIndex": true,
+  "git.ignoreLimitWarning": true,
+  "cmake.sourceDirectory": "F:/20260227/ZLMediaKit-master"
+}

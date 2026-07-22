@@ -12,10 +12,14 @@ import AdvancedRecordingTest from '../views/AdvancedRecordingTest.vue';
 import MediaMixerPage from '../views/MediaMixerPage.vue';
 import MediaCodecTest from '../views/MediaCodecTest.vue';
 import MindMap from '../views/MindMap.vue';
+import ReceiverView from '../views/ReceiverView.vue';
+import ReceiverSettings from '../views/ReceiverSettings.vue';
 
 const routes = [
   { path: '/', redirect: '/teacher' },
   { path: '/student', name: 'Student', component: Student, meta: { title: '学生端' } },
+  { path: '/receiver', name: 'ReceiverView', component: ReceiverView, meta: { title: '接收端' } },
+  { path: '/receiver-settings', name: 'ReceiverSettings', component: ReceiverSettings, meta: { title: '接收端设置' } },
   { path: '/teacher', name: 'Teacher', component: TeacherWindow, meta: { title: '教师端' } },
   { path: '/server', name: 'ServerManagement', component: ServerManagement, meta: { title: '服务端管理' } },
   { path: '/license', name: 'License', component: License, meta: { title: '注册服务器管理' } },
@@ -38,6 +42,8 @@ const router = createRouter({
 const TITLE_MAP = {
   Home: '实训教学实践系统',
   Student: '实训教学 - 学生端',
+  ReceiverView: '实训教学 - 接收端',
+  ReceiverSettings: '实训教学 - 接收端设置',
   Teacher: '实训教学 - 教师端',
   ServerManagement: '实训教学 - 服务端管理',
   License: '实训教学 - 注册服务器管理',

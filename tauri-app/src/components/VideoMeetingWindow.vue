@@ -273,7 +273,7 @@
             </div>
             <!-- 测试按钮 -->
             <div class="test-controls">
-              <button class="test-btn" @click="addParticipant">
+              <button v-if="isDevMode" class="test-btn" @click="addParticipant">
                 <el-icon><User /></el-icon>
                 <span>模拟加入</span>
               </button>
@@ -513,6 +513,8 @@ import { VideoCamera, User, Monitor, Microphone, VideoStop, VideoPause, CopyDocu
 import webrtcService from '@/services/webrtcService';
 import meetingStatsService from '@/services/meetingStats';
 
+const isDevMode = import.meta.env.DEV
+
 // 入口模式：create = 创建会议, join = 加入会议, schedule = 预约会议
 const entryMode = ref('create');
 
@@ -595,27 +597,15 @@ const currentMeeting = ref({
 });
 
 // 预约会议列表
-const scheduledMeetings = ref([
-  {
-    id: 'MTG-2024-001',
-    name: '实训示教会议',
-    scheduledTime: '2024-12-20T14:00',
-    password: '123456',
-    status: 'upcoming'
-  }
-]);
+const scheduledMeetings = ref([]);
 
 // 本地参会者
 const localParticipants = ref([
   { id: 'local-1', name: '我 (教师)', status: 'online' }
 ]);
 
-// 远程参会者（模拟数据）
-const remoteParticipants = ref([
-  { id: 'remote-1', name: '推车-01', status: 'online', muted: false, speaking: false, videoEnabled: true },
-  { id: 'remote-2', name: '推车-02', status: 'online', muted: false, speaking: false, videoEnabled: true },
-  { id: 'remote-3', name: '推车-03', status: 'offline', muted: true, speaking: false, videoEnabled: true }
-]);
+// 远程参会者（通过 WebRTC 信令动态加入）
+const remoteParticipants = ref([]);
 
 // 🎯 本地视频流与引用
 const localStream = ref(null);

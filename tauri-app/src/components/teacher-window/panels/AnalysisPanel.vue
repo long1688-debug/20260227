@@ -387,41 +387,13 @@ const startDetection = async () => {
   detectionStatus.value = 'running'
   addLog('开始检测...', 'info')
   
-  // 模拟检测过程
-  simulateDetection()
-}
-
-// 模拟检测（实际项目中应该调用真实的检测API）
-let detectionInterval = null
-const simulateDetection = () => {
-  if (detectionStatus.value !== 'running') return
-  
-  // 生成随机检测结果
-  const types = ['人脸检测', '行为识别', '物体识别']
-  const labels = ['学生A', '举手', '笔记本', '书本', '手机']
-  
-  if (Math.random() > 0.5) {
-    const result = {
-      type: types[Math.floor(Math.random() * types.length)],
-      label: labels[Math.floor(Math.random() * labels.length)],
-      confidence: 0.7 + Math.random() * 0.25
-    }
-    detectionResults.value.push(result)
-    
-    // 更新得分
-    finalScore.value = Math.min(100, finalScore.value + Math.floor(Math.random() * 5))
-  }
-  
-  detectionInterval = setTimeout(simulateDetection, 2000)
+  // 检测结果从 visionStore 实时获取，不再模拟
+  addLog('检测已启动，等待真实检测结果...', 'info')
 }
 
 // 停止检测
 const stopDetection = () => {
   detectionStatus.value = 'stopped'
-  if (detectionInterval) {
-    clearTimeout(detectionInterval)
-    detectionInterval = null
-  }
   addLog('检测已停止', 'warning')
 }
 
@@ -490,9 +462,6 @@ const clearLogs = () => {
 
 // 组件卸载时清理
 onUnmounted(() => {
-  if (detectionInterval) {
-    clearTimeout(detectionInterval)
-  }
   // 清理视频流
   if (videoRef.value?.srcObject) {
     videoRef.value.srcObject.getTracks().forEach(track => track.stop())

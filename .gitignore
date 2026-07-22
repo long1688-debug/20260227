@@ -1,2 +1,36 @@
-# 忽略Windows特殊设备文件
+# Tauri 项目忽略文件
+node_modules
+dist
+dist-electron
+src-tauri/target
+src-tauri/icons/*.png
+src-tauri/icons/*.ico
+src-tauri/icons/*.icns
+.env
+.env.local
+.DS_Store
+*.log
+
+# 备份文件
+*.bak
+*.backup
+*_backup
+*_new
+
+# Vite 临时文件
+vite.config.js.timestamp-*
+
+# IDE 缓存
+.dumate/
+.kilo/
+.joycode/
+.codebuddy/
+.qwen/
+.uploads/
+
+# Windows 保留文件名
 nul
+
+# Python 缓存
+__pycache__/
+*.pyc

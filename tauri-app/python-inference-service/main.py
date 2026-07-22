@@ -10,16 +10,18 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, UploadFile, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
 from inference_engine import InferenceEngine
-from models import AnalysisResult, VisionServiceStatus, BatchTestResult
+from models import AnalysisResult, VisionServiceStatus, BatchTestResult, PoseResult
 
 load_dotenv()
 
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", 8000))
 MODEL_PATH = os.getenv("MODEL_PATH", "models/yolov8n.pt")
+POSE_MODEL_PATH = os.getenv("POSE_MODEL_PATH", "models/yolov8n-pose.pt")
 CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", 0.5))
 
-engine = InferenceEngine(model_path=MODEL_PATH, confidence_threshold=CONFIDENCE_THRESHOLD)
+engine = InferenceEngine(model_path=MODEL_PATH, confidence_threshold=CONFIDENCE_THRESHOLD,
+                         pose_model_path=POSE_MODEL_PATH)
 start_time = time.time()
 
 @asynccontextmanager
@@ -27,9 +29,14 @@ async def lifespan(app: FastAPI):
     print("[FastAPI] 服务启动中...")
     try:
         engine.load_model()
-        print("[FastAPI] 模型加载成功")
+        print("[FastAPI] 检测模型加载成功")
     except Exception as e:
-        print(f"[FastAPI] 模型加载失败: {e}")
+        print(f"[FastAPI] 检测模型加载失败: {e}")
+    try:
+        engine.load_pose_model()
+        print("[FastAPI] 姿态模型加载成功")
+    except Exception as e:
+        print(f"[FastAPI] 姿态模型加载失败: {e}")
     yield
 
 app = FastAPI(title="YOLOv8 推理服务", version="1.0.0", description="基于 FastAPI + YOLOv8 的视觉推理服务", lifespan=lifespan)
@@ -196,9 +203,65 @@ async def analyze_emotions_endpoint(
     emotions = engine.analyze_emotions(face_count)
     return {"emotions": emotions}
 
+
+@app.post("/api/v1/detect-pose", response_model=PoseResult)
+async def detect_pose_endpoint(
+    image_path: str = Body(None, description="本地图像文件路径"),
+    image_base64: str = Body(None, description="Base64 编码的图像数据"),
+):
+    """检测人体姿态和 17 个 COCO 关键点
+
+    返回每个人体的边界框、关键点坐标与置信度，
+    以及眼睛开合度、头部偏航角、身体朝向等派生指标。
+    """
+    try:
+        if image_path:
+            print(f"[FastAPI] 姿态检测: {image_path}")
+            image = cv2.imread(image_path)
+            if image is None:
+                raise HTTPException(status_code=400, detail="无法读取图像")
+        elif image_base64:
+            print("[FastAPI] 姿态检测: Base64 图像")
+            image_data = base64.b64decode(image_base64)
+            image_array = io.BytesIO(image_data)
+            image = cv2.imdecode(
+                np.frombuffer(image_array.read(), np.uint8), cv2.IMREAD_COLOR
+            )
+            if image is None:
+                raise HTTPException(status_code=400, detail="无法解码图像")
+        else:
+            raise HTTPException(
+                status_code=400, detail="必须提供 image_path 或 image_base64"
+            )
+
+        poses = engine.detect_pose(image)
+
+        now = datetime.now()
+        result = PoseResult(
+            id=int(now.timestamp() * 1000),
+            timestamp=now.isoformat(),
+            poses=poses,
+            keypoint_count=sum(len(p.keypoints) for p in poses),
+            source=image_path,
+        )
+
+        print(
+            f"[FastAPI] 姿态检测完成: {len(poses)} 个人体, "
+            f"{result.keypoint_count} 个关键点"
+        )
+        return result
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[FastAPI] 姿态检测失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 if __name__ == "__main__":
     import uvicorn
     print(f"[FastAPI] 启动服务: http://{HOST}:{PORT}")
-    print(f"[FastAPI] 模型路径: {MODEL_PATH}")
+    print(f"[FastAPI] 检测模型路径: {MODEL_PATH}")
+    print(f"[FastAPI] 姿态模型路径: {POSE_MODEL_PATH}")
     print(f"[FastAPI] 置信度阈值: {CONFIDENCE_THRESHOLD}")
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")

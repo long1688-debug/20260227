@@ -108,26 +108,26 @@ const COMPATIBILITY_INFO = {
     warning: 'OpenDocument 演示格式可能需要转换为 .pptx' 
   },
   
-  // 占位符模式 (待实现真实解析)
+  // 部分支持模式（已集成 SheetJS 解析）
   xlsx: { 
-    level: 'placeholder', 
-    parser: 'SheetJS (待集成)', 
-    warning: 'Excel 预览功能开发中,建议转换为 PDF 获得最佳效果' 
+    level: 'partial', 
+    parser: 'SheetJS (xlsx)', 
+    warning: 'Excel 文件通过 SheetJS 解析，复杂格式（图表/宏）可能无法显示' 
   },
   et: { 
-    level: 'placeholder', 
-    parser: 'SheetJS (待集成)', 
-    warning: 'WPS 表格预览功能开发中,建议转换为 PDF' 
+    level: 'partial', 
+    parser: 'SheetJS (兼容模式)', 
+    warning: 'WPS 表格通过 SheetJS 解析，部分格式可能不兼容' 
   },
   ett: { 
-    level: 'placeholder', 
-    parser: 'SheetJS (待集成)', 
-    warning: 'WPS 表格模板预览功能开发中,建议转换为 PDF' 
+    level: 'partial', 
+    parser: 'SheetJS (兼容模式)', 
+    warning: 'WPS 表格模板通过 SheetJS 解析，部分格式可能不兼容' 
   },
   ods: { 
-    level: 'placeholder', 
-    parser: 'SheetJS (待集成)', 
-    warning: 'OpenDocument 表格预览功能开发中,建议转换为 PDF' 
+    level: 'partial', 
+    parser: 'SheetJS (兼容模式)', 
+    warning: 'OpenDocument 表格通过 SheetJS 解析，部分格式可能不兼容' 
   },
   
   // 需要后端转换的旧版格式

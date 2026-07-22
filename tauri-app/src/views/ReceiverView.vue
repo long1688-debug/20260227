@@ -1,0 +1,1013 @@
+<template>
+  <div class="receiver-view" :class="{ 'disconnected': !isConnected }">
+    <!-- 全屏直播画面 -->
+    <div
+      class="video-container"
+      ref="videoContainer"
+      @click="onContainerClick"
+      @touchstart="onTouchStart"
+      @touchmove="onTouchMove"
+    >
+      <video
+        ref="videoRef"
+        class="video-element"
+        autoplay
+        muted
+        playsinline
+        @error="onVideoError"
+        @waiting="onVideoWaiting"
+        @playing="onVideoPlaying"
+      ></video>
+
+      <!-- 举手状态指示器（举手时显示在左上角） -->
+      <transition name="fade">
+        <div v-if="handRaised" class="hand-indicator">
+          <span class="hand-icon">✋</span>
+          <span class="hand-text">已举手</span>
+        </div>
+      </transition>
+
+      <!-- 连接状态指示器（左上角，几秒后淡出） -->
+      <transition name="fade">
+        <div v-if="showStatus" class="status-indicator">
+          <span :class="['status-dot', isConnected ? 'online' : 'offline']"></span>
+          <span class="status-text">{{ statusText }}</span>
+        </div>
+      </transition>
+
+      <!-- 未连接时的加载动画 -->
+      <div v-if="!isConnected && !connecting" class="disconnected-overlay">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">等待教师直播...</div>
+        <div class="loading-detail">{{ disconnectReason || '正在尝试连接服务器' }}</div>
+      </div>
+
+      <!-- 连接中动画 -->
+      <div v-if="connecting" class="connecting-overlay">
+        <div class="connecting-spinner"></div>
+        <div class="connecting-text">正在连接...</div>
+      </div>
+    </div>
+
+    <!-- 浮动操作按钮栏（点击画面时出现） -->
+    <transition name="slide-up">
+      <div v-if="showFloatBar" class="float-toolbar" @click.stop>
+        <!-- 举手按钮（最突出） -->
+        <button
+          class="float-btn float-btn--primary"
+          :class="{ active: handRaised }"
+          @click="toggleHand"
+          title="举手 (H)"
+        >
+          <span class="float-btn-icon">✋</span>
+          <span class="float-btn-label">{{ handRaised ? '已举手' : '举手' }}</span>
+        </button>
+
+        <!-- 功能按钮组 -->
+        <div class="float-btn-group">
+          <button
+            class="float-btn float-btn--secondary"
+            @click="toggleFullscreen"
+            title="全屏 (F11)"
+          >
+            <span class="float-btn-icon">⛶</span>
+            <span class="float-btn-label">全屏</span>
+          </button>
+
+          <button
+            class="float-btn float-btn--secondary"
+            @click="requestReconnect"
+            title="重新连接"
+          >
+            <span class="float-btn-icon">↻</span>
+            <span class="float-btn-label">重连</span>
+          </button>
+
+          <button
+            class="float-btn float-btn--danger"
+            @click="confirmExit"
+            title="退出"
+          >
+            <span class="float-btn-icon">✕</span>
+            <span class="float-btn-label">退出</span>
+          </button>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 隐藏的ForcedLivePlayer用于强制接管直播 -->
+    <forced-live-player
+      v-if="showForcedLive"
+      :teacher-url="liveUrl"
+      :flv-url="liveFlvUrl"
+      :ws-flv-url="liveWsFlvUrl"
+      :webrtc-url="liveWebrtcUrl"
+      :mjpeg-url="liveMjpegUrl"
+      :live-mode="liveMode"
+      :teacher-name="teacherInfo.name"
+      :live-title="liveTitle"
+      @connected="onLiveConnected"
+      @disconnected="onLiveDisconnected"
+    />
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, onMounted, onUnmounted, computed } from 'vue';
+import ForcedLivePlayer from '../components/ForcedLivePlayer.vue';
+
+// ==================== 状态 ====================
+const videoRef = ref(null);
+const videoContainer = ref(null);
+const isConnected = ref(false);
+const connecting = ref(false);
+const showForcedLive = ref(false);
+const showStatus = ref(false);
+const disconnectReason = ref('');
+
+// 浮动按钮栏状态
+const showFloatBar = ref(false);
+let floatBarTimer = null;
+const FLOAT_BAR_HIDE_DELAY = 3000; // 3秒后自动隐藏
+
+// 连接配置（从Tauri后端获取，字段名与后端 ReceiverConfig 对齐）
+const config = reactive({
+  server_ip: '127.0.0.1',
+  server_port: 8080,
+  receiver_id: 'R001',
+  auto_start: false,
+  allow_remote_desktop: false,
+  show_camera_on_start: false,
+  hardware_decode: 'auto',
+  hardware_encode: 'auto',
+  auto_discover: true,
+  discovered_server_ip: null,
+  discovered_server_port: null,
+});
+
+// 直播URL
+const liveUrl = ref('');
+const liveFlvUrl = ref('');
+const liveWsFlvUrl = ref('');
+const liveWebrtcUrl = ref('');
+const liveMjpegUrl = ref('');
+const liveMode = ref('');
+const liveTitle = ref('');
+const teacherInfo = reactive({ name: '', id: '' });
+
+// 状态显示计时器
+let statusTimer = null;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+const MAX_RECONNECT_ATTEMPTS = 10;
+const RECONNECT_INTERVAL = 5000;
+
+// ==================== 计算属性 ====================
+const statusText = computed(() => {
+  if (connecting.value) return '连接中...';
+  return isConnected.value ? '已连接' : '未连接';
+});
+
+// ==================== 视频事件 ====================
+const onVideoError = (e) => {
+  console.warn('[ReceiverView] 视频错误:', e);
+  isConnected.value = false;
+  disconnectReason.value = '视频流中断';
+  scheduleReconnect();
+};
+
+const onVideoWaiting = () => {
+  console.log('[ReceiverView] 视频缓冲中...');
+};
+
+const onVideoPlaying = () => {
+  console.log('[ReceiverView] 视频开始播放');
+  isConnected.value = true;
+  showStatusBriefly('已连接');
+  reconnectAttempts = 0;
+};
+
+// ==================== 浮动按钮栏交互 ====================
+const onContainerClick = () => {
+  showFloatBar.value = !showFloatBar.value;
+  if (showFloatBar.value) {
+    startFloatBarTimer();
+  } else {
+    clearFloatBarTimer();
+  }
+};
+
+// 触摸支持
+let touchStartY = 0;
+const TOUCH_THRESHOLD = 10;
+
+const onTouchStart = (e) => {
+  touchStartY = e.touches[0].clientY;
+};
+
+const onTouchMove = (e) => {
+  // 忽略轻微滑动，避免误触发
+  const deltaY = Math.abs(e.touches[0].clientY - touchStartY);
+  if (deltaY > TOUCH_THRESHOLD) {
+    // 滑动时隐藏按钮栏
+    hideFloatBar();
+  }
+};
+
+const startFloatBarTimer = () => {
+  clearFloatBarTimer();
+  floatBarTimer = setTimeout(() => {
+    showFloatBar.value = false;
+  }, FLOAT_BAR_HIDE_DELAY);
+};
+
+const clearFloatBarTimer = () => {
+  if (floatBarTimer) {
+    clearTimeout(floatBarTimer);
+    floatBarTimer = null;
+  }
+};
+
+const hideFloatBar = () => {
+  showFloatBar.value = false;
+  clearFloatBarTimer();
+};
+
+// ==================== 连接管理 ====================
+const loadConfig = async () => {
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const saved = await invoke('get_receiver_config');
+      if (saved) {
+        Object.assign(config, saved);
+      }
+    }
+  } catch (e) {
+    console.warn('[ReceiverView] 加载配置失败:', e);
+  }
+};
+
+// ==================== 自动发现 ====================
+let discoveryTimeout = null;
+let isDiscovering = ref(false);
+
+const startDiscovery = async () => {
+  if (isDiscovering.value) return;
+  isDiscovering.value = true;
+
+  console.log('[ReceiverView] 启动自动发现...');
+
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const { listen } = await import('@tauri-apps/api/event');
+
+      // 启动后台 UDP 监听
+      await invoke('start_auto_discovery');
+
+      let discoveryUnlisten = null;
+      let resolved = false;
+
+      // 监听发现事件
+      discoveryUnlisten = await listen('server-discovered', (event) => {
+        const data = event.payload;
+        if (data && data.ip && !resolved) {
+          resolved = true;
+          console.log(`[ReceiverView] 自动发现教师端: ${data.ip}:${data.port}`);
+          // 更新配置
+          config.server_ip = data.ip;
+          config.server_port = data.port || 8080;
+          config.discovered_server_ip = data.ip;
+          config.discovered_server_port = data.port || 8080;
+          // 停止发现
+          invoke('stop_auto_discovery').catch(() => {});
+          if (discoveryUnlisten) discoveryUnlisten();
+          // 清除超时
+          if (discoveryTimeout) {
+            clearTimeout(discoveryTimeout);
+            discoveryTimeout = null;
+          }
+          isDiscovering.value = false;
+          showStatusBriefly(`发现教师端: ${data.ip}`);
+          connect();
+        }
+      });
+
+      // 10 秒后超时回退到手动配置
+      discoveryTimeout = setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          console.log('[ReceiverView] 自动发现超时，回退到手动配置');
+          isDiscovering.value = false;
+          invoke('stop_auto_discovery').catch(() => {});
+          if (discoveryUnlisten) discoveryUnlisten();
+          showStatusBriefly('未自动发现，使用手动配置');
+          connect();
+        }
+      }, 10000);
+    } else {
+      isDiscovering.value = false;
+      connect();
+    }
+  } catch (e) {
+    console.warn('[ReceiverView] 自动发现失败:', e);
+    isDiscovering.value = false;
+    connect();
+  }
+};
+
+const connect = async () => {
+  if (connecting.value || isConnected.value) return;
+  connecting.value = true;
+
+  try {
+    const serverBaseUrl = `http://${config.server_ip}:${config.server_port}`;
+    let streamInfo = null;
+
+    try {
+      const resp = await fetch(`${serverBaseUrl}/api/live/status`, {
+        signal: AbortSignal.timeout(8000)
+      });
+      const data = await resp.json();
+      if (data.isLive && data.streamInfo) {
+        streamInfo = data.streamInfo;
+      }
+    } catch (e) {
+      console.warn('[ReceiverView] 无法获取流状态:', e.message);
+    }
+
+    isConnected.value = true;
+    showForcedLive.value = true;
+    liveUrl.value = `ws://${config.server_ip}:${config.server_port}/live`;
+
+    if (streamInfo) {
+      const mode = streamInfo.mode || '';
+      liveMode.value = mode;
+      liveFlvUrl.value = streamInfo.flv_url || '';
+      liveWsFlvUrl.value = streamInfo.ws_flv_url || '';
+      liveWebrtcUrl.value = streamInfo.webrtc_url || '';
+      liveMjpegUrl.value = streamInfo.mjpeg_url || '';
+
+      if (mode === 'tcp' && streamInfo.teacher_ip && streamInfo.port) {
+        liveMjpegUrl.value = `http://${streamInfo.teacher_ip}:${streamInfo.port}/live/canvas.mjpeg`;
+      }
+    } else {
+      const zlmPort = 80;
+      liveFlvUrl.value = `http://${config.server_ip}:${zlmPort}/live/canvas.live.flv`;
+      liveWsFlvUrl.value = `ws://${config.server_ip}:${zlmPort}/live/canvas.live.flv`;
+      liveWebrtcUrl.value = `http://${config.server_ip}:${zlmPort}/index/api/webrtc?app=live&stream=canvas&type=play`;
+    }
+
+    liveTitle.value = '教师直播';
+    teacherInfo.name = '教师';
+    teacherInfo.id = 'T001';
+
+    showStatusBriefly('已连接');
+    reconnectAttempts = 0;
+
+    // 通知后端显示窗口（有直播画面时）
+    await showWindow();
+
+    // 启动信令连接
+    connectSignaling();
+  } catch (error) {
+    console.error('[ReceiverView] 连接失败:', error);
+    isConnected.value = false;
+    disconnectReason.value = '连接失败';
+    scheduleReconnect();
+  } finally {
+    connecting.value = false;
+  }
+};
+
+const disconnect = async () => {
+  isConnected.value = false;
+  showForcedLive.value = false;
+  disconnectSignaling();
+
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  // 断开时隐藏窗口到托盘
+  await hideWindow();
+};
+
+const scheduleReconnect = () => {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+  }
+
+  reconnectAttempts++;
+  if (reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
+    disconnectReason.value = '连接次数过多，已停止重试';
+    return;
+  }
+
+  reconnectTimer = setTimeout(() => {
+    console.log(`[ReceiverView] 第${reconnectAttempts}次重连...`);
+    disconnectReason.value = `第${reconnectAttempts}次重连...`;
+    connect();
+  }, RECONNECT_INTERVAL);
+};
+
+const requestReconnect = () => {
+  reconnectAttempts = 0;
+  disconnect();
+  setTimeout(() => connect(), 500);
+  showStatusBriefly('正在重连...');
+};
+
+// ==================== 信令服务器 ====================
+let signalingWs = null;
+
+const connectSignaling = () => {
+  if (signalingWs) return;
+
+  try {
+    const wsUrl = `ws://${config.server_ip}:${config.server_port}/ws`;
+    signalingWs = new WebSocket(wsUrl);
+
+    signalingWs.onopen = () => {
+      console.log('[ReceiverView] 信令已连接');
+    };
+
+    signalingWs.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+
+        if (data.type === 'live_stream_started' && data.streamInfo) {
+          const mode = data.mode || data.streamInfo.mode || '';
+          liveMode.value = mode;
+          liveFlvUrl.value = data.streamInfo.flv_url || '';
+          liveWsFlvUrl.value = data.streamInfo.ws_flv_url || '';
+          liveWebrtcUrl.value = data.streamInfo.webrtc_url || '';
+          liveMjpegUrl.value = data.streamInfo.mjpeg_url || '';
+
+          if (mode === 'tcp' && data.streamInfo.teacher_ip && data.streamInfo.port) {
+            liveMjpegUrl.value = `http://${data.streamInfo.teacher_ip}:${data.streamInfo.port}/live/canvas.mjpeg`;
+          }
+
+          if (!showForcedLive.value && isConnected.value) {
+            showForcedLive.value = true;
+          }
+          showStatusBriefly('直播开始');
+        } else if (data.type === 'live_stream_stopped') {
+          showForcedLive.value = false;
+          isConnected.value = false;
+          disconnectReason.value = '直播已停止';
+          // 无直播画面时隐藏窗口到托盘（不使用 await，避免在非 async 回调中报错）
+          hideWindow();
+          scheduleReconnect();
+        } else if (data.type === 'live_stream_updated' && data.streamInfo) {
+          liveFlvUrl.value = data.streamInfo.flv_url || liveFlvUrl.value;
+          liveWsFlvUrl.value = data.streamInfo.ws_flv_url || liveWsFlvUrl.value;
+          showStatusBriefly('直播更新');
+        }
+      } catch (e) {
+        // ignore
+      }
+    };
+
+    signalingWs.onerror = (err) => {
+      console.warn('[ReceiverView] 信令错误');
+    };
+
+    signalingWs.onclose = () => {
+      signalingWs = null;
+    };
+  } catch (err) {
+    console.warn('[ReceiverView] 信令连接异常:', err);
+  }
+};
+
+const disconnectSignaling = () => {
+  if (signalingWs) {
+    signalingWs.close();
+    signalingWs = null;
+  }
+};
+
+// ==================== 状态显示 ====================
+const showStatusBriefly = (text) => {
+  showStatus.value = true;
+  if (statusTimer) {
+    clearTimeout(statusTimer);
+  }
+  statusTimer = setTimeout(() => {
+    showStatus.value = false;
+  }, 3000);
+};
+
+// ==================== 窗口显示/隐藏控制 ====================
+const showWindow = async () => {
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('show_receiver');
+      console.log('[ReceiverView] 窗口已显示并置顶');
+    }
+  } catch (e) {
+    console.warn('[ReceiverView] 显示窗口失败:', e);
+  }
+};
+
+const hideWindow = async () => {
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('hide_receiver');
+      console.log('[ReceiverView] 窗口已隐藏到托盘');
+    }
+  } catch (e) {
+    console.warn('[ReceiverView] 隐藏窗口失败:', e);
+  }
+};
+
+// ==================== 强制直播回调 ====================
+const onLiveConnected = async () => {
+  isConnected.value = true;
+  showStatusBriefly('已连接');
+  // 直播连接成功时显示窗口
+  await showWindow();
+};
+
+const onLiveDisconnected = () => {
+  isConnected.value = false;
+  disconnectReason.value = '直播断开';
+  showForcedLive.value = false;
+  scheduleReconnect();
+};
+
+// ==================== 举手功能 ====================
+const handRaised = ref(false);
+let handTimer = null;
+
+const toggleHand = () => {
+  handRaised.value = !handRaised.value;
+
+  // 通过信令服务器发送举手状态
+  if (signalingWs && signalingWs.readyState === WebSocket.OPEN) {
+    signalingWs.send(JSON.stringify({
+      type: 'hand_raise',
+      raised: handRaised.value,
+      receiverId: config.receiver_id,
+      timestamp: Date.now()
+    }));
+  }
+
+  // 显示举手状态提示
+  if (handRaised.value) {
+    showStatus.value = true;
+    if (handTimer) clearTimeout(handTimer);
+    handTimer = setTimeout(() => {
+      showStatus.value = false;
+    }, 2000);
+  }
+
+  showStatusBriefly(handRaised.value ? '已举手' : '取消举手');
+
+  // 操作后刷新浮动栏计时器
+  if (showFloatBar.value) {
+    startFloatBarTimer();
+  }
+};
+
+// ==================== 全屏功能 ====================
+const toggleFullscreen = () => {
+  if (!document.fullscreenElement) {
+    videoContainer.value?.requestFullscreen();
+  } else {
+    document.exitFullscreen();
+  }
+
+  // 操作后刷新浮动栏计时器
+  if (showFloatBar.value) {
+    startFloatBarTimer();
+  }
+};
+
+// ==================== 退出功能 ====================
+const confirmExit = async () => {
+  if (window.__TAURI__) {
+    const { confirm } = await import('@tauri-apps/plugin-dialog');
+    const confirmed = await confirm('确定要退出接收端吗？', {
+      title: '退出确认',
+      kind: 'warning'
+    });
+    if (confirmed) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('receiver_exit');
+    }
+  } else {
+    if (confirm('确定要退出接收端吗？')) {
+      window.close();
+    }
+  }
+};
+
+// ==================== 键盘快捷键 ====================
+const onKeyDown = (e) => {
+  // F11 切换全屏
+  if (e.key === 'F11') {
+    e.preventDefault();
+    toggleFullscreen();
+  }
+  // ESC 退出全屏或隐藏按钮栏
+  if (e.key === 'Escape') {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else if (showFloatBar.value) {
+      hideFloatBar();
+    }
+  }
+  // H 键举手
+  if (e.key === 'h' || e.key === 'H') {
+    toggleHand();
+  }
+  // R 键重连
+  if (e.key === 'r' || e.key === 'R') {
+    requestReconnect();
+  }
+  // Space 键显示/隐藏浮动栏
+  if (e.key === ' ' || e.key === 'Space') {
+    e.preventDefault();
+    onContainerClick();
+  }
+};
+
+// ==================== 生命周期 ====================
+onMounted(async () => {
+  // 加载配置
+  await loadConfig();
+
+  // 优先自动发现教师端，失败后回退到手动配置
+  if (config.auto_discover !== false) {
+    await startDiscovery();
+  } else {
+    connect();
+  }
+
+  // 监听键盘
+  document.addEventListener('keydown', onKeyDown);
+
+  // 监听后端消息
+  if (window.__TAURI__) {
+    const { listen } = await import('@tauri-apps/api/event');
+
+    // 监听后端发送的重新连接指令
+    listen('receiver-reconnect', () => {
+      requestReconnect();
+    });
+
+    // 监听配置变更
+    listen('receiver-config-changed', async () => {
+      await loadConfig();
+      disconnect();
+      setTimeout(() => connect(), 500);
+    });
+
+    // 监听举手信号
+    listen('receiver-hand-raise', () => {
+      if (!handRaised.value) {
+        toggleHand();
+      }
+    });
+  }
+});
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', onKeyDown);
+  disconnect();
+  if (statusTimer) clearTimeout(statusTimer);
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  if (handTimer) clearTimeout(handTimer);
+  if (floatBarTimer) clearTimeout(floatBarTimer);
+});
+</script>
+
+<style lang="scss" scoped>
+// ==================== 基础布局 ====================
+.receiver-view {
+  width: 100vw;
+  height: 100vh;
+  background: #000;
+  overflow: hidden;
+  position: relative;
+}
+
+.video-container {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a0a0a;
+  cursor: pointer; // 提示用户可以点击
+}
+
+.video-element {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+// ==================== 状态指示器 ====================
+.status-indicator {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 20px;
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  z-index: 10;
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+
+    &.online {
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+      animation: pulse 2s infinite;
+    }
+
+    &.offline {
+      background: #ef4444;
+      box-shadow: 0 0 6px rgba(239, 68, 68, 0.5);
+    }
+  }
+
+  .status-text {
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 12px;
+    font-weight: 500;
+  }
+}
+
+// ==================== 举手状态指示器 ====================
+.hand-indicator {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(245, 158, 11, 0.25);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: 24px;
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  z-index: 10;
+
+  .hand-icon {
+    font-size: 20px;
+    animation: wave 1.5s infinite;
+  }
+
+  .hand-text {
+    color: #fbbf24;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
+// ==================== 未连接/连接中覆盖层 ====================
+.disconnected-overlay,
+.connecting-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  background: rgba(0, 0, 0, 0.9);
+  z-index: 20;
+
+  .loading-spinner,
+  .connecting-spinner {
+    width: 56px;
+    height: 56px;
+    border: 4px solid rgba(255, 255, 255, 0.1);
+    border-top-color: #3b82f6;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+
+  .loading-text {
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 18px;
+    font-weight: 500;
+  }
+
+  .loading-detail {
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 14px;
+  }
+
+  .connecting-text {
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 16px;
+  }
+}
+
+.connecting-overlay {
+  background: rgba(0, 0, 0, 0.8);
+
+  .connecting-spinner {
+    width: 48px;
+    height: 48px;
+    border-width: 3px;
+  }
+}
+
+// ==================== 浮动按钮栏（点击画面时出现） ====================
+.float-toolbar {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  z-index: 30;
+  padding: 20px 24px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: 20px;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(59, 130, 246, 0.1);
+  user-select: none;
+}
+
+.float-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border: 1px solid transparent;
+  white-space: nowrap;
+
+  .float-btn-icon {
+    font-size: 22px;
+    width: 28px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+
+  .float-btn-label {
+    min-width: 60px;
+  }
+
+  &--primary {
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9));
+    color: #fff;
+    border-color: rgba(59, 130, 246, 0.5);
+    box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3);
+    padding: 14px 24px;
+    font-size: 16px;
+
+    &:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 24px rgba(59, 130, 246, 0.5);
+      background: linear-gradient(135deg, rgba(59, 130, 246, 1), rgba(37, 99, 235, 1));
+    }
+
+    &:active {
+      transform: translateY(0) scale(0.98);
+    }
+
+    &.active {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.9));
+      border-color: rgba(245, 158, 11, 0.5);
+      box-shadow: 0 4px 15px rgba(245, 158, 11, 0.3);
+
+      &:hover {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 1), rgba(217, 119, 6, 1));
+        box-shadow: 0 6px 24px rgba(245, 158, 11, 0.5);
+      }
+    }
+  }
+
+  &--secondary {
+    background: rgba(30, 41, 59, 0.8);
+    color: rgba(255, 255, 255, 0.85);
+    border-color: rgba(71, 85, 105, 0.5);
+
+    &:hover {
+      background: rgba(59, 130, 246, 0.2);
+      border-color: rgba(59, 130, 246, 0.5);
+      color: #fff;
+    }
+  }
+
+  &--danger {
+    background: rgba(30, 41, 59, 0.8);
+    color: rgba(255, 255, 255, 0.85);
+    border-color: rgba(71, 85, 105, 0.5);
+
+    &:hover {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+  }
+}
+
+.float-btn-group {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+
+  .float-btn {
+    padding: 10px 14px;
+    font-size: 13px;
+
+    .float-btn-icon {
+      font-size: 18px;
+      width: 22px;
+    }
+
+    .float-btn-label {
+      min-width: auto;
+    }
+  }
+}
+
+// ==================== 动画 ====================
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-15deg);
+  }
+  50% {
+    transform: rotate(0deg);
+  }
+  75% {
+    transform: rotate(15deg);
+  }
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.5s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+// 浮动栏滑入动画
+.slide-up-enter-active {
+  transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.slide-up-leave-active {
+  transition: all 0.25s cubic-bezier(0.36, 0, 0.66, -0.56);
+}
+
+.slide-up-enter-from,
+.slide-up-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(20px) scale(0.9);
+}
+</style>

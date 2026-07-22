@@ -75,10 +75,8 @@ impl CaptureDeviceManager {
             .lock()
             .map_err(|e| format!("锁定状态失败: {}", e))?;
 
-        // TODO: 实际实现需要调用系统 API 枚举设备
-        // Windows: DirectShow / Media Foundation
-        // Linux: V4L2 (Video for Linux 2)
-        // macOS: AVFoundation
+        // 采集设备枚举：Windows/macOS 通过前端 getUserMedia API 完成，Linux 通过 V4L2 枚举
+        // 后端不直接访问 DirectShow/Media Foundation/AVFoundation
 
         #[cfg(target_os = "windows")]
         {
@@ -103,7 +101,7 @@ impl CaptureDeviceManager {
 
     /// 启动采集设备
     pub fn start_capture(&self, device_id: &str) -> Result<String, String> {
-        let mut state = self
+        let state = self
             .state
             .lock()
             .map_err(|e| format!("锁定状态失败: {}", e))?;
@@ -119,11 +117,12 @@ impl CaptureDeviceManager {
             return Err(format!("设备不可用: {}", device.name));
         }
 
-        // TODO: 实际启动采集逻辑
-        // 返回流 ID 或句柄
-        state.active_device_id = Some(device_id.to_string());
-
-        Ok(format!("stream_{}", device_id))
+        // 采集设备硬采集需要系统 SDK（DirectShow/Media Foundation/AVFoundation）
+        // 当前版本使用前端 getUserMedia / WebRTC 作为回退方案
+        Err(format!(
+            "采集设备流启动未实现，请使用前端 getUserMedia API 获取设备流 (device: {})",
+            device.name
+        ))
     }
 
     /// 停止采集设备
@@ -135,7 +134,7 @@ impl CaptureDeviceManager {
 
         if state.active_device_id.as_deref() == Some(device_id) {
             state.active_device_id = None;
-            // TODO: 实际停止采集逻辑
+            // 采集设备硬采集停止需要系统 SDK，当前版本使用前端流控制
         }
 
         Ok(())
@@ -143,24 +142,14 @@ impl CaptureDeviceManager {
 
     /// 高拍仪拍照
     pub fn scanner_capture(&self, _config: &ScannerConfig) -> Result<String, String> {
-        // TODO: 调用高拍仪 SDK 进行拍照
-        // 返回图片文件路径
-
-        let image_path = format!(
-            "/tmp/scanner_capture_{}.jpg",
-            chrono::Utc::now().timestamp()
-        );
-
-        // 模拟保存图片
-        println!("[高拍仪] 拍照完成: {}", image_path);
-
-        Ok(image_path)
+        // 高拍仪拍照需要接入厂商 SDK（良田、点易拍等），当前版本暂不支持
+        Err("高拍仪拍照功能需要接入厂商 SDK，当前版本暂不支持".to_string())
     }
 
     /// 设置高拍仪参数
     pub fn set_scanner_config(&self, config: &ScannerConfig) -> Result<(), String> {
-        // TODO: 应用高拍仪配置
-        println!("[高拍仪] 配置更新: {:?}", config);
+        // 高拍仪配置应用需要厂商 SDK，当前仅记录配置
+        println!("[高拍仪] 配置已记录（需厂商 SDK 支持）: {:?}", config);
         Ok(())
     }
 
@@ -170,33 +159,16 @@ impl CaptureDeviceManager {
 
     #[cfg(target_os = "windows")]
     fn enumerate_windows_devices(&self) -> Result<Vec<CaptureDeviceInfo>, String> {
-        // TODO: 使用 DirectShow 或 Media Foundation 枚举设备
-        // 这里返回模拟数据用于测试
-        Ok(vec![
-            CaptureDeviceInfo {
-                id: "capture_card_001".to_string(),
-                name: "HDMI 采集卡 #1".to_string(),
-                device_type: CaptureDeviceType::CaptureCard,
-                interface_type: Some("HDMI".to_string()),
-                resolution: Some("1920x1080".to_string()),
-                fps: Some(60),
-                is_available: true,
-            },
-            CaptureDeviceInfo {
-                id: "scanner_001".to_string(),
-                name: "良田高拍仪 S500L".to_string(),
-                device_type: CaptureDeviceType::DocumentScanner,
-                interface_type: Some("USB".to_string()),
-                resolution: Some("2592x1944".to_string()),
-                fps: Some(30),
-                is_available: true,
-            },
-        ])
+        // Windows 平台不通过后端枚举采集设备。
+        // 采集设备（摄像头/采集卡/高拍仪）的枚举需要前端通过浏览器 getUserMedia / WebRTC API 完成，
+        // 后端无法直接访问 DirectShow/Media Foundation 设备列表，因此返回空列表。
+        println!("[CaptureDevice] Windows 平台设备枚举需要前端 getUserMedia API，后端返回空列表");
+        Ok(vec![])
     }
 
     #[cfg(target_os = "linux")]
     fn enumerate_linux_devices(&self) -> Result<Vec<CaptureDeviceInfo>, String> {
-        // TODO: 使用 V4L2 枚举设备
+        // Linux 通过扫描 /dev/video* 进行基础 V4L2 设备枚举
         use std::fs;
 
         let mut devices = Vec::new();
@@ -227,7 +199,8 @@ impl CaptureDeviceManager {
 
     #[cfg(target_os = "macos")]
     fn enumerate_macos_devices(&self) -> Result<Vec<CaptureDeviceInfo>, String> {
-        // TODO: 使用 AVFoundation 枚举设备
+        // macOS 采集设备枚举需要 AVFoundation，当前版本通过前端 getUserMedia API 完成
+        println!("[CaptureDevice] macOS 平台设备枚举需要前端 getUserMedia API，后端返回空列表");
         Ok(vec![])
     }
 }

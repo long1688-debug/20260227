@@ -18,6 +18,10 @@ export const MEDIA_TYPES = {
   WORD: 'word',
   EXCEL: 'excel',
 
+  // 投屏类
+  AIRPLAY: 'airplay',        // 🍎 AirPlay镜像投屏
+  MOBILE_CAST: 'mobileCast', // 📱 手机WiFi投屏
+
   // 其他
   WEBPAGE: 'webpage',
   REMOTE_DESKTOP: 'remoteDesktop',

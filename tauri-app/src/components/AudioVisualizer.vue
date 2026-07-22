@@ -235,23 +235,20 @@ const updateLevel = (audioData) => {
   }
 }
 
-// 模拟数据动画
-const simulateAnimation = () => {
+// 无后端数据时的静态显示（不使用随机数）
+const drawIdleState = () => {
   if (props.useBackendData) return
   
-  // 生成模拟数据
-  const simulatedData = []
-  for (let i = 0; i < 128; i++) {
-    simulatedData.push(Math.random() * 0.5 + Math.sin(Date.now() / 500 + i * 0.1) * 0.3)
-  }
+  // 绘制静态平线表示无数据
+  const idleData = new Array(128).fill(0)
   
   if (props.mode === 'bars') {
-    drawBars(simulatedData)
+    drawBars(idleData)
   } else {
-    drawWaveform(simulatedData)
+    drawWaveform(idleData)
   }
   
-  hasData.value = true
+  hasData.value = false
 }
 
 // 动画循环
@@ -266,7 +263,7 @@ const animate = () => {
     }
     hasData.value = true
   } else if (!props.useBackendData) {
-    simulateAnimation()
+    drawIdleState()
   }
   
   animationId = requestAnimationFrame(animate)

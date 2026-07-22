@@ -195,13 +195,13 @@ impl MultiCodecManager {
             }
         }
 
-        *self.hardware_caps.lock().unwrap() = Some(caps.clone());
+        *self.hardware_caps.lock().unwrap_or_else(|e| e.into_inner()) = Some(caps.clone());
         caps
     }
 
     /// 获取推荐的 GStreamer 编码器名称
     pub fn get_recommended_encoder(&self) -> String {
-        if let Some(ref caps) = *self.hardware_caps.lock().unwrap() {
+        if let Some(ref caps) = *self.hardware_caps.lock().unwrap_or_else(|e| e.into_inner()) {
             caps.recommended_encoder.clone()
         } else {
             self.detect_hardware_acceleration().recommended_encoder
@@ -313,7 +313,7 @@ impl MultiCodecManager {
                 start_time: Some(
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
+                        .unwrap_or_default()
                         .as_secs(),
                 ),
                 duration: 0,
@@ -344,7 +344,7 @@ impl MultiCodecManager {
             start_time: Some(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs(),
             ),
             duration: 0,
@@ -441,7 +441,7 @@ impl MultiCodecManager {
             start_time: Some(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs(),
             ),
             duration: 0,
@@ -550,7 +550,7 @@ impl MultiCodecManager {
 
     /// 停止单个会话（GStreamer 优雅停止）
     async fn stop_single_session(&self, session_id: &str) -> Result<(), String> {
-        let child = self.processes.lock().unwrap().remove(session_id);
+        let child = self.processes.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
 
         if let Some(mut child) = child {
             println!("[多路编解码] 正在停止 GStreamer: {}", session_id);
@@ -566,7 +566,7 @@ impl MultiCodecManager {
             if let Some(start_time) = session.start_time {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs();
                 session.duration = now - start_time;
             }
@@ -579,8 +579,16 @@ impl MultiCodecManager {
     pub async fn pause_session(&self, session_id: &str) -> Result<(), String> {
         if let Some(session) = self.sessions.write().await.get_mut(session_id) {
             session.status = "paused".to_string();
-            // 注：gst-launch-1.0 进程不支持直接暂停/恢复
-            // 如需此功能，需使用 GStreamer 编程 API 设置管道为 PAUSED 状态
+            // 注：gst-launch-1.0 进程不支持直接暂停/恢复，命令行方式启动的 GStreamer
+            // 管道一旦进入 PLAYING 状态便无法切回 PAUSED。如需真正的管道级暂停/恢复，
+            // 需改用 GStreamer 编程 API（gst_element_set_state 设置为 PAUSED/PLAYING）。
+            //
+            // 前端配合方案（当前实现）：
+            // 1. 后端在此仅将会话状态置为 "paused"，gst-launch 进程保持运行；
+            // 2. 前端在收到暂停状态后，应停止对 MediaStream 调用 captureStream / 停止向
+            //    录制管道推送新的音视频帧（即不再喂帧），从而实现"暂停写入"的效果；
+            // 3. 恢复时前端重新调用 captureStream 续推帧，后端将状态置回 "recording"，
+            //    即可继续录制（注意：gst-launch 不会自动补齐暂停期间的空缺时间戳）。
         }
         Ok(())
     }

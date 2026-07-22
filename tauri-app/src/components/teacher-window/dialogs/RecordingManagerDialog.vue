@@ -93,6 +93,46 @@
           <!-- 高级功能配置 -->
           <el-divider content-position="left">高级功能</el-divider>
           
+          <!-- 水印配置 -->
+          <el-row :gutter="20">
+            <el-col :span="8">
+              <el-form-item label="启用水印">
+                <el-switch v-model="recordingConfig.enableWatermark" />
+              </el-form-item>
+            </el-col>
+            
+            <el-col :span="16" v-if="recordingConfig.enableWatermark">
+              <el-row :gutter="10">
+                <el-col :span="10">
+                  <el-form-item label="水印文字">
+                    <el-input v-model="recordingConfig.watermarkText" placeholder="请输入水印内容" />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="6">
+                  <el-form-item label="位置">
+                    <el-select v-model="recordingConfig.watermarkPosition" style="width: 100%">
+                      <el-option label="左上" value="top-left" />
+                      <el-option label="右上" value="top-right" />
+                      <el-option label="左下" value="bottom-left" />
+                      <el-option label="右下" value="bottom-right" />
+                      <el-option label="居中" value="center" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="4">
+                  <el-form-item label="字号">
+                    <el-input-number v-model="recordingConfig.watermarkFontSize" :min="12" :max="72" :step="2" style="width: 100%" />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="4">
+                  <el-form-item label="颜色">
+                    <el-color-picker v-model="recordingConfig.watermarkColor" />
+                  </el-form-item>
+                </el-col>
+              </el-row>
+            </el-col>
+          </el-row>
+
           <!-- 绿幕抠像 -->
           <el-row :gutter="20">
             <el-col :span="8">

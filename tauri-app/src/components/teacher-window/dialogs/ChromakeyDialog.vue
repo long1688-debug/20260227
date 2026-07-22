@@ -36,7 +36,7 @@
 
       <el-form-item label="AI 模型">
         <el-select v-model="config.ai.model" :disabled="config.ai.enabled">
-          <el-option label="SegFormer (高精度)" value="segformer" />
+          <el-option label="IS-Net (高精度)" value="isnet" />
           <el-option label="MobileNet (快速)" value="mobilenet" />
         </el-select>
       </el-form-item>
@@ -156,17 +156,61 @@
         </div>
       </el-form-item>
 
-      <el-form-item label="背景图片">
+      <el-form-item label="背景类型">
+        <el-radio-group v-model="backgroundType" @change="onBackgroundTypeChange">
+          <el-radio value="none">无背景</el-radio>
+          <el-radio value="image">图片</el-radio>
+          <el-radio value="video">视频</el-radio>
+          <el-radio value="blur">模糊</el-radio>
+          <el-radio value="color">纯色</el-radio>
+        </el-radio-group>
+      </el-form-item>
+
+      <el-form-item v-if="backgroundType === 'image'" label="背景图片">
         <div class="background-input">
           <el-input
             v-model="config.chromakey.background_image"
             placeholder="C:\\backgrounds\\classroom.jpg"
             readonly
           />
-          <el-button @click="selectBackground">浏览</el-button>
+          <el-button @click="selectBackground('image')">浏览</el-button>
         </div>
         <div class="form-tip">
           选择一张背景图片替换绿幕。支持 JPG/PNG 格式
+        </div>
+      </el-form-item>
+
+      <el-form-item v-if="backgroundType === 'video'" label="背景视频">
+        <div class="background-input">
+          <el-input
+            v-model="config.chromakey.background_video"
+            placeholder="C:\\backgrounds\\ocean.mp4"
+            readonly
+          />
+          <el-button @click="selectBackground('video')">浏览</el-button>
+        </div>
+        <div class="form-tip">
+          选择一个视频文件作为动态背景。支持 MP4/WebM 格式，将自动循环播放
+        </div>
+      </el-form-item>
+
+      <el-form-item v-if="backgroundType === 'blur'" label="模糊强度">
+        <el-slider
+          v-model="config.chromakey.blur_intensity"
+          :min="5"
+          :max="30"
+          :step="1"
+        />
+        <div class="slider-value">{{ config.chromakey.blur_intensity }}px</div>
+        <div class="form-tip">
+          对原始画面进行模糊处理作为背景
+        </div>
+      </el-form-item>
+
+      <el-form-item v-if="backgroundType === 'color'" label="背景颜色">
+        <el-color-picker v-model="config.chromakey.background_color" />
+        <div class="form-tip">
+          选择纯色作为背景
         </div>
       </el-form-item>
 
@@ -241,6 +285,7 @@ const visible = computed({
 const keyingMode = ref('ai')
 const selectedColor = ref('green')
 const customColor = ref('#00FF00')
+const backgroundType = ref('none')
 
 const modelStatus = ref('not_downloaded')
 const isDownloading = ref(false)
@@ -252,7 +297,7 @@ const downloadError = ref('')
 const config = reactive({
   ai: {
     enabled: false,
-    model: 'segformer',
+    model: 'isnet',
     fps: 15
   },
   chromakey: {
@@ -260,7 +305,11 @@ const config = reactive({
     color: '0x00FF00',
     similarity: 0.4,
     blend: 0.1,
-    background_image: ''
+    background_image: '',
+    background_video: '',
+    background_type: 'none',
+    blur_intensity: 15,
+    background_color: '#000000'
   }
 })
 
@@ -317,23 +366,39 @@ const hexToRrggbb = (hex) => {
   return `0x${r}${g}${b}`.toUpperCase()
 }
 
-const selectBackground = async () => {
+const selectBackground = async (type = 'image') => {
   try {
+    const filters = type === 'video'
+      ? [
+          { name: '视频', extensions: ['mp4', 'webm', 'mov', 'avi'] },
+          { name: '所有文件', extensions: ['*'] }
+        ]
+      : [
+          { name: '图片', extensions: ['jpg', 'jpeg', 'png', 'bmp'] },
+          { name: '所有文件', extensions: ['*'] }
+        ]
+
     const selected = await open({
       multiple: false,
-      filters: [
-        { name: '图片', extensions: ['jpg', 'jpeg', 'png', 'bmp'] },
-        { name: '所有文件', extensions: ['*'] }
-      ]
+      filters
     })
 
     if (selected) {
-      config.chromakey.background_image = Array.isArray(selected) ? selected[0] : selected
+      const path = Array.isArray(selected) ? selected[0] : selected
+      if (type === 'video') {
+        config.chromakey.background_video = path
+      } else {
+        config.chromakey.background_image = path
+      }
     }
   } catch (error) {
-    console.error('[虚拟抠像] 选择背景图片失败:', error)
-    ElMessage.error('选择背景图片失败')
+    console.error('[虚拟抠像] 选择背景文件失败:', error)
+    ElMessage.error('选择背景文件失败')
   }
+}
+
+const onBackgroundTypeChange = (type) => {
+  config.chromakey.background_type = type
 }
 
 const handleDownloadModel = async () => {
@@ -345,9 +410,9 @@ const handleDownloadModel = async () => {
   downloadError.value = ''
 
   try {
-    // 先尝试直接加载本地模型
+    // 先尝试直接加载本地模型（使用当前选择的模型类型）
     try {
-      const segmenter = await getSegmenter()
+      const segmenter = await getSegmenter(config.ai.model)
       if (segmenter) {
         modelStatus.value = 'completed'
         downloadPercent.value = 100
@@ -380,14 +445,14 @@ const handleDownloadModel = async () => {
           downloadText.value = `正在下载 ${progress.current_file || '模型文件'}... ${percent}%`
         }
       }
-    })
+    }, config.ai.model)
 
     if (result.success) {
       modelStatus.value = 'completed'
       downloadPercent.value = 100
       downloadText.value = '模型下载完成！'
       downloadStatus.value = 'success'
-      ElMessage.success('PeopleSemSegFormer 模型下载完成')
+      ElMessage.success(`${config.ai.model === 'isnet' ? 'IS-Net' : 'MobileNet'} 模型下载完成`)
     } else {
       modelStatus.value = 'error'
       downloadError.value = result.message
@@ -454,7 +519,7 @@ const handleClose = () => {
 const handleReset = () => {
   config.ai = {
     enabled: false,
-    model: 'segformer',
+    model: 'isnet',
     fps: 15
   }
   config.chromakey = {
@@ -462,10 +527,15 @@ const handleReset = () => {
     color: '0x00FF00',
     similarity: 0.4,
     blend: 0.1,
-    background_image: ''
+    background_image: '',
+    background_video: '',
+    background_type: 'none',
+    blur_intensity: 15,
+    background_color: '#000000'
   }
   selectedColor.value = 'green'
   customColor.value = '#00FF00'
+  backgroundType.value = 'none'
   keyingMode.value = 'ai'
   ElMessage.success('配置已重置')
 }
@@ -493,6 +563,10 @@ const handleSave = () => {
         similarity: config.chromakey.similarity,
         blend: config.chromakey.blend,
         background_image: config.chromakey.background_image,
+        background_video: config.chromakey.background_video,
+        background_type: config.chromakey.background_type || backgroundType.value,
+        blur_intensity: config.chromakey.blur_intensity,
+        background_color: config.chromakey.background_color,
       })
       // 触发绿幕抠像切换
       emit('chromakey-toggle', {
@@ -500,6 +574,11 @@ const handleSave = () => {
         color: config.chromakey.color,
         similarity: config.chromakey.similarity,
         blend: config.chromakey.blend,
+        background_image: config.chromakey.background_image,
+        background_video: config.chromakey.background_video,
+        background_type: config.chromakey.background_type || backgroundType.value,
+        blur_intensity: config.chromakey.blur_intensity,
+        background_color: config.chromakey.background_color,
       })
       // 切换到绿幕模式时，确保关闭 AI 抠像
       emit('ai-toggle', { enabled: false })

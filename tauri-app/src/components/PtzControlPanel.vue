@@ -5,7 +5,7 @@
     <!-- 设备选择 -->
     <div class="device-selector">
       <label>选择设备：</label>
-      <select v-model="selectedDevice" @change="onDeviceChange">
+      <select v-model="selectedDevice">
         <option value="">-- 请选择 --</option>
         <option v-for="dev in devices" :key="dev" :value="dev">
           {{ dev }}
@@ -29,28 +29,10 @@
       </ul>
     </div>
 
-    <!-- 视频画面点击控制 -->
-    <div class="video-container" v-if="selectedDevice">
-      <PtzVideoControl
-        :device-id="selectedDevice"
-        :ptz-enabled="selectedDevice !== ''"
-        :hfov="120"
-        :vfov="90"
-        :min-zoom="1"
-        :max-zoom="10"
-        @ptz-move="handlePtzMove"
-        @ptz-zoom="handlePtzZoom"
-        @error="handlePtzError"
-      >
-        <video
-          ref="ptzVideo"
-          style="width: 100%; height: 100%; object-fit: contain;"
-        ></video>
-      </PtzVideoControl>
-    </div>
+    
 
     <!-- 云台速度调节 -->
-    <div class="speed-control" :class="{ disabled: !selectedDevice || !deviceCapabilities?.supportsPtz }" style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
+    <div class="speed-control" :class="{ disabled: !selectedDevice }" style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
       <h4>云台速度：</h4>
       <div style="display: flex; gap: 8px; align-items: center; font-size: 12px; color: #AAAAAA;">
         <label>速度：</label>
@@ -60,52 +42,52 @@
           min="0.1"
           max="1.0"
           step="0.1"
-          :disabled="!selectedDevice || !deviceCapabilities?.supportsPtz"
+          :disabled="!selectedDevice"
           style="flex: 1;"
         />
-        <span>{{ ptzSpeed.toFixed(1) }}</span>
+        <span>{{ Number(ptzSpeed).toFixed(1) }}</span>
       </div>
     </div>
 
     <!-- 方向控制面板 -->
-    <div class="direction-controls" :class="{ disabled: !selectedDevice || !deviceCapabilities?.supportsContinuousMove }">
+    <div class="direction-controls" :class="{ disabled: !selectedDevice }">
       <div class="control-row">
-        <button @mousedown="startMove('up_left')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('up_left')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('up_left')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           ↖
         </button>
-        <button @mousedown="startMove('up')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('up')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('up')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           ↑
         </button>
-        <button @mousedown="startMove('up_right')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('up_right')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('up_right')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           ↗
         </button>
       </div>
       <div class="control-row">
-        <button @mousedown="startMove('left')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('left')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('left')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           ←
         </button>
-        <button class="stop-btn" @click="stopAll" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
-          ⏹
+        <button class="home-btn" @click="resetToHome" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : '复位到初始位置'">
+          ⌂
         </button>
-        <button @mousedown="startMove('right')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('right')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('right')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           →
         </button>
       </div>
       <div class="control-row">
-        <button @mousedown="startMove('down_left')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('down_left')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('down_left')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           ↙
         </button>
-        <button @mousedown="startMove('down')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('down')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('down')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           ↓
         </button>
-        <button @mousedown="startMove('down_right')" @mouseup="stopMove" @mouseleave="stopMove" :disabled="!selectedDevice || !deviceCapabilities?.supportsContinuousMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsContinuousMove ? '设备不支持连续移动' : '')">
+        <button @mousedown="startMove('down_right')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('down_right')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           ↘
         </button>
       </div>
     </div>
 
     <!-- 变焦控制 -->
-    <div class="zoom-controls" :class="{ disabled: !selectedDevice || !deviceCapabilities?.supportsZoom }">
+    <div class="zoom-controls" :class="{ disabled: !selectedDevice }">
       <label>变焦：</label>
       <input
         type="range"
@@ -114,32 +96,65 @@
         max="10"
         step="0.5"
         @input="onZoomChange"
-        :disabled="!selectedDevice || !deviceCapabilities?.supportsZoom"
+        :disabled="!selectedDevice"
       />
       <span>{{ zoomLevel }}x</span>
     </div>
 
+    <!-- 聚焦控制 -->
+    <div class="focus-controls" :class="{ disabled: !selectedDevice }" style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
+      <h4>聚焦控制：</h4>
+      <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+        <button
+          @mousedown="startFocus(-ptzSpeed)"
+          @mouseup="stopFocus"
+          @mouseleave="stopFocus"
+          @touchstart.prevent="startFocus(-ptzSpeed)"
+          @touchend.prevent="stopFocus"
+          :disabled="!selectedDevice"
+          style="padding: 6px 12px; font-size: 14px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;"
+          title="近焦"
+        >近焦</button>
+        <button
+          @mousedown="startFocus(ptzSpeed)"
+          @mouseup="stopFocus"
+          @mouseleave="stopFocus"
+          @touchstart.prevent="startFocus(ptzSpeed)"
+          @touchend.prevent="stopFocus"
+          :disabled="!selectedDevice"
+          style="padding: 6px 12px; font-size: 14px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;"
+          title="远焦"
+        >远焦</button>
+        <button
+          @click="toggleAutoFocus"
+          :disabled="!selectedDevice"
+          :style="{ padding: '6px 12px', fontSize: '14px', background: autoFocusEnabled ? '#67c23a' : '#909399', color: '#fff', border: '1px solid', borderRadius: '4px', cursor: 'pointer' }"
+          :title="!selectedDevice ? '请先选择设备' : (autoFocusEnabled ? '当前自动聚焦，点击切换为手动' : '当前手动聚焦，点击切换为自动')"
+        >{{ autoFocusEnabled ? '自动聚焦 ON' : '手动聚焦' }}</button>
+      </div>
+    </div>
+
     <!-- 预置位控制 -->
-    <div class="preset-controls" :class="{ disabled: !selectedDevice || !deviceCapabilities?.supportsPresets }">
+    <div class="preset-controls" :class="{ disabled: !selectedDevice }">
       <h4>预置位：</h4>
       <div class="preset-buttons">
-        <button v-for="i in 5" :key="i" @click="gotoPreset(i.toString())" :disabled="!selectedDevice || !deviceCapabilities?.supportsPresets" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsPresets ? '设备不支持预置位' : '')">
+        <button v-for="i in 8" :key="i" @click="gotoPreset(i.toString())" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
           预置位 {{ i }}
         </button>
       </div>
       <div class="preset-actions" style="margin-top: 8px; display: flex; gap: 6px;">
-        <input v-model="newPresetName" placeholder="输入预置位名称" :disabled="!selectedDevice || !deviceCapabilities?.supportsPresets" style="flex: 1; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;">
-        <button @click="setPreset" :disabled="!selectedDevice || !deviceCapabilities?.supportsPresets" style="padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsPresets ? '设备不支持预置位' : '')">
+        <input v-model="newPresetName" placeholder="输入预置位名称" :disabled="!selectedDevice" style="flex: 1; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;">
+        <button @click="setPreset" :disabled="!selectedDevice" style="padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;" :title="!selectedDevice ? '请先选择设备' : ''">
           保存当前位置
         </button>
-        <button @click="deletePreset" :disabled="!selectedDevice || !deviceCapabilities?.supportsPresets" style="padding: 4px 10px; font-size: 12px; background: #f56c6c; color: #fff; border: 1px solid #f56c6c; border-radius: 4px; cursor: pointer;" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsPresets ? '设备不支持预置位' : '')">
+        <button @click="deletePreset" :disabled="!selectedDevice" style="padding: 4px 10px; font-size: 12px; background: #f56c6c; color: #fff; border: 1px solid #f56c6c; border-radius: 4px; cursor: pointer;" :title="!selectedDevice ? '请先选择设备' : ''">
           删除选中预置位
         </button>
       </div>
     </div>
 
     <!-- 相对移动微调 -->
-    <div class="fine-tune" :class="{ disabled: !selectedDevice || !deviceCapabilities?.supportsRelativeMove }">
+    <div class="fine-tune" :class="{ disabled: !selectedDevice }">
       <h4>微调：</h4>
       <div style="margin-bottom: 8px; display: flex; gap: 8px; align-items: center; font-size: 12px; color: #AAAAAA;">
         <label>微调步长：</label>
@@ -149,18 +164,18 @@
           min="0.05"
           max="0.5"
           step="0.05"
-          :disabled="!selectedDevice || !deviceCapabilities?.supportsRelativeMove"
+          :disabled="!selectedDevice"
           style="flex: 1;"
         />
         <span>{{ fineTuneStep.toFixed(2) }}</span>
       </div>
       <div class="tune-buttons">
-        <button @click="relativeMove(fineTuneStep, 0, 0)" :disabled="!selectedDevice || !deviceCapabilities?.supportsRelativeMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsRelativeMove ? '设备不支持相对移动' : '')">右移</button>
-        <button @click="relativeMove(-fineTuneStep, 0, 0)" :disabled="!selectedDevice || !deviceCapabilities?.supportsRelativeMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsRelativeMove ? '设备不支持相对移动' : '')">左移</button>
-        <button @click="relativeMove(0, -fineTuneStep, 0)" :disabled="!selectedDevice || !deviceCapabilities?.supportsRelativeMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsRelativeMove ? '设备不支持相对移动' : '')">上移</button>
-        <button @click="relativeMove(0, fineTuneStep, 0)" :disabled="!selectedDevice || !deviceCapabilities?.supportsRelativeMove" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsRelativeMove ? '设备不支持相对移动' : '')">下移</button>
-        <button @click="relativeMove(0, 0, fineTuneStep)" :disabled="!selectedDevice || !deviceCapabilities?.supportsZoom" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsZoom ? '' : '设备不支持变焦')">放大</button>
-        <button @click="relativeMove(0, 0, -fineTuneStep)" :disabled="!selectedDevice || !deviceCapabilities?.supportsZoom" :title="!selectedDevice ? '请先选择设备' : (!deviceCapabilities?.supportsZoom ? '' : '设备不支持变焦')">缩小</button>
+        <button @click="relativeMove(fineTuneStep, 0, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">右移</button>
+        <button @click="relativeMove(-fineTuneStep, 0, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">左移</button>
+        <button @click="relativeMove(0, -fineTuneStep, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">上移</button>
+        <button @click="relativeMove(0, fineTuneStep, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">下移</button>
+        <button @click="relativeMove(0, 0, fineTuneStep)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">放大</button>
+        <button @click="relativeMove(0, 0, -fineTuneStep)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">缩小</button>
       </div>
     </div>
 
@@ -217,19 +232,7 @@
       </div>
     </div>
 
-    <!-- 手动输入RTSP地址 -->
-    <div class="manual-rtsp-input" v-if="selectedDevice">
-      <h4>手动设置RTSP地址:</h4>
-      <div class="input-group">
-        <input
-          type="text"
-          v-model="manualRtspUrl"
-          placeholder="例如: rtsp://192.168.1.100:554/stream1"
-          class="rtsp-url-input"
-        />
-        <button @click="setManualRtspUrl" class="set-rtsp-btn">设置</button>
-      </div>
-    </div>
+    
 
     <!-- 设备自定义配置 -->
     <div class="device-custom-config" v-if="selectedDevice" style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
@@ -262,8 +265,84 @@
       </button>
     </div>
 
-    <AiTrackingPanel 
-      v-if="selectedDevice && deviceCapabilities?.supportsAiTracking" 
+    <!-- PTZ 坐标系范围配置 -->
+    <div class="ptz-ranges-config" v-if="selectedDevice" style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
+      <h4>PTZ 坐标系范围：</h4>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <div style="flex: 1; min-width: 150px;">
+          <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">水平最小 (pan_min):</label>
+          <input
+            v-model.number="panMin"
+            type="number"
+            :step="1"
+            placeholder="-170"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          />
+        </div>
+        <div style="flex: 1; min-width: 150px;">
+          <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">水平最大 (pan_max):</label>
+          <input
+            v-model.number="panMax"
+            type="number"
+            :step="1"
+            placeholder="170"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          />
+        </div>
+        <div style="flex: 1; min-width: 150px;">
+          <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">垂直最小 (tilt_min):</label>
+          <input
+            v-model.number="tiltMin"
+            type="number"
+            :step="1"
+            placeholder="-60"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          />
+        </div>
+        <div style="flex: 1; min-width: 150px;">
+          <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">垂直最大 (tilt_max):</label>
+          <input
+            v-model.number="tiltMax"
+            type="number"
+            :step="1"
+            placeholder="60"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          />
+        </div>
+        <div style="flex: 1; min-width: 150px;">
+          <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">变焦最小 (zoom_min):</label>
+          <input
+            v-model.number="zoomMin"
+            type="number"
+            :step="1"
+            placeholder="1"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          />
+        </div>
+        <div style="flex: 1; min-width: 150px;">
+          <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">变焦最大 (zoom_max):</label>
+          <input
+            v-model.number="zoomMax"
+            type="number"
+            :step="1"
+            placeholder="20"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          />
+        </div>
+      </div>
+      <button
+        @click="savePtzRanges"
+        style="margin-top: 8px; padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;"
+      >
+        保存 PTZ 范围
+      </button>
+      <div style="margin-top: 8px; font-size: 12px; color: #AAAAAA;">
+        <p>提示：对于水平340°、垂直120°、20倍变焦的摄像机，设置 pan_min=-170, pan_max=170, tilt_min=-60, tilt_max=60, zoom_min=1, zoom_max=20</p>
+      </div>
+    </div>
+
+    <AiTrackingPanel
+      v-if="selectedDevice && deviceCapabilities?.supportsAiTracking"
       :selected-device="selectedDevice"
       @status-change="onAiTrackingStatusChange"
     />
@@ -273,8 +352,6 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import flvjs from 'flv.js'
-import PtzVideoControl from './PtzVideoControl.vue'
 import AiTrackingPanel from './AiTrackingPanel.vue'
 import { usePtzStore } from '@/composables/usePtzStore'
 
@@ -296,28 +373,34 @@ const customOnvifPath = ref('/onvif/device_service')
 const isError = ref(false)
 const cruiseName = ref('')
 const cruisePath = ref([])
-const ptzVideo = ref(null)
-let videoStream = null
-let flvPlayer = null
-let currentStreamId = null
-const manualRtspUrl = ref('')
 const newPresetName = ref('')
 const selectedPresetToken = ref('')
-
-// 🎯 同步 selectedDevice 到全局 store（让 VideoPreview 也能感知）
-watch(selectedDevice, (newVal) => {
-  ptzStore.setActiveDevice(newVal)
-  if (newVal) {
-    ptzStore.setDevices(devices.value)
-  }
-})
+const autoFocusEnabled = ref(false)
+const panMin = ref(-170)
+const panMax = ref(170)
+const tiltMin = ref(-60)
+const tiltMax = ref(60)
+const zoomMin = ref(1)
+const zoomMax = ref(20)
 
 // 🎯 监听全局 store 中的设备切换（外部组件切换设备时同步回来）
+// 仅同步 selectedDevice 值，后续由 watch(selectedDevice) 统一处理能力查询和视频播放
 watch(() => ptzStore.activeDeviceId, (newId) => {
   if (newId && newId !== selectedDevice.value && devices.value.includes(newId)) {
     selectedDevice.value = newId
-    onDeviceChange()
   }
+})
+
+watch(selectedDevice, async (newVal) => {
+  if (!newVal) {
+    deviceCapabilities.value = null
+    return
+  }
+
+  ptzStore.setActiveDevice(newVal)
+  ptzStore.setDevices(devices.value)
+
+  deviceCapabilities.value = await getDeviceCapabilities(newVal)
 })
 
 // 加载已注册设备列表
@@ -373,11 +456,6 @@ async function registerDevice(dev) {
 
       // 如果注册成功，自动选择该设备
       selectedDevice.value = result.device_id
-
-      // 如果获取到了RTSP地址，尝试播放视频流
-      if (result.rtsp_url) {
-        await playVideoStream(result.device_id)
-      }
     } else {
       showStatus('设备注册失败', true)
     }
@@ -412,225 +490,10 @@ async function registerDevice(dev) {
   }
 }
 
-// 获取设备的RTSP流地址
-async function getRtspStreamUrl(deviceId) {
-  try {
-    // 首先尝试获取已设置的RTSP URL
-    try {
-      const savedRtspUrl = await invoke('get_device_rtsp_url', {
-        device_id: deviceId
-      })
-      return savedRtspUrl
-    } catch (savedErr) {
-      // 如果没有预设的RTSP URL，尝试通过ONVIF获取
-      console.log('未找到预设的RTSP地址，尝试通过ONVIF获取')
-    }
 
-    // 通过ONVIF协议获取RTSP流地址
-    const streamUri = await invoke('get_onvif_stream_uri', {
-      device_id: deviceId
-    })
 
-    return streamUri.uri
-  } catch (err) {
-    console.warn(`通过ONVIF获取RTSP地址失败: ${err}`)
-    showStatus('无法通过ONVIF获取RTSP地址，需要手动输入', true)
-    return null
-  }
-}
 
-// 播放视频流
-async function playVideoStream(deviceId) {
-  if (!ptzVideo.value) return
 
-  // 停止当前流
-  await stopVideoStream()
-
-  // 尝试获取RTSP流地址
-  const rtspUrl = await getRtspStreamUrl(deviceId)
-  if (!rtspUrl) {
-    showStatus('无法获取视频流地址，请手动配置', true)
-    return
-  }
-
-  try {
-    // 使用新版 proxy_network_stream 命令替代旧版 start_rtsp_stream_proxy
-    const result = await invoke('proxy_network_stream', {
-      streamUrl: rtspUrl,
-      streamId: selectedDevice.value,
-      streamType: 'NetworkCamera',
-      options: {}
-    })
-
-    // 将新版返回格式映射为旧版格式
-    const streamResponse = {
-      streamId: result.id,
-      flvUrl: result.flv_url,
-      streamUrl: result.flv_url,
-      wsFlvUrl: result.ws_flv_url,
-      webrtcUrl: result.webrtc_url
-    }
-
-    currentStreamId = streamResponse.streamId || selectedDevice.value
-    const flvUrl = streamResponse.flvUrl || streamResponse.streamUrl
-
-    if (!flvUrl) {
-      throw new Error('未获取到可播放的流地址')
-    }
-
-    if (flvjs.isSupported()) {
-      if (flvPlayer) {
-        try {
-          flvPlayer.destroy()
-        } catch (destroyError) {
-          console.warn('销毁旧FLV播放器失败:', destroyError)
-        }
-        flvPlayer = null
-      }
-
-      flvPlayer = flvjs.createPlayer({
-        type: 'flv',
-        url: flvUrl,
-        isLive: true,
-        hasAudio: true,
-        hasVideo: true,
-        enableStashBuffer: true,
-        stashInitialSize: 128
-      })
-      flvPlayer.attachMediaElement(ptzVideo.value)
-      flvPlayer.load()
-      await ptzVideo.value.play()
-    } else {
-      ptzVideo.value.src = flvUrl
-      await ptzVideo.value.play()
-    }
-  } catch (err) {
-    console.error('启动RTSP流失败:', err)
-    showStatus('启动视频流失败: ' + err.message, true)
-  }
-}
-
-// 停止视频流
-async function stopVideoStream() {
-  if (flvPlayer) {
-    try {
-      flvPlayer.destroy()
-    } catch (destroyError) {
-      console.warn('销毁FLV播放器失败:', destroyError)
-    }
-    flvPlayer = null
-  }
-
-  if (ptzVideo.value) {
-    ptzVideo.value.pause()
-    ptzVideo.value.src = ''
-  }
-
-  if (currentStreamId) {
-    try {
-      await invoke('stop_stream_proxy', { streamId: currentStreamId })
-    } catch (err) {
-      console.warn('停止RTSP代理失败:', err)
-    }
-    currentStreamId = null
-  }
-
-  if (videoStream) {
-    try {
-      videoStream.close()
-    } catch (closeError) {
-      console.warn('关闭旧流失败:', closeError)
-    }
-    videoStream = null
-  }
-}
-
-// 手动设置RTSP地址
-async function setManualRtspUrl() {
-  if (!selectedDevice.value) {
-    showStatus('请先选择设备', true)
-    return
-  }
-
-  if (!manualRtspUrl.value.trim()) {
-    showStatus('请输入RTSP地址', true)
-    return
-  }
-
-  try {
-    await invoke('set_device_rtsp_url', {
-      device_id: selectedDevice.value,
-      rtsp_url: manualRtspUrl.value.trim()
-    })
-
-    showStatus('RTSP地址设置成功，正在刷新视频流...', false)
-
-    // 刷新视频流
-    await playVideoStream(selectedDevice.value)
-  } catch (err) {
-    showStatus('设置RTSP地址失败: ' + err.message, true)
-  }
-}
-
-// PTZ 点击移动处理
-async function handlePtzMove(event) {
-  if (!selectedDevice.value || isBusy.value) return
-
-  isBusy.value = true
-  try {
-    const result = await invoke('ptz_move_absolute', {
-      deviceId: selectedDevice.value,
-      pan: event.pan,
-      tilt: event.tilt,
-      zoom: zoomLevel.value,
-      hfov: event.hfov || 120.0,
-      vfov: event.vfov || 90.0
-    })
-    if (result && result.success) {
-      showStatus(`云台移动到位置: Pan=${result.pan.toFixed(2)}, Tilt=${result.tilt.toFixed(2)}, Zoom=${result.zoom.toFixed(1)}x`, false)
-    } else {
-      showStatus('控制失败: 未知错误', true)
-    }
-  } catch (err) {
-    showStatus('控制失败: ' + err.message, true)
-    console.error('PTZ移动错误详情:', err)
-  } finally {
-    setTimeout(() => {
-      isBusy.value = false
-    }, 500)
-  }
-}
-
-// PTZ 画框变焦处理
-async function handlePtzZoom(event) {
-  if (!selectedDevice.value || isBusy.value) return
-
-  isBusy.value = true
-  try {
-    await invoke('ptz_zoom_to_region', {
-      deviceId: selectedDevice.value,
-      pan: event.pan,
-      tilt: event.tilt,
-      zoom: event.zoom,
-      hfov: event.hfov || 120.0,
-      vfov: event.vfov || 90.0
-    })
-    showStatus(`云台已变焦`, false)
-  } catch (err) {
-    showStatus('变焦失败: ' + err.message, true)
-  } finally {
-    setTimeout(() => {
-      isBusy.value = false
-    }, 500)
-  }
-}
-
-// PTZ 错误处理
-function handlePtzError(err) {
-  if (err) {
-    showStatus(err.message, true)
-  }
-}
 
 // 开始连续移动
 async function startMove(direction) {
@@ -662,27 +525,98 @@ async function startMove(direction) {
   }
 }
 
-// 停止移动
+// 停止移动（带防抖，防止短时间内重复调用）
+let stopMoveTimer = null
+let lastStopTime = 0
 async function stopMove() {
   if (!selectedDevice.value) return
+
+  // 防抖：300ms 内只发送一次停止命令
+  const now = Date.now()
+  if (now - lastStopTime < 300) {
+    // 清除之前的定时器
+    if (stopMoveTimer) clearTimeout(stopMoveTimer)
+    // 延迟到最近一次调用 300ms 后执行
+    stopMoveTimer = setTimeout(() => doStopMove(), 300)
+    return
+  }
+
+  doStopMove()
+}
+
+async function doStopMove() {
+  if (!selectedDevice.value) return
+  lastStopTime = Date.now()
 
   try {
     await invoke('ptz_stop', {
       deviceId: selectedDevice.value
     })
   } catch (err) {
-    console.error('停止失败:', err)
-    showStatus('停止失败: ' + err.message, true)
+    // 停止失败不弹出错误提示（设备可能不支持Stop，后端已降级为零速度ContinuousMove）
+    // 设备会在几秒后自动停止移动，不影响用户体验
+    console.warn('停止请求失败(已自动降级):', err)
   }
 }
 
-// 完全停止
-async function stopAll() {
+// 开始连续聚焦
+async function startFocus(speed) {
+  if (!selectedDevice.value) return
+
   try {
-    await stopMove()
-    showStatus('云台已停止', false)
+    await invoke('ptz_start_focus', {
+      deviceId: selectedDevice.value,
+      speed: speed
+    })
   } catch (err) {
-    console.error('完全停止失败:', err)
+    showStatus('聚焦失败: ' + err.message, true)
+  }
+}
+
+// 停止聚焦
+async function stopFocus() {
+  if (!selectedDevice.value) return
+
+  try {
+    await invoke('ptz_stop_focus', {
+      deviceId: selectedDevice.value
+    })
+  } catch (err) {
+    console.warn('停止聚焦失败(已自动降级):', err)
+  }
+}
+
+// 切换自动/手动聚焦
+async function toggleAutoFocus() {
+  if (!selectedDevice.value) return
+
+  const newMode = !autoFocusEnabled.value
+
+  try {
+    await invoke('ptz_set_auto_focus', {
+      deviceId: selectedDevice.value,
+      autoMode: newMode
+    })
+    autoFocusEnabled.value = newMode
+    showStatus(newMode ? '已切换为自动聚焦' : '已切换为手动聚焦', false)
+  } catch (err) {
+    showStatus('切换聚焦模式失败: ' + err.message, true)
+  }
+}
+
+// 复位到初始位置 (优先使用标准 GotoHomePosition)
+async function resetToHome() {
+  if (!selectedDevice.value) return
+
+  try {
+    const result = await invoke('ptz_goto_home', {
+      deviceId: selectedDevice.value
+    })
+    showStatus('云台已复位', false)
+    console.log('复位成功:', result)
+  } catch (err) {
+    console.error('复位失败:', err)
+    showStatus('复位失败: ' + err.message, true)
   }
 }
 
@@ -745,7 +679,7 @@ async function deletePreset() {
   }
 
   try {
-    await invoke('ptz_delete_preset', {
+    await invoke('ptz_remove_preset', {
       deviceId: selectedDevice.value,
       presetToken: selectedPresetToken.value
     })
@@ -779,13 +713,13 @@ async function getDeviceCapabilities(deviceId) {
 
   try {
     const result = await invoke('check_ptz_capability', {
-      device_id: deviceId
+      deviceId: deviceId
     })
-    
+
     if (!result.has_ptz) {
       showStatus('⚠️ 设备不支持PTZ云台控制', true)
     }
-    
+
     return {
       supportsPtz: result.has_ptz,
       supportsPresets: result.has_ptz,
@@ -812,20 +746,6 @@ async function getDeviceCapabilities(deviceId) {
   }
 }
 
-// 设备变更
-async function onDeviceChange() {
-  showStatus(`已切换到设备: ${selectedDevice.value}`, false)
-
-  // 获取设备能力
-  if (selectedDevice.value) {
-    deviceCapabilities.value = await getDeviceCapabilities(selectedDevice.value)
-    await playVideoStream(selectedDevice.value)
-  } else {
-    deviceCapabilities.value = null
-    stopVideoStream()
-  }
-}
-
 // 保存自定义ONVIF配置
 async function saveCustomConfig() {
   if (!selectedDevice.value) return
@@ -839,6 +759,25 @@ async function saveCustomConfig() {
     showStatus('ONVIF配置已保存', false)
   } catch (err) {
     showStatus('保存配置失败: ' + err.message, true)
+  }
+}
+
+async function savePtzRanges() {
+  if (!selectedDevice.value) return
+
+  try {
+    await invoke('ptz_set_ptz_ranges', {
+      deviceId: selectedDevice.value,
+      panMin: panMin.value,
+      panMax: panMax.value,
+      tiltMin: tiltMin.value,
+      tiltMax: tiltMax.value,
+      zoomMin: zoomMin.value,
+      zoomMax: zoomMax.value
+    })
+    showStatus('PTZ坐标系范围已保存', false)
+  } catch (err) {
+    showStatus('保存PTZ范围失败: ' + err.message, true)
   }
 }
 
@@ -901,6 +840,14 @@ function clearCruisePath() {
 // AI跟踪状态变化回调
 function onAiTrackingStatusChange(status) {
   console.log('[PtzControlPanel] AI跟踪状态变化:', status)
+  // 根据跟踪状态更新状态显示
+  if (status?.tracking) {
+    showStatus('AI 跟踪已启动', false)
+  } else if (status?.error) {
+    showStatus('AI 跟踪异常: ' + (status.error || '未知错误'), true)
+  } else {
+    showStatus('AI 跟踪已停止', false)
+  }
 }
 
 // 显示状态消息
@@ -915,19 +862,24 @@ function showStatus(msg, error = false) {
 }
 
 // 组件挂载时加载设备
+let unsubscribeDeviceListUpdate = null
+
 onMounted(async () => {
   await loadDevices()
-  // 如果有默认设备，获取其能力信息
-  if (selectedDevice.value) {
-    deviceCapabilities.value = await getDeviceCapabilities(selectedDevice.value)
-  }
+
+  unsubscribeDeviceListUpdate = ptzStore.onDeviceListUpdate(async () => {
+    console.log('[PtzControlPanel] 收到设备列表更新通知，刷新设备列表...')
+    await loadDevices()
+  })
 })
 
 // 组件卸载时清理资源
 onUnmounted(() => {
-  stopVideoStream()
   if (selectedDevice.value) {
     stopMove()
+  }
+  if (unsubscribeDeviceListUpdate) {
+    unsubscribeDeviceListUpdate()
   }
 })
 </script>
@@ -1116,14 +1068,6 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.video-container {
-  margin: 10px 0;
-  padding: 8px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
-  border-radius: 4px;
-}
-
 .direction-controls {
   margin: 10px 0;
   display: flex;
@@ -1164,15 +1108,16 @@ onUnmounted(() => {
   transform: scale(0.95);
 }
 
-.stop-btn {
-  background: #f56c6c !important;
+.home-btn {
+  background: #409eff !important;
   color: white !important;
-  border-color: #f56c6c !important;
+  border-color: #409eff !important;
+  font-size: 18px;
 }
 
-.stop-btn:hover {
-  background: #f78989 !important;
-  border-color: #f78989 !important;
+.home-btn:hover {
+  background: #66b1ff !important;
+  border-color: #66b1ff !important;
 }
 
 .zoom-controls {
@@ -1290,54 +1235,71 @@ onUnmounted(() => {
   cursor: not-allowed;
 }
 
-.manual-rtsp-input {
-  margin-top: 10px;
-  padding: 8px 10px;
+.manual-add-section {
+  margin: 8px 0;
+}
+
+.manual-add-section > button {
+  padding: 6px 10px;
+  font-size: 12px;
+  background: #0F2035;
+  color: #AAAAAA;
   border: 1px solid #2A3F5F;
   border-radius: 4px;
+  cursor: pointer;
+}
+
+.manual-add-form {
+  margin-top: 8px;
+  padding: 8px;
   background: #0F2035;
-}
-
-.manual-rtsp-input h4 {
-  margin-top: 0;
-  margin-bottom: 6px;
-  color: #AAAAAA;
-  font-size: 12px;
-}
-
-.input-group {
-  display: flex;
-  gap: 6px;
+  border: 1px solid #2A3F5F;
+  border-radius: 4px;
+  display: grid;
+  grid-template-columns: 45px 1fr;
+  gap: 6px 8px;
   align-items: center;
 }
 
-.rtsp-url-input {
-  flex: 1;
+.manual-add-form label {
+  font-size: 12px;
+  color: #AAAAAA;
+}
+
+.manual-add-form input {
   padding: 4px 8px;
-  border: 1px solid #2A3F5F;
-  border-radius: 3px;
   font-size: 12px;
   background: #0A1525;
   color: #FFFFFF;
+  border: 1px solid #2A3F5F;
+  border-radius: 3px;
 }
 
-.rtsp-url-input:focus {
+.manual-add-form input:focus {
   outline: none;
   border-color: #409eff;
 }
 
-.set-rtsp-btn {
-  padding: 4px 12px;
+.manual-add-form .manual-add-btn {
+  grid-column: 1 / span 2;
+  padding: 6px 10px;
   background: #67c23a;
   color: white;
   border: 1px solid #67c23a;
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
 }
 
-.set-rtsp-btn:hover {
+.manual-add-form .manual-add-btn:hover {
   background: #85ce61;
   border-color: #85ce61;
 }
+
+.manual-add-form .manual-add-btn:disabled {
+  background: #3a5a3a;
+  border-color: #3a5a3a;
+  cursor: not-allowed;
+}
+
 </style>

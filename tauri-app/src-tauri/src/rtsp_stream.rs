@@ -65,7 +65,7 @@ impl RtspStreamManager {
 
         // 更新会话状态
         {
-            let mut sessions = self.sessions.lock().unwrap();
+            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
             sessions.insert(
                 session_id.clone(),
                 RtspSession {
@@ -90,7 +90,7 @@ impl RtspStreamManager {
 
         // 更新状态为运行中
         {
-            let mut sessions = self.sessions.lock().unwrap();
+            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(session) = sessions.get_mut(&session_id) {
                 session.status = SessionStatus::Running;
             }
@@ -114,7 +114,7 @@ impl RtspStreamManager {
         }
 
         {
-            let mut sessions = self.sessions.lock().unwrap();
+            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(session) = sessions.get_mut(session_id) {
                 session.status = SessionStatus::Stopped;
             }
@@ -126,7 +126,7 @@ impl RtspStreamManager {
 
     /// 获取所有活跃会话
     pub fn get_active_sessions(&self) -> Vec<RtspSession> {
-        let sessions = self.sessions.lock().unwrap();
+        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         sessions
             .values()
             .filter(|s| s.status == SessionStatus::Running)

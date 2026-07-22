@@ -154,19 +154,19 @@ fn get_models_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir.join("models"))
 }
 
-/// PeopleSemSegFormer 模型文件名（用于 AI 人像分割抠像）
-const PEOPLE_SEMSEG_MODEL_FILE: &str = "peoplesemsegformer.onnx";
+/// IS-Net (BRIA RMBG-1.4) 模型文件名（用于 AI 人像分割抠像）
+const SEGMENTATION_MODEL_FILE: &str = "isnet_rmbg.onnx";
 
-/// PeopleSemSegFormer 模型下载 URL（使用国内镜像）
-const PEOPLE_SEMSEG_MODEL_URL: &str = "https://hf-mirror.com/NVIDIA/PeopleSemSegFormer/resolve/main/peoplesemsegformer.onnx";
+/// IS-Net 模型下载 URL（使用国内镜像）
+const SEGMENTATION_MODEL_URL: &str = "https://hf-mirror.com/briaai/RMBG-1.4/resolve/main/onnx/model.onnx";
 
-/// 备用下载 URL（使用 GitHub 镜像）
-const PEOPLE_SEMSEG_MODEL_MIRROR_URL: &str = "https://raw.githubusercontent.com/NVIDIA/DeepLearningExamples/master/PyTorch/Segmentation/SegFormer/pretrained_models/peoplesemsegformer.onnx";
+/// 备用下载 URL（HuggingFace 官方）
+const SEGMENTATION_MODEL_MIRROR_URL: &str = "https://huggingface.co/briaai/RMBG-1.4/resolve/main/onnx/model.onnx";
 
-/// 下载 PeopleSemSegFormer 模型（绕过浏览器 CORS 限制）
+/// 下载 IS-Net 人像分割模型（绕过浏览器 CORS 限制）
 /// 通过 Rust 后端下载到 app_data_dir/models/ 目录
 #[tauri::command]
-pub async fn download_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result<String, String> {
+pub async fn download_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, String> {
     let models_dir = get_models_dir(&app_handle)?;
 
     if !models_dir.exists() {
@@ -174,58 +174,58 @@ pub async fn download_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result
             .map_err(|e| format!("Failed to create models directory: {}", e))?;
     }
 
-    let model_path = models_dir.join(PEOPLE_SEMSEG_MODEL_FILE);
+    let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
 
     // 如果文件已存在且非空，跳过下载
     if model_path.exists() {
         if let Ok(meta) = fs::metadata(&model_path) {
             if meta.len() > 1_000_000 {
                 // 大于 1MB 视为有效
-                let _ = app_handle.emit("peoplesemseg-download-progress", serde_json::json!({
+                let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
                     "progress": 100,
                     "status": "completed",
-                    "current_file": PEOPLE_SEMSEG_MODEL_FILE,
+                    "current_file": SEGMENTATION_MODEL_FILE,
                 }));
                 return Ok(model_path.to_string_lossy().to_string());
             }
         }
     }
 
-    let _ = app_handle.emit("peoplesemseg-download-progress", serde_json::json!({
+    let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
         "progress": 0,
         "status": "downloading",
-        "current_file": PEOPLE_SEMSEG_MODEL_FILE,
+        "current_file": SEGMENTATION_MODEL_FILE,
     }));
 
     // 尝试各镜像源下载
-    let urls = [PEOPLE_SEMSEG_MODEL_MIRROR_URL, PEOPLE_SEMSEG_MODEL_URL];
+    let urls = [SEGMENTATION_MODEL_MIRROR_URL, SEGMENTATION_MODEL_URL];
     let mut errors = Vec::new();
 
     for url in &urls {
-        let _ = app_handle.emit("peoplesemseg-download-progress", serde_json::json!({
+        let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
             "progress": 10,
             "status": "downloading",
-            "current_file": PEOPLE_SEMSEG_MODEL_FILE,
+            "current_file": SEGMENTATION_MODEL_FILE,
             "url": url,
         }));
 
         match reqwest::get(*url).await {
             Ok(response) => {
                 if response.status().is_success() {
-                    let _ = app_handle.emit("peoplesemseg-download-progress", serde_json::json!({
+                    let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
                         "progress": 50,
                         "status": "downloading",
-                        "current_file": PEOPLE_SEMSEG_MODEL_FILE,
+                        "current_file": SEGMENTATION_MODEL_FILE,
                     }));
 
                     match response.bytes().await {
                         Ok(bytes) => {
                             match fs::write(&model_path, &bytes) {
                                 Ok(_) => {
-                                    let _ = app_handle.emit("peoplesemseg-download-progress", serde_json::json!({
+                                    let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
                                         "progress": 100,
                                         "status": "completed",
-                                        "current_file": PEOPLE_SEMSEG_MODEL_FILE,
+                                        "current_file": SEGMENTATION_MODEL_FILE,
                                     }));
                                     return Ok(model_path.to_string_lossy().to_string());
                                 }
@@ -248,10 +248,10 @@ pub async fn download_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result
         }
     }
 
-    let _ = app_handle.emit("peoplesemseg-download-progress", serde_json::json!({
+    let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
         "progress": 0,
         "status": "error",
-        "error": format!("下载 {} 失败", PEOPLE_SEMSEG_MODEL_FILE),
+        "error": format!("下载 {} 失败", SEGMENTATION_MODEL_FILE),
     }));
 
     Err(format!("下载模型失败: {}", errors.join("; ")))
@@ -265,7 +265,7 @@ fn find_project_model_path() -> Option<std::path::PathBuf> {
 
     // 最多向上遍历 8 层目录
     for _ in 0..8 {
-        let candidate = dir.join("models").join(PEOPLE_SEMSEG_MODEL_FILE);
+        let candidate = dir.join("models").join(SEGMENTATION_MODEL_FILE);
         if candidate.exists() {
             if let Ok(meta) = fs::metadata(&candidate) {
                 if meta.len() > 1_000_000 {
@@ -279,10 +279,10 @@ fn find_project_model_path() -> Option<std::path::PathBuf> {
     None
 }
 
-/// 检查 PeopleSemSegFormer 模型是否已下载完成
+/// 检查 IS-Net 人像分割模型是否已下载完成
 /// 同时检查项目根目录（向上遍历）和 app_data_dir
 #[tauri::command]
-pub fn check_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
+pub fn check_segmentation_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
     // 1. 从 exe 路径向上遍历查找项目 models/ 目录（支持任意 CARGO_TARGET_DIR）
     if find_project_model_path().is_some() {
         return Ok(true);
@@ -290,7 +290,7 @@ pub fn check_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result<bool, St
 
     // 2. 检查 app_data_dir/models/
     let models_dir = get_models_dir(&app_handle)?;
-    let model_path = models_dir.join(PEOPLE_SEMSEG_MODEL_FILE);
+    let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
 
     if model_path.exists() {
         if let Ok(meta) = fs::metadata(&model_path) {
@@ -304,20 +304,20 @@ pub fn check_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result<bool, St
     Ok(false)
 }
 
-/// 获取 PeopleSemSegFormer 模型文件路径（前端用于通过 asset protocol 加载）
+/// 获取 IS-Net 人像分割模型文件路径（前端用于通过 asset protocol 加载）
 /// 优先查找项目根目录（向上遍历），其次查找 app_data_dir
 #[tauri::command]
-pub fn get_peoplesemseg_model_path(app_handle: tauri::AppHandle) -> Result<String, String> {
+pub fn get_segmentation_model_path(app_handle: tauri::AppHandle) -> Result<String, String> {
     // 1. 从 exe 路径向上遍历查找项目 models/ 目录
     if let Some(models_dir) = find_project_model_path() {
-        let model_path = models_dir.join(PEOPLE_SEMSEG_MODEL_FILE);
+        let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
         println!("[模型路径] 使用项目模型: {:?}", model_path);
         return Ok(model_path.to_string_lossy().to_string());
     }
 
     // 2. 检查 app_data_dir/models/
     let models_dir = get_models_dir(&app_handle)?;
-    let model_path = models_dir.join(PEOPLE_SEMSEG_MODEL_FILE);
+    let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
 
     if model_path.exists() {
         if let Ok(meta) = fs::metadata(&model_path) {
@@ -328,17 +328,17 @@ pub fn get_peoplesemseg_model_path(app_handle: tauri::AppHandle) -> Result<Strin
         }
     }
 
-    Err("PeopleSemSegFormer 模型尚未下载".to_string())
+    Err("IS-Net 人像分割模型尚未下载".to_string())
 }
 
-/// 读取 PeopleSemSegFormer 模型文件，返回 base64 编码
+/// 读取 IS-Net 人像分割模型文件，返回 base64 编码
 /// 前端解码后可通过 ArrayBuffer 直接加载 ONNX，避免 asset:// 协议问题
 #[tauri::command]
-pub fn read_peoplesemseg_model(app_handle: tauri::AppHandle) -> Result<String, String> {
+pub fn read_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, String> {
     use std::io::Read;
 
-    // 复用 get_peoplesemseg_model_path 的逻辑查找模型文件
-    let model_path_str = get_peoplesemseg_model_path(app_handle.clone())?;
+    // 复用 get_segmentation_model_path 的逻辑查找模型文件
+    let model_path_str = get_segmentation_model_path(app_handle.clone())?;
     let model_path = std::path::PathBuf::from(&model_path_str);
 
     let mut file = fs::File::open(&model_path)

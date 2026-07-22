@@ -123,7 +123,7 @@ async function initTauriFeatures() {
       const version = await appModule.getVersion();
       window.__APP_INFO__ = { name, version };
       console.log(`[App] 应用: ${name} v${version}`);
-    } catch {}
+    } catch (e) { console.warn('[App] 应用信息获取失败（可忽略）:', e) }
 
     // 🎯 获取显示器信息用于 CSS 变量（窗口最大化由后端 main.rs 处理）
     try {
@@ -170,7 +170,7 @@ async function initTauriFeatures() {
       listen('backend:ready', () => {
         backendLoading.value = false;
       });
-    } catch {}
+    } catch (e) { console.warn('[App] 事件监听失败（可忽略）:', e) }
 
     // 禁止拖放文件到窗口（防止意外导航）
     document.addEventListener('dragover', (e) => e.preventDefault());

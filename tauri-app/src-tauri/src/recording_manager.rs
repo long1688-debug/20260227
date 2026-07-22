@@ -150,12 +150,12 @@ impl RecordingManager {
 
     /// 设置应用句柄（用于发送事件）
     pub fn set_app_handle(&self, handle: AppHandle) {
-        *self.app_handle.lock().unwrap() = Some(handle);
+        *self.app_handle.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
     }
 
     /// 获取指定会话的最新预览帧
     pub fn get_latest_preview_frame(&self, session_id: &str) -> Option<PreviewFrame> {
-        let frames = self.preview_frames.lock().unwrap();
+        let frames = self.preview_frames.lock().unwrap_or_else(|e| e.into_inner());
         frames
             .iter()
             .filter(|f| f.session_id == session_id)
@@ -165,7 +165,7 @@ impl RecordingManager {
 
     /// 清除已停止会话的预览帧
     pub fn cleanup_preview_frames(&self, session_id: &str) {
-        let mut frames = self.preview_frames.lock().unwrap();
+        let mut frames = self.preview_frames.lock().unwrap_or_else(|e| e.into_inner());
         frames.retain(|f| f.session_id != session_id);
     }
 
@@ -221,7 +221,7 @@ impl RecordingManager {
             session_id, camera_index
         );
 
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         let session = sessions
             .iter_mut()
             .find(|s| s.session_id == session_id)
@@ -319,14 +319,14 @@ impl RecordingManager {
             start_time: Some(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs(),
             ),
             duration: 0,
             multi_camera_config: Some(config),
         };
 
-        self.sessions.lock().unwrap().push(session);
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -339,7 +339,7 @@ impl RecordingManager {
 
         thread::spawn(move || loop {
             let is_recording = {
-                let sessions_guard = sessions.lock().unwrap();
+                let sessions_guard = sessions.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(session) = sessions_guard.iter().find(|s| s.session_id == session_id) {
                     session.is_recording && !session.is_paused
                 } else {
@@ -351,13 +351,13 @@ impl RecordingManager {
                 break;
             }
 
-            if let Some(app) = app_handle.lock().unwrap().as_ref() {
-                let sessions_guard = sessions.lock().unwrap();
+            if let Some(app) = app_handle.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                let sessions_guard = sessions.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(session) = sessions_guard.iter().find(|s| s.session_id == session_id) {
                     if let Some(start_time) = session.start_time {
                         let now = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap()
+                            .unwrap_or_default()
                             .as_secs();
                         let duration = now - start_time;
 
@@ -420,9 +420,9 @@ impl RecordingManager {
                 "bottom-right" => "valign=bottom halign=right",
                 _ => "valign=top halign=left",
             };
-            // 在编码器之前插入 textoverlay
+            // 在编码器之前插入 textoverlay（前后加 videoconvert 保证颜色格式兼容）
             video_chain = format!(
-                "{} ! textoverlay text=\"{}\" {} ! queue ! {}",
+                "{} ! videoconvert ! textoverlay text=\"{}\" {} ! videoconvert ! queue ! {}",
                 source,
                 watermark.text.replace('"', "'"),
                 position,
@@ -462,14 +462,14 @@ impl RecordingManager {
             start_time: Some(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs(),
             ),
             duration: 0,
             multi_camera_config: None,
         };
 
-        self.sessions.lock().unwrap().push(session);
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -546,14 +546,14 @@ impl RecordingManager {
             start_time: Some(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs(),
             ),
             duration: 0,
             multi_camera_config: None,
         };
 
-        self.sessions.lock().unwrap().push(session);
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -648,14 +648,14 @@ impl RecordingManager {
             start_time: Some(
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs(),
             ),
             duration: 0,
             multi_camera_config: None,
         };
 
-        self.sessions.lock().unwrap().push(session);
+        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -738,14 +738,14 @@ impl RecordingManager {
                 start_time: Some(
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
+                        .unwrap_or_default()
                         .as_secs(),
                 ),
                 duration: 0,
                 multi_camera_config: None,
             };
 
-            self.sessions.lock().unwrap().push(session);
+            self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
 
             println!("[录制] RTMP推流已启动: {}", rtmp_url);
             Ok(rtmp_url)
@@ -833,14 +833,14 @@ impl RecordingManager {
                 start_time: Some(
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
+                        .unwrap_or_default()
                         .as_secs(),
                 ),
                 duration: 0,
                 multi_camera_config: None,
             };
 
-            self.sessions.lock().unwrap().push(session);
+            self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
             self.start_progress_monitor(session_id);
 
             Ok(output_path)
@@ -853,11 +853,19 @@ impl RecordingManager {
     pub fn pause_recording(&self, session_id: &str) -> Result<(), String> {
         println!("[录制] 暂停录制: {}", session_id);
 
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(session) = sessions.iter_mut().find(|s| s.session_id == session_id) {
             if session.is_recording && !session.is_paused {
                 session.is_paused = true;
                 // 注：gst-launch-1.0 不支持直接暂停，需使用 GStreamer 编程 API
+                // （gst_element_set_state 切换 PAUSED/PLAYING）才能真正暂停管道。
+                //
+                // 前端配合方案（当前实现）：
+                // 1. 后端在此仅将 is_paused 标志置为 true，gst-launch 进程保持运行；
+                // 2. 前端在收到暂停状态后，应停止对 MediaStream 调用 captureStream /
+                //    停止向录制管道推送新的音视频帧（即不再喂帧），实现"暂停写入"；
+                // 3. 恢复时前端重新调用 captureStream 续推帧，后端将 is_paused 置回 false，
+                //    即可继续录制（gst-launch 不会自动补齐暂停期间的时间戳空缺）。
                 Ok(())
             } else {
                 Err("录制未运行或已暂停".to_string())
@@ -871,7 +879,7 @@ impl RecordingManager {
     pub fn resume_recording(&self, session_id: &str) -> Result<(), String> {
         println!("[录制] 恢复录制: {}", session_id);
 
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(session) = sessions.iter_mut().find(|s| s.session_id == session_id) {
             if session.is_recording && session.is_paused {
                 session.is_paused = false;
@@ -889,7 +897,7 @@ impl RecordingManager {
         println!("[录制] 停止录制: {}", session_id);
 
         // 查找并优雅停止 GStreamer 进程
-        let mut processes = self.gst_processes.lock().unwrap();
+        let mut processes = self.gst_processes.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(mut child) = processes.remove(session_id) {
             Self::graceful_stop_process(&mut child);
             // 确保进程已完全退出
@@ -912,7 +920,7 @@ impl RecordingManager {
         self.cleanup_preview_frames(session_id);
 
         // 更新会话状态
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(session) = sessions.iter_mut().find(|s| s.session_id == session_id) {
             session.is_recording = false;
             session.is_paused = false;
@@ -920,7 +928,7 @@ impl RecordingManager {
             if let Some(start_time) = session.start_time {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
+                    .unwrap_or_default()
                     .as_secs();
                 session.duration = now - start_time;
             }

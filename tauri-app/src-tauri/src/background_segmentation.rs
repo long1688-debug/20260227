@@ -1,6 +1,10 @@
 // AI 人像分割 - Rust 后端推理模块
 // 使用 ONNX Runtime (ort v2 crate) + DirectML 实现 GPU 加速
 // 替代前端 onnxruntime-web WASM 推理，解决画布卡顿问题
+//
+// 当前模型: IS-Net (BRIA RMBG-1.4)
+// - 输入: [1, 3, 1024, 1024] float32, RGB, [0,1] 范围（无需 ImageNet 归一化）
+// - 输出: [1, 1, 1024, 1024] float32, sigmoid 概率 (0=背景, 1=人物)
 
 // base64 和 PNG 编码已不再需要（segment_image 改用 Vec<u8> 直传）
 // base64 crate 仍被其他模块（ONVIF 等）使用，保留 Cargo.toml 依赖
@@ -12,10 +16,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
 
-// ImageNet 归一化参数
-const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-const STD: [f32; 3] = [0.229, 0.224, 0.225];
-const MODEL_INPUT_SIZE: usize = 512;
+// IS-Net 模型输入尺寸（1024x1024）
+const MODEL_INPUT_SIZE: usize = 1024;
 const MODEL_INPUT_NAME: &str = "input";
 const MODEL_OUTPUT_NAME: &str = "output";
 
@@ -61,10 +63,12 @@ impl Default for SegmentationState {
 
 /// 初始化人像分割模型
 /// 首次调用时加载模型到 GPU（DirectML）
+/// model_name: 可选模型文件名，如 "isnet_rmbg.onnx" 或 "mobilenet_seg.onnx"
 #[tauri::command]
 pub async fn init_segmentation_model(
     app_handle: AppHandle,
     state: tauri::State<'_, SegmentationState>,
+    model_name: Option<String>,
 ) -> Result<String, String> {
     // 检查是否已加载
     {
@@ -75,7 +79,7 @@ pub async fn init_segmentation_model(
     }
 
     // 获取模型路径
-    let model_path = get_model_path(&app_handle).await?;
+    let model_path = get_model_path(&app_handle, model_name.as_deref()).await?;
     println!("[BackgroundSegmentation] 加载模型: {}", model_path);
 
     // 初始化 ort 全局环境（必须在创建会话前调用）
@@ -172,6 +176,12 @@ pub async fn segment_image(
     // 预处理：归一化，转 NCHW（直接使用前端已降采样的RGBA字节）
     let (tensor_data, tensor_shape) = preprocess_image(&image_data, width, height)?;
 
+    // 计算 mask 输出的目标尺寸（优先使用原始尺寸）
+    let (mask_target_w, mask_target_h) = match (original_width, original_height) {
+        (Some(ow), Some(oh)) => (ow, oh),
+        _ => (width, height),
+    };
+
     // GPU 推理 - 在 spawn_blocking 中获取 Mutex 锁并执行推理
     let mask_bytes = tokio::task::spawn_blocking(move || {
         let mut session_guard = session_arc.lock().map_err(|e| format!("获取会话锁失败: {}", e))?;
@@ -192,13 +202,14 @@ pub async fn segment_image(
             })
             .map_err(|e| format!("推理失败: {}", e))?;
 
-        // 获取输出
+        // 获取输出 - IS-Net 输出 float32 sigmoid 概率，形状为 (1, 1, H, W)
+        // 概率值 > 0.5 为人物（255），否则为背景（0）
         let (output_shape, output_data) = results[MODEL_OUTPUT_NAME]
-            .try_extract_tensor::<i64>()
-            .map_err(|e| format!("提取输出张量失败: {}", e))?;
+            .try_extract_tensor::<f32>()
+            .map_err(|e| format!("提取 f32 输出张量失败: {}（IS-Net 模型应输出 f32 sigmoid 概率）", e))?;
 
-        // 转换为 mask（返回原始灰度字节，不再编码 PNG）
-        let mask = output_to_mask(output_data, &output_shape, width, height)?;
+        println!("[BackgroundSegmentation] f32 输出格式 (IS-Net)");
+        let mask = output_to_mask_from_sigmoid(&output_data, &output_shape, mask_target_w, mask_target_h)?;
 
         Ok::<Vec<u8>, String>(mask)
     })
@@ -217,8 +228,8 @@ pub async fn segment_image(
 
     Ok(SegmentationResult {
         mask_data: mask_bytes,
-        width: original_width.unwrap_or(width),
-        height: original_height.unwrap_or(height),
+        width: mask_target_w,
+        height: mask_target_h,
         execution_provider: ep_name.to_string(),
         inference_time_ms: inference_time,
     })
@@ -240,10 +251,13 @@ pub fn get_segmentation_ep() -> Result<String, String> {
 // ==================== 内部辅助函数 ====================
 
 /// 获取模型路径（优先查找项目目录，其次 app_data_dir）
-async fn get_model_path(app_handle: &AppHandle) -> Result<String, String> {
+/// model_name: 模型文件名，默认 "isnet_rmbg.onnx"
+async fn get_model_path(app_handle: &AppHandle, model_name: Option<&str>) -> Result<String, String> {
+    let model_file = model_name.unwrap_or("isnet_rmbg.onnx");
+
     // 1. 尝试从项目目录查找
-    if let Some(project_path) = find_project_model_path() {
-        let model_path = project_path.join("peoplesemsegformer.onnx");
+    if let Some(project_path) = find_project_model_path(model_file) {
+        let model_path = project_path.join(model_file);
         if model_path.exists() {
             println!("[模型路径] 使用项目目录模型: {:?}", model_path);
             return Ok(model_path.to_string_lossy().to_string());
@@ -255,23 +269,23 @@ async fn get_model_path(app_handle: &AppHandle) -> Result<String, String> {
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?;
-    let model_path = app_data_dir.join("models").join("peoplesemsegformer.onnx");
+    let model_path = app_data_dir.join("models").join(model_file);
 
     if model_path.exists() {
         println!("[模型路径] 使用应用数据目录模型: {:?}", model_path);
         return Ok(model_path.to_string_lossy().to_string());
     }
 
-    Err("未找到 peoplesemsegformer.onnx 模型文件。请先下载模型。".to_string())
+    Err(format!("未找到 {} 模型文件。请先下载模型。", model_file))
 }
 
-/// 从可执行文件路径向上遍历查找 models/ 目录
-fn find_project_model_path() -> Option<std::path::PathBuf> {
+/// 从可执行文件路径向上遍历查找包含指定模型的 models/ 目录
+fn find_project_model_path(model_file: &str) -> Option<std::path::PathBuf> {
     let exe_path = std::env::current_exe().ok()?;
     let mut dir = exe_path.parent()?;
 
     for _ in 0..8 {
-        let candidate = dir.join("models").join("peoplesemsegformer.onnx");
+        let candidate = dir.join("models").join(model_file);
         if candidate.exists() {
             let meta = std::fs::metadata(&candidate).ok()?;
             if meta.len() > 1_000_000 {
@@ -283,8 +297,9 @@ fn find_project_model_path() -> Option<std::path::PathBuf> {
     None
 }
 
-/// 预处理图像：RGBA -> RGB, ImageNet normalize, NCHW
-/// 输入已经是512x512尺寸（前端已降采样）
+/// 预处理图像：RGBA -> RGB, [0,1] 归一化, NCHW
+/// IS-Net 模型不需要 ImageNet 归一化，只需将像素值缩放到 [0,1] 范围
+/// 输入应为 MODEL_INPUT_SIZE x MODEL_INPUT_SIZE 尺寸
 /// 返回 (flat_data, shape) 元组，用于直接构造 ort Tensor
 fn preprocess_image(
     rgba_data: &[u8],
@@ -299,77 +314,77 @@ fn preprocess_image(
         ));
     }
 
-    // 1. RGBA -> RGB
-    let mut rgb_data = Vec::with_capacity((width * height * 3) as usize);
-    for i in 0..(width * height) as usize {
-        let idx = i * 4;
-        if idx + 3 < rgba_data.len() {
-            rgb_data.push(rgba_data[idx]); // R
-            rgb_data.push(rgba_data[idx + 1]); // G
-            rgb_data.push(rgba_data[idx + 2]); // B
-        }
-    }
-
-    // 2. 归一化 + NCHW 排列
+    // 1. RGBA -> RGB + [0,1] 归一化 + NCHW 排列
     let pixel_count = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
     let mut tensor_data = vec![0.0f32; 3 * pixel_count];
 
     for i in 0..pixel_count {
-        let x = (i % MODEL_INPUT_SIZE) as u32;
-        let y = (i / MODEL_INPUT_SIZE) as u32;
-        let pixel_idx = (y * width + x) as usize * 3;
-        if pixel_idx + 2 < rgb_data.len() {
-            let r = rgb_data[pixel_idx] as f32 / 255.0;
-            let g = rgb_data[pixel_idx + 1] as f32 / 255.0;
-            let b = rgb_data[pixel_idx + 2] as f32 / 255.0;
-
-            tensor_data[i] = (r - MEAN[0]) / STD[0]; // R channel
-            tensor_data[pixel_count + i] = (g - MEAN[1]) / STD[1]; // G channel
-            tensor_data[2 * pixel_count + i] = (b - MEAN[2]) / STD[2]; // B channel
+        let idx = i * 4;
+        if idx + 2 < rgba_data.len() {
+            // IS-Net: 只需 / 255.0，不需要 ImageNet mean/std
+            tensor_data[i] = rgba_data[idx] as f32 / 255.0; // R channel
+            tensor_data[pixel_count + i] = rgba_data[idx + 1] as f32 / 255.0; // G channel
+            tensor_data[2 * pixel_count + i] = rgba_data[idx + 2] as f32 / 255.0; // B channel
         }
     }
 
-    // 3. 返回 (flat_data, shape) 元组
+    // 2. 返回 (flat_data, shape) 元组
     let shape = vec![1usize, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE];
     Ok((tensor_data, shape))
 }
 
-/// 将模型输出转换为原始灰度 mask（255=人物，0=背景）
-/// 返回 Vec<u8>，长度 = orig_width * orig_height
-fn output_to_mask(
-    output_data: &[i64],
+/// 将 IS-Net sigmoid 概率输出转换为灰度 mask（255=人物，0=背景）
+/// IS-Net 输出 float32 概率值 (0~1)，形状为 (1, 1, H, W)
+/// 概率 > 0.5 的像素为人物（255），否则为背景（0）
+/// 为了保留边缘平滑度，概率值也会被映射到 0-255 灰度
+fn output_to_mask_from_sigmoid(
+    output_data: &[f32],
     output_shape: &Shape,
     orig_width: u32,
     orig_height: u32,
 ) -> Result<Vec<u8>, String> {
-    // 将 Shape 转换为 Vec<i64>（ort v2 Shape 的维度是 i64）
     let shape_dims: Vec<i64> = output_shape.iter().copied().collect();
 
-    // 检查输出形状
-    if shape_dims.len() != 4 || shape_dims[0] != 1 || shape_dims[1] != 1 {
+    if shape_dims.len() != 4 || shape_dims[0] != 1 {
         return Err(format!(
-            "意外的输出形状: {:?}，期望 (1, 1, H, W)",
+            "意外的输出形状: {:?}，期望 (1, C, H, W)",
             shape_dims
         ));
     }
 
+    let num_channels = shape_dims[1] as usize;
     let output_h = shape_dims[2] as usize;
     let output_w = shape_dims[3] as usize;
+    let spatial_size = output_h * output_w;
 
-    // 创建 512x512 的灰度掩码
-    let mut mask_512 = vec![0u8; output_h * output_w];
-    for i in 0..output_h {
-        for j in 0..output_w {
-            let idx = i * output_w + j;
-            if idx < output_data.len() {
-                let label = output_data[idx];
-                mask_512[idx] = if label == 1 { 255 } else { 0 };
+    println!(
+        "[BackgroundSegmentation] sigmoid 输出形状: {:?} (channels={}, H={}, W={})",
+        shape_dims, num_channels, output_h, output_w
+    );
+
+    let mut mask = vec![0u8; spatial_size];
+
+    if num_channels == 1 {
+        // 单通道 sigmoid 输出：直接映射概率到灰度值
+        for i in 0..spatial_size {
+            if i < output_data.len() {
+                let prob = output_data[i];
+                // 概率值直接映射到 0-255，保留边缘平滑度
+                mask[i] = (prob * 255.0).clamp(0.0, 255.0) as u8;
+            }
+        }
+    } else {
+        // 多通道输出：取第一个通道作为人物概率
+        for i in 0..spatial_size {
+            if i < output_data.len() {
+                let prob = output_data[i];
+                mask[i] = (prob * 255.0).clamp(0.0, 255.0) as u8;
             }
         }
     }
 
-    // resize 回原始尺寸
-    let mask_img = image::GrayImage::from_raw(output_w as u32, output_h as u32, mask_512)
+    // resize 回原始尺寸（使用 Triangle 双线性插值，消除锯齿）
+    let mask_img = image::GrayImage::from_raw(output_w as u32, output_h as u32, mask)
         .ok_or("创建掩码图像失败")?;
 
     let resized_mask =
@@ -378,12 +393,11 @@ fn output_to_mask(
                 &mask_img,
                 orig_width,
                 orig_height,
-                image::imageops::FilterType::Nearest,
+                image::imageops::FilterType::Triangle,
             )
         } else {
             mask_img
         };
 
-    // 直接返回原始灰度字节，不再编码 PNG
     Ok(resized_mask.into_raw())
 }

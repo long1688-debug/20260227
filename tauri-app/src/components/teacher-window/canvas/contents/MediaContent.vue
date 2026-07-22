@@ -18,6 +18,9 @@
     <WordContent v-else-if="isWord" :source="source" />
     <ExcelContent v-else-if="isExcel" :source="source" />
 
+    <!-- 🍎 投屏类 -->
+    <AirPlayContent v-else-if="isAirPlay" :source="source" />
+
     <!-- 🌍 其他 -->
     <WebpageContent v-else-if="isWebpage" :source="source" />
     <RemoteDesktopContent v-else-if="isRemoteDesktop" :source="source" />
@@ -55,6 +58,7 @@ import WebpageContent from './WebpageContent.vue';
 import RemoteDesktopContent from './RemoteDesktopContent.vue';
 import TextContent from './TextContent.vue';
 import MindmapContent from './MindmapContent.vue';
+import AirPlayContent from './AirPlayContent.vue';
 import DefaultContent from './DefaultContent.vue';
 import MediaControls from './MediaControls.vue';
 const props = defineProps({
@@ -91,6 +95,7 @@ const isWebpage = computed(() => props.source.type === MEDIA_TYPES.WEBPAGE);
 const isRemoteDesktop = computed(() => props.source.type === MEDIA_TYPES.REMOTE_DESKTOP);
 const isText = computed(() => props.source.type === MEDIA_TYPES.TEXT);
 const isMindmap = computed(() => props.source.type === MEDIA_TYPES.MINDMAP);
+const isAirPlay = computed(() => props.source.type === MEDIA_TYPES.AIRPLAY || props.source.type === MEDIA_TYPES.MOBILE_CAST);
 // 是否需要显示控制栏
 const hasControls = computed(() => {
  return isLocalVideo.value || isNetworkStream.value || isLocalCamera.value;

@@ -9,8 +9,8 @@
  */
 
 #include "Sdp.h"
-#include "Rtsp/Rtsp.h"
 #include "Common/config.h"
+#include "Rtsp/Rtsp.h"
 #include <cinttypes>
 
 using namespace std;
@@ -47,31 +47,41 @@ public:
     virtual RtpDirection getDirection() const = 0;
 };
 
-class SdpDirectionSendonly : public SdpItem, public DirectionInterface {
+class SdpDirectionSendonly
+    : public SdpItem
+    , public DirectionInterface {
 public:
     const char *getKey() const override { return getRtpDirectionString(getDirection()); }
     RtpDirection getDirection() const override { return RtpDirection::sendonly; }
 };
 
-class SdpDirectionRecvonly : public SdpItem, public DirectionInterface {
+class SdpDirectionRecvonly
+    : public SdpItem
+    , public DirectionInterface {
 public:
     const char *getKey() const override { return getRtpDirectionString(getDirection()); }
     RtpDirection getDirection() const override { return RtpDirection::recvonly; }
 };
 
-class SdpDirectionSendrecv : public SdpItem, public DirectionInterface {
+class SdpDirectionSendrecv
+    : public SdpItem
+    , public DirectionInterface {
 public:
     const char *getKey() const override { return getRtpDirectionString(getDirection()); }
     RtpDirection getDirection() const override { return RtpDirection::sendrecv; }
 };
 
-class SdpDirectionInactive : public SdpItem, public DirectionInterface {
+class SdpDirectionInactive
+    : public SdpItem
+    , public DirectionInterface {
 public:
     const char *getKey() const override { return getRtpDirectionString(getDirection()); }
     RtpDirection getDirection() const override { return RtpDirection::inactive; }
 };
 
-class DirectionInterfaceImp : public SdpItem, public DirectionInterface {
+class DirectionInterfaceImp
+    : public SdpItem
+    , public DirectionInterface {
 public:
     DirectionInterfaceImp(RtpDirection direct) { direction = direct; }
     const char *getKey() const override { return getRtpDirectionString(getDirection()); }
@@ -125,11 +135,8 @@ static bool registerAllItem() {
     return true;
 }
 
-static map<string, DtlsRole, StrCaseCompare> dtls_role_map = {
-        {"active",  DtlsRole::active},
-        {"passive", DtlsRole::passive},
-        {"actpass", DtlsRole::actpass}
-};
+static map<string, DtlsRole, StrCaseCompare> dtls_role_map
+    = { { "active", DtlsRole::active }, { "passive", DtlsRole::passive }, { "actpass", DtlsRole::actpass } };
 
 DtlsRole getDtlsRole(const string &str) {
     auto it = dtls_role_map.find(str);
@@ -145,12 +152,10 @@ const char *getDtlsRoleString(DtlsRole role) {
     }
 }
 
-static map<string, RtpDirection, StrCaseCompare> direction_map = {
-        {"sendonly", RtpDirection::sendonly},
-        {"recvonly", RtpDirection::recvonly},
-        {"sendrecv", RtpDirection::sendrecv},
-        {"inactive", RtpDirection::inactive}
-};
+static map<string, RtpDirection, StrCaseCompare> direction_map = { { "sendonly", RtpDirection::sendonly },
+                                                                   { "recvonly", RtpDirection::recvonly },
+                                                                   { "sendrecv", RtpDirection::sendrecv },
+                                                                   { "inactive", RtpDirection::inactive } };
 
 RtpDirection getRtpDirection(const string &str) {
     auto it = direction_map.find(str);
@@ -685,33 +690,25 @@ string SdpAttrSctpMap::toString() const {
 }
 
 void SdpAttrCandidate::parse(const string &str) {
-    char foundation_buf[40] = { 0 };
-    char transport_buf[16] = { 0 };
-    char address_buf[64] = { 0 };
-    char type_buf[16] = { 0 };
+    auto vec = split(str, " ");
+    CHECK_SDP(vec.size() >= 7);
 
-    // https://datatracker.ietf.org/doc/html/rfc5245#section-15.1
-    CHECK_SDP(sscanf(str.data(), "%32[^ ] %" SCNu32 " %15[^ ] %" SCNu32 " %63[^ ] %" SCNu16 " typ %15[^ ]",
-            foundation_buf, &component, transport_buf, &priority, address_buf, &port, type_buf) == 7);
-    foundation = foundation_buf;
-    transport = transport_buf;
-    address = address_buf;
-    type = type_buf;
-    auto pos = str.find(type);
-    if (pos != string::npos) {
-        auto remain = str.substr(pos + type.size());
-        trim(remain);
-        if (!remain.empty()) {
-            auto vec = split(remain, " ");
-            string key;
-            for (auto &item : vec) {
-                if (key.empty()) {
-                    key = item;
-                } else {
-                    arr.emplace_back(std::make_pair(std::move(key), std::move(item)));
-                }
-            }
+    foundation = vec[0];
+    component = (uint32_t)atoll(vec[1].data());
+    transport = vec[2];
+    priority = (uint32_t)atoll(vec[3].data());
+    address = vec[4];
+    port = (uint16_t)atoll(vec[5].data());
+
+    CHECK_SDP(vec[6] == "typ" && vec.size() >= 8);
+    type = vec[7];
+
+    for (size_t i = 8; i < vec.size(); ++i) {
+        if (i + 1 >= vec.size()) {
+            break;
         }
+        arr.emplace_back(std::make_pair(vec[i], vec[i + 1]));
+        ++i;
     }
 }
 
@@ -1464,7 +1461,8 @@ void RtcConfigure::RtcTrackConfigure::setDefaultSetting(TrackType type) {
                        { RtpExtType::abs_send_time, RtpDirection::sendrecv },
                        { RtpExtType::transport_cc, RtpDirection::sendrecv },
                        // rtx重传rtp时，忽略sdes_mid类型的rtp ext,实测发现Firefox在接收rtx时，如果存在sdes_mid的ext,将导致无法播放  [AUTO-TRANSLATED:221df025]
-                       // When rtx retransmits rtp, ignore the rtp ext of sdes_mid type. It is found that Firefox cannot play when receiving rtx if there is an ext of sdes_mid
+                       // When rtx retransmits rtp, ignore the rtp ext of sdes_mid type. It is found that Firefox cannot play when receiving rtx if there is an
+                       // ext of sdes_mid
                        //{RtpExtType::sdes_mid,RtpDirection::sendrecv},
                        { RtpExtType::sdes_rtp_stream_id, RtpDirection::sendrecv },
                        { RtpExtType::sdes_repaired_rtp_stream_id, RtpDirection::sendrecv } };
@@ -1481,7 +1479,8 @@ void RtcConfigure::RtcTrackConfigure::setDefaultSetting(TrackType type) {
             extmap = { { RtpExtType::abs_send_time, RtpDirection::sendrecv },
                        { RtpExtType::transport_cc, RtpDirection::sendrecv },
                        // rtx重传rtp时，忽略sdes_mid类型的rtp ext,实测发现Firefox在接收rtx时，如果存在sdes_mid的ext,将导致无法播放  [AUTO-TRANSLATED:221df025]
-                       // When rtx retransmits rtp, ignore the rtp ext of sdes_mid type. It is found that Firefox cannot play when receiving rtx if there is an ext of sdes_mid
+                       // When rtx retransmits rtp, ignore the rtp ext of sdes_mid type. It is found that Firefox cannot play when receiving rtx if there is an
+                       // ext of sdes_mid
                        //{RtpExtType::sdes_mid,RtpDirection::sendrecv},
                        { RtpExtType::sdes_rtp_stream_id, RtpDirection::sendrecv },
                        { RtpExtType::sdes_repaired_rtp_stream_id, RtpDirection::sendrecv },
@@ -1671,11 +1670,11 @@ static uint16_t getAnswerMediaPort(const RtcMedia &offer_media) {
 
 void RtcConfigure::createMediaOffer(const std::shared_ptr<RtcSession> &ret) const {
     int index = 0;
-    if (video.direction != RtpDirection::sendonly || _rtsp_video_plan)  {
+    if (video.direction != RtpDirection::sendonly || _rtsp_video_plan) {
         createMediaOfferEach(ret, TrackVideo, index++);
     }
 
-    if (audio.direction != RtpDirection::sendonly || _rtsp_audio_plan)  {
+    if (audio.direction != RtpDirection::sendonly || _rtsp_audio_plan) {
         createMediaOfferEach(ret, TrackAudio, index++);
     }
     // createMediaOfferEach(ret, TrackApplication, index++);
@@ -1705,10 +1704,16 @@ void RtcConfigure::createMediaOfferEach(const std::shared_ptr<RtcSession> &ret, 
     bool check_profile = true;
     bool check_codec = true;
     const RtcTrackConfigure *cfg_ptr = nullptr;
-    std::multimap<CodecId, RtpMap::Ptr>* rtpMap = nullptr; 
+    std::multimap<CodecId, RtpMap::Ptr> *rtpMap = nullptr;
     switch (type) {
-        case TrackAudio: cfg_ptr = &audio; rtpMap = &audio_list_ref; break;
-        case TrackVideo: cfg_ptr = &video; rtpMap = &video_list_ref; break;
+        case TrackAudio:
+            cfg_ptr = &audio;
+            rtpMap = &audio_list_ref;
+            break;
+        case TrackVideo:
+            cfg_ptr = &video;
+            rtpMap = &video_list_ref;
+            break;
         case TrackApplication: cfg_ptr = &application; break;
         default: return;
     }
@@ -1725,7 +1730,7 @@ void RtcConfigure::createMediaOfferEach(const std::shared_ptr<RtcSession> &ret, 
 #ifdef ENABLE_SCTP
         media.candidate = configure.candidate;
 #else
-        media.port = 9; //占位符，表示后续协商分配
+        media.port = 9; // 占位符，表示后续协商分配
         WarnL << "answer sdp忽略application mline, 请安装usrsctp后再测试datachannel功能";
 #endif
         ret->media.emplace_back(media);
@@ -1736,7 +1741,7 @@ void RtcConfigure::createMediaOfferEach(const std::shared_ptr<RtcSession> &ret, 
     media.type = type;
     media.mid = to_string(index);
     media.proto = "UDP/TLS/RTP/SAVPF";
-    media.port = 9;//占位符，表示后续协商分配
+    media.port = 9; // 占位符，表示后续协商分配
     // media.addr = ;
     // media.bandwidth = ;
     // media.rtcp_addr = ;
@@ -1761,7 +1766,7 @@ void RtcConfigure::createMediaOfferEach(const std::shared_ptr<RtcSession> &ret, 
     // If the codec matching fails, then disable the track
     media.direction = configure.direction;
 
-    //extmap
+    // extmap
     for (auto extmap : cfg_ptr->extmap) {
 #if 0
         if (extmap.second != media.direction) {
@@ -1776,9 +1781,10 @@ void RtcConfigure::createMediaOfferEach(const std::shared_ptr<RtcSession> &ret, 
         media.extmap.push_back(attrExtmap);
     }
 
-    //rtpmap
+    // rtpmap
     for (auto codec : cfg_ptr->preferred_codec) {
-        if (!rtpMap) continue;
+        if (!rtpMap)
+            continue;
         auto range = rtpMap->equal_range(codec);
         for (auto it = range.first; it != range.second; ++it) {
             auto rtpmap = it->second;
@@ -1788,7 +1794,7 @@ void RtcConfigure::createMediaOfferEach(const std::shared_ptr<RtcSession> &ret, 
             plan.sample_rate = rtpmap->getClockRate();
             plan.rtcp_fb = cfg_ptr->rtcp_fb;
             auto fmtp = rtpmap->getFmtp();
-            for (const auto& pair : fmtp) {
+            for (const auto &pair : fmtp) {
                 plan.fmtp.emplace(pair);
             }
             media.plan.push_back(plan);
@@ -1806,7 +1812,7 @@ void RtcConfigure::createMediaOfferEach(const std::shared_ptr<RtcSession> &ret, 
         }
     }
 
-    //msid
+    // msid
     if (media.direction != RtpDirection::recvonly) {
         RtcSSRC ssrc;
         ssrc.ssrc = (uint32_t)makeRandNum();

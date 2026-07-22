@@ -82,7 +82,7 @@ export function usePtzControl() {
    * @param {number} hfov - 水平视场角（度）
    * @param {number} vfov - 垂直视场角（度）
    */
-  async function moveAbsolute(pan, tilt, zoom = null, hfov = 120, vfov = 90) {
+  async function moveAbsolute(pan, tilt, zoom = null) {
     if (!selectedDevice.value || isBusy.value) {
       throw new Error('设备未选择或正在忙碌')
     }
@@ -93,9 +93,7 @@ export function usePtzControl() {
         deviceId: selectedDevice.value,
         pan,
         tilt,
-        zoom: zoom || zoomLevel.value,
-        hfov,
-        vfov
+        zoom: zoom || zoomLevel.value
       })
       showStatus('云台已响应', false)
     } catch (err) {

@@ -459,8 +459,13 @@ const showPropertiesPanel = (source) => {
 const handlePtzClick = async (data) => {
   if (ptzBusy.value) return;
 
-  const { clickX, clickY, source } = data;
-  if (clickX === undefined || clickY === undefined) return;
+  // NetworkCameraContent 发射 { pan, tilt, source }
+  // pan/tilt 范围 [-1.0, 1.0]，由画面点击坐标归一化而来
+  const { pan, tilt, source } = data;
+  if (pan === undefined || tilt === undefined) {
+    console.warn('[FreeCanvas] PTZ 点击数据缺少 pan/tilt 参数:', data);
+    return;
+  }
 
   // 尝试多种方式获取 PTZ 设备 ID
   const deviceId = source?.ptzDeviceId
@@ -478,15 +483,13 @@ const handlePtzClick = async (data) => {
 
   ptzBusy.value = true;
   try {
-    console.log(`[FreeCanvas] PTZ 点击控制: deviceId=${deviceId}, x=${clickX.toFixed(3)}, y=${clickY.toFixed(3)}, zoom=${ptzZoomLevel.value}`);
+    console.log(`[FreeCanvas] PTZ 点击控制: deviceId=${deviceId}, pan=${pan.toFixed(3)}, tilt=${tilt.toFixed(3)}, zoom=${ptzZoomLevel.value}`);
 
     await invoke('ptz_move_absolute', {
       deviceId: deviceId,
-      clickX: clickX,
-      clickY: clickY,
-      zoom: ptzZoomLevel.value,
-      hfov: 120.0,
-      vfov: 90.0
+      pan: pan,
+      tilt: tilt,
+      zoom: ptzZoomLevel.value
     });
 
     console.log('[FreeCanvas] PTZ 控制指令已发送');

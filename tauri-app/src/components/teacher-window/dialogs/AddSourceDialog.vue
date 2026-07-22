@@ -1923,8 +1923,21 @@ async function handleSubmit() {
       form.value.onvifUrl = cleanUrl(form.value.onvifUrl);
     }
 
-    // 🎯 直接提交，不在添加时验证RTSP地址
-    // RTSP地址的有效性会在预览区域播放时自然验证
+    // 🎯 RTSP 地址预验证（可选，不阻塞提交）
+    if (form.value.type === 'rtsp' && form.value.streamUrl) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const valid = await invoke('validate_rtsp_address', { rtspUrl: form.value.streamUrl });
+        if (valid) {
+          console.log('[AddSourceDialog] ✅ RTSP 地址验证通过');
+        } else {
+          console.warn('[AddSourceDialog] ⚠️ RTSP 地址验证未通过，仍允许提交');
+        }
+      } catch (e) {
+        console.debug('[AddSourceDialog] RTSP 验证服务暂不可用，跳过预验证');
+      }
+    }
+
     console.log('[AddSourceDialog] ✅ 提交信号源配置');
 
     emit('submit-source-form', { ...form.value });

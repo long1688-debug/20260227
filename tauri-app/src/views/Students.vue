@@ -590,11 +590,12 @@
 </template>
 
 <script setup>
-import { ref, computed, reactive } from 'vue';
+import { ref, computed, reactive, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { Plus, Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js';
+import apiService from '../services/apiService';
 
 const router = useRouter();
 const activeMenu = ref('students');
@@ -621,32 +622,14 @@ const menuItems = [
   { key: 'exam', label: '考试管理', icon: '🎯' }
 ];
 
-// 学生数据
-const students = ref([
-  { id: '20240001', name: '张三', class: '新能源汽车1班', status: '训练中', progress: 85, score: 92, completedTasks: ['电路基础实验', '电机控制实验'] },
-  { id: '20240002', name: '李四', class: '新能源汽车1班', status: '在线', progress: 72, score: 85, completedTasks: ['电路基础实验'] },
-  { id: '20240003', name: '王五', class: '新能源汽车1班', status: '训练中', progress: 95, score: 98, completedTasks: ['电路基础实验', '电机控制实验', '电池管理实验'] },
-  { id: '20240004', name: '赵六', class: '新能源汽车2班', status: '离线', progress: 45, score: 70, completedTasks: [] },
-  { id: '20240005', name: '钱七', class: '新能源汽车2班', status: '在线', progress: 68, score: 82, completedTasks: ['电路基础实验'] },
-  { id: '20240006', name: '孙八', class: '智能制造班', status: '训练中', progress: 88, score: 90, completedTasks: ['PLC编程实验', '传感器实验'] }
-]);
+// 学生数据（从后端加载，初始为空）
+const students = ref([]);
 
-// 任务数据
-const tasks = ref([
-  { id: 't1', title: '电路基础实验', description: '学习电路基本原理，完成基础电路连接实验', deadline: '2024-03-15', status: 'completed', totalStudents: 6, assignedCount: 6, completionRate: 100 },
-  { id: 't2', title: '电机控制实验', description: '学习直流电机控制原理，完成电机调速实验', deadline: '2024-03-20', status: 'in_progress', totalStudents: 6, assignedCount: 6, completionRate: 67 },
-  { id: 't3', title: '电池管理实验', description: '学习锂电池管理系统，完成电池充放电实验', deadline: '2024-03-25', status: 'in_progress', totalStudents: 6, assignedCount: 4, completionRate: 33 },
-  { id: 't4', title: 'PLC编程实验', description: '学习PLC基本编程，完成自动化控制实验', deadline: '2024-03-30', status: 'pending', totalStudents: 6, assignedCount: 0, completionRate: 0 }
-]);
+// 任务数据（从后端加载，初始为空）
+const tasks = ref([]);
 
-// 报告数据
-const reports = ref([
-  { id: 'r1', studentName: '张三', studentId: '20240001', taskName: '电路基础实验', submitTime: '2024-03-10 14:30', status: 'graded', score: 95 },
-  { id: 'r2', studentName: '李四', studentId: '20240002', taskName: '电路基础实验', submitTime: '2024-03-11 16:20', status: 'graded', score: 88 },
-  { id: 'r3', studentName: '王五', studentId: '20240003', taskName: '电机控制实验', submitTime: '2024-03-18 10:15', status: 'excellent', score: 98 },
-  { id: 'r4', studentName: '赵六', studentId: '20240004', taskName: '电路基础实验', submitTime: '2024-03-12 09:45', status: 'pending', score: null },
-  { id: 'r5', studentName: '钱七', studentId: '20240005', taskName: '电机控制实验', submitTime: '2024-03-19 15:30', status: 'pending', score: null }
-]);
+// 报告数据（从后端加载，初始为空）
+const reports = ref([]);
 
 // 新学生表单
 const newStudent = reactive({
@@ -669,61 +652,14 @@ const showCreateExam = ref(false)
 const showExamResult = ref(false)
 const selectedExamResult = ref(null)
 
-// 考试列表
-const examList = ref([
-  {
-    id: 'e1',
-    title: '显微镜使用实操考试',
-    subject: '生物实验',
-    duration: 15,
-    totalScore: 100,
-    deadline: '2025-03-20 18:00',
-    status: 'active',
-    submittedCount: 3,
-    pendingCount: 1,
-    steps: [
-      { name: '取出玻片', tool: '镊子', score: 10 },
-      { name: '滴加清水', tool: '滴管', score: 15 },
-      { name: '放置玻片', tool: null, score: 15 },
-      { name: '调焦观察', tool: null, score: 30 },
-      { name: '规范操作', tool: null, score: 30 }
-    ],
-    targetClass: ['新能源汽车1班', '新能源汽车2班']
-  },
-  {
-    id: 'e2',
-    title: '电路焊接实操考试',
-    subject: '电子技术',
-    duration: 20,
-    totalScore: 100,
-    deadline: '2025-03-25 18:00',
-    status: 'pending',
-    submittedCount: 0,
-    pendingCount: 6,
-    steps: [
-      { name: '准备工具', tool: '电烙铁', score: 10 },
-      { name: '清洁元件', tool: null, score: 15 },
-      { name: '焊接操作', tool: '焊锡', score: 40 },
-      { name: '检查验收', tool: null, score: 35 }
-    ],
-    targetClass: ['智能制造班']
-  }
-])
+// 考试列表（从后端加载，初始为空）
+const examList = ref([])
 
-// 考试视频
-const examVideos = ref([
-  { id: 'v1', studentName: '张三', examTitle: '显微镜使用实操考试', uploadTime: '2025-03-10 14:30', duration: '12:25', status: '已评判', score: 85 },
-  { id: 'v2', studentName: '李四', examTitle: '显微镜使用实操考试', uploadTime: '2025-03-10 15:45', duration: '14:10', status: '已评判', score: 92 },
-  { id: 'v3', studentName: '王五', examTitle: '显微镜使用实操考试', uploadTime: '2025-03-11 09:20', duration: '13:30', status: '待评判', score: null },
-  { id: 'v4', studentName: '赵六', examTitle: '显微镜使用实操考试', uploadTime: '2025-03-11 10:15', duration: '15:00', status: '待评判', score: null }
-])
+// 考试视频（从后端加载，初始为空）
+const examVideos = ref([])
 
-// 考试结果
-const examResults = ref([
-  { studentName: '张三', examTitle: '显微镜使用实操考试', submitTime: '2025-03-10 14:30', score: 85, totalScore: 100, feedback: '操作规范，动作标准' },
-  { studentName: '李四', examTitle: '显微镜使用实操考试', submitTime: '2025-03-10 15:45', score: 92, totalScore: 100, feedback: '表现优秀，步骤完整' },
-  { studentName: '钱七', examTitle: '电路焊接实操考试', submitTime: '2025-03-09 11:20', score: 78, totalScore: 100, feedback: '焊接质量良好，需注意第三步操作速度' }
-])
+// 考试结果（从后端加载，初始为空）
+const examResults = ref([])
 
 // 新建考试表单
 const newExam = reactive({
@@ -846,35 +782,72 @@ const previewExamVideo = (video) => {
   ElMessage.info('预览视频: ' + video.studentName)
 }
 
-const evaluateExamVideo = (video) => {
-  // 模拟评判
+const evaluateExamVideo = async (video) => {
+  // 调用后端 AI 评分服务，失败时提示"AI 评分服务不可用"并恢复状态
   const exam = examList.value.find(e => e.title === video.examTitle)
   const totalScore = exam?.totalScore || 100
-  const score = Math.floor(Math.random() * 30 + 70)
-  
-  video.score = score
-  video.status = '已评判'
-  
-  examResults.value.push({
-    studentName: video.studentName,
-    examTitle: video.examTitle,
-    submitTime: video.uploadTime,
-    score: score,
-    totalScore: totalScore,
-    feedback: score >= 90 ? '表现优秀' : score >= 60 ? '合格' : '需加强练习'
-  })
-  
-  ElMessage.success('评判完成，得分: ' + score + '分')
+  const prevStatus = video.status
+  const prevScore = video.score
+  // 标记为评判中
+  video.status = '评判中'
+
+  try {
+    const res = await apiService.post('/api/exams/evaluate', {
+      videoId: video.id,
+      studentName: video.studentName,
+      examTitle: video.examTitle,
+      examId: exam?.id,
+      totalScore
+    })
+
+    const data = res?.data || res || {}
+    const score = typeof data.score === 'number' ? data.score : null
+    if (score === null) {
+      throw new Error('未返回有效分数')
+    }
+
+    video.score = score
+    video.status = '已评判'
+
+    examResults.value.push({
+      studentName: video.studentName,
+      examTitle: video.examTitle,
+      submitTime: video.uploadTime,
+      score: score,
+      totalScore: totalScore,
+      feedback: data.feedback || '',
+      stepResults: Array.isArray(data.stepResults) ? data.stepResults : []
+    })
+
+    ElMessage.success('评判完成，得分: ' + score + '分')
+  } catch (e) {
+    // AI 评分服务不可用，恢复原状态
+    video.status = prevStatus
+    video.score = prevScore
+    console.error('[Students] AI 评分失败:', e)
+    ElMessage.error('AI 评分服务不可用')
+  }
 }
 
 const viewExamResult = (result) => {
+  // 优先使用后端返回的实际步骤评分结果；后端未返回时按总分比例折算（不再随机生成）
+  let stepResults = Array.isArray(result.stepResults) && result.stepResults.length > 0
+    ? result.stepResults
+    : null
+
+  if (!stepResults) {
+    const exam = examList.value.find(e => e.title === result.examTitle)
+    const ratio = result.totalScore ? (result.score / result.totalScore) : 0
+    stepResults = exam?.steps.map(s => ({
+      name: s.name,
+      score: Math.floor(s.score * ratio),
+      passed: s.score * ratio >= s.score * 0.6
+    })) || []
+  }
+
   selectedExamResult.value = {
     ...result,
-    stepResults: examList.value.find(e => e.title === result.examTitle)?.steps.map(s => ({
-      name: s.name,
-      score: Math.floor(s.score * (result.score / result.totalScore)),
-      passed: Math.random() > 0.2
-    })) || []
+    stepResults
   }
   showExamResult.value = true
 }
@@ -1076,11 +1049,56 @@ const viewReport = (report) => {
   ElMessage.info(`查看 ${report.studentName} 的实验报告`);
 };
 
-const gradeReport = (report) => {
-  ElMessage.success(`已批改 ${report.studentName} 的报告`);
-  report.status = 'graded';
-  report.score = Math.floor(Math.random() * 20) + 80;
+const gradeReport = async (report) => {
+  // 调用后端评分服务，失败时提示"评分服务不可用"
+  try {
+    const res = await apiService.post('/api/reports/grade', {
+      reportId: report.id,
+      studentId: report.studentId,
+      studentName: report.studentName,
+      taskName: report.taskName
+    })
+
+    const data = res?.data || res || {}
+    const score = typeof data.score === 'number' ? data.score : null
+    report.status = 'graded';
+    if (score !== null) {
+      report.score = score;
+    }
+    ElMessage.success(`已批改 ${report.studentName} 的报告` + (score !== null ? `，得分: ${score}分` : ''));
+  } catch (e) {
+    console.error('[Students] 报告评分失败:', e)
+    ElMessage.error('评分服务不可用')
+  }
 };
+
+// 从后端加载数据（学生/任务/报告/考试/考试视频/考试结果）
+// 后端不可用时各列表保持为空，不注入任何模拟数据
+const loadData = async () => {
+  const targets = [
+    { url: '/api/students', target: students },
+    { url: '/api/tasks', target: tasks },
+    { url: '/api/reports', target: reports },
+    { url: '/api/exams', target: examList },
+    { url: '/api/exam-videos', target: examVideos },
+    { url: '/api/exam-results', target: examResults }
+  ]
+
+  await Promise.all(targets.map(async ({ url, target }) => {
+    try {
+      const data = await apiService.get(url)
+      if (Array.isArray(data)) {
+        target.value = data
+      }
+    } catch (e) {
+      console.debug(`[Students] 加载 ${url} 失败，列表保持为空`)
+    }
+  }))
+}
+
+onMounted(() => {
+  loadData()
+})
 </script>
 
 <style lang="scss" scoped>

@@ -435,19 +435,32 @@ const startLevelDetection = () => {
       microphoneLevel.value = Math.min(Math.floor(average / 32), 8)
     }
 
-    // 模拟系统音量
-    systemLevel.value = audioSettings.value.localVideoAudioEnabled ?
-      Math.floor(Math.random() * 6) + 2 : 0
+    // 系统音量从 audioMixer 分析器获取，无音频流时为 0
+    if (audioSettings.value.localVideoAudioEnabled && typeof audioMixer?.getAnalyser === 'function') {
+      const analyser = audioMixer.getAnalyser();
+      if (analyser) {
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(dataArray);
+        const average = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+        systemLevel.value = Math.min(Math.floor(average / 32), 8);
+      } else {
+        systemLevel.value = 0;
+      }
+    } else {
+      systemLevel.value = 0;
+    }
   }, 100)
 }
 
 // 麦克风设备变更
 const handleMicrophoneChange = (deviceId) => {
+  console.log('[音频面板] 选择麦克风:', deviceId)
   if (deviceId) {
     startMicrophoneMonitoring(deviceId)
   } else {
     stopMicrophoneMonitoring()
   }
+  emit('microphone-change', { deviceId, volume: audioSettings.value.microphoneVolume })
 }
 
 // 麦克风音量变更
@@ -619,6 +632,8 @@ const handleSpeakerChange = async (deviceId) => {
     console.error('[音频面板] 切换扬声器失败:', error)
     ElMessage.error('切换扬声器失败')
   }
+
+  emit('speaker-change', { deviceId, volume: audioSettings.value.speakerVolume })
 }
 
 // 扬声器音量变更

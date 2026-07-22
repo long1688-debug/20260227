@@ -27,7 +27,7 @@
             class="pdf-page"
             :class="{ active: currentPage === index }"
           >
-            <canvas :ref="`pdfCanvas-${index}`" class="pdf-canvas"></canvas>
+            <canvas :data-page-index="index" class="pdf-canvas"></canvas>
             <div class="page-overlay">
               <span class="page-number">{{ index + 1 }}</span>
             </div>
@@ -138,8 +138,12 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { Document, Loading, Warning, ArrowLeft, ArrowRight, ZoomIn, ZoomOut, Refresh } from '@element-plus/icons-vue';
+import * as pdfjsLib from 'pdfjs-dist';
+
+// 设置 PDF.js worker（pdfjs-dist v4 使用 .mjs 格式）
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href;
 
 const props = defineProps({
   source: {
@@ -156,6 +160,7 @@ const zoom = ref(1);
 const loading = ref(false);
 const error = ref('');
 const sourceUrl = ref('');
+const pdfDoc = ref(null);
 
 // 计算属性
 const totalPages = computed(() => pdfPages.value.length || 1);
@@ -168,12 +173,14 @@ const progressPercent = computed(() => {
 const firstPage = () => {
   currentPage.value = 0;
   updatePageInput();
+  renderCurrentPage();
 };
 
 const prevPage = () => {
   if (currentPage.value > 0) {
     currentPage.value--;
     updatePageInput();
+    renderCurrentPage();
   }
 };
 
@@ -181,18 +188,21 @@ const nextPage = () => {
   if (currentPage.value < totalPages.value - 1) {
     currentPage.value++;
     updatePageInput();
+    renderCurrentPage();
   }
 };
 
 const lastPage = () => {
   currentPage.value = totalPages.value - 1;
   updatePageInput();
+  renderCurrentPage();
 };
 
 const goToPage = () => {
   const page = parseInt(pageInput.value);
   if (page && page >= 1 && page <= totalPages.value) {
     currentPage.value = page - 1;
+    renderCurrentPage();
   } else {
     updatePageInput();
   }
@@ -206,17 +216,20 @@ const updatePageInput = () => {
 const zoomIn = () => {
   if (zoom.value < 3) {
     zoom.value += 0.1;
+    renderCurrentPage();
   }
 };
 
 const zoomOut = () => {
   if (zoom.value > 0.5) {
     zoom.value -= 0.1;
+    renderCurrentPage();
   }
 };
 
 const resetZoom = () => {
   zoom.value = 1;
+  renderCurrentPage();
 };
 
 // 键盘事件处理
@@ -264,6 +277,33 @@ const handleKeydown = (e) => {
   }
 };
 
+// 渲染当前页面到 canvas
+const renderCurrentPage = async () => {
+  if (!pdfDoc.value || pdfPages.value.length === 0) return;
+
+  await nextTick();
+
+  const pageNum = currentPage.value + 1;
+  try {
+    const page = await pdfDoc.value.getPage(pageNum);
+    const canvas = document.querySelector(`[data-page-index="${currentPage.value}"]`);
+    if (!canvas) return;
+
+    const context = canvas.getContext('2d');
+    const viewport = page.getViewport({ scale: zoom.value });
+
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+
+    await page.render({
+      canvasContext: context,
+      viewport: viewport
+    }).promise;
+  } catch (err) {
+    console.error('[PdfContent] 渲染页面失败:', err);
+  }
+};
+
 // 加载 PDF
 const loadPdf = async () => {
   if (!props.source) return;
@@ -275,16 +315,25 @@ const loadPdf = async () => {
   try {
     console.log('[PdfContent] 加载 PDF:', props.source.name);
 
-    // 模拟 PDF 页面（实际应使用 PDF.js 解析）
-    // 生成模拟页面
-    const pageCount = 4;
+    if (!sourceUrl.value) {
+      throw new Error('PDF 文件路径为空');
+    }
+
+    // 使用 pdfjs-dist 加载 PDF
+    const loadingTask = pdfjsLib.getDocument(sourceUrl.value);
+    pdfDoc.value = await loadingTask.promise;
+
+    const pageCount = pdfDoc.value.numPages;
     pdfPages.value = Array.from({ length: pageCount }, (_, index) => ({
       index,
-      content: `PDF 页面 ${index + 1}`
+      content: null
     }));
 
     currentPage.value = 0;
     updatePageInput();
+
+    // 渲染第一页
+    await renderCurrentPage();
 
   } catch (err) {
     console.error('[PdfContent] 加载失败:', err);
@@ -321,6 +370,10 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeydown);
   document.removeEventListener('doc-page-change', handleFullscreenPageChange);
+  if (pdfDoc.value) {
+    pdfDoc.value.destroy();
+    pdfDoc.value = null;
+  }
 });
 </script>
 

@@ -75,7 +75,7 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',  // 允许外部访问
     port: 5181,  // 修改为5181避免端口冲突
-    strictPort: false,  // 端口被占用时自动选择其他端口
+    strictPort: true,  // 端口被占用时直接报错，避免与Tauri devUrl(5181)静默失配
     historyApiFallback: true,
     proxy: {
       '/api': {

@@ -89,7 +89,7 @@ export function useStudent() {
       }
       return result
     } catch (error) {
-      console.error('获取远程桌面状态失败:', error)
+      console.error('远程桌面服务未连接：获取远程桌面状态失败', error)
       throw error
     }
   }
@@ -106,7 +106,7 @@ export function useStudent() {
       }
       return result.url
     } catch (error) {
-      console.error('获取远程桌面 URL 失败:', error)
+      console.error('远程桌面服务未连接：获取远程桌面 URL 失败', error)
       throw error
     }
   }
@@ -123,7 +123,7 @@ export function useStudent() {
       }
       return result.url
     } catch (error) {
-      console.error('获取摄像头 URL 失败:', error)
+      console.error('远程桌面服务未连接：获取摄像头 URL 失败', error)
       throw error
     }
   }
@@ -138,7 +138,7 @@ export function useStudent() {
       await apiService.toggleRemoteDesktop(studentId, enabled)
       studentStore.setRemoteDesktopEnabled(studentId, enabled)
     } catch (error) {
-      console.error('切换远程桌面状态失败:', error)
+      console.error('远程桌面服务未连接：切换远程桌面状态失败', error)
       throw error
     }
   }
@@ -153,7 +153,7 @@ export function useStudent() {
       await apiService.toggleCamera(studentId, enabled)
       studentStore.setCameraEnabled(studentId, enabled)
     } catch (error) {
-      console.error('切换摄像头状态失败:', error)
+      console.error('远程桌面服务未连接：切换摄像头状态失败', error)
       throw error
     }
   }
@@ -168,7 +168,7 @@ export function useStudent() {
       await apiService.toggleAudio(studentId, enabled)
       studentStore.setAudioEnabled(studentId, enabled)
     } catch (error) {
-      console.error('切换音频状态失败:', error)
+      console.error('远程桌面服务未连接：切换音频状态失败', error)
       throw error
     }
   }
@@ -192,7 +192,7 @@ export function useStudent() {
       }
       return result
     } catch (error) {
-      console.error('获取所有远程桌面状态失败:', error)
+      console.error('远程桌面服务未连接：获取所有远程桌面状态失败', error)
       throw error
     }
   }
@@ -209,7 +209,7 @@ export function useStudent() {
       }
       return result
     } catch (error) {
-      console.error('强制开启远程桌面失败:', error)
+      console.error('远程桌面服务未连接：强制开启远程桌面失败', error)
       throw error
     }
   }

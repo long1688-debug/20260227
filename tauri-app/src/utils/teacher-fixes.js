@@ -13,6 +13,7 @@
  */
 
 import { nextTick } from 'vue';
+import { useVisionStore } from '@/stores/visionStore';
 
 // ============================================
 // 1. 修复三分屏布局 CSS
@@ -317,20 +318,43 @@ const startAnalysis = () => {
   }).then(() => {
     ElMessage.success('视觉分析已启动');
 
-    // 模拟分析结果
+    // 基于真实检测结果生成分析结果（无真实数据时不添加任何假数据）
     setTimeout(() => {
-      const student = students.value[Math.floor(Math.random() * students.value.length)];
-      if (student) {
-        analysisResults.value.unshift({
-          id: Date.now(),
-          studentName: student.name,
-          type: ['专注', '分心', '疲劳', '活跃'][Math.floor(Math.random() * 4)],
-          focus: Math.floor(Math.random() * 40) + 60,
-          emotion: ['专注', '平静', '困惑', '兴奋'][Math.floor(Math.random() * 4)],
-          behavior: ['认真听讲', '做笔记', '思考问题', '小组讨论'][Math.floor(Math.random() * 4)],
-          time: new Date().toLocaleTimeString()
-        });
+      const visionStore = useVisionStore();
+      // 从 visionStore 获取真实检测结果（analysisResults 为真实分析结果列表）
+      const detectionResults = visionStore.analysisResults;
+      const latest = detectionResults && detectionResults.length > 0 ? detectionResults[0] : null;
+
+      // 无真实检测结果时不添加任何假数据
+      if (!latest) {
+        return;
       }
+
+      // 选取一名在线学生作为分析对象（确定性选取，不使用随机）
+      const student = students.value.find(s => s.online) || students.value[0];
+      if (!student) {
+        return;
+      }
+
+      // 基于真实专注度数据推导类型/情绪/行为
+      const attention = latest.attention ?? visionStore.attentionScore ?? 0;
+      const focus = Math.round(attention);
+      const type = attention >= 80 ? '专注' : attention >= 60 ? '活跃' : attention >= 40 ? '分心' : '疲劳';
+      const emotionList = (latest.emotions && latest.emotions.length > 0) ? latest.emotions : visionStore.emotions;
+      const emotion = (emotionList && emotionList.length > 0)
+        ? emotionList.slice().sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0].emotion
+        : (attention >= 60 ? '专注' : '平静');
+      const behavior = attention >= 80 ? '认真听讲' : attention >= 60 ? '做笔记' : attention >= 40 ? '思考问题' : '小组讨论';
+
+      analysisResults.value.unshift({
+        id: Date.now(),
+        studentName: student.name,
+        type,
+        focus,
+        emotion,
+        behavior,
+        time: new Date().toLocaleTimeString()
+      });
     }, 2000);
   });
 };

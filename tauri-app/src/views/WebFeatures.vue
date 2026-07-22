@@ -833,6 +833,7 @@ import AnnotationCanvas from '@/components/AnnotationCanvas.vue'
 import AnnotationToolbar from '@/components/AnnotationToolbar.vue'
 import { useVisionStore } from '@/stores/visionStore'
 import { useRouter } from 'vue-router'
+import apiService from '@/services/apiService'
 
 const router = useRouter()
 const visionStore = useVisionStore()
@@ -1265,30 +1266,35 @@ const performExperimentAnalysis = async () => {
     const result = await visionStore.performAnalysis(input)
 
     if (result) {
-      // 模拟检测到的操作
-      const detectedActions = [
-        '移动显微镜',
-        '调节焦距',
-        '观察样本',
-        '记录数据',
-        '清洁镜头'
-      ]
-      const randomAction = detectedActions[Math.floor(Math.random() * detectedActions.length)]
-
-      experimentResults.value.unshift({
-        time: new Date().toLocaleTimeString(),
-        detectedObjects: result.objects || [],
-        action: randomAction,
-        confidence: Math.random() * 0.3 + 0.7
-      })
-
-      // 限制结果数量
-      if (experimentResults.value.length > 30) {
-        experimentResults.value.pop()
+      // 调用后端 AI 检测接口获取实验动作与置信度，失败时不添加任何假数据
+      let action = null
+      let confidence = null
+      try {
+        const detectRes = await apiService.post('/api/vision/detect', {
+          objects: result.objects || [],
+          timestamp: Date.now()
+        })
+        const data = detectRes?.data || detectRes || {}
+        action = data.action || null
+        confidence = typeof data.confidence === 'number' ? data.confidence : null
+      } catch (e) {
+        console.debug('[Experiment] 后端 AI 检测不可用，跳过本次结果记录')
       }
 
-      // 模拟随机扣分
-      simulateDeduction()
+      // 仅在后端返回有效动作时记录结果（不添加假数据）
+      if (action) {
+        experimentResults.value.unshift({
+          time: new Date().toLocaleTimeString(),
+          detectedObjects: result.objects || [],
+          action,
+          confidence: confidence !== null ? confidence : 0
+        })
+
+        // 限制结果数量
+        if (experimentResults.value.length > 30) {
+          experimentResults.value.pop()
+        }
+      }
 
       // 绘制实验覆盖层
       drawExperimentOverlay(result)
@@ -1299,26 +1305,7 @@ const performExperimentAnalysis = async () => {
   }
 }
 
-// 模拟扣分
-const simulateDeduction = () => {
-  const deductionItems = [
-    '操作超时',
-    '动作不规范',
-    '未注视操作区域',
-    '操作顺序错误'
-  ]
-
-  // 随机概率触发扣分
-  if (Math.random() > 0.9 && deductionReasons.value.length < 5) {
-    const reason = deductionItems[Math.floor(Math.random() * deductionItems.length)]
-    if (!deductionReasons.value.includes(reason)) {
-      deductionReasons.value.push(reason)
-      experimentScore.value = Math.max(0, experimentScore.value - getDeductionScore(reason))
-      experimentSteps.deduction = deductionReasons.value.reduce((sum, r) => sum + getDeductionScore(r), 0)
-      addLog(`扣分: ${reason} (-${getDeductionScore(reason)}分)`, 'warn')
-    }
-  }
-}
+// 扣分逻辑已移除随机模拟，由后端评分 API 返回（见 performExperimentAnalysis / finishExperiment）
 
 // 加载视频元素
 const loadVideoElement = (url) => {

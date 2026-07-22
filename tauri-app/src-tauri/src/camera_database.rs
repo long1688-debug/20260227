@@ -79,7 +79,7 @@ impl CameraDatabase {
 
     /// 保存摄像机配置
     pub fn save_camera(&self, camera: &NetworkCameraConfig) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         conn.execute(
             "INSERT OR REPLACE INTO network_cameras
@@ -106,7 +106,7 @@ impl CameraDatabase {
 
     /// 获取所有摄像机配置
     pub fn get_all_cameras(&self) -> Result<Vec<NetworkCameraConfig>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         let mut stmt = conn.prepare(
             "SELECT id, name, protocol, stream_url, onvif_url, need_auth, username, password, resolution, status, created_at, updated_at
@@ -140,7 +140,7 @@ impl CameraDatabase {
 
     /// 根据ID获取摄像机配置
     pub fn get_camera_by_id(&self, id: &str) -> Result<Option<NetworkCameraConfig>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         let mut stmt = conn.prepare(
             "SELECT id, name, protocol, stream_url, onvif_url, need_auth, username, password, resolution, status, created_at, updated_at
@@ -171,7 +171,7 @@ impl CameraDatabase {
 
     /// 删除摄像机配置
     pub fn delete_camera(&self, id: &str) -> Result<usize> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         let rows_affected =
             conn.execute("DELETE FROM network_cameras WHERE id = ?1", params![id])?;
@@ -181,7 +181,7 @@ impl CameraDatabase {
 
     /// 更新摄像机状态
     pub fn update_camera_status(&self, id: &str, status: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         let now = chrono::Utc::now().to_rfc3339();
 
@@ -195,7 +195,7 @@ impl CameraDatabase {
 
     /// 获取在线摄像机数量
     pub fn get_online_count(&self) -> Result<usize> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         let count: usize = conn.query_row(
             "SELECT COUNT(*) FROM network_cameras WHERE status = 'online'",
@@ -208,7 +208,7 @@ impl CameraDatabase {
 
     /// 获取离线摄像机数量
     pub fn get_offline_count(&self) -> Result<usize> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
         let count: usize = conn.query_row(
             "SELECT COUNT(*) FROM network_cameras WHERE status = 'offline'",
@@ -428,8 +428,8 @@ async fn check_all_cameras_status(app_handle: &AppHandle) -> Result<Vec<(String,
 /// 检查单个摄像机的状态
 async fn check_single_camera_status(camera: &NetworkCameraConfig) -> String {
     // 使用 TCP 连接测试来检查 RTSP/ONVIF 服务器是否可达
-    let url = if camera.protocol == "onvif" && camera.onvif_url.is_some() {
-        camera.onvif_url.as_ref().unwrap()
+    let url = if let Some(ref onvif_url) = camera.onvif_url {
+        onvif_url
     } else {
         &camera.stream_url
     };

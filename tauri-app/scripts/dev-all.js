@@ -1,13 +1,15 @@
 /**
- * dev-all.js - 按需启动服务器端、前端及选定的 Tauri 窗口
+ * dev-all.js - 按需启动全栈开发环境（ZLMediaKit + Server + License + Vite + Tauri）
  *
  * 流程：
- * 1. 交互式选择要启动的 Tauri 窗口（教师端/学生端/服务端/授权管理）
+ * 1. 交互式选择要启动的 Tauri 窗口（教师端/学生端/服务端/授权管理/接收端）
  *    也支持命令行参数 --windows 1,3 跳过交互
- * 2. 启动后端 Server（nodemon）
- * 3. 启动前端 Vite dev server（npm run dev）
- * 4. 等待 Vite dev server 就绪
- * 5. 编译启动选中的 Tauri 窗口
+ * 2. 启动 ZLMediaKit 流媒体服务 (port 801)
+ * 3. 启动后端 Server（port 8080）
+ * 4. 启动许可证管理服务（port 8083）
+ * 5. 启动前端 Vite dev server（port 5181）
+ * 6. 等待 Vite dev server 就绪
+ * 7. 编译启动选中的 Tauri 窗口
  *
  * Ctrl+C 统一退出所有进程
  */
@@ -26,20 +28,31 @@ const VITE_PORT = 5181
 const VITE_HOST = '127.0.0.1'
 const VITE_READY_TIMEOUT = 300000  // 等待 Vite 就绪的超时（毫秒）— 冷启动预构建大依赖可能需要数分钟
 const SERVER_PORT = 8080           // 后端服务器端口
+const LICENSE_PORT = 8083          // 许可证管理服务器端口
 
-// GStreamer 路径
-const GST_PATH = 'C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\bin'
+// ZLMediaKit 配置
+const ZLM_PORT = 801
+const ZLM_DIR = resolve(__dirname, '..', '..', 'ZLMediaKit-master', 'release', 'windows', 'Debug')
+const ZLM_EXE = resolve(ZLM_DIR, 'MediaServer_new.exe')
+const ZLM_READY_TIMEOUT = 20000  // 等待 ZLM 就绪的超时（20秒）
+const ZLM_SECRET = '8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3'
+
+// GStreamer 路径（bin + lib/libproxy，确保 pxbackend-1.0.dll 等传递依赖能被找到）
+const GST_BIN = 'C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\bin'
+const GST_LIBPROXY = 'C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\lib\\libproxy'
+const GST_PATH = `${GST_BIN};${GST_LIBPROXY}`
 
 // dev 模式下所有窗口共享同一个 mainBinaryName，只编译一次 Rust 二进制
 // 通过 main.rs 的命令行参数区分窗口路由（--student / --server / --license）
 const TEACHER_CONFIG_REL = 'src-tauri\\tauri.teacher.dev.conf.json'
 const STUDENT_CONFIG_REL = 'src-tauri\\tauri.student.dev.conf.json'
-const SERVER_CONFIG_REL  = 'src-tauri\\tauri.server.dev.conf.json'
+const SERVER_CONFIG_REL = 'src-tauri\\tauri.server.dev.conf.json'
 const LICENSE_CONFIG_REL = 'src-tauri\\tauri.license.dev.conf.json'
+const RECEIVER_CONFIG_REL = 'src-tauri\\tauri.receiver.dev.conf.json'
 
 // ── Tauri 窗口定义 ──
 // dev 模式下所有窗口共用 mainBinaryName = training-teaching-system
-// 区分窗口靠 main.rs 解析命令行参数（--student / --server / --license）
+// 区分窗口靠 main.rs 解析命令行参数（--student / --server / --license / --receiver）
 const TAURI_APPS = [
   {
     name: 'Teacher',
@@ -55,25 +68,33 @@ const TAURI_APPS = [
     label: '学生端',
     config: STUDENT_CONFIG_REL,
     colorCode: '36',  // cyan
-    // -- 分隔 tauri-args 和 app-args，--student 传给 main.rs
-    args: '-- --student',
-    extraEnv: {},
+    // Windows 下命令行参数传递有坑，改用环境变量 TAURI_APP_MODE 区分窗口
+    args: '',
+    extraEnv: { TAURI_APP_MODE: 'student' },
   },
   {
     name: 'ServerUI',
     label: '服务端',
     config: SERVER_CONFIG_REL,
     colorCode: '34',  // blue
-    args: '-- --server',
-    extraEnv: {},
+    args: '',
+    extraEnv: { TAURI_APP_MODE: 'server' },
   },
   {
     name: 'License',
     label: '授权管理',
     config: LICENSE_CONFIG_REL,
     colorCode: '35',  // magenta
-    args: '-- --license',
-    extraEnv: {},
+    args: '',
+    extraEnv: { TAURI_APP_MODE: 'license' },
+  },
+  {
+    name: 'Receiver',
+    label: '接收端',
+    config: RECEIVER_CONFIG_REL,
+    colorCode: '33',  // yellow
+    args: '',  // 使用环境变量 TAURI_APP_MODE 区分模式，避免 Windows 命令行参数传递问题
+    extraEnv: { TAURI_APP_MODE: 'receiver' },
   },
 ]
 
@@ -178,23 +199,99 @@ function tcpProbe(port, hostname = '127.0.0.1') {
 /** 检测 Vite dev server 是否已就绪（HTTP + TCP 三重探测）
  *  @param {number} [port=VITE_PORT] - 探测端口（Vite 可能因 strictPort:false 换端口）
  *  同时尝试 HTTP 127.0.0.1、HTTP localhost、TCP 127.0.0.1，任一成功即视为就绪
+ *  @returns {Promise<{ready: boolean, port: number}>} - 返回就绪状态和实际端口
  */
 function isViteReady(port = VITE_PORT) {
-  const httpProbe = (hostname) => new Promise(resolve => {
-    const req = http.request(
-      { hostname, port, path: '/', method: 'GET', timeout: 3000 },
-      res => {
-        res.resume()
-        resolve(res.statusCode === 200 || res.statusCode === 304)
+  const probePort = async (targetPort) => {
+    const httpProbe = (hostname) => new Promise(resolve => {
+      const req = http.request(
+        { hostname, port: targetPort, path: '/', method: 'GET', timeout: 3000 },
+        res => {
+          res.resume()
+          resolve(res.statusCode === 200 || res.statusCode === 304)
+        }
+      )
+      req.on('error', () => resolve(false))
+      req.on('timeout', () => { req.destroy(); resolve(false) })
+      req.end()
+    })
+    const [httpLocalhost, http127, tcp] = await Promise.all([
+      httpProbe('127.0.0.1'),
+      httpProbe('localhost'),
+      tcpProbe(targetPort)
+    ])
+    return httpLocalhost || http127 || tcp
+  }
+
+  if (port > 0) {
+    return probePort(port).then(ready => ({ ready, port }))
+  }
+
+  const scanPorts = []
+  for (let i = 0; i <= 10; i++) {
+    scanPorts.push(VITE_PORT + i)
+    if (VITE_PORT - i > 1000) scanPorts.push(VITE_PORT - i)
+  }
+  return Promise.any(scanPorts.map(async p => {
+    const ready = await probePort(p)
+    if (ready) return { ready: true, port: p }
+    throw new Error(`port ${p} not ready`)
+  })).catch(() => ({ ready: false, port: 0 }))
+}
+
+/**
+ * 等待 ZLMediaKit 就绪（通过 HTTP API 探测）
+ * @param {ChildProcess} zlmProc - ZLMediaKit 子进程
+ * @returns {Promise<boolean>} - true 表示就绪，false 表示超时或失败
+ */
+async function waitForZlmReady(zlmProc) {
+  const start = Date.now()
+  process.stdout.write(`[dev-all] 等待 ZLMediaKit 就绪 (http://127.0.0.1:${ZLM_PORT}) `)
+
+  let lastElapsed = 0
+  while (Date.now() - start < ZLM_READY_TIMEOUT) {
+    // 检查进程是否异常退出
+    if (zlmProc.exitCode !== null) {
+      console.log('\n[dev-all] ZLMediaKit 进程异常退出 (code=' + zlmProc.exitCode + ')')
+      return false
+    }
+
+    const apiUrl = `http://127.0.0.1:${ZLM_PORT}/index/api/version?secret=${ZLM_SECRET}`
+    try {
+      const apiOk = await new Promise((resolve, reject) => {
+        const req = http.request(apiUrl, { timeout: 3000 }, res => {
+          let data = ''
+          res.on('data', d => { data += d.toString() })
+          res.on('end', () => {
+            try {
+              const json = JSON.parse(data)
+              resolve(json.code === 0)
+            } catch { resolve(false) }
+          })
+        })
+        req.on('error', () => resolve(false))
+        req.on('timeout', () => { req.destroy(); resolve(false) })
+        req.end()
+      })
+      if (apiOk) {
+        const elapsed = ((Date.now() - start) / 1000).toFixed(1)
+        console.log(` OK (${elapsed}s)`)
+        return true
       }
-    )
-    req.on('error', () => resolve(false))
-    req.on('timeout', () => { req.destroy(); resolve(false) })
-    req.end()
-  })
-  // 并行探测：HTTP 127.0.0.1 + HTTP localhost + TCP 127.0.0.1
-  return Promise.all([httpProbe('127.0.0.1'), httpProbe('localhost'), tcpProbe(port)])
-    .then(results => results.some(Boolean))
+    } catch { /* ignore */ }
+
+    const elapsed = Math.floor((Date.now() - start) / 1000)
+    if (elapsed - lastElapsed >= 4) {
+      process.stdout.write(` [${elapsed}s]`)
+      lastElapsed = elapsed
+    } else {
+      process.stdout.write('.')
+    }
+    await new Promise(r => setTimeout(r, 500))
+  }
+
+  console.log(` TIMEOUT (${ZLM_READY_TIMEOUT / 1000}s)`)
+  return false
 }
 
 /**
@@ -258,6 +355,7 @@ async function waitForVite(viteProc) {
       const oldPort = parseInt(inUseMatch[1], 10)
       if (oldPort === vitePort) {
         console.log(`\n[dev-all] 端口 ${oldPort} 被占用，Vite 正在切换端口...`)
+        vitePort = 0
       }
     }
     // 捕获 Vite 报告的端口（可能不同于配置的端口）
@@ -296,7 +394,12 @@ async function waitForVite(viteProc) {
     // 主检测：stdout 信号（最快，Vite 打印 "ready" 时 HTTP 服务已可用）
     if (viteSignaledReady) {
       // 信号到达后，再做 HTTP 确认（使用实际端口，双地址探测）
-      if (await isViteReady(vitePort)) {
+      const probeResult = await isViteReady(vitePort)
+      if (probeResult.ready) {
+        if (probeResult.port !== vitePort && probeResult.port > 0) {
+          vitePort = probeResult.port
+          console.log(`\n[dev-all] Vite 实际端口: ${vitePort}（配置为 ${VITE_PORT}）`)
+        }
         const elapsed = ((Date.now() - start) / 1000).toFixed(1)
         console.log(` OK (${elapsed}s)`)
         return true
@@ -311,7 +414,12 @@ async function waitForVite(viteProc) {
     }
 
     // 备用检测：纯 HTTP 轮询（兜底 stdout 被缓冲的情况）
-    if (!viteSignaledReady && await isViteReady(vitePort)) {
+    const httpProbeResult = await isViteReady(vitePort)
+    if (!viteSignaledReady && httpProbeResult.ready) {
+      if (httpProbeResult.port !== vitePort && httpProbeResult.port > 0) {
+        vitePort = httpProbeResult.port
+        console.log(`\n[dev-all] Vite 实际端口: ${vitePort}（配置为 ${VITE_PORT}）`)
+      }
       const elapsed = ((Date.now() - start) / 1000).toFixed(1)
       console.log(` OK (${elapsed}s, HTTP)`)
       return true
@@ -329,6 +437,7 @@ async function waitForVite(viteProc) {
   }
 
   console.log(` TIMEOUT (${VITE_READY_TIMEOUT / 1000}s)`)
+  console.log(`[dev-all] Vite 最后输出: ${stdoutBuf.trim()}`)
   return false
 }
 
@@ -345,6 +454,9 @@ function spawnCmd(command, label, colorCode, extraEnv = {}) {
     env: {
       ...process.env,
       PATH: `${GST_PATH};${process.env.PATH}`,
+      // 抑制 GIO 代理模块加载警告（giolibproxy.dll 依赖 pxbackend-1.0.dll，后者在 lib/libproxy 下）
+      GIO_EXTRA_MODULES: '',
+      GIO_USE_VFS: 'local',
       ...extraEnv,
     },
   })
@@ -462,20 +574,65 @@ async function promptWindowSelection() {
   }
 }
 
+// 检测 ZLMediaKit 所需的 OpenSSL DLL 是否存在于 exe 同级目录，不存在则从已知系统位置复制
+async function ensureZlmDependencies() {
+  const { existsSync, copyFileSync } = await import('node:fs')
+  const deps = ['libcrypto-1_1-x64.dll', 'libssl-1_1-x64.dll']
+  const missing = deps.filter(d => !existsSync(resolve(ZLM_DIR, d)))
+  if (missing.length === 0) return true
+
+  console.log(`[dev-all] ZLMediaKit 缺少依赖: ${missing.join(', ')}，尝试自动复制...`)
+
+  // 常见系统路径候选
+  const candidates = [
+    'C:\\Program Files\\Oray\\AweSun\\flutter',
+    'C:\\Program Files\\Tencent\\QQNT\\versions',
+    'C:\\Users\\15719\\AppData\\Local\\Programs\\Python\\Python311\\Lib\\site-packages\\PyQt5\\Qt5\\bin',
+  ]
+  let found = 0
+  for (const dep of missing) {
+    for (const dir of candidates) {
+      const src = resolve(dir, dep)
+      if (existsSync(src)) {
+        try {
+          copyFileSync(src, resolve(ZLM_DIR, dep))
+          console.log(`[dev-all] 已复制 ${dep} 到 ${ZLM_DIR}`)
+          found++
+          break
+        } catch (err) {
+          console.error(`[dev-all] 复制 ${dep} 失败: ${err.message}`)
+        }
+      }
+    }
+  }
+
+  const stillMissing = deps.filter(d => !existsSync(resolve(ZLM_DIR, d)))
+  if (stillMissing.length > 0) {
+    console.error(`[dev-all] 仍缺少依赖: ${stillMissing.join(', ')}`)
+    console.error(`[dev-all] 请安装 OpenSSL 1.1.x 或手动复制以下文件到 ${ZLM_DIR}:`)
+    console.error('        - libcrypto-1_1-x64.dll')
+    console.error('        - libssl-1_1-x64.dll')
+    return false
+  }
+  return true
+}
+
 // ── 主流程 ────────────────────────────────────────────
 
 async function main() {
   console.log('========================================')
   console.log('  实训教学系统 - 全栈开发模式（按需启动）')
-  console.log('  1. 后端服务器 (port 8080)')
-  console.log('  2. Vite dev server (port 5181)')
-  console.log('  3. 按需选择 Tauri 窗口编译启动')
+  console.log('  1. ZLMediaKit 流媒体 (port 80)')
+  console.log('  2. 后端服务器 (port 8080)')
+  console.log('  3. 许可证管理服务 (port 8083)')
+  console.log('  4. Vite dev server (port 5181)')
+  console.log('  5. 按需选择 Tauri 窗口编译启动')
   console.log('========================================')
   console.log()
 
   // ── Step 0: 清理所有残留端口占用（最先执行） ──
   console.log('[dev-all] 检查并清理残留端口占用...')
-  const portsToCheck = [VITE_PORT, SERVER_PORT]
+  const portsToCheck = [ZLM_PORT, VITE_PORT, SERVER_PORT, LICENSE_PORT]
   for (const port of portsToCheck) {
     if (await isPortInUse(port)) {
       const freed = await ensurePortFree(port)
@@ -493,6 +650,51 @@ async function main() {
   const selectedApps = await promptWindowSelection()
   console.log()
 
+  // ── Step 1.5: 启动 ZLMediaKit（在 Server 之前启动，避免 Server 启动时 ZLM 未就绪） ──
+  console.log('[dev-all] 启动 ZLMediaKit 流媒体服务...')
+
+  // 确保 ZLMediaKit 依赖 DLL 存在
+  const depsOk = await ensureZlmDependencies()
+  if (!depsOk) {
+    console.error('[dev-all] ZLMediaKit 依赖缺失，中止启动')
+    process.exit(1)
+  }
+
+  // 检查 ZLMediaKit 是否已在运行
+  const zlmAlreadyRunning = await tcpProbe(ZLM_PORT)
+  let zlmProc = null
+  if (zlmAlreadyRunning) {
+    console.log(`[dev-all] ZLMediaKit 已在运行 (port ${ZLM_PORT})，跳过启动`)
+  } else {
+    // 检查 MediaServer_new.exe 是否存在
+    const { existsSync } = await import('node:fs')
+    if (!existsSync(ZLM_EXE)) {
+      console.error(`[dev-all] ZLMediaKit 未找到: ${ZLM_EXE}`)
+      console.error('[dev-all] 请确认 MediaServer_new.exe 已编译完成')
+    } else {
+      // 启动 MediaServer_new.exe，工作目录设为 exe 所在目录（便于读取 config.ini）
+      zlmProc = spawn(ZLM_EXE, [], {
+        cwd: ZLM_DIR,
+        stdio: 'pipe',
+        shell: false,
+        windowsHide: false,
+      })
+
+      const zlmPrefix = '\x1b[33m[ZLM]\x1b[0m '
+      zlmProc.stdout?.on('data', d => process.stdout.write(`${zlmPrefix}${d}`))
+      zlmProc.stderr?.on('data', d => process.stderr.write(`${zlmPrefix}${d}`))
+      zlmProc.on('exit', code => {
+        console.log(`\n[dev-all] ZLM 进程退出 (code=${code})`)
+      })
+
+      // 等待 ZLMediaKit 就绪
+      const zlmReady = await waitForZlmReady(zlmProc)
+      if (!zlmReady) {
+        console.error('[dev-all] ZLMediaKit 启动超时，将尝试继续（投屏功能可能不可用）')
+      }
+    }
+  }
+
   // ── Step 2: 启动后端服务器 ──
   console.log('[dev-all] 启动后端服务器...')
   const serverProc = spawnCmd(
@@ -501,13 +703,59 @@ async function main() {
     '33' // yellow
   )
 
+  // ── Step 2.2: 启动许可证管理服务器 ──
+  console.log('[dev-all] 启动许可证管理服务...')
+  const licenseAlreadyRunning = await tcpProbe(LICENSE_PORT)
+  let licenseProc = null
+  if (licenseAlreadyRunning) {
+    console.log(`[dev-all] 许可证服务已在运行 (port ${LICENSE_PORT})，跳过启动`)
+  } else {
+    licenseProc = spawn('cmd', ['/c', `cd ..\\server && npx nodemon license-final-server.js`], {
+      stdio: 'pipe',
+      shell: false,
+      windowsHide: false,
+      env: {
+        ...process.env,
+        LICENSE_PORT: String(LICENSE_PORT),
+        PATH: `${GST_PATH};${process.env.PATH}`,
+      },
+    })
+    const licPrefix = '\x1b[36m[License]\x1b[0m '
+    licenseProc.stdout?.on('data', d => process.stdout.write(`${licPrefix}${d}`))
+    licenseProc.stderr?.on('data', d => process.stderr.write(`${licPrefix}${d}`))
+    licenseProc.on('exit', code => {
+      console.log(`\n[dev-all] 许可证服务进程退出 (code=${code})`)
+    })
+
+    // 等待许可证服务就绪（最多 15 秒）
+    process.stdout.write(`[dev-all] 等待许可证服务就绪 (http://127.0.0.1:${LICENSE_PORT}/api) `)
+    const licStart = Date.now()
+    let licReady = false
+    while (Date.now() - licStart < 15000) {
+      if (licenseProc.exitCode !== null) {
+        console.log(`\n[dev-all] 许可证服务异常退出 (code=${licenseProc.exitCode})`)
+        break
+      }
+      const ok = await tcpProbe(LICENSE_PORT)
+      if (ok) { licReady = true; break }
+      process.stdout.write('.')
+      await new Promise(r => setTimeout(r, 500))
+    }
+    if (licReady) {
+      console.log(` OK (${((Date.now() - licStart) / 1000).toFixed(1)}s)`)
+    } else {
+      console.log(` TIMEOUT`)
+      console.error('[dev-all] 许可证服务启动超时，将尝试继续（授权功能可能不可用）')
+    }
+  }
+
   // ── Step 2.5: 预热 Vite 依赖缓存（仅缓存缺失时执行）──
   await warmViteCache()
 
   // ── Step 3: 启动 Vite dev server ──
   console.log('[dev-all] 启动 Vite dev server...')
   const viteProc = spawnCmd(
-    'npm run dev',
+    'npx vite --host 0.0.0.0 --port 5181',
     'Vite',
     '35' // magenta
   )
@@ -520,13 +768,15 @@ async function main() {
   }
 
   // ── Step 5: 启动选中的 Tauri 窗口 ──
-  // dev 模式下所有窗口共享同一个 mainBinaryName，Rust 只编译一次。
+  // dev 模式下所有窗口共享同一个 mainBinaryName = training-teaching-system，Rust 只编译一次。
   // 策略：先启动第一个窗口触发编译，监听其 stdout 等待 "Running" 信号（编译完成+app 启动），
-  //       然后并行启动剩余窗口——它们会命中 Cargo 缓存，几乎瞬间启动。
+  //       然后直接用已编译好的 exe 启动剩余窗口——无需再走 tauri dev / cargo run。
+  //       因为 dev 模式下前端都连同一个 Vite dev server，后端二进制也相同，只靠 TAURI_APP_MODE 环境变量区分窗口。
   console.log(`[dev-all] Vite 已就绪，开始启动 ${selectedApps.length} 个 Tauri 窗口: ${selectedApps.map(a => a.label).join(', ')}`)
   console.log()
 
   const tauriProcs = []
+  const EXE_PATH = resolve(__dirname, '..', 'src-tauri', 'target', 'debug', 'training-teaching-system.exe')
 
   // 辅助：监听 Tauri 进程 stdout，检测编译完成信号
   // Tauri dev 输出 "Compiling training-teaching-system ..." 然后 "    Finished ..." 然后 "Running ..."
@@ -567,7 +817,7 @@ async function main() {
   }
 
   if (selectedApps.length === 1) {
-    // 只启动一个窗口，无需等待逻辑
+    // 只启动一个窗口，直接用 tauri dev
     const app = selectedApps[0]
     const cmd = `npx tauri dev -c ${app.config}${app.args ? ' ' + app.args : ''}`
     console.log(`[dev-all] 启动 ${app.label} → ${app.name}`)
@@ -575,7 +825,7 @@ async function main() {
     tauriProcs.push({ name: app.name, label: app.label, proc })
 
   } else {
-    // 多窗口模式：先启动第一个窗口触发编译
+    // 多窗口模式：先用 tauri dev 启动第一个窗口触发编译
     const firstApp = selectedApps[0]
     const firstCmd = `npx tauri dev -c ${firstApp.config}${firstApp.args ? ' ' + firstApp.args : ''}`
     console.log(`[dev-all] [1/${selectedApps.length}] 启动 ${firstApp.label} 并等待编译完成...`)
@@ -590,16 +840,41 @@ async function main() {
     } else if (compileResult === 'timeout') {
       console.log(`[dev-all] ${firstApp.label} 编译超时(3min)，直接启动剩余窗口（可能仍在编译中）`)
     } else {
-      console.log(`[dev-all] ${firstApp.label} 编译完成，并行启动剩余 ${selectedApps.length - 1} 个窗口...`)
+      console.log(`[dev-all] ${firstApp.label} 编译完成，直接用已编译 exe 启动剩余 ${selectedApps.length - 1} 个窗口...`)
     }
 
-    // 并行启动剩余窗口（无论编译结果如何都尝试启动，让用户看到错误信息）
-    for (let i = 1; i < selectedApps.length; i++) {
-      const app = selectedApps[i]
-      const cmd = `npx tauri dev -c ${app.config}${app.args ? ' ' + app.args : ''}`
-      console.log(`[dev-all] [${i + 1}/${selectedApps.length}] 启动 ${app.label} → ${app.name}`)
-      const proc = spawnCmd(cmd, app.name, app.colorCode, app.extraEnv)
-      tauriProcs.push({ name: app.name, label: app.label, proc })
+    // 剩余窗口直接运行已编译好的 exe（不再走 tauri dev / cargo run，避免 exe 文件锁冲突）
+    // dev 模式下前端连 Vite dev server，后端靠 TAURI_APP_MODE 环境变量区分窗口
+    // 等待 2 秒确保 exe 文件完全写入磁盘
+    await new Promise(r => setTimeout(r, 2000))
+    const { existsSync } = await import('node:fs')
+    if (!existsSync(EXE_PATH)) {
+      console.error(`[dev-all] 编译产物不存在: ${EXE_PATH}，无法启动剩余窗口`)
+    } else {
+      for (let i = 1; i < selectedApps.length; i++) {
+        const app = selectedApps[i]
+        console.log(`[dev-all] [${i + 1}/${selectedApps.length}] 启动 ${app.label} → ${app.name} (直接运行 exe)`)
+        const proc = spawn(EXE_PATH, [], {
+          stdio: 'pipe',
+          shell: false,
+          windowsHide: false,
+          cwd: resolve(__dirname, '..', 'src-tauri', 'target', 'debug'),
+          env: {
+            ...process.env,
+            PATH: `${GST_PATH};${process.env.PATH}`,
+            GIO_EXTRA_MODULES: '',
+            GIO_USE_VFS: 'local',
+            ...app.extraEnv,
+          },
+        })
+        const prefix = `\x1b[${app.colorCode}m[${app.name}]\x1b[0m `
+        proc.stdout?.on('data', d => process.stdout.write(`${prefix}${d}`))
+        proc.stderr?.on('data', d => process.stderr.write(`${prefix}${d}`))
+        proc.on('exit', code => {
+          console.log(`\n[dev-all] ${app.name} 进程退出 (code=${code})`)
+        })
+        tauriProcs.push({ name: app.name, label: app.label, proc })
+      }
     }
   }
 
@@ -609,6 +884,13 @@ async function main() {
     { name: 'Vite', proc: viteProc },
     ...tauriProcs,
   ]
+  // ZLMediaKit 和 License 如果由我们启动，加入清理列表
+  if (zlmProc) {
+    procs.push({ name: 'ZLM', proc: zlmProc })
+  }
+  if (licenseProc) {
+    procs.push({ name: 'License', proc: licenseProc })
+  }
 
   // Ctrl+C / 退出 统一清理（同步杀进程树，确保不残留）
   let cleaning = false
@@ -618,7 +900,7 @@ async function main() {
     console.log('\n[dev-all] 正在关闭所有进程...')
     procs.forEach(({ name, proc }) => killProcessTreeSync(proc, name))
     // 同步再检查端口，确保端口释放
-    for (const port of [VITE_PORT, SERVER_PORT]) {
+    for (const port of [VITE_PORT, SERVER_PORT, LICENSE_PORT, ZLM_PORT]) {
       try {
         const result = execSync(`netstat -ano | findstr :${port} | findstr LISTENING`, {
           encoding: 'utf-8', stdio: 'pipe', windowsHide: true,

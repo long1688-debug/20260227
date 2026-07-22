@@ -1,15 +1,17 @@
 /**
  * 离线语音识别服务
- * 使用 Web Worker + @xenova/transformers 实现纯浏览器端语音识别
- * 无需 Rust 后端，无需联网（首次加载模型后会缓存）
+ * 使用 Rust 后端 (whisper-rs / whisper.cpp + 本地 ggml 模型) 实现离线语音识别
+ * 无需联网，性能优于前端 WASM 方案
  */
+
+import { invoke } from '@tauri-apps/api/core'
 
 /**
  * 离线语音识别服务类
+ * 对外接口与原 Web Worker 版本保持一致，内部改用 Rust 后端推理
  */
 export class OfflineSpeechRecognitionService {
   constructor(options = {}) {
-    this.worker = null
     this.isRecognizing = false
     this.isReady = false
     this.onResult = options.onResult || (() => {})
@@ -19,110 +21,70 @@ export class OfflineSpeechRecognitionService {
     this.lang = options.lang || 'zh'
     this.model = options.model || 'base'
 
-    // 初始化 Promise
-    this._readyPromise = null
-    this._readyResolve = null
+    // 实际使用的模型类型（init 时可能因本地模型不存在而回退）
+    this._resolvedModel = this.model
   }
 
   /**
-   * 初始化服务（创建 Worker 并加载模型）
+   * 初始化服务（加载本地 Whisper ggml 模型到 Rust 后端）
+   * 先尝试请求的模型，失败后自动回退到 base 模型
+   * （check_whisper_model_exists 使用简单相对路径可能失效，因此直接用 init_whisper 测试，
+   * 它内部的 resolve_model_path 有多路径回退策略，更可靠）
    */
   async init() {
-    if (this._readyPromise) {
-      return this._readyPromise
-    }
+    if (this.isReady) return
 
-    this._readyPromise = new Promise((resolve, reject) => {
-      this._readyResolve = resolve
+    const modelCandidates = []
+
+    // 优先使用请求的模型（如果不是 base）
+    if (this.model !== 'base') {
+      modelCandidates.push(this.model)
+    }
+    // base 作为回退
+    modelCandidates.push('base')
+
+    let lastError = null
+
+    for (const modelType of modelCandidates) {
+      this.onProgress({ status: 'loading', message: `正在加载 Whisper ${modelType} 模型...` })
 
       try {
-        // 使用 Vite 的 Worker 导入方式
-        this.worker = new Worker(
-          new URL('@/workers/whisper-worker.js', import.meta.url),
-          { type: 'module' }
-        )
-
-        this.worker.onmessage = (event) => {
-          const { type, data } = event.data
-
-          switch (type) {
-            case 'ready':
-              console.log('[OfflineSTT] Whisper 模型已就绪')
-              this.isReady = true
-              this._readyResolve?.()
-              break
-
-            case 'progress':
-              console.log(`[OfflineSTT] ${data.message}`)
-              this.onProgress(data)
-              break
-
-            case 'result':
-              this.onResult({
-                final: data.text,
-                interim: '',
-                isFinal: true,
-                segments: data.segments
-              })
-              break
-
-            case 'error':
-              console.error('[OfflineSTT] 错误:', data)
-              this.onError({
-                error: data.error,
-                message: data.message
-              })
-              if (!this.isReady) {
-                this._readyResolve?.()
-                reject(new Error(data.message))
-              }
-              break
-
-            case 'end':
-              this.onEnd()
-              break
-
-            case 'language_set':
-              console.log('[OfflineSTT] 语言已切换:', data.language)
-              break
-          }
-        }
-
-        this.worker.onerror = (error) => {
-          console.error('[OfflineSTT] Worker 错误:', error)
-          this.onError({
-            error: 'worker_error',
-            message: 'Worker 创建失败'
-          })
-          if (!this.isReady) {
-            this._readyResolve?.()
-            reject(error)
-          }
-        }
-
-        // 发送初始化消息，加载模型
-        this.worker.postMessage({
-          type: 'init',
-          data: {
-            model: this.model,
-            language: this.lang
+        await invoke('init_whisper', {
+          config: {
+            model_type: modelType,
+            language: this.lang,
+            translate: false,
+            sample_rate: 16000,
+            model_path: null
           }
         })
+
+        this._resolvedModel = modelType
+        this.isReady = true
+        console.log(`[OfflineSTT] Whisper 模型已就绪 (${modelType}, ${this.lang})`)
+        this.onProgress({ status: 'ready', message: '模型加载完成' })
+        return
 
       } catch (error) {
-        console.error('[OfflineSTT] 初始化失败:', error)
-        this.onError({
-          error: 'init_failed',
-          message: '初始化失败: ' + error.message
-        })
-        if (!this.isReady) {
-          this._readyResolve?.()
-          reject(error)
-        }
-      }
-    })
+        const message = typeof error === 'string' ? error : (error.message || String(error))
+        console.warn(`[OfflineSTT] 尝试加载 ${modelType} 失败:`, message)
+        lastError = error
 
-    return this._readyPromise
+        // 如果是模型未找到类错误，尝试回退下一个候选模型
+        if (message.includes('找不到模型') || message.includes('不存在')) {
+          continue
+        }
+
+        // 其他错误（如模型损坏、GPU 错误等）直接抛出
+        break
+      }
+    }
+
+    // 所有候选模型都失败
+    const message = typeof lastError === 'string' ? lastError : (lastError?.message || String(lastError))
+    console.error('[OfflineSTT] 初始化失败:', message)
+    this.onError({ error: 'init_failed', message: 'Whisper 模型初始化失败: ' + message })
+    throw new Error(message)
   }
 
   /**
@@ -131,7 +93,7 @@ export class OfflineSpeechRecognitionService {
    * @returns {boolean} 是否成功提交
    */
   async start(audioData) {
-    if (!this.worker) {
+    if (!this.isReady) {
       throw new Error('服务未初始化，请先调用 init()')
     }
 
@@ -143,18 +105,36 @@ export class OfflineSpeechRecognitionService {
     try {
       this.isRecognizing = true
 
-      this.worker.postMessage({
-        type: 'transcribe',
-        data: {
-          audio: audioData
-        }
+      // Tauri v2 不支持 Float32Array → Vec<f32> 直接序列化（会被当成 map）
+      // 必须转为普通 Array 才能正确序列化为 sequence
+      const audioArray = audioData instanceof Float32Array
+        ? Array.from(audioData)
+        : audioData
+
+      const result = await invoke('recognize_audio', { audioData: audioArray })
+
+      // 结果格式与原 worker 输出对齐
+      const segments = (result.segments || []).map(seg => ({
+        start: seg.start || 0,
+        end: seg.end || 0,
+        text: (seg.text || '').trim()
+      }))
+
+      this.onResult({
+        final: result.full_text || '',
+        interim: '',
+        isFinal: true,
+        segments
       })
 
       return true
     } catch (error) {
-      console.error('[OfflineSTT] 开始识别失败:', error)
-      this.isRecognizing = false
+      const message = typeof error === 'string' ? error : (error.message || String(error))
+      console.error('[OfflineSTT] 识别失败:', message)
+      this.onError({ error: 'transcribe_failed', message: '语音识别失败: ' + message })
       return false
+    } finally {
+      this.isRecognizing = false
     }
   }
 
@@ -162,8 +142,7 @@ export class OfflineSpeechRecognitionService {
    * 停止识别
    */
   stop() {
-    if (this.worker && this.isRecognizing) {
-      this.worker.postMessage({ type: 'stop' })
+    if (this.isRecognizing) {
       this.isRecognizing = false
       return true
     }
@@ -176,26 +155,25 @@ export class OfflineSpeechRecognitionService {
    */
   setLanguage(lang) {
     this.lang = lang
-    if (this.worker) {
-      this.worker.postMessage({
-        type: 'set_language',
-        data: { language: lang }
-      })
+    // 语言变更后需要重新初始化模型才能生效（Rust 端在 init_whisper 时配置 language）
+    if (this.isReady) {
+      console.log('[OfflineSTT] 语言已切换，将在下次 init 时生效:', lang)
     }
   }
 
   /**
    * 销毁服务
    */
-  destroy() {
+  async destroy() {
     this.stop()
-    if (this.worker) {
-      this.worker.terminate()
-      this.worker = null
+    if (this.isReady) {
+      try {
+        await invoke('cleanup_whisper')
+      } catch (e) {
+        console.warn('[OfflineSTT] 清理 Whisper 资源失败:', e)
+      }
     }
     this.isReady = false
-    this._readyPromise = null
-    this._readyResolve = null
   }
 }
 

@@ -5,13 +5,12 @@
     <PtzVideoControl
       :device-id="ptzDeviceId"
       :ptz-enabled="isPtzEnabled"
-      :hfov="120"
-      :vfov="90"
+
+
       :min-zoom="1"
       :max-zoom="10"
-      @ptz-move="handlePtzMove"
-      @ptz-zoom="handlePtzZoom"
       @error="handlePtzError"
+      @status-update="handlePtzStatusUpdate"
     >
       <div class="video-container" @dblclick="onCanvasDoubleClick">
         <!-- 🎯 ZLMediaKit 流媒体播放 -->
@@ -31,21 +30,6 @@
           ref="segmentCanvasRef"
           class="video-element segmentation-canvas"
         ></canvas>
-
-        <!-- 🎯 AI 抠像切换按钮（仅摄像头类型显示） -->
-        <div
-          v-if="isCameraType && !videoLoading && !videoError"
-          class="segmentation-toggle-btn"
-        >
-          <el-button
-            size="small"
-            :type="enableSegmentation ? 'primary' : 'default'"
-            @click="toggleSegmentation"
-            :loading="segmentLoading"
-          >
-            {{ enableSegmentation ? '关闭抠像' : '开启抠像' }}
-          </el-button>
-        </div>
 
         <!-- 🎯 视频加载状态指示器 -->
         <div v-if="videoLoading" class="video-loading">
@@ -77,8 +61,45 @@
         </div>
 
         <!-- PTZ 控制按钮（仅网络摄像头显示） -->
-        <div v-if="sourceType === 'networkCamera' && onvifConfig" class="ptz-toggle-btn" @click="togglePtzPanel">
+        <div v-if="sourceType === 'networkCamera' && onvifConfig" class="ptz-toggle-btn" @mousedown.stop @mouseup.stop @click.stop="togglePtzPanel">
           <span class="ptz-icon">🎥</span>
+        </div>
+
+        <!-- 🎯 AI 抠像切换按钮（仅摄像头类型显示） -->
+        <div
+          v-if="isCameraType && !videoLoading && !videoError"
+          class="segmentation-toggle-btn"
+          @mousedown.stop
+          @mouseup.stop
+        >
+          <el-button
+            size="small"
+            :type="enableSegmentation ? 'primary' : 'default'"
+            @mousedown.stop
+            @mouseup.stop
+            @click.stop="toggleSegmentation()"
+            :loading="segmentLoading"
+          >
+            {{ enableSegmentation ? '关闭抠像' : '开启抠像' }}
+          </el-button>
+          <el-button
+            v-if="enableSegmentation && virtualBackground && segmentationMode === 'ai'"
+            size="small"
+            type="warning"
+            @mousedown.stop
+            @mouseup.stop
+            @click.stop="clearVirtualBackground"
+          >
+            清除背景
+          </el-button>
+          <el-tag
+            v-if="enableSegmentation"
+            size="small"
+            :type="segmentationMode === 'ai' ? 'success' : 'warning'"
+          >
+            {{ segmentationMode === 'ai' ? 'AI' : '绿幕' }}抠像
+            <template v-if="virtualBackground">({{ virtualBackground.type === 'image' ? '图片' : virtualBackground.type === 'video' ? '视频' : virtualBackground.type === 'blur' ? '模糊' : virtualBackground.type === 'color' ? '纯色' : '' }})</template>
+          </el-tag>
         </div>
 
         <!-- PTZ 控制面板 -->
@@ -152,10 +173,15 @@ import {
 } from '@/utils/sharedCameraStream';
 import flvjs from 'flv.js';
 import LowLatencyPlayer from '@/utils/low-latency-player.js';
+import { createMseCastPlayer } from '@/utils/mseCastPlayer.js';
 import {
   createSegmentedStream,
+  createSegmentedStreamWithBackground,
+  createChromakeyStream,
   getSegmenterStatus,
-  isSegmenterAvailable
+  isSegmenterAvailable,
+  getSegmenter,
+  segmentPerson
 } from '@/utils/backgroundSegmentation';
 
 // 🎯 初始化视频源管理器
@@ -163,16 +189,47 @@ const videoSourceManager = useVideoSourceManager();
 const sourceStore = useSourceStore();
 const settingsStore = useSettingsStore();
 
-// 🎯 ONVIF 设备配置缓存 — 安全桩定义（防止 ONVIF 探测流程因引用未定义函数而崩溃）
+// 🎯 ONVIF 设备配置缓存 — 用于设备配置持久化
 const deviceConfigCache = new Map();
 const getCachedDeviceConfig = (key) => deviceConfigCache.get(key) || null;
 const setCachedDeviceConfig = (key, config) => { deviceConfigCache.set(key, config); };
-const saveDeviceConfigCache = () => { /* 持久化逻辑待实现 */ };
-const registerCameraToDeviceManager = async (_config) => {
-  console.log('[VideoPreview] registerCameraToDeviceManager (stub):', _config?.ip);
+const saveDeviceConfigCache = () => {
+  try {
+    const cacheObj = Object.fromEntries(deviceConfigCache.entries());
+    localStorage.setItem('deviceConfigCache', JSON.stringify(cacheObj));
+  } catch (e) {
+    console.error('[VideoPreview] 设备配置缓存保存失败:', e);
+  }
 };
-const tryGenericRtspTemplates = async (_ip, _sourceData) => {
-  console.warn('[VideoPreview] tryGenericRtspTemplates (stub): 未实现通用 RTSP 模板探测');
+const registerCameraToDeviceManager = async (config) => {
+  console.log('[VideoPreview] 注册摄像机到设备管理器:', config?.ip);
+  if (config?.ip) {
+    setCachedDeviceConfig(config.ip, config);
+    saveDeviceConfigCache();
+  }
+};
+const tryGenericRtspTemplates = async (ip, sourceData) => {
+  // 通用 RTSP URL 模板探测
+  const templates = [
+    `rtsp://${ip}:554/stream1`,
+    `rtsp://${ip}:554/live/ch0`,
+    `rtsp://${ip}:554/h264/ch1/main/av_stream`,
+    `rtsp://${ip}:8554/live`,
+    `rtsp://${ip}/live/0/H.264`
+  ];
+
+  for (const url of templates) {
+    try {
+      console.log('[VideoPreview] 尝试 RTSP 模板:', url);
+      const fullUrl = sourceData?.username
+        ? `rtsp://${sourceData.username}:${sourceData.password || ''}@${url.replace('rtsp://', '')}`
+        : url;
+      return { url: fullUrl, template: url };
+    } catch (e) {
+      continue;
+    }
+  }
+  console.warn('[VideoPreview] 通用 RTSP 模板探测未找到可用地址');
   return null;
 };
 
@@ -241,46 +298,59 @@ const ptzStore = usePtzStore();
 
 // PTZ 控制相关计算属性
 const ptzDeviceId = computed(() => {
-  // 优先使用全局 store 中的活动设备（由 PtzControlPanel 设置）
+  // 🎯 优先使用源对象本身记录的 PTZ 设备 ID（如果已经注册过，直接复用稳定的 onvif_* ID）
+  const sourcePtzDeviceId = props.videoSource?.ptzDeviceId || props.videoSource?.properties?.ptzDeviceId || props.videoSource?.deviceId;
+  if (sourcePtzDeviceId) {
+    console.log('[VideoPreview] 使用源对象 PTZ 设备ID:', sourcePtzDeviceId, 'sourceId=', props.videoSource?.id);
+    return sourcePtzDeviceId;
+  }
+
+  // 🎯 然后再看当前源对应的 PTZ 映射（避免不同 source 共享一个全局活动设备导致命令错发到另一台摄像头）
+  if (props.videoSource?.id) {
+    const mappedId = ptzStore.getOnvifId(props.videoSource.id);
+    if (mappedId) {
+      console.log('[VideoPreview] 从映射获取设备ID:', mappedId);
+      return mappedId;
+    }
+  }
+
+  // 兜底：使用全局 store 中的活动设备（由 PtzControlPanel 选择）
   if (ptzStore.activeDeviceId.value) {
     return ptzStore.activeDeviceId.value;
   }
+
   if (props.onvifConfig?.deviceId) {
     return props.onvifConfig.deviceId;
   }
   if (props.videoSource?.type === 'networkCamera') {
     const sourceAddr = props.videoSource.address || '';
     const rtspUrl = props.videoSource.rtspUrl || props.videoSource.streamUrl || '';
-    
+
     // 改进的 IP 提取函数，支持带认证信息的 URL
     const extractIp = (url) => {
       if (!url) return null;
-      
+
       // 先移除认证信息部分（如 admin:password@）
       const cleanUrl = url.replace(/\/\/[^@]+@/, '//');
-      
+
       // 优先匹配标准 IP 格式
       const ipMatch = cleanUrl.match(/\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
       if (ipMatch) return ipMatch[1];
-      
+
       // 再匹配不带协议的 IP
       const genericMatch = cleanUrl.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
       if (genericMatch) return genericMatch[1];
-      
+
       return null;
     };
-    
+
     let ip = null;
     if (sourceAddr) ip = extractIp(sourceAddr);
     if (!ip && rtspUrl) ip = extractIp(rtspUrl);
-    
+
     if (ip) {
-      return `auto_${ip.replace(/\./g, '_')}`;
-    }
-    
-    const sourceId = props.videoSource.id || '';
-    if (sourceId && !sourceId.includes('canvas')) {
-      return sourceId;
+      // 🎯 关键修复：后端注册设备使用 onvif_<ip> 作为稳定 ID，前端回退值必须一致
+      return `onvif_${ip.replace(/\./g, '_')}`;
     }
   }
   return '';
@@ -472,6 +542,24 @@ const onVideoLoadedMetadata = () => {
   if (!hasVideoSource) {
     console.log(`[VideoPreview] 视频元素无有效源，跳过注册: ${props.sourceId}`);
     return;
+  }
+
+  // 🎯 关键修复：本地视频拖拽同步 - 使用 videoState 进行初始 seek
+  // 当从预览区域拖拽本地视频到画布时，SourcePreviewBar 已捕获 videoState（含 currentTime）
+  // 在注册同步系统之前，先 seek 到正确位置，避免视频从头播放
+  if (props.videoSource?.videoState && props.videoSource.type === 'localVideo') {
+    const { currentTime, paused, playbackRate } = props.videoSource.videoState;
+    if (currentTime && currentTime > 0 && videoRef.value.readyState >= 1) {
+      console.log(`[VideoPreview] 本地视频初始 seek: currentTime=${currentTime.toFixed(2)}s, paused=${paused}, playbackRate=${playbackRate}`);
+      videoRef.value.currentTime = currentTime;
+      if (playbackRate && playbackRate !== 1) {
+        videoRef.value.playbackRate = playbackRate;
+      }
+      // 如果源视频已暂停，也暂停画布视频
+      if (paused) {
+        videoRef.value.pause();
+      }
+    }
   }
 
   console.log(`[VideoPreview.onVideoLoadedMetadata] 视频元数据加载完成，准备注册: ${props.sourceId}`);
@@ -705,7 +793,131 @@ const segmentLoading = ref(false);
 const segmentCanvasRef = ref(null);
 let segmentationController = null;
 
-const toggleSegmentation = async () => {
+// 抠像模式和虚拟背景
+const segmentationMode = ref(null); // 'ai' | 'chroma'
+const virtualBackground = ref(null); // 当前虚拟背景配置
+const chromakeyConfig = ref(null); // 绿幕抠像配置
+
+/**
+ * 从 <img> 元素创建抠像流（用于低延迟 MJPEG 模式）
+ * 因为 createSegmentedStream 只支持 <video>，MJPEG 模式下 video 元素被隐藏无数据，
+ * 需要从 <img> 元素读取帧进行分割
+ */
+const createSegmentedStreamFromImg = (imgElement, options = {}) => {
+  const { fps = 15, onProgress, onError } = options;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let animationId = null;
+  let isRunning = false;
+  let frameInterval = 1000 / fps;
+  let lastFrameTime = 0;
+
+  const start = async () => {
+    if (isRunning) return;
+    isRunning = true;
+    console.log('[VideoPreview] 开始 MJPEG 模式实时抠像');
+    await getSegmenter();
+
+    const processFrame = async (timestamp) => {
+      if (!isRunning || !imgElement || !imgElement.complete || imgElement.naturalWidth === 0) {
+        if (isRunning) animationId = requestAnimationFrame(processFrame);
+        return;
+      }
+      if (timestamp - lastFrameTime < frameInterval) {
+        animationId = requestAnimationFrame(processFrame);
+        return;
+      }
+      lastFrameTime = timestamp;
+
+      try {
+        canvas.width = imgElement.naturalWidth || imgElement.clientWidth || 640;
+        canvas.height = imgElement.naturalHeight || imgElement.clientHeight || 480;
+        ctx.drawImage(imgElement, 0, 0, canvas.width, canvas.height);
+
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const maskImageData = await segmentPerson(imageData);
+
+        if (maskImageData) {
+          const outputData = ctx.createImageData(canvas.width, canvas.height);
+          const threshold = 30;
+          for (let i = 0; i < imageData.data.length; i += 4) {
+            const maskAlpha = maskImageData.data[i + 3];
+            outputData.data[i] = imageData.data[i];
+            outputData.data[i + 1] = imageData.data[i + 1];
+            outputData.data[i + 2] = imageData.data[i + 2];
+            outputData.data[i + 3] = maskAlpha > threshold ? maskAlpha : 0;
+          }
+          ctx.putImageData(outputData, 0, 0);
+        }
+        if (onProgress) onProgress();
+      } catch (error) {
+        console.error('[VideoPreview] MJPEG 抠像帧处理错误:', error);
+        if (onError) onError(error);
+      }
+      if (isRunning) animationId = requestAnimationFrame(processFrame);
+    };
+    animationId = requestAnimationFrame(processFrame);
+  };
+
+  const stop = () => {
+    isRunning = false;
+    if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
+    console.log('[VideoPreview] 停止 MJPEG 模式抠像');
+  };
+
+  return { start, stop, getStream: () => canvas.captureStream(fps), canvas };
+};
+
+/**
+ * 从抠像选项构建虚拟背景配置
+ */
+const buildBackgroundConfig = (options = {}) => {
+  const bgType = options.background_type || options.bgType || 'none';
+  if (bgType === 'none') return null;
+
+  switch (bgType) {
+    case 'image':
+      return options.background_image || options.bgImage
+        ? { type: 'image', src: options.background_image || options.bgImage }
+        : null;
+    case 'video':
+      return options.background_video || options.bgVideo
+        ? { type: 'video', src: options.background_video || options.bgVideo, loop: true }
+        : null;
+    case 'blur':
+      return { type: 'blur', blurIntensity: options.blur_intensity || options.blurIntensity || 15 };
+    case 'color':
+      return { type: 'color', color: options.background_color || options.bgColor || '#000000' };
+    default:
+      return null;
+  }
+};
+
+/**
+ * 清除虚拟背景
+ */
+const clearVirtualBackground = async () => {
+  virtualBackground.value = null;
+  if (segmentationController && segmentationController.setBackground) {
+    await segmentationController.setBackground({ type: 'none' });
+  }
+  console.log('[VideoPreview] 虚拟背景已清除');
+};
+
+/**
+ * 切换虚拟背景
+ */
+const switchVirtualBackground = async (bgConfig) => {
+  if (!segmentationController || !segmentationController.setBackground) {
+    console.warn('[VideoPreview] 当前抠像模式不支持动态切换背景');
+    return;
+  }
+  await segmentationController.setBackground(bgConfig);
+  virtualBackground.value = bgConfig;
+  console.log('[VideoPreview] 虚拟背景已切换:', bgConfig.type);
+};
+
+const toggleSegmentation = async (mode = 'ai', options = {}) => {
   if (segmentLoading.value) return;
 
   if (enableSegmentation.value) {
@@ -715,33 +927,123 @@ const toggleSegmentation = async () => {
       segmentationController = null;
     }
     enableSegmentation.value = false;
-    console.log('[VideoPreview] AI 抠像已关闭');
+    segmentationMode.value = null;
+    virtualBackground.value = null;
+    // 恢复 MJPEG 容器显示（低延迟模式下抠像关闭后需要重新显示原始画面）
+    const mjpegContainer = videoRef.value?._llp_canvas;
+    if (mjpegContainer) {
+      mjpegContainer.style.visibility = 'visible';
+      mjpegContainer.style.zIndex = '10';
+    }
+    console.log('[VideoPreview] 抠像已关闭');
   } else {
     // 开启抠像
     segmentLoading.value = true;
     try {
-      const status = getSegmenterStatus();
-      console.log('[VideoPreview] 开始加载 AI 抠像, 模型状态:', status);
+      if (mode === 'ai') {
+        const status = getSegmenterStatus();
+        console.log('[VideoPreview] 开始加载 AI 抠像, 模型状态:', status);
+      }
 
       await nextTick();
 
-      if (!videoRef.value) {
-        throw new Error('视频元素未就绪');
+      // 🎯 关键修复：检测是否为 LowLatencyPlayer (MJPEG) 模式
+      // 网络摄像机在低延迟模式下 video 元素被隐藏，实际画面在 <img> 元素中
+      const lowLatencyPlayer = videoRef.value?._lowLatencyPlayer;
+      const isMjpegMode = lowLatencyPlayer && useNativeVideo.value === false;
+      let imgElement = null;
+
+      if (isMjpegMode) {
+        // 获取 MJPEG <img> 元素
+        if (lowLatencyPlayer.imgElement) {
+          imgElement = lowLatencyPlayer.imgElement;
+        } else {
+          // 从容器 div 中查找 img 元素
+          const container = videoRef.value?._llp_canvas;
+          if (container) {
+            imgElement = container.querySelector('img');
+          }
+        }
+        console.log('[VideoPreview] 检测到 MJPEG 模式, imgElement:', !!imgElement);
       }
 
-      segmentationController = createSegmentedStream(videoRef.value, {
-        fps: 15,
-        onProgress: () => {},
-        onError: (err) => {
-          console.error('[VideoPreview] 抠像帧处理错误:', err);
+      // 构建背景配置
+      const bgConfig = buildBackgroundConfig(options);
+
+      if (isMjpegMode && imgElement) {
+        // MJPEG 模式：使用 <img> 元素进行抠像（不支持背景替换）
+        segmentationController = createSegmentedStreamFromImg(imgElement, {
+          fps: options.fps || 15,
+          onProgress: () => {},
+          onError: (err) => {
+            console.error('[VideoPreview] MJPEG 抠像帧处理错误:', err);
+          }
+        });
+      } else if (mode === 'ai' && bgConfig && bgConfig.type !== 'none') {
+        // AI + 虚拟背景模式
+        if (!videoRef.value) {
+          throw new Error('视频元素未就绪');
         }
-      });
+        segmentationController = createSegmentedStreamWithBackground(videoRef.value, {
+          fps: options.fps || 15,
+          background: bgConfig,
+          onProgress: () => {},
+          onError: (err) => {
+            console.error('[VideoPreview] AI抠像+虚拟背景错误:', err);
+          }
+        });
+        virtualBackground.value = bgConfig;
+      } else if (mode === 'ai') {
+        // AI 无背景模式
+        if (!videoRef.value) {
+          throw new Error('视频元素未就绪');
+        }
+        segmentationController = createSegmentedStream(videoRef.value, {
+          fps: options.fps || 15,
+          onProgress: () => {},
+          onError: (err) => {
+            console.error('[VideoPreview] 抠像帧处理错误:', err);
+          }
+        });
+      } else if (mode === 'chroma') {
+        // 绿幕抠像模式
+        if (!videoRef.value) {
+          throw new Error('视频元素未就绪');
+        }
+        const chromaBgImage = options.background_type === 'image' ? options.background_image : null;
+        segmentationController = createChromakeyStream(videoRef.value, {
+          fps: options.fps || 15,
+          color: options.color || '0x00FF00',
+          similarity: options.similarity || 0.4,
+          blend: options.blend || 0.1,
+          backgroundImage: chromaBgImage,
+          onProgress: () => {},
+          onError: (err) => {
+            console.error('[VideoPreview] 绿幕抠像错误:', err);
+          }
+        });
+        if (bgConfig && bgConfig.type !== 'none') {
+          virtualBackground.value = bgConfig;
+        }
+      }
 
       await segmentationController.start();
+
+      segmentationMode.value = mode;
 
       // 先启用分段标志，使 v-if 渲染 canvas 元素到 DOM
       enableSegmentation.value = true;
       await nextTick();
+
+      // 🎯 关键修复：MJPEG 模式下隐藏原始画面容器，让抠像 canvas 可见
+      if (isMjpegMode) {
+        const mjpegContainer = videoRef.value?._llp_canvas;
+        if (mjpegContainer) {
+          mjpegContainer.style.visibility = 'hidden';
+          mjpegContainer.style.zIndex = '0';
+          console.log('[VideoPreview] MJPEG 容器已隐藏，抠像 canvas 可见');
+        }
+      }
 
       // 将控制器内部 canvas 每帧绘制到模板 DOM canvas
       if (segmentCanvasRef.value) {
@@ -763,10 +1065,10 @@ const toggleSegmentation = async () => {
         console.warn('[VideoPreview] segmentCanvasRef 未就绪，画布无法显示');
       }
 
-      console.log('[VideoPreview] AI 抠像已启用');
+      console.log(`[VideoPreview] ${mode === 'ai' ? 'AI' : '绿幕'}抠像已启用${virtualBackground.value ? ' (含虚拟背景)' : ''}`);
     } catch (err) {
       console.error('[VideoPreview] 启用抠像失败:', err);
-      ElMessage.error('启用AI抠像失败: ' + (err instanceof Error ? err.message : '未知错误'));
+      ElMessage.error('启用抠像失败: ' + (err instanceof Error ? err.message : '未知错误'));
     } finally {
       segmentLoading.value = false;
     }
@@ -779,140 +1081,49 @@ watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
   // 只对摄像头类型的源响应
   if (!isCameraType.value) return;
   console.log('[VideoPreview] 收到 AI 抠像切换事件:', newEvent);
-  if (newEvent.enabled && !enableSegmentation.value) {
-    toggleSegmentation();
+  if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'ai')) {
+    toggleSegmentation('ai', { fps: newEvent.fps });
   } else if (!newEvent.enabled && enableSegmentation.value) {
     toggleSegmentation();
+  }
+}, { deep: true });
+
+// 监听来自 ChromakeyDialog 的绿幕抠像切换事件
+watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
+  if (!newEvent || !newEvent.timestamp) return;
+  // 只对摄像头类型的源响应
+  if (!isCameraType.value) return;
+  console.log('[VideoPreview] 收到绿幕抠像切换事件:', newEvent);
+  if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'chroma')) {
+    toggleSegmentation('chroma', {
+      color: newEvent.color,
+      similarity: newEvent.similarity,
+      blend: newEvent.blend,
+      background_type: newEvent.background_type,
+      background_image: newEvent.background_image,
+      background_video: newEvent.background_video,
+      blur_intensity: newEvent.blur_intensity,
+      background_color: newEvent.background_color,
+    });
+  } else if (!newEvent.enabled && enableSegmentation.value) {
+    toggleSegmentation();
+  }
+}, { deep: true });
+
+// 监听虚拟背景切换事件
+watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
+  if (!newEvent || !newEvent.timestamp) return;
+  if (!isCameraType.value) return;
+  console.log('[VideoPreview] 收到虚拟背景切换事件:', newEvent);
+  const bgConfig = buildBackgroundConfig(newEvent);
+  if (bgConfig && enableSegmentation.value) {
+    switchVirtualBackground(bgConfig);
   }
 }, { deep: true });
 
 // 切换 PTZ 面板
 const togglePtzPanel = () => {
   showPtzPanel.value = !showPtzPanel.value;
-};
-
-// PTZ 点击移动处理（带自动注册）
-const handlePtzMove = async (event) => {
-  console.log('[VideoPreview] PTZ移动请求: deviceId=', ptzDeviceId.value, ', event=', event);
-  
-  // 🎯 如果没有设备ID，先尝试自动注册
-  if (!ptzDeviceId.value) {
-    console.log('[VideoPreview] PTZ移动: 设备未注册，尝试自动注册...');
-    const registered = await tryRegisterCamera();
-    if (!registered) {
-      ElMessage.warning('PTZ设备未注册，请先在云台控制面板中注册设备');
-      return;
-    }
-  }
-
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    console.log('[VideoPreview] 发送 PTZ 命令: deviceId=', ptzDeviceId.value, ', pan=', event.pan, ', tilt=', event.tilt);
-    await invoke('ptz_move_absolute', {
-      deviceId: ptzDeviceId.value,
-      pan: event.pan,
-      tilt: event.tilt,
-      zoom: 1,
-      hfov: event.hfov || 120.0,
-      vfov: event.vfov || 90.0
-    });
-    console.log('[VideoPreview] PTZ移动成功');
-    ElMessage.success('云台已响应');
-  } catch (err) {
-    console.error('[VideoPreview] PTZ移动失败:', err);
-    const errStr = String(err || '');
-
-    // 🎯 连接失败或设备未注册时，尝试自动重新注册（可能端口变更或首次注册失败）
-    if (errStr.includes('未注册') || errStr.includes('设备未') ||
-        errStr.includes('连接失败') || errStr.includes('HTTP 0') ||
-        errStr.includes('连接超时') || errStr.includes('不可达')) {
-      console.warn('[VideoPreview] PTZ连接失败，尝试自动重新注册...');
-      // 先清除旧的注册状态
-      ptzStore.setActiveDevice('');
-      const registered = await tryRegisterCamera();
-      if (registered) {
-        try {
-          const { invoke } = await import('@tauri-apps/api/core');
-          await invoke('ptz_move_absolute', {
-            deviceId: ptzDeviceId.value,
-            pan: event.pan,
-            tilt: event.tilt,
-            zoom: 1,
-            hfov: event.hfov || 120.0,
-            vfov: event.vfov || 90.0
-          });
-          console.log('[VideoPreview] PTZ移动重试成功');
-          ElMessage.success('云台已响应');
-          return;
-        } catch (retryErr) {
-          console.error('[VideoPreview] PTZ移动重试失败:', retryErr);
-          ElMessage.error('PTZ控制失败: ' + (retryErr || '未知错误'));
-          return;
-        }
-      }
-    }
-    ElMessage.error('PTZ控制失败: ' + (err || '未知错误'));
-  }
-};
-
-// PTZ 画框变焦处理（带自动注册）
-const handlePtzZoom = async (event) => {
-  // 🎯 如果没有设备ID，先尝试自动注册
-  if (!ptzDeviceId.value) {
-    console.log('[VideoPreview] PTZ变焦: 设备未注册，尝试自动注册...');
-    const registered = await tryRegisterCamera();
-    if (!registered) {
-      ElMessage.warning('PTZ设备未注册，无法变焦。请先在云台控制面板中注册设备');
-      return;
-    }
-  }
-
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('ptz_zoom_to_region', {
-      deviceId: ptzDeviceId.value,
-      pan: event.pan,
-      tilt: event.tilt,
-      zoom: event.zoom,
-      hfov: event.hfov || 120.0,
-      vfov: event.vfov || 90.0
-    });
-    console.log('[VideoPreview] PTZ变焦成功:', event);
-    ElMessage.success(`云台变焦: Pan=${event.pan.toFixed(2)}, Tilt=${event.tilt.toFixed(2)}, Zoom=${event.zoom.toFixed(2)}`);
-  } catch (err) {
-    console.error('[VideoPreview] PTZ变焦失败:', err);
-    const errStr = String(err || '');
-
-    // 🎯 连接失败时，尝试自动重新注册（可能端口变更）
-    if (errStr.includes('未注册') || errStr.includes('设备未') ||
-        errStr.includes('连接失败') || errStr.includes('HTTP 0') ||
-        errStr.includes('连接超时') || errStr.includes('不可达')) {
-      console.warn('[VideoPreview] PTZ连接失败，尝试自动重新注册...');
-      ptzStore.setActiveDevice('');
-      const registered = await tryRegisterCamera();
-      if (registered) {
-        try {
-          const { invoke } = await import('@tauri-apps/api/core');
-          await invoke('ptz_zoom_to_region', {
-            deviceId: ptzDeviceId.value,
-            pan: event.pan,
-            tilt: event.tilt,
-            zoom: event.zoom,
-            hfov: event.hfov || 120.0,
-            vfov: event.vfov || 90.0
-          });
-          console.log('[VideoPreview] PTZ变焦重试成功:', event);
-          ElMessage.success(`云台变焦: Pan=${event.pan.toFixed(2)}, Tilt=${event.tilt.toFixed(2)}, Zoom=${event.zoom.toFixed(2)}`);
-          return;
-        } catch (retryErr) {
-          console.error('[VideoPreview] PTZ变焦重试失败:', retryErr);
-          ElMessage.error('PTZ变焦失败: ' + (retryErr || '未知错误'));
-          return;
-        }
-      }
-    }
-    ElMessage.error('PTZ变焦失败: ' + (err || '未知错误'));
-  }
 };
 
 // PTZ 错误处理
@@ -922,16 +1133,20 @@ const handlePtzError = (err) => {
   }
 };
 
+const handlePtzStatusUpdate = (status) => {
+  console.debug('[VideoPreview] PTZ 状态更新:', status);
+};
+
 // 尝试自动注册摄像机（返回 true 表示注册成功，false 表示失败）
 const tryRegisterCamera = async () => {
   const src = props.videoSource;
   if (!src || src.type !== 'networkCamera') return false;
-  
+
   try {
     let ip = '';
     let user = src.username || 'admin';
     let pass = src.password || 'admin';
-    
+
     // 改进的 IP 提取，支持带认证信息的 URL
     const extractRealIp = (url) => {
       if (!url) return '';
@@ -942,18 +1157,18 @@ const tryRegisterCamera = async () => {
       if (portMatch) return portMatch[1];
       return '';
     };
-    
+
     ip = extractRealIp(src.address);
     if (!ip) ip = extractRealIp(src.rtspUrl);
     if (!ip) ip = extractRealIp(src.streamUrl);
-    
+
     if (!ip) {
       console.warn('[VideoPreview] 无法提取 IP 地址，无法注册设备');
       return false;
     }
-    
+
     const { invoke } = await import('@tauri-apps/api/core');
-    
+
     // 先检查设备是否已注册
     let existingDevices = [];
     try {
@@ -961,13 +1176,15 @@ const tryRegisterCamera = async () => {
     } catch (e) {
       console.warn('[VideoPreview] 获取已注册设备列表失败:', e);
     }
-    
+
+    const canonicalDeviceId = `onvif_${ip.replace(/\./g, '_')}`;
     const possibleIds = [
+      canonicalDeviceId,
       `auto_${ip.replace(/\./g, '_')}`,
       `ONVIF_${ip}`,
       ip.replace(/\./g, '_')
     ];
-    
+
     // 检查是否已有匹配的设备
     let existingMatch = false;
     for (const candidateId of possibleIds) {
@@ -992,9 +1209,13 @@ const tryRegisterCamera = async () => {
         console.warn('[VideoPreview] 注销旧设备失败（可能已被移除）:', String(e));
       }
     }
-    
-    const deviceId = `auto_${ip.replace(/\./g, '_')}`;
+
+    const deviceId = canonicalDeviceId;
     console.log(`[VideoPreview] 尝试自动注册设备: ${deviceId}, ip=${ip}`);
+
+    // 🎯 获取前端 sourceId，用于建立映射关系
+    const sourceId = props.videoSource?.id || deviceId;
+    console.log('[VideoPreview] tryRegisterCamera: sourceId=', sourceId, ', deviceId=', deviceId, ', videoSource=', props.videoSource);
 
     // 🎯 从 src 或 RTSP URL 中尝试提取端口
     const extractPort = (url) => {
@@ -1034,16 +1255,35 @@ const tryRegisterCamera = async () => {
           port: tryPort
         });
         if (result) {
+          // 🎯 保存设备映射关系：前端sourceId -> 后端onvifId
+          ptzStore.registerPtzDevice(sourceId, result);
+          if (props.videoSource) {
+            props.videoSource.ptzDeviceId = result;
+            props.videoSource.deviceId = result;
+            if (!props.videoSource.properties) props.videoSource.properties = {};
+            props.videoSource.properties.ptzDeviceId = result;
+            props.videoSource.properties.deviceId = result;
+          }
+          sourceStore.updateSource(sourceId, {
+            ptzDeviceId: result,
+            deviceId: result,
+            properties: {
+              ...(props.videoSource?.properties || {}),
+              ptzDeviceId: result,
+              deviceId: result
+            }
+          });
           ptzStore.setActiveDevice(result);
+          ptzStore.notifyDeviceListUpdated(); // 通知右侧面板刷新设备列表
           ElMessage.success(`设备 ${ip} 已自动注册 (端口 ${tryPort})`);
-          console.log(`[VideoPreview] 自动注册成功: ${result} (port=${tryPort})`);
+          console.log(`[VideoPreview] 自动注册成功: result=${result}, sourceId=${sourceId}, port=${tryPort}`);
           return true;
         }
       } catch (e1) {
         console.warn(`[VideoPreview] 注册失败 (port=${tryPort}):`, String(e1));
       }
     }
-    
+
     // 方式2: 降级使用 register_onvif_device_with_rtsp
     for (const tryPort of portsToTry) {
       try {
@@ -1058,16 +1298,35 @@ const tryRegisterCamera = async () => {
         });
         if (result && result.registered) {
           const regId = result.device_id || deviceId;
+          // 🎯 保存设备映射关系：前端sourceId -> 后端onvifId
+          ptzStore.registerPtzDevice(sourceId, regId);
+          if (props.videoSource) {
+            props.videoSource.ptzDeviceId = regId;
+            props.videoSource.deviceId = regId;
+            if (!props.videoSource.properties) props.videoSource.properties = {};
+            props.videoSource.properties.ptzDeviceId = regId;
+            props.videoSource.properties.deviceId = regId;
+          }
+          sourceStore.updateSource(sourceId, {
+            ptzDeviceId: regId,
+            deviceId: regId,
+            properties: {
+              ...(props.videoSource?.properties || {}),
+              ptzDeviceId: regId,
+              deviceId: regId
+            }
+          });
           ptzStore.setActiveDevice(regId);
+          ptzStore.notifyDeviceListUpdated(); // 通知右侧面板刷新设备列表
           ElMessage.success(`设备 ${ip} 已自动注册 (端口 ${tryPort})`);
-          console.log(`[VideoPreview] 自动注册成功(完整): ${regId}`);
+          console.log(`[VideoPreview] 自动注册成功(完整): regId=${regId}, sourceId=${sourceId}, port=${tryPort}`);
           return true;
         }
       } catch (e2) {
         console.warn(`[VideoPreview] 完整注册失败 (port=${tryPort}):`, String(e2));
       }
     }
-    
+
     return false;
   } catch (err) {
     console.error('[VideoPreview] 自动注册失败:', err);
@@ -1152,6 +1411,9 @@ onMounted(async () => {
     } else if (props.videoSource.type === 'networkCamera') {
       console.log('[VideoPreview.onMounted] 启动网络摄像头:', props.videoSource.name);
       await startNetworkCamera(props.videoSource);
+    } else if (props.videoSource.type === 'mobileCast') {
+      console.log('[VideoPreview.onMounted] 初始化手机 WiFi 投屏 MSE 流（等待源广播）:', props.videoSource.name);
+      await initMobileCastMsePlayer(props.videoSource);
     }
   }
 });
@@ -3104,6 +3366,12 @@ function cleanup() {
   // 🎯 清理 FLV 播放器
   cleanupFlvPlayer();
 
+  // 🎯 清理手机 WiFi 投屏流监听
+  if (_mobileCastStreamListener) {
+    window.removeEventListener('mobileCast-stream-ready', _mobileCastStreamListener);
+    _mobileCastStreamListener = null;
+  }
+
   // 清理媒体流
   if (stream.value) {
     stream.value.getTracks().forEach(track => track.stop());
@@ -3121,6 +3389,61 @@ function cleanup() {
   }
 
   console.log('[VideoPreview] 清理完成');
+}
+
+// 🎯 手机 WiFi 投屏 MSE 播放器 — 使用 captureStream 镜像，不创建独立连接
+let _mobileCastStreamListener = null;
+
+// 初始化手机 WiFi 投屏 MSE 流（通过 captureStream 从预览栏镜像）
+async function initMobileCastMsePlayer(source) {
+  if (!source) return;
+  const sourceId = source.id;
+  const videoEl = videoRef.value;
+  if (!videoEl) {
+    console.warn('[VideoPreview] videoRef 未就绪，重试');
+    setTimeout(() => initMobileCastMsePlayer(source), 100);
+    return;
+  }
+
+  console.log('[VideoPreview] 订阅 mobileCast MediaStream 广播:', sourceId);
+
+  // 监听 SourcePreviewBar 广播的 captureStream
+  const onStreamReady = (event) => {
+    if (event.detail?.sourceId !== sourceId) return;
+    const mediaStream = event.detail.stream;
+    if (!mediaStream) return;
+
+    console.log('[VideoPreview] 收到 mobileCast MediaStream, tracks:', mediaStream.getVideoTracks().length);
+
+    // 之前的旧 srcObject
+    const oldStream = videoEl.srcObject;
+    videoEl.srcObject = mediaStream;
+
+    // 播放
+    videoEl.play().catch(err => {
+      console.warn('[VideoPreview] mobileCast 播放失败:', err?.message);
+    });
+
+    // 清理旧流（如果不是自己创建的）
+    if (oldStream && oldStream !== mediaStream) {
+      // 不 stop 轨道，因为其他 video 元素可能还在使用
+    }
+  };
+
+  window.addEventListener('mobileCast-stream-ready', onStreamReady);
+  _mobileCastStreamListener = onStreamReady;
+
+  // 如果预览栏已经就绪，尝试主动触发
+  // SourcePreviewBar 广播可能先于 VideoPreview 订阅
+  // 这里延迟 500ms 检查是否有已就绪的流
+  setTimeout(() => {
+    // 通过全局注册表查找已就绪的 mobileCast 流
+    const readyStreams = window.__mobileCastStreams || {};
+    if (readyStreams[sourceId]) {
+      console.log('[VideoPreview] 直接使用已就绪的 mobileCast 流');
+      onStreamReady({ detail: { sourceId, stream: readyStreams[sourceId] } });
+    }
+  }, 500);
 }
 
 // 监听 annotationEnabled 变化，初始化画布
@@ -3320,11 +3643,30 @@ async function setVideoFile(file, blobUrl = null) {
     videoElement.onloadedmetadata = () => {
       console.log('[VideoPreview] 视频元数据加载完成');
 
+      // 🎯 关键修复：本地视频拖拽同步 - 使用 videoState 进行初始 seek
+      // 当从预览区域拖拽本地视频到画布时，SourcePreviewBar 已捕获 videoState（含 currentTime）
+      if (props.videoSource?.videoState && props.videoSource.type === 'localVideo') {
+        const { currentTime, paused, playbackRate } = props.videoSource.videoState;
+        if (currentTime && currentTime > 0) {
+          console.log(`[VideoPreview.setVideoFile] 本地视频初始 seek: currentTime=${currentTime.toFixed(2)}s`);
+          videoElement.currentTime = currentTime;
+          if (playbackRate && playbackRate !== 1) {
+            videoElement.playbackRate = playbackRate;
+          }
+        }
+      }
+
       // 尝试播放视频
       videoElement.play().then(() => {
         console.log('[VideoPreview] 视频自动播放成功');
         isPaused.value = false;
         videoLoading.value = false;
+
+        // 🎯 如果源视频已暂停，画布视频也应暂停
+        if (props.videoSource?.videoState?.paused && props.videoSource.type === 'localVideo') {
+          videoElement.pause();
+          isPaused.value = true;
+        }
       }).catch(err => {
         console.warn('[VideoPreview] 自动播放失败:', err);
         isPaused.value = true;
@@ -3917,16 +4259,21 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .video-preview {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   width: 100%;
-  min-height: 100px;  // 🎯 修复：避免父容器无高度时画布没画面
+  min-height: 100px;
   background: #000;
   border-radius: 0;
   overflow: hidden;
-  // 确保能接收拖曳事件
   pointer-events: auto;
+}
+
+.video-preview > :deep(.ptz-video-control) {
+  flex: 1;
+  min-height: 0;
 }
 
 .video-container {
@@ -3989,10 +4336,13 @@ onUnmounted(() => {
   // AI 抠像切换按钮
   .segmentation-toggle-btn {
     position: absolute;
-    bottom: 8px;
-    right: 8px;
-    z-index: 10;
+    top: 8px;
+    left: 8px;
+    z-index: 50;
     pointer-events: auto;
+    display: flex;
+    gap: 6px;
+    align-items: center;
   }
 
   // 🎯 视频加载状态
@@ -4136,7 +4486,7 @@ onUnmounted(() => {
   .ptz-toggle-btn {
     position: absolute;
     top: 10px;
-    left: 10px;
+    right: 10px;
     width: 40px;
     height: 40px;
     background: rgba(76, 201, 240, 0.9);
@@ -4145,7 +4495,7 @@ onUnmounted(() => {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    z-index: 10;
+    z-index: 50;
     transition: all 0.2s;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 

@@ -56,7 +56,7 @@ class WebRTCSignalingServer {
       }))
     })
 
-    this.server.listen(this.port, () => {
+    this.server.listen(this.port, '::', () => {
       console.log(`[信令服务器] 已启动，监听端口 ${this.port}`)
     })
 

@@ -426,6 +426,9 @@ async fn broadcast_peer_left(app_handle: &AppHandle, room_id: &str, peer_id: &st
 
 async fn send_to_window(app_handle: &AppHandle, window_label: &str, message: SignalingMessage) {
     if let Some(window) = app_handle.get_webview_window(window_label) {
-        let _ = window.emit("webrtc-signaling", serde_json::to_value(message).unwrap());
+        match serde_json::to_value(message) {
+            Ok(value) => { let _ = window.emit("webrtc-signaling", value); }
+            Err(e) => log::warn!("[WebRTC] 消息序列化失败: {}", e),
+        }
     }
 }

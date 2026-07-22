@@ -126,18 +126,25 @@ export class RenderSourceWincap extends RenderSource {
   
   /**
    * 静态方法：获取可用窗口列表
+   * 使用 Tauri 原生窗口枚举 API 获取真实窗口列表
    */
   static async getWindows() {
     try {
-      // 实际项目中需要使用原生API获取窗口列表
-      // 这里返回模拟数据
-      return [
-        { id: 'window-1', name: '浏览器窗口' },
-        { id: 'window-2', name: '文档编辑器' },
-        { id: 'window-3', name: '视频播放器' }
-      ];
-    } catch (error) {
-      console.error('[RenderSourceWincap] 获取窗口列表失败:', error);
+      // 尝试通过 Tauri API 获取窗口列表
+      const { getAllWindows } = await import('@tauri-apps/api/window');
+      const windows = await getAllWindows();
+      const windowList = windows.map(w => ({
+        id: w.label,
+        name: w.label || w.title || '未命名窗口',
+        title: w.title || ''
+      }));
+      console.log(`[RenderSourceWincap] 获取到 ${windowList.length} 个窗口`);
+      return windowList;
+    } catch (tauriError) {
+      // Tauri API 不可用（可能运行在浏览器环境）
+      console.debug('[RenderSourceWincap] Tauri 窗口 API 不可用，尝试 getDisplayMedia 选择窗口');
+      // 在浏览器环境中，通过 getDisplayMedia 让用户手动选择窗口
+      // 不返回假数据，返回空列表提示用户使用屏幕共享选择
       return [];
     }
   }

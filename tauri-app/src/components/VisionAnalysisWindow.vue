@@ -155,6 +155,19 @@
               <div class="step-score">+{{ currentExamStep.score }}分</div>
             </div>
           </div>
+
+          <!-- 🧍 姿态骨架叠加层 -->
+          <div
+            v-if="currentMode === 'poseAnalysis' && poseConfig.showSkeleton && visionStore.currentKeypoints"
+            class="pose-skeleton-container"
+          >
+            <PoseSkeletonOverlay
+              :keypoints="visionStore.currentKeypoints"
+              :width="videoDimensions.width"
+              :height="videoDimensions.height"
+              :show-labels="poseConfig.showLabels"
+            />
+          </div>
         </div>
 
         <!-- 视频控制栏 -->
@@ -191,18 +204,20 @@
             </span>
 
             <button
-              v-if="(currentMode === 'detection' || currentMode === 'fireDetection') && isDetecting"
+              v-if="(currentMode === 'detection' || currentMode === 'fireDetection' || currentMode === 'poseAnalysis') && isDetecting"
               class="control-btn danger"
               @click="stopDetection"
             >
               ⏹️ 停止检测
             </button>
             <button
-              v-else-if="(sourceUrl || cameraStream) && (currentMode === 'detection' || currentMode === 'fireDetection')"
+              v-else-if="(sourceUrl || cameraStream) && (currentMode === 'detection' || currentMode === 'fireDetection' || currentMode === 'poseAnalysis')"
               class="control-btn primary"
               @click="startDetection"
             >
-              🔍 开始{{ currentMode === 'fireDetection' ? '火焰' : '' }}检测
+              <template v-if="currentMode === 'fireDetection'">🔥 开始火焰检测</template>
+              <template v-else-if="currentMode === 'poseAnalysis'">🧍 开始姿态分析</template>
+              <template v-else>🔍 开始检测</template>
             </button>
 
             <button
@@ -311,6 +326,105 @@
               <span>平均: {{ averageFocus.toFixed(1) }}%</span>
               <span>最低: {{ Math.min(...focusHistory).toFixed(1) }}%</span>
             </div>
+          </div>
+        </div>
+
+        <!-- 🧍 姿态分析模式 -->
+        <div v-if="currentMode === 'poseAnalysis'" class="panel-section">
+          <div class="section-header">
+            <h3>🧍 姿态分析配置</h3>
+          </div>
+
+          <!-- 姿态检测开关 -->
+          <div class="config-group">
+            <label class="config-label">检测选项</label>
+            <div class="checkbox-group">
+              <label class="checkbox-item">
+                <input type="checkbox" v-model="poseConfig.enabled" />
+                <span>启用姿态检测</span>
+              </label>
+              <label class="checkbox-item">
+                <input type="checkbox" v-model="poseConfig.showSkeleton" />
+                <span>显示骨架</span>
+              </label>
+              <label class="checkbox-item">
+                <input type="checkbox" v-model="poseConfig.showLabels" />
+                <span>显示关键点标签</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 实时姿态状态 -->
+          <div v-if="poseConfig.enabled" class="config-group">
+            <label class="config-label">实时姿态状态</label>
+            <div class="pose-status-grid">
+              <div class="pose-status-item">
+                <span class="status-label">检测到人体</span>
+                <span class="status-value">{{ visionStore.poses.length }}</span>
+              </div>
+              <div class="pose-status-item">
+                <span class="status-label">关键点数</span>
+                <span class="status-value">{{ visionStore.currentKeypoints?.length || 0 }}/17</span>
+              </div>
+              <div class="pose-status-item">
+                <span class="status-label">眼睛开合度</span>
+                <span class="status-value" :class="{ low: visionStore.eyeOpenness < 0.3 }">
+                  {{ (visionStore.eyeOpenness * 100).toFixed(0) }}%
+                </span>
+              </div>
+              <div class="pose-status-item">
+                <span class="status-label">头部偏航</span>
+                <span class="status-value" :class="{ warn: Math.abs(visionStore.headYaw) > 35 }">
+                  {{ visionStore.headYaw.toFixed(1) }}°
+                </span>
+              </div>
+              <div class="pose-status-item">
+                <span class="status-label">身体朝向</span>
+                <span class="status-value">{{ bodyFacingText }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 规则评估结果 -->
+          <div v-if="poseConfig.enabled && visionStore.poseRuleResults.length > 0" class="config-group">
+            <div class="section-header">
+              <h3>📋 规则评估结果</h3>
+            </div>
+            <div class="pose-rule-results">
+              <div
+                v-for="result in visionStore.poseRuleResults"
+                :key="result.id"
+                :class="['rule-result-item', { matched: result.matched, disabled: result.disabled }]"
+              >
+                <span class="rule-result-icon">
+                  {{ result.disabled ? '○' : (result.matched ? '✓' : '✗') }}
+                </span>
+                <span class="rule-result-name">{{ result.name }}</span>
+                <span class="rule-result-score">{{ result.score.toFixed(0) }}%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 匹配告警 -->
+          <div v-if="visionStore.matchedRules.length > 0" class="pose-alert">
+            <span class="alert-icon">⚠️</span>
+            <span class="alert-text">
+              触发: {{ visionStore.matchedRules.map(r => r.name).join(', ') }}
+            </span>
+          </div>
+
+          <!-- 姿态规则编辑器 -->
+          <div class="config-group">
+            <div class="section-header">
+              <h3>⚙️ 姿态规则配置</h3>
+            </div>
+            <p class="config-hint">
+              新增场景：取名字 → 选关节 → 拖滑块，无需改代码或重训模型
+            </p>
+            <PoseRuleEditor
+              :keypoints="visionStore.currentKeypoints || []"
+              @update:rules="onPoseRulesUpdate"
+            />
           </div>
         </div>
 
@@ -699,6 +813,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { SuccessFilled, CircleCloseFilled } from '@element-plus/icons-vue'
 import { useVisionStore } from '@/stores/visionStore'
 import { useTTS } from '@/composables/useTTS'
+import apiService from '@/services/apiService'
+import PoseSkeletonOverlay from '@/components/PoseSkeletonOverlay.vue'
+import PoseRuleEditor from '@/components/PoseRuleEditor.vue'
 
 const props = defineProps({
   // 外部传入的摄像头流（来自主界面信号源）
@@ -739,6 +856,7 @@ const initCocoDataset = async () => {
 // 模式切换
 const modes = [
   { key: 'detection', icon: '🔬', label: 'YOLO检测' },
+  { key: 'poseAnalysis', icon: '🧍', label: '姿态分析' },
   { key: 'fireDetection', icon: '🔥', label: '火焰检测' },
   { key: 'exam', icon: '🎯', label: '考试管理' },
   { key: 'students', icon: '👥', label: '学生' },
@@ -805,6 +923,37 @@ const FIRE_ALARM_COOLDOWN = 30000 // 30秒冷却
 let tauriBackendAvailable = false  // Tauri后端是否可用
 let fireDetectionTimer = null
 let fireAiModelLoaded = ref(false)
+
+// 🧍 姿态分析配置
+const poseConfig = reactive({
+  enabled: true,
+  showSkeleton: true,
+  showLabels: false
+})
+let poseDetectionTimer = null
+const POSE_DETECTION_INTERVAL = 300 // 姿态推理间隔(ms)
+
+// 视频实际尺寸（用于骨架叠加层 canvas 大小）
+const videoDimensions = reactive({ width: 640, height: 480 })
+
+// 身体朝向文案映射
+const bodyFacingText = computed(() => {
+  const map = {
+    front: '正面',
+    front_side: '侧前方',
+    side: '侧面',
+    back_side: '侧后方',
+    back: '背面',
+    unknown: '未知'
+  }
+  return map[visionStore.bodyFacing] || '未知'
+})
+
+// 姿态规则更新回调
+const onPoseRulesUpdate = (rules) => {
+  visionStore.poseRules = rules
+  visionStore.savePoseRules()
+}
 
 // 专注度
 const showFocusIndicator = ref(true)
@@ -1073,11 +1222,25 @@ const startDebugTimer = () => {
 
 // 图片加载错误
 const onImageError = (e) => {
-  console.error('[VisionAnalysis] 图片加载失败:', e.target?.src)
+  const failedSrc = e.target?.src
+  console.error('[VisionAnalysis] 图片加载失败:', failedSrc)
+
+  // 无效 URL（如 dev server 根路径），直接清空 sourceUrl 并隐藏
+  if (!sourceUrl.value || /^https?:\/\/[^/]+\/?$/.test(sourceUrl.value)) {
+    console.warn('[VisionAnalysis] sourceUrl 无效，清空并隐藏图片')
+    sourceUrl.value = ''
+    ElMessage.error('图片加载失败，请重新选择文件')
+    return
+  }
+
   // 如果 <img> 加载失败，尝试 canvas 回退
   if (sourceUrl.value) {
     console.log('[VisionAnalysis] 尝试 canvas 回退显示图片...')
-    renderImageToCanvas(sourceUrl.value)
+    renderImageToCanvas(sourceUrl.value).catch(() => {
+      console.warn('[VisionAnalysis] canvas 回退也失败，清空图片')
+      sourceUrl.value = ''
+      ElMessage.error('图片加载失败，请检查文件格式')
+    })
   } else {
     ElMessage.error('图片加载失败，请检查文件格式')
   }
@@ -1268,11 +1431,13 @@ const pickFile = async (accept, filters) => {
             const url = convertFileSrc(filePath)
             const name = filePath.split(/[\\/]/).pop()
             console.log('[VisionAnalysis] convertFileSrc URL:', url)
-            // 验证 URL 不是开发服务器地址
-            if (url && !url.includes('127.0.0.1') && !url.includes('localhost:5181')) {
+            // convertFileSrc 在 dev 模式下返回 http://127.0.0.1:5181/asset/...，
+            // 在生产模式下返回 asset://...，两者都通过 Tauri asset 协议有效。
+            // 仅过滤明显无效的空 URL 或根路径 URL。
+            if (url && url.length > 1 && !/^https?:\/\/[^/]+\/?$/.test(url)) {
               return { url, name }
             }
-            console.warn('[VisionAnalysis] convertFileSrc 返回了开发服务器地址，跳过')
+            console.warn('[VisionAnalysis] convertFileSrc 返回了无效 URL，跳过:', url)
           } catch (convertErr) {
             console.warn('[VisionAnalysis] convertFileSrc 也失败:', convertErr)
           }
@@ -1795,11 +1960,17 @@ const onVideoCanPlay = () => {
 // 视频开始播放
 const onVideoPlay = () => {
   console.log('[VisionAnalysis] 视频开始播放')
+  // 视频恢复播放后，如有检测结果则继续显示
+  if (detections.value.length > 0) {
+    console.log('[VisionAnalysis] 恢复检测显示，当前检测数:', detections.value.length)
+  }
 }
 
 // 视频暂停
 const onVideoPause = () => {
   console.log('[VisionAnalysis] 视频暂停')
+  // 视频暂停时暂停检测
+  isDetecting.value = false
 }
 
 // 视频错误
@@ -1905,6 +2076,59 @@ const startDetection = async () => {
     return
   }
 
+  // 🧍 姿态分析模式 - 使用 YOLOv8-pose 模型推理
+  if (currentMode.value === 'poseAnalysis') {
+    if (!poseConfig.enabled) {
+      ElMessage.warning('请先勾选"启用姿态检测"')
+      isDetecting.value = false
+      return
+    }
+
+    // 加载已有规则
+    visionStore.loadPoseRules()
+
+    let lastPoseTime = 0
+
+    const detectPoseFrame = async () => {
+      if (!isDetecting.value) return
+
+      const now = Date.now()
+      const videoEl = sourceVideo.value
+
+      if (videoEl && videoEl.readyState >= 2 && (now - lastPoseTime) >= POSE_DETECTION_INTERVAL) {
+        lastPoseTime = now
+
+        try {
+          const vw = videoEl.videoWidth || 640
+          const vh = videoEl.videoHeight || 480
+          videoDimensions.width = vw
+          videoDimensions.height = vh
+
+          const frameCanvas = document.createElement('canvas')
+          frameCanvas.width = vw
+          frameCanvas.height = vh
+          const frameCtx = frameCanvas.getContext('2d')
+          frameCtx.drawImage(videoEl, 0, 0, vw, vh)
+
+          const imageData = frameCtx.getImageData(0, 0, vw, vh)
+          await visionStore.detectPose(imageData)
+
+          // 规则评估在 detectPose 内部已自动调用
+        } catch (err) {
+          console.warn('[VisionAnalysis] 姿态推理失败:', err)
+        }
+      }
+
+      if (isDetecting.value) {
+        animationId = requestAnimationFrame(detectPoseFrame)
+      }
+    }
+
+    detectPoseFrame()
+    ElMessage.success('姿态分析已开始')
+    return
+  }
+
   // YOLO 检测模式 - 使用真实模型推理
   let lastInferenceTime = 0
   const MIN_INFERENCE_INTERVAL = 200 // 最小推理间隔 (ms)，防止过度排队
@@ -1964,18 +2188,12 @@ const startDetection = async () => {
     }
   }
 
-  // 专注度分析（基于检测结果中的人脸数据）
+  // 专注度分析（从 visionStore.attentionScore 获取真实专注度，不再随机生成）
   if (detectionConfig.analyzeFocus) {
     const updateFocus = () => {
       if (!isDetecting.value) return
-      const faceCount = visionStore.faces?.length || 0
-      if (faceCount === 1) {
-        focusScore.value = Math.floor(Math.random() * 15 + 78)
-      } else if (faceCount > 1) {
-        focusScore.value = Math.floor(Math.random() * 20 + 55)
-      } else {
-        focusScore.value = Math.floor(Math.random() * 20 + 60)
-      }
+      // 直接使用视觉 Store 计算出的专注度分数
+      focusScore.value = visionStore.attentionScore || 0
       focusHistory.value.push(focusScore.value)
       if (focusHistory.value.length > 100) focusHistory.value.shift()
       setTimeout(updateFocus, 1000)
@@ -2001,11 +2219,12 @@ const startFireDetection = async () => {
   if (isTauri && fireDetectionConfig.aiEnhance) {
     try {
       const { invoke } = await import('@tauri-apps/api/core')
-      await invoke('quick_color_check', { base64Image: '' })
+      await invoke('detect_fire_smoke', { base64Image: '' })
       tauriBackendAvailable = true
-      ElMessage.success('Tauri 火焰检测后端已就绪')
+      ElMessage.success('Tauri AI 火焰检测后端已就绪')
     } catch (e) {
       tauriBackendAvailable = false
+      console.debug('[VisionAnalysis] detect_fire_smoke 不可用，使用前端颜色检测')
     }
   }
 
@@ -2251,6 +2470,12 @@ const stopDetection = () => {
     fireDetectionTimer = null
   }
 
+  // 停止姿态检测定时器
+  if (poseDetectionTimer) {
+    clearInterval(poseDetectionTimer)
+    poseDetectionTimer = null
+  }
+
   if (animationId) {
     cancelAnimationFrame(animationId)
   }
@@ -2258,6 +2483,11 @@ const stopDetection = () => {
   fireDetections.value = []
   if (ctx && canvasOverlay.value) {
     ctx.clearRect(0, 0, canvasOverlay.value.width, canvasOverlay.value.height)
+  }
+
+  // 清除姿态检测状态
+  if (currentMode.value === 'poseAnalysis') {
+    visionStore.clearPoses()
   }
 
   // 清除检测通知
@@ -2293,11 +2523,7 @@ const startExam = () => {
   examTimer = setInterval(() => {
     examTime.value++
 
-    // 模拟步骤检测
-    if (examTime.value % 30 === 0) {
-      const stepIndex = Math.floor(examTime.value / 30) % currentExam.value.steps.length
-      currentExamStep.value = currentExam.value.steps[stepIndex]
-    }
+    // TODO: 步骤检测应从 visionStore 真实检测结果判断，当前不自动切换
   }, 1000)
 
   startDetection()
@@ -2447,21 +2673,45 @@ const getUploadStatusType = (status) => {
   return map[status] || 'info'
 }
 
-const evaluateVideo = (video) => {
+const evaluateVideo = async (video) => {
   ElMessage.info('开始评判视频: ' + video.name)
-  // 模拟评分
-  setTimeout(() => {
+  const prevStatus = video.status
+  // 标记为评判中
+  video.status = '评判中'
+  try {
+    const res = await apiService.post('/api/exams/evaluate', {
+      videoId: video.id,
+      videoName: video.name,
+      student: video.student,
+      exam: currentExam.value?.title || '考试',
+      examId: currentExam.value?.id,
+      totalScore: 100
+    })
+
+    const data = res?.data || res || {}
+    const score = typeof data.score === 'number' ? data.score : null
+    if (score === null) {
+      throw new Error('未返回有效分数')
+    }
+
     video.status = '已评分'
     examResults.value.unshift({
       student: video.student,
       exam: currentExam.value?.title || '考试',
       submitTime: video.uploadTime,
-      score: Math.floor(Math.random() * 30 + 70),
-      totalScore: 100,
+      score,
+      totalScore: data.totalScore || 100,
       status: 'graded',
-      feedback: '操作规范，动作标准'
+      feedback: data.feedback || '',
+      stepResults: Array.isArray(data.stepResults) ? data.stepResults : []
     })
-  }, 2000)
+    ElMessage.success('评判完成，得分: ' + score + '分')
+  } catch (e) {
+    // AI 评分服务不可用，恢复原状态
+    video.status = prevStatus
+    console.error('[VisionAnalysis] AI 评分失败:', e)
+    ElMessage.error('AI 评分服务不可用')
+  }
 }
 
 const handlePreviewVideo = (video) => {
@@ -2475,19 +2725,79 @@ const handlePreviewVideo = (video) => {
 
 // 评分结果方法
 const viewResultDetail = (result) => {
+  // 优先使用后端返回的实际步骤评分结果；后端未返回时按总分比例折算（不再随机生成）
+  let stepResults = Array.isArray(result.stepResults) && result.stepResults.length > 0
+    ? result.stepResults
+    : null
+
+  if (!stepResults) {
+    const ratio = result.totalScore ? (result.score / result.totalScore) : 0
+    stepResults = currentExam.value?.steps.map(s => ({
+      name: s.name,
+      score: Math.floor(s.score * ratio),
+      passed: s.score * ratio >= s.score * 0.6
+    })) || []
+  }
+
   selectedResult.value = {
     ...result,
-    stepResults: currentExam.value?.steps.map(s => ({
-      name: s.name,
-      score: Math.floor(Math.random() * s.score * 0.5 + s.score * 0.5),
-      passed: Math.random() > 0.3
-    })) || []
+    stepResults
   }
   showResultDetailDialog.value = true
 }
 
-const exportResult = (result) => {
-  ElMessage.success('评分报告已导出')
+const exportResult = async (result) => {
+  try {
+    // 构造评分报告内容
+    const lines = []
+    lines.push('考试评分报告')
+    lines.push('==============================')
+    lines.push(`学生: ${result.student || '-'}`)
+    lines.push(`考试: ${result.exam || '-'}`)
+    lines.push(`提交时间: ${result.submitTime || '-'}`)
+    lines.push(`得分: ${result.score ?? '-'} / ${result.totalScore ?? 100}`)
+    lines.push(`状态: ${result.status || '-'}`)
+    if (result.feedback) {
+      lines.push(`评语: ${result.feedback}`)
+    }
+    if (Array.isArray(result.stepResults) && result.stepResults.length > 0) {
+      lines.push('')
+      lines.push('步骤评分:')
+      result.stepResults.forEach((s, i) => {
+        lines.push(`  ${i + 1}. ${s.name || '-'}: ${s.score ?? '-'}分 (${s.passed ? '通过' : '未通过'})`)
+      })
+    }
+    const content = lines.join('\n')
+    const fileName = `评分报告_${result.student || 'student'}.txt`
+
+    const isTauri = !!window.__TAURI__
+    if (isTauri) {
+      // Tauri 环境：使用原生保存对话框 + writeTextFile 实现实际文件导出
+      const { save } = await import('@tauri-apps/plugin-dialog')
+      const { writeTextFile } = await import('@tauri-apps/plugin-fs')
+      const filePath = await save({
+        title: '导出评分报告',
+        defaultPath: fileName,
+        filters: [{ name: '文本文件', extensions: ['txt'] }]
+      })
+      if (!filePath) return
+      await writeTextFile(filePath, content)
+      ElMessage.success('评分报告已导出')
+    } else {
+      // Web 环境：通过浏览器下载实现文件导出
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName
+      a.click()
+      URL.revokeObjectURL(url)
+      ElMessage.success('评分报告已导出')
+    }
+  } catch (e) {
+    console.error('[VisionAnalysis] 导出评分报告失败:', e)
+    ElMessage.error('导出失败: ' + (e?.message || e))
+  }
 }
 
 // 窗口控制
@@ -2529,6 +2839,9 @@ onMounted(async () => {
 
   window.addEventListener('resize', handleResize);
 
+  // 加载姿态规则
+  visionStore.loadPoseRules()
+
   // 预加载 YOLO 模型（后台静默加载）
   visionStore.preloadYoloModel().then(loaded => {
     if (loaded) {
@@ -2557,64 +2870,34 @@ onMounted(async () => {
   // 注意：不再在 onMounted 中自动调用 selectSource('camera')
   // 让用户手动点击按钮选择输入源，避免静默失败导致困惑
 
-  // 加载模拟数据
-  examList.value = [
-    {
-      id: 1,
-      title: '显微镜使用实操考试',
-      subject: '生物实验',
-      duration: 15,
-      totalScore: 100,
-      deadline: '2025-03-20 18:00',
-      status: 'active',
-      steps: [
-        { name: '取出玻片', tool: '镊子', score: 10 },
-        { name: '滴加清水', tool: '滴管', score: 15 },
-        { name: '放置玻片', tool: null, score: 15 },
-        { name: '调焦观察', tool: null, score: 30 },
-        { name: '规范操作', tool: null, score: 30 }
-      ]
-    },
-    {
-      id: 2,
-      title: '电路焊接实操考试',
-      subject: '电子技术',
-      duration: 20,
-      totalScore: 100,
-      deadline: '2025-03-25 18:00',
-      status: 'pending',
-      steps: [
-        { name: '准备工具', tool: '电烙铁', score: 10 },
-        { name: '清洁元件', tool: null, score: 15 },
-        { name: '焊接操作', tool: '焊锡', score: 40 },
-        { name: '检查验收', tool: null, score: 35 }
-      ]
-    }
-  ]
-
-  students.value = [
-    { id: 'S001', name: '张三', status: 'online', examStatus: '进行中' },
-    { id: 'S002', name: '李四', status: 'online', examStatus: '已完成' },
-    { id: 'S003', name: '王五', status: 'offline', examStatus: '未开始' },
-    { id: 'S004', name: '赵六', status: 'online', examStatus: '待评分' }
-  ]
-
-  taskList.value = [
-    { id: 1, name: '周测一', description: '本周学习内容测试', type: '测验', deadline: '2025-03-15', status: 'published' },
-    { id: 2, name: '月考', description: '月度综合测试', type: '考试', deadline: '2025-03-30', status: 'draft' }
-  ]
-
-  trainingList.value = [
-    { id: 1, name: '基础焊接实训', studentCount: 25, progress: 65, status: 'ongoing' },
-    { id: 2, name: '电路设计实训', studentCount: 20, progress: 30, status: 'ongoing' },
-    { id: 3, name: '电子产品组装', studentCount: 15, progress: 100, status: 'completed' }
-  ]
-
-  examResults.value = [
-    { student: '李四', exam: '显微镜使用实操考试', submitTime: '2025-03-10 14:30', score: 85, totalScore: 100, status: 'graded', feedback: '操作规范' },
-    { student: '王五', exam: '电路焊接实操考试', submitTime: '2025-03-11 10:20', score: 72, totalScore: 100, status: 'graded', feedback: '第三步稍慢' }
-  ]
+  // 从后端加载教学数据（考试/学生/任务/实训/成绩），失败时保留空列表
+  await loadTeachingData()
 })
+
+/**
+ * 从后端加载考试、学生、任务、实训、成绩数据
+ * 后端不可用时各列表保持为空，不注入任何模拟数据
+ */
+async function loadTeachingData() {
+  const tasks = [
+    { url: '/api/exams', target: examList },
+    { url: '/api/students', target: students },
+    { url: '/api/tasks', target: taskList },
+    { url: '/api/trainings', target: trainingList },
+    { url: '/api/exam-results', target: examResults }
+  ]
+
+  await Promise.all(tasks.map(async ({ url, target }) => {
+    try {
+      const data = await apiService.get(url)
+      if (Array.isArray(data)) {
+        target.value = data
+      }
+    } catch (e) {
+      console.debug(`[VisionAnalysis] 加载 ${url} 失败，列表保持为空`)
+    }
+  }))
+}
 
 onUnmounted(() => {
   stopDetection()
@@ -3774,5 +4057,143 @@ onUnmounted(() => {
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }
+}
+
+/* 🧍 姿态分析样式 */
+.pose-skeleton-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.pose-skeleton-container canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pose-status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pose-status-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: rgba(6, 182, 212, 0.08);
+  border: 1px solid rgba(6, 182, 212, 0.2);
+  border-radius: 6px;
+}
+
+.pose-status-item .status-label {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.pose-status-item .status-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: #06B6D4;
+}
+
+.pose-status-item .status-value.low {
+  color: #ef4444;
+}
+
+.pose-status-item .status-value.warn {
+  color: #f59e0b;
+}
+
+.pose-rule-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.rule-result-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(100, 116, 139, 0.1);
+  border: 1px solid rgba(100, 116, 139, 0.2);
+  transition: all 0.2s;
+}
+
+.rule-result-item.matched {
+  background: rgba(34, 197, 94, 0.15);
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+.rule-result-item.disabled {
+  opacity: 0.4;
+}
+
+.rule-result-icon {
+  font-size: 16px;
+  font-weight: 700;
+  width: 20px;
+  text-align: center;
+}
+
+.rule-result-item.matched .rule-result-icon {
+  color: #22c55e;
+}
+
+.rule-result-name {
+  flex: 1;
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.rule-result-score {
+  font-size: 13px;
+  font-weight: 600;
+  color: #94a3b8;
+  min-width: 40px;
+  text-align: right;
+}
+
+.rule-result-item.matched .rule-result-score {
+  color: #22c55e;
+}
+
+.pose-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-top: 10px;
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(245, 158, 11, 0.1));
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 8px;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.pose-alert .alert-icon {
+  font-size: 18px;
+}
+
+.pose-alert .alert-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fca5a5;
+}
+
+.config-hint {
+  font-size: 12px;
+  color: #64748b;
+  margin: 4px 0 8px;
+  line-height: 1.5;
 }
 </style>

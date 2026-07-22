@@ -90,12 +90,21 @@
         </div>
       </div>
     </div>
+    <TrackingRegionSelector
+      v-if="showRegionSelector"
+      :initial-region="selectedRegion"
+      :video-source="selectedDeviceSource"
+      @confirm="onRegionConfirm"
+      @cancel="onRegionCancel"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
 import { useAiTrackingStore } from '@/stores/aiTrackingStore'
+import { useSourceStore } from '@/stores/sourceStore'
+import TrackingRegionSelector from './TrackingRegionSelector.vue'
 
 const props = defineProps({
   selectedDevice: {
@@ -107,11 +116,39 @@ const props = defineProps({
 const emit = defineEmits(['status-change'])
 
 const trackingStore = useAiTrackingStore()
+const sourceStore = useSourceStore()
 const localTargetType = ref('person')
+const showRegionSelector = ref(false)
+const selectedRegion = ref({ x: 0, y: 0, width: 100, height: 100 })
+
+// 获取当前选中设备的视频源对象（用于区域选择弹窗显示画面）
+const selectedDeviceSource = computed(() => {
+  return sourceStore.sources.find(s => s.id === props.selectedDevice)
+})
+
+// 🎯 PTZ 后端设备 ID：网络摄像头需转换为 onvif_{ip} 格式，与后端注册时一致
+const ptzDeviceId = computed(() => {
+  const src = selectedDeviceSource.value
+  if (!src) return props.selectedDevice
+  // 网络摄像头：后端注册 ID 为 onvif_{ip.replace('.', '_')}
+  if (src.type === 'networkCamera' || src.type === 'camera') {
+    // 🎯 修复：优先使用 address，如果为空则从 streamUrl/onvifUrl 解析IP
+    let ip = src.address
+    if (!ip && (src.streamUrl || src.onvifUrl)) {
+      const url = src.streamUrl || src.onvifUrl || ''
+      const match = url.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/)
+      if (match) ip = match[1]
+    }
+    if (ip && ip.includes('.')) {
+      return `onvif_${ip.replace(/\./g, '_')}`
+    }
+  }
+  return src.id || props.selectedDevice
+})
 
 watch(localTargetType, async (newValue) => {
-  if (props.selectedDevice && trackingStore.isTracking) {
-    await trackingStore.updateTarget(props.selectedDevice, newValue)
+  if (ptzDeviceId.value && trackingStore.isTracking) {
+    await trackingStore.updateTarget(ptzDeviceId.value, newValue)
     emit('status-change', trackingStore.isTracking)
   }
 })
@@ -132,32 +169,51 @@ onMounted(() => {
 })
 
 const setTrackingRegion = async () => {
-  if (!props.selectedDevice) return
-  const region = { x: 10, y: 10, width: 80, height: 80 }
-  await trackingStore.setTrackingRegion(props.selectedDevice, region)
+  if (!ptzDeviceId.value) return
+  selectedRegion.value = { ...trackingStore.trackingRegion }
+  showRegionSelector.value = true
+}
+
+const onRegionConfirm = async (region) => {
+  showRegionSelector.value = false
+  if (!ptzDeviceId.value) return
+  await trackingStore.setTrackingRegion(ptzDeviceId.value, region)
+}
+
+const onRegionCancel = () => {
+  showRegionSelector.value = false
 }
 
 const resetRegion = async () => {
-  if (!props.selectedDevice) return
+  if (!ptzDeviceId.value) return
   const region = { x: 0, y: 0, width: 100, height: 100 }
-  await trackingStore.setTrackingRegion(props.selectedDevice, region)
+  await trackingStore.setTrackingRegion(ptzDeviceId.value, region)
 }
 
 const toggleTracking = async () => {
-  if (!props.selectedDevice) return
+  console.log('[AiTrackingPanel] toggleTracking called, ptzDeviceId=', ptzDeviceId.value, 'selectedDevice=', props.selectedDevice)
+  if (!ptzDeviceId.value) {
+    console.warn('[AiTrackingPanel] ptzDeviceId为空，无法启动跟踪')
+    trackingStore.setStatus('请选择摄像头设备', true)
+    return
+  }
 
   if (trackingStore.isTracking) {
-    await trackingStore.stopTracking(props.selectedDevice)
+    console.log('[AiTrackingPanel] 停止跟踪:', ptzDeviceId.value)
+    await trackingStore.stopTracking(ptzDeviceId.value)
   } else {
-    await trackingStore.startTracking(props.selectedDevice, localTargetType.value)
+    console.log('[AiTrackingPanel] 开始跟踪:', ptzDeviceId.value, '目标=', localTargetType.value)
+    await trackingStore.startTracking(ptzDeviceId.value, localTargetType.value)
   }
   emit('status-change', trackingStore.isTracking)
 }
 
 onUnmounted(() => {
-  if (trackingStore.isTracking && props.selectedDevice) {
-    trackingStore.stopTracking(props.selectedDevice).catch(console.error)
-  }
+  // 🎯 解耦：关闭窗口不自动停止跟踪
+  // 跟踪的生命周期由用户通过"开始跟踪"/"停止跟踪"按钮主动控制
+  // 而不是绑定到窗口的显示/隐藏状态
+  // 如果窗口关闭时正在跟踪，后台推理和PTZ控制继续运行
+  console.log('[AiTrackingPanel] 面板卸载，跟踪状态保持不变:', trackingStore.isTracking)
 })
 </script>
 

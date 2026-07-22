@@ -3,7 +3,7 @@
  */
 import { RenderSource } from './RenderSource.js';
 import { VideoSegmentationPipeline } from '@/utils/VideoSegmentationPipeline.js';
-import { createChromakeyStream } from '@/utils/backgroundSegmentation.js';
+import { createChromakeyStream, getSegmenter } from '@/utils/backgroundSegmentation.js';
 
 const sharedCameraStreams = new Map();
 
@@ -255,6 +255,14 @@ export class RenderSourceCamera extends RenderSource {
       this._chromakeyController = null;
     }
 
+    // 预初始化指定模型（确保使用正确的模型类型）
+    const modelType = options.model || 'isnet';
+    try {
+      await getSegmenter(modelType);
+    } catch (e) {
+      console.warn('[RenderSourceCamera] 模型预加载失败，将在推理时自动加载:', e.message);
+    }
+
     // 创建或获取抠像管道
     if (!this._segmentationPipeline) {
       this._segmentationPipeline = new VideoSegmentationPipeline({
@@ -272,7 +280,7 @@ export class RenderSourceCamera extends RenderSource {
     this._aiKeyingEnabled = true;
     this._chromakeyEnabled = false;
 
-    console.log('[RenderSourceCamera] AI抠像已启用');
+    console.log('[RenderSourceCamera] AI抠像已启用, 模型:', modelType);
   }
 
   /**
@@ -291,7 +299,8 @@ export class RenderSourceCamera extends RenderSource {
     this._chromakeyConfig = {
       color: options.color || '0x00FF00',
       similarity: options.similarity || 0.4,
-      blend: options.blend || 0.1
+      blend: options.blend || 0.1,
+      backgroundImage: options.background_image || options.backgroundImage || null
     };
 
     this._segmentationController = createChromakeyStream(this._videoElement, {
@@ -299,6 +308,7 @@ export class RenderSourceCamera extends RenderSource {
       color: this._chromakeyConfig.color,
       similarity: this._chromakeyConfig.similarity,
       blend: this._chromakeyConfig.blend,
+      backgroundImage: this._chromakeyConfig.backgroundImage,
       onProgress: () => { },
       onError: (err) => {
         console.error('[RenderSourceCamera] 绿幕抠像错误:', err);

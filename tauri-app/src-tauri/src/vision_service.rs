@@ -93,6 +93,9 @@ pub struct AnalysisResult {
     pub attention_score: f64,
     pub emotions: Vec<FaceEmotion>,
     pub source: Option<String>,
+    /// 降级标志：当 Python 推理服务不可用时为 true，表示本次结果为空检测降级数据
+    #[serde(default)]
+    pub degraded: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -685,15 +688,17 @@ pub async fn analyze_image(
     let result = match call_python_analyze_api(&image_path).await {
         Ok(api_result) => api_result,
         Err(e) => {
-            println!("[VisionService] Python API 调用失败，使用降级模式: {}", e);
+            println!("[VisionService] ⚠️ Python API 调用失败，使用降级模式（返回空检测结果）: {}", e);
+            println!("[VisionService] 💡 提示：请启动 Python 推理服务后再进行视觉分析");
             AnalysisResult {
                 id,
                 timestamp: timestamp.clone(),
-                faces: generate_simulated_faces(),
-                objects: generate_simulated_objects(),
-                attention_score: 70.0 + rand::random::<f64>() * 25.0,
+                faces: vec![],
+                objects: vec![],
+                attention_score: 0.0,
                 emotions: Vec::new(),
                 source: Some(image_path.clone()),
+                degraded: true,
             }
         }
     };
@@ -785,7 +790,8 @@ pub async fn start_batch_test(
     match call_python_batch_test_api(max_images, &path).await {
         Ok(result) => Ok(result),
         Err(e) => {
-            println!("[VisionService] Python 批量测试 API 调用失败，使用降级模式: {}", e);
+            println!("[VisionService] ⚠️ Python 批量测试 API 调用失败，使用降级模式: {}", e);
+            println!("[VisionService] 💡 提示：请启动 Python 推理服务后再进行批量测试");
             run_batch_test_fallback(max_images)
         }
     }
@@ -821,38 +827,16 @@ async fn call_python_batch_test_api(max_images: usize, coco_path: &str) -> Resul
     Ok(result)
 }
 
-fn run_batch_test_fallback(max_images: usize) -> Result<BatchTestResult, String> {
-    let test_count = max_images.min(50);
-    let mut results = Vec::new();
-    let mut correct_count = 0;
-    let mut total_detections = 0;
-
-    for i in 0..test_count {
-        let objects = generate_simulated_objects();
-        let is_correct = !objects.is_empty();
-
-        if is_correct {
-            correct_count += 1;
-        }
-        total_detections += objects.len();
-
-        results.push(BatchTestItem {
-            image_name: format!("test_image_{:04}.jpg", i),
-            detected_count: objects.len(),
-            is_correct,
-            confidence: objects.first().map(|o| o.confidence).unwrap_or(0.0),
-            error: None,
-        });
-    }
-
-    let accuracy = ((correct_count as f64 / test_count as f64) * 100.0).to_string();
-
+fn run_batch_test_fallback(_max_images: usize) -> Result<BatchTestResult, String> {
+    // 降级模式：Python 批量测试服务不可用，不生成任何模拟数据，返回空结果集。
+    // 前端可据此提示用户启动 Python 推理服务后再进行批量测试。
+    println!("[VisionService] 批量测试降级模式：未生成模拟数据，返回空结果集");
     Ok(BatchTestResult {
-        total: test_count,
-        correct: correct_count,
-        accuracy,
-        total_detections,
-        results,
+        total: 0,
+        correct: 0,
+        accuracy: "0".to_string(),
+        total_detections: 0,
+        results: Vec::new(),
     })
 }
 
@@ -1021,89 +1005,4 @@ async fn call_python_analyze_emotions_api(face_count: usize) -> Result<Vec<FaceE
         .map_err(|e| format!("解析响应失败: {}", e))?;
 
     Ok(result.emotions)
-}
-
-fn generate_simulated_objects() -> Vec<DetectedObject> {
-    let labels = [
-        "person", "car", "bicycle", "dog", "cat", "chair", "table", "cup", "bottle", "phone",
-        "laptop", "book", "plant", "tv",
-    ];
-
-    let count = rand::random::<usize>() % 5;
-    let mut objects = Vec::new();
-
-    for _ in 0..count {
-        let label = labels[rand::random::<usize>() % labels.len()].to_string();
-        objects.push(DetectedObject {
-            label,
-            confidence: 0.5 + rand::random::<f64>() * 0.45,
-            bbox: BoundingBox {
-                x: rand::random::<f64>() * 200.0,
-                y: rand::random::<f64>() * 200.0,
-                width: 50.0 + rand::random::<f64>() * 100.0,
-                height: 50.0 + rand::random::<f64>() * 100.0,
-            },
-        });
-    }
-
-    objects
-}
-
-fn generate_simulated_faces() -> Vec<DetectedFace> {
-    let count = if rand::random::<f64>() > 0.3 { 1 } else { 0 };
-    let mut faces = Vec::new();
-
-    for _ in 0..count {
-        faces.push(DetectedFace {
-            bounding_box: BoundingBox {
-                x: 100.0 + rand::random::<f64>() * 100.0,
-                y: 80.0 + rand::random::<f64>() * 80.0,
-                width: 100.0 + rand::random::<f64>() * 50.0,
-                height: 120.0 + rand::random::<f64>() * 60.0,
-            },
-            confidence: 0.85 + rand::random::<f64>() * 0.14,
-        });
-    }
-
-    faces
-}
-
-fn generate_simulated_emotions(face_count: usize) -> Vec<FaceEmotion> {
-    let emotions = ["专注", "开心", "困惑", "疲劳", "中性"];
-    let mut results = Vec::new();
-
-    for i in 0..face_count {
-        let mut face_emotions = Vec::new();
-        let mut remaining = 1.0;
-
-        for j in 0..3 {
-            let prob = if j == 2 {
-                remaining
-            } else {
-                let p = rand::random::<f64>() * remaining * 0.6;
-                remaining -= p;
-                p
-            };
-
-            face_emotions.push(EmotionResult {
-                emotion: emotions[rand::random::<usize>() % emotions.len()].to_string(),
-                confidence: prob,
-            });
-        }
-
-        face_emotions.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap());
-
-        let dominant_emotion = face_emotions
-            .first()
-            .map(|e| e.emotion.clone())
-            .unwrap_or("未知".to_string());
-
-        results.push(FaceEmotion {
-            face_index: i,
-            emotions: face_emotions,
-            dominant_emotion,
-        });
-    }
-
-    results
 }

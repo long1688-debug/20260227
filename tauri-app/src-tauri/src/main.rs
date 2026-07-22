@@ -12,7 +12,8 @@ mod fire_detection;
 mod license;
 mod media_codec;
 mod models;
-
+mod receiver_commands; // 接收端专用命令
+mod udp_discovery;     // UDP 自动发现模块
 mod ai_tracker;
 mod platform_detector;
 mod ptz;
@@ -44,6 +45,7 @@ mod python_inference_manager; // 🎯 Python 推理服务管理（FastAPI + YOLO
 mod background_segmentation; // 🎯 AI 背景分割（ONNX Runtime + DirectML）
 mod gpu_semaphore; // 🎯 GPU 并发信号量管理
 mod mobile_screen; // 🎯 手机屏幕/摄像头投屏（ADB + GStreamer）
+mod airplay_service; // 🎯 AirPlay 镜像投屏服务
 
 use audio_capture::*;
 use audio_device::*;
@@ -52,6 +54,8 @@ use commands::*;
 use document_converter::*;
 use fire_detection::*;
 use license::*;
+use receiver_commands::*;
+use udp_discovery::*;
 use ai_tracker::AiTracker;
 use low_latency_player::{
     llp_get_active_sessions, llp_get_session_info, llp_pause_playback, llp_resume_playback,
@@ -97,8 +101,56 @@ use python_inference_manager::*; // 🎯 Python 推理服务管理
 use background_segmentation::*; // 🎯 AI 背景分割
 use gpu_semaphore::*; // 🎯 GPU 并发信号量
 use mobile_screen::*; // 🎯 手机屏幕/摄像头投屏
+use airplay_service::*; // 🎯 AirPlay 镜像投屏服务
+
+/// 获取本机非回环 IP 地址（用于教师端 UDP 广播）
+fn get_local_ip_address() -> Option<String> {
+    use std::process::Command;
+    if let Ok(output) = Command::new("ipconfig").output() {
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let line = line.trim();
+            if line.contains("IPv4") || line.contains("ipv4") {
+                if let Some(addr_part) = line.split(':').nth(1) {
+                    let ip = addr_part.trim().to_string();
+                    if !ip.starts_with("127.") && ip.contains('.') {
+                        return Some(ip);
+                    }
+                }
+            }
+        }
+    }
+    Some("127.0.0.1".to_string())
+}
 
 fn main() {
+    // 抑制 GStreamer GIO 代理模块加载警告（Windows 上 giolibproxy.dll 的传递依赖 pxbackend-1.0.dll 在 lib/libproxy 下）
+    std::env::set_var("GIO_EXTRA_MODULES", "");
+    std::env::set_var("GIO_USE_VFS", "local");
+
+    // 🎯 GStreamer 全局初始化（必须在主线程中、任何子线程启动前完成）
+    // 环境变量必须在 gstreamer::init() 之前设置才能生效
+    std::env::set_var("GIO_MODULE_DIR", "");
+    std::env::set_var("GST_DEBUG", "*:warning");
+    // 禁用硬件解码器，避免某些设备上的兼容性问题
+    std::env::set_var(
+        "GST_PLUGIN_FEATURE_RANK",
+        "d3d11h264dec:NONE,d3d11h264device1dec:NONE,d3d11h264device2dec:NONE,\
+         d3d12h264dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
+         d3d11h265dec:NONE,d3d11h265device1dec:NONE,d3d11h265device2dec:NONE,\
+         d3d12h265dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
+         mf_h264dec:NONE,mfh264dec:NONE,mfh265dec:NONE",
+    );
+    // 初始化 GStreamer 运行时（全局只需一次）
+    #[cfg(feature = "gstreamer-decoder")]
+    {
+        if let Err(e) = gstreamer::init() {
+            eprintln!("[Main] GStreamer 初始化失败: {}", e);
+        } else {
+            eprintln!("[Main] GStreamer 全局初始化完成");
+        }
+    }
+
     // 初始化日志系统
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
 
@@ -107,20 +159,38 @@ fn main() {
     let mut start_as_student = false;
     let mut start_as_server = false;
     let mut start_as_license = false;
+    let mut start_as_receiver = false;
 
-    // 检查是否有 --student/-s、--server 或 --license 参数
-    for arg in args.iter() {
-        if arg == "--student" || arg == "-s" {
-            start_as_student = true;
-            break;
+    // 首先检查环境变量（用于 dev 模式绕过命令行参数传递问题）
+    if let Ok(mode) = std::env::var("TAURI_APP_MODE") {
+        match mode.as_str() {
+            "student" => start_as_student = true,
+            "server" => start_as_server = true,
+            "license" => start_as_license = true,
+            "receiver" => start_as_receiver = true,
+            _ => {}
         }
-        if arg == "--server" {
-            start_as_server = true;
-            break;
-        }
-        if arg == "--license" {
-            start_as_license = true;
-            break;
+    }
+
+    // 然后检查命令行参数（用于生产模式）
+    if !start_as_student && !start_as_server && !start_as_license && !start_as_receiver {
+        for arg in args.iter() {
+            if arg == "--student" || arg == "-s" {
+                start_as_student = true;
+                break;
+            }
+            if arg == "--server" {
+                start_as_server = true;
+                break;
+            }
+            if arg == "--license" {
+                start_as_license = true;
+                break;
+            }
+            if arg == "--receiver" || arg == "-r" {
+                start_as_receiver = true;
+                break;
+            }
         }
     }
 
@@ -149,11 +219,27 @@ fn main() {
         .manage(GpuSemaphoreState::new(2)) // 🎯 GPU 并发信号量（最多2路同时推理）
         .manage(std::sync::Mutex::new(LowLatencyPlayer::new())) // 🎯 低延迟视频播放器
         .manage(MobileScreenState::new()) // 🎯 手机屏幕投屏状态
+        .manage(AirPlayState::new()) // 🎯 AirPlay 镜像投屏状态
+        .manage(udp_discovery::DiscoveryManager::new()) // UDP 自动发现状态
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
+            // 接收端命令
+            get_receiver_config,
+            save_receiver_config,
+            receiver_connected,
+            receiver_disconnected,
+            receiver_exit,
+            show_receiver,
+            hide_receiver,
+            get_app_version,
+            // UDP 自动发现
+            start_auto_discovery,
+            stop_auto_discovery,
+            get_discovered_servers,
+            get_best_server_address,
             // 窗口控制
             minimize_window,
             maximize_window,
@@ -174,11 +260,13 @@ fn main() {
             // 文件操作
             read_file,
             write_file,
+            write_binary_file,
             file_exists,
             create_dir,
             // 模型管理
             list_models,
             download_model,
+            download_segmentation_model,
             delete_model,
             clear_model_cache,
             // 后端服务器管理
@@ -217,12 +305,15 @@ fn main() {
 
             // 新版 PTZ 控制命令
             ptz_move_absolute,
+            ptz_move_click,
             ptz_zoom_to_region,
+            ptz_absolute_zoom,
             ptz_relative_move,
             ptz_continuous_move,
             ptz_stop,
             ptz_goto_preset,
             ptz_register_device,
+            register_onvif_device_with_rtsp,
             ptz_get_presets,
             ptz_set_preset,
             ptz_remove_preset,
@@ -233,6 +324,8 @@ fn main() {
             update_camera_config,
             remove_camera_device,
             get_onvif_stream_uri,
+            get_device_rtsp_url,
+            set_device_rtsp_url,
             try_common_rtsp_templates, // 🎯 新增：通用RTSP模板备选方案
             probe_rtsp_connection,     // 🎯 新增：轻量级RTSP探测（使用OPTIONS请求）
             detect_onvif_services,     // 🎯 新增：ONVIF服务路径检测
@@ -241,6 +334,7 @@ fn main() {
             test_tcp_connection, // 🎯 新增：TCP连接测试
             // 🎯 巡航控制命令
             ptz_get_current_position,
+            ptz_get_device_info,
             ptz_start_cruise,
             ptz_stop_cruise,
             // 🎯 AI 自动跟踪命令
@@ -254,10 +348,20 @@ fn main() {
             ai_start_tracking,
             ai_stop_tracking,
             ai_get_tracking_status,
+            // 🎯 聚焦控制命令
+            ptz_start_focus,
+            ptz_stop_focus,
+            ptz_set_auto_focus,
+            // 🎯 标准复位命令
+            ptz_goto_home,
+            // 🎯 快速注册
+            ptz_quick_register,
+            // 🎯 FOV 管理（视场角自动探测/校准/手动设置）
+            ptz_get_device_fov,
+            ptz_set_device_fov,
+            ptz_detect_device_fov,
+            ptz_calibrate_fov,
             // 🎯 调试工具命令
-            ptz_get_debug_info,
-            ptz_get_all_debug_info,
-            ptz_download_logs,
             ptz_system_diagnostic,
             // 音频捕获
             start_audio_capture,
@@ -366,9 +470,8 @@ fn main() {
             validate_rtsp_address,
             try_multiple_rtsp_templates_cmd,
             // 🎯 RTSP 地址解析（ONVIF + 模板匹配 + 探针）
-            // discover_rtsp_address,  // 函数未定义，暂时注释
-            // get_camera_stream_uri,  // 函数未定义，暂时注释
-            // probe_camera_streams,   // 函数未定义，暂时注释
+            resolve_rtsp,
+            probe_rtsp_candidates,
             // 🎯 视频文件名生成
             generate_video_filename_cmd,
             // 🎯 COCO 数据集管理
@@ -434,14 +537,65 @@ fn main() {
             get_cast_sessions,
             disconnect_cast_session,
             remove_cast_session,
+            // 🎯 AirPlay 镜像投屏服务
+            start_airplay_service,
+            stop_airplay_service,
+            get_airplay_status,
+            get_airplay_sessions,
+            disconnect_airplay_session,
+            // 🎯 media_codec 多路音视频编解码
+            start_multi_record,
+            start_mix_recording,
+            stop_codec_session,
+            pause_codec_session,
+            resume_codec_session,
+            get_active_codec_sessions,
+            get_codec_session_info,
+            get_codec_performance,
+            // 🎯 WebRTC 实时传输服务
+            webrtc_generate_peer_id,
+            webrtc_join_room,
+            webrtc_leave_room,
+            webrtc_get_room_peers,
+            webrtc_get_service_status,
+            webrtc_send_offer,
+            webrtc_send_answer,
+            webrtc_send_ice_candidate,
+            // 🎯 视频字幕 + 语音识别
+            start_video_audio_capture,
+            stop_video_audio_capture,
+            process_audio_data,
+            // 🎯 ONVIF 设备发现
+            get_onvif_device_info,
+            get_onvif_profiles,
+            test_rtsp_connection,
+            // 🎯 视频文件策略管理
+            get_video_dir,
+            finalize_video,
+            save_preview_video_blob,
+            // 🎯 PTZ/录制/音频设备
+            onvif_discover_devices,
+            ptz_set_ptz_ranges,
+            start_canvas_recording,
+            start_preview_recording,
+            set_audio_device,
+            // 🎯 新增：服务重启/缓存清理/语音设置/ONVIF PTZ 控制
+            restart_zlmediakit,
+            clear_server_cache,
+            update_recognition_settings,
+            set_device_onvif_config,
+            onvif_ptz,
+            onvif_ptz_stop,
+            onvif_get_presets,
+            onvif_goto_preset,
         ])
         .setup(move |app| {
             // 初始化 PTZ 设备管理器
             let _manager = app.state::<PtzDeviceManager>();
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let manager = app_handle.state::<PtzDeviceManager>();
-                // manager.register_vendor_defaults().await; // 方法不存在，待实现
+                let _manager = app_handle.state::<PtzDeviceManager>();
+                // register_vendor_defaults 方法尚未实现，跳过默认厂商设备注册
             });
 
             // 初始化 AI 跟踪器
@@ -459,7 +613,29 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let ai_tracker_clone = app_handle_for_frame.state::<AiTracker>().clone();
                 let mut receiver = frame_rx;
-                while let Ok(payload) = receiver.recv().await {
+                let mut frame_recv_count: u64 = 0;
+                loop {
+                    let payload = match receiver.recv().await {
+                        Ok(p) => p,
+                        Err(broadcast::error::RecvError::Lagged(n)) => {
+                            log::warn!("[Main] 帧消费者: 接收延迟, 跳过 {} 帧 (已接收 {} 帧)", n, frame_recv_count);
+                            continue;
+                        }
+                        Err(broadcast::error::RecvError::Closed) => {
+                            log::warn!("[Main] 帧消费者: broadcast channel 已关闭, 共接收 {} 帧", frame_recv_count);
+                            break;
+                        }
+                    };
+                    frame_recv_count += 1;
+                    // 🎯 诊断日志：每30帧输出一次，确认帧数据是否正在流入
+                    if frame_recv_count % 30 == 1 {
+                        log::info!("[Main] 帧消费者: 已接收 {} 帧, 模型已加载={}, 跟踪已启用={}",
+                            frame_recv_count,
+                            ai_tracker_clone.inner().is_model_loaded(),
+                            ai_tracker_clone.inner().is_tracking_enabled()
+                        );
+                    }
+
                     let data: serde_json::Value = match serde_json::from_str(&payload) {
                         Ok(d) => d,
                         Err(e) => {
@@ -481,33 +657,95 @@ fn main() {
                     };
 
                     if let Some(detection) = ai_tracker_clone.inner().process_jpeg_frame(&jpeg_data) {
-                        ai_tracker_clone.inner().track_target(&detection, width, height).await;
+                        log::info!(
+                            "[Main] 帧{} 检测到目标: {} (置信度={:.3}, 中心=({:.1},{:.1})), 调用track_target",
+                            frame_recv_count,
+                            detection.label,
+                            detection.confidence,
+                            detection.center_x(),
+                            detection.center_y()
+                        );
+                        let decision = ai_tracker_clone.inner().track_target(&detection, width, height).await;
+                        if let crate::ai_tracker::TrackingDecision::Stop = decision {
+                            let device_id = ai_tracker_clone.inner().get_target_device_id();
+                            if !device_id.is_empty() {
+                                if let Some(manager) = ai_tracker_clone.inner().get_ptz_manager() {
+                                    let _ = manager.stop(&device_id).await;
+                                }
+                            }
+                        }
+                    } else {
+                        // 🎯 每10帧输出一次诊断，确认process_jpeg_frame被调用但返回None
+                        if frame_recv_count % 10 == 1 {
+                            log::info!("[Main] 帧{} process_jpeg_frame返回None (session={} tracking={})",
+                                frame_recv_count,
+                                ai_tracker_clone.inner().is_model_loaded(),
+                                ai_tracker_clone.inner().is_tracking_enabled()
+                            );
+                        }
                     }
                 }
+                // 🎯 诊断日志：广播通道关闭时输出
+                log::warn!("[Main] 帧消费者: broadcast channel 已关闭, 共接收 {} 帧", frame_recv_count);
             });
 
             // 🎯 关键修复：窗口启动时自动最大化到工作区域
             // 这确保窗口完全适应屏幕工作区域，排除任务栏
-            let main_window = app.get_webview_window("main").unwrap();
-            let _ = main_window.maximize();
+            if let Some(main_window) = app.get_webview_window("main") {
+                let _ = main_window.maximize();
 
-            // 根据启动参数设置初始URL
-            if start_as_student {
-                println!("[Main] 🎓 以学生端模式启动...");
-                main_window.eval(&format!("window.location.hash = '#/student'"))?;
-                main_window.set_title("实训教学实践系统 - 学生端").unwrap();
-            } else if start_as_server {
-                println!("[Main] 🖥️ 以服务端模式启动...");
-                main_window.eval(&format!("window.location.hash = '#/server'"))?;
-                main_window.set_title("实训教学实践系统 - 服务端").unwrap();
-            } else if start_as_license {
-                println!("[Main] 🔑 以授权管理模式启动...");
-                main_window.eval(&format!("window.location.hash = '#/license'"))?;
-                main_window.set_title("实训教学实践系统 - 授权管理").unwrap();
+                // 根据启动参数设置初始URL
+                if start_as_receiver {
+                    println!("[Main] 📡 以接收端模式启动...");
+                    // 接收端：创建无边框全屏窗口 + 托盘，但默认隐藏（后台运行）
+                    let app_handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        // 初始化系统托盘
+                        if let Err(e) = receiver_commands::init_receiver_tray(&app_handle) {
+                            eprintln!("[接收端] 托盘初始化失败: {}", e);
+                        }
+                        // 创建接收端主窗口（但默认隐藏，后台运行）
+                        if let Err(e) = receiver_commands::create_receiver_main_window(&app_handle) {
+                            eprintln!("[接收端] 主窗口创建失败: {}", e);
+                        }
+                        // 立即隐藏窗口到托盘，等待直播信号再显示
+                        receiver_commands::hide_receiver_window(&app_handle);
+                        println!("[接收端] 已启动并隐藏到托盘，等待教师端直播信号...");
+                        // 隐藏默认的main窗口
+                        if let Some(main) = app_handle.get_webview_window("main") {
+                            let _ = main.hide();
+                        }
+                    });
+                } else if start_as_student {
+                    println!("[Main] 🎓 以学生端模式启动...");
+                    let _ = main_window.eval(&format!("window.location.hash = '#/student'"));
+                    let _ = main_window.set_title("实训教学实践系统 - 学生端");
+                } else if start_as_server {
+                    println!("[Main] 🖥️ 以服务端模式启动...");
+                    let _ = main_window.eval(&format!("window.location.hash = '#/server'"));
+                    let _ = main_window.set_title("实训教学实践系统 - 服务端");
+                } else if start_as_license {
+                    println!("[Main] 🔑 以授权管理模式启动...");
+                    let _ = main_window.eval(&format!("window.location.hash = '#/license'"));
+                    let _ = main_window.set_title("实训教学实践系统 - 授权管理");
+                } else {
+                    println!("[Main] 👨🏫 以教师端模式启动...");
+                    let _ = main_window.eval(&format!("window.location.hash = '#/teacher'"));
+                    let _ = main_window.set_title("实训教学实践系统 - 教师端");
+
+                    // 教师端启动 UDP 广播，让接收端能自动发现
+                    let broadcast_handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        // 获取本机 IP（非回环）
+                        let local_ip = get_local_ip_address().unwrap_or_else(|| "127.0.0.1".to_string());
+                        println!("[Main] 教师端本机 IP: {}", local_ip);
+                        if let Err(e) = udp_discovery::start_teacher_broadcast(local_ip, 8080).await {
+                            eprintln!("[Main] UDP 广播启动失败: {}", e);
+                        }
+                    });
+                }
             } else {
-                println!("[Main] 👨🏫 以教师端模式启动...");
-                main_window.eval(&format!("window.location.hash = '#/teacher'"))?;
-                main_window.set_title("实训教学实践系统 - 教师端").unwrap();
+                println!("[Main] ⚠️ 未找到主窗口，跳过窗口配置");
             }
 
             // 🎯 初始化摄像机数据库

@@ -2,6 +2,7 @@ use base64::Engine;
 use reqwest::Client;
 use roxmltree::Document;
 use sha1::Digest;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
@@ -110,6 +111,8 @@ pub enum OnvifError {
     DeviceResponse { status: u16, body: String },
     #[error("设备未注册")]
     DeviceNotFound,
+    #[error("ProfileToken无效，请重新检测")]
+    NoProfile,
 }
 
 /// ONVIF 流 URI 信息
@@ -145,6 +148,15 @@ pub struct PtzRanges {
     pub tilt_max: f64,
     pub zoom_min: f64,
     pub zoom_max: f64,
+    pub pan_tilt_space_uri: String,
+    pub zoom_space_uri: String,
+}
+
+#[derive(Clone)]
+pub struct PtzPosition {
+    pub pan: f64,
+    pub tilt: f64,
+    pub zoom: f64,
 }
 
 impl Default for PtzRanges {
@@ -156,6 +168,8 @@ impl Default for PtzRanges {
             tilt_max: 1.0,
             zoom_min: 1.0,
             zoom_max: 10.0,
+            pan_tilt_space_uri: "http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace".to_string(),
+            zoom_space_uri: "http://www.onvif.org/ver10/tptz/ZoomSpaces/PositionGenericSpace".to_string(),
         }
     }
 }
@@ -172,13 +186,106 @@ impl PtzRanges {
         self.tilt_min + normalized * (self.tilt_max - self.tilt_min)
     }
 
+    /// 判断变焦是否为归一化空间（[0, 1]）
+    /// 部分 ONVIF 设备使用归一化变焦，部分使用实际倍数（如 [1, 10]）
+    pub fn is_zoom_normalized(&self) -> bool {
+        self.zoom_max <= 1.0 && self.zoom_min >= 0.0
+    }
+
+    /// 将用户传入的变焦值映射到设备坐标空间
+    /// 前端的 zoom 值范围取决于 ptz_get_device_info 返回的设备 zoom 范围：
+    ///   - 如果设备报 [0, 1]，前端在 [0, 1] 范围内计算 zoom
+    ///   - 如果设备报 [1, 10]，前端在 [1, 10] 范围内计算 zoom
+    /// 因此，这里的 zoom 值应该已经在设备坐标空间中，只需 clamp 即可
     pub fn map_zoom(&self, zoom: f64) -> f64 {
-        let normalized = (zoom - 1.0) / 9.0;
-        self.zoom_min + normalized * (self.zoom_max - self.zoom_min)
+        // 直接限制到设备的 zoom 范围
+        zoom.clamp(self.zoom_min, self.zoom_max)
+    }
+
+    /// 将设备坐标空间的 zoom 值转换回用户空间倍数
+    pub fn unmap_zoom(&self, device_zoom: f64) -> f64 {
+        if self.is_zoom_normalized() {
+            // 设备 [0, 1] → 用户倍数 [1, ?]
+            // device_zoom=0 → 用户 1.0x
+            // device_zoom=1 → 用户 zoom_max_x
+            let z = device_zoom.clamp(0.0, 1.0);
+            // 使用 zoom_max 作为用户的最大倍数（如果已被用户空间值覆盖）
+            let max_user = if self.zoom_max > 1.0 { self.zoom_max } else { 10.0 };
+            1.0 + z * (max_user - 1.0)
+        } else {
+            device_zoom
+        }
+    }
+
+    /// 检查是否仍在使用默认的 zoom 范围（未被 GetPTZConfigurationOptions 更新）
+    pub fn is_zoom_range_default(&self) -> bool {
+        self.zoom_min == 1.0 && self.zoom_max == 10.0
+    }
+
+    /// 获取速度空间 URI（从位置空间 URI 派生，兼容不同 URI 格式）
+    pub fn get_zoom_velocity_space(&self) -> String {
+        // 尝试多种替换方式
+        let uri = &self.zoom_space_uri;
+        if uri.contains("PositionGenericSpace") {
+            uri.replace("PositionGenericSpace", "VelocityGenericSpace")
+        } else if uri.contains("PositionGeneric1XSpace") {
+            uri.replace("PositionGeneric1XSpace", "VelocityGeneric1XSpace")
+        } else if uri.contains("PositionDeviceSpace") {
+            uri.replace("PositionDeviceSpace", "VelocityDeviceSpace")
+        } else {
+            // 无法识别的格式，使用默认
+            "http://www.onvif.org/ver10/tptz/ZoomSpaces/VelocityGenericSpace".to_string()
+        }
+    }
+}
+
+/// 从位置空间 URI 派生速度空间 URI
+/// 兼容多种 ONVIF 空间 URI 格式
+pub fn derive_velocity_space_uri(position_uri: &str) -> String {
+    if position_uri.contains("PositionGenericSpace") {
+        position_uri.replace("PositionGenericSpace", "VelocityGenericSpace")
+    } else if position_uri.contains("PositionGeneric1XSpace") {
+        position_uri.replace("PositionGeneric1XSpace", "VelocityGeneric1XSpace")
+    } else if position_uri.contains("PositionDeviceSpace") {
+        position_uri.replace("PositionDeviceSpace", "VelocityDeviceSpace")
+    } else if position_uri.contains("Position") {
+        position_uri.replace("Position", "Velocity")
+    } else {
+        // 无法识别的格式，使用默认 PanTilt 速度空间
+        "http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace".to_string()
     }
 }
 
 /// ONVIF 云台摄像机
+/// AI 跟踪区域（归一化百分比坐标）
+#[derive(Debug, Clone, Copy)]
+pub struct AiTrackingRegion {
+    pub x: f64,      // 左上角 x 坐标 [0, 100]
+    pub y: f64,      // 左上角 y 坐标 [0, 100]
+    pub width: f64,  // 区域宽度 [0, 100]
+    pub height: f64, // 区域高度 [0, 100]
+}
+
+impl AiTrackingRegion {
+    /// 检查目标中心是否在区域内
+    pub fn contains(&self, cx: f32, cy: f32) -> bool {
+        let min_x = self.x / 100.0;
+        let max_x = (self.x + self.width) / 100.0;
+        let min_y = self.y / 100.0;
+        let max_y = (self.y + self.height) / 100.0;
+        let cx_f64 = cx as f64;
+        let cy_f64 = cy as f64;
+        cx_f64 >= min_x && cx_f64 <= max_x && cy_f64 >= min_y && cy_f64 <= max_y
+    }
+
+    /// 计算区域内中心点（归一化坐标）
+    pub fn center_normalized(&self) -> (f64, f64) {
+        let cx = (self.x + self.width / 2.0) / 100.0;
+        let cy = (self.y + self.height / 2.0) / 100.0;
+        (cx, cy)
+    }
+}
+
 #[derive(Clone)]
 pub struct OnvifCamera {
     pub id: String,
@@ -188,8 +295,7 @@ pub struct OnvifCamera {
     password: String,
     profile_token: String,
     auth_mode: AuthMode,
-    #[allow(clippy::clone_on_copy)]
-    client: Client,
+    client: Arc<Client>,
     /// PTZ 服务地址（运行时检测，None表示未检测到PTZ服务）
     ptz_service_url: Option<String>,
     /// Media 服务地址（运行时检测，用于 GetProfiles）
@@ -199,6 +305,8 @@ pub struct OnvifCamera {
     /// 🎯 用户自定义 ONVIF 配置
     onvif_port: Option<u16>,
     onvif_path: Option<String>,
+    /// 🎯 位置缓存（部分设备 GetStatus 不可靠，本地维护位置）
+    cached_position: std::sync::Arc<std::sync::Mutex<PtzPosition>>,
     /// 🎯 云台速度配置 (默认 0.5)
     ptz_speed: f64,
     /// 🎯 Tilt 方向反转配置 (默认 false，即 Tilt+1=向上)
@@ -206,6 +314,20 @@ pub struct OnvifCamera {
     invert_tilt: bool,
     /// 🎯 PTZ 坐标系范围（通过 GetPTZConfigurationOptions 获取）
     ptz_ranges: PtzRanges,
+    /// 🎯 Imaging 服务地址（运行时检测，用于聚焦控制）
+    imaging_service_url: Option<String>,
+    /// 🎯 视频源 token（用于聚焦控制）
+    video_source_token: Option<String>,
+    /// 🎯 AI 跟踪区域（应用层模式使用）
+    ai_tracking_region: Option<AiTrackingRegion>,
+    /// 🎯 AI 跟踪启用状态
+    ai_tracking_enabled: bool,
+    /// 🎯 AI 跟踪目标类型
+    ai_target_type: String,
+    /// 🎯 镜头视场角 - 水平最大FOV（度），用于点击画面定位计算
+    hfov: f64,
+    /// 🎯 镜头视场角 - 垂直最大FOV（度），用于点击画面定位计算
+    vfov: f64,
 }
 
 impl OnvifCamera {
@@ -226,20 +348,29 @@ impl OnvifCamera {
             password: password.into(),
             profile_token: profile_token.into(),
             auth_mode: AuthMode::default(),
-            client: Client::builder()
+            client: Arc::new(Client::builder()
                 .timeout(std::time::Duration::from_secs(3))
                 .connect_timeout(std::time::Duration::from_secs(2))
                 .user_agent("onvif-client/1.0")
                 .build()
-                .expect("Failed to create HTTP client"),
+                .expect("Failed to create HTTP client")),
             ptz_service_url: None,
             media_service_url: None,
             has_ptz: None,
             onvif_port: None,
             onvif_path: None,
+            cached_position: std::sync::Arc::new(std::sync::Mutex::new(PtzPosition { pan: 0.0, tilt: 0.0, zoom: 1.0 })),
             ptz_speed: 0.5,
             invert_tilt: false,
             ptz_ranges: PtzRanges::default(),
+            imaging_service_url: None,
+            video_source_token: None,
+            ai_tracking_region: None,
+            ai_tracking_enabled: false,
+            ai_target_type: "person".to_string(),
+            // 🎯 默认FOV参数（16:9摄像机典型广角端FOV，实际值通过ONVIF探测或校准获得）
+            hfov: 60.0,
+            vfov: 34.0,
         }
     }
 
@@ -266,6 +397,26 @@ impl OnvifCamera {
     /// 获取 Profile Token
     pub fn profile_token(&self) -> &str {
         &self.profile_token
+    }
+
+    /// 获取水平视场角
+    pub fn hfov(&self) -> f64 {
+        self.hfov
+    }
+    /// 获取垂直视场角
+    pub fn vfov(&self) -> f64 {
+        self.vfov
+    }
+    /// 设置视场角（用于校准或ONVIF探测后更新）
+    pub fn set_fov(&mut self, h: f64, v: f64) {
+        self.hfov = h.clamp(10.0, 180.0);
+        self.vfov = v.clamp(10.0, 180.0);
+        log::info!("[{}] FOV已更新: hfov={:.1}°, vfov={:.1}°", self.id, self.hfov, self.vfov);
+    }
+
+    /// 获取位置缓存的锁（供外部读取/修改缓存位置）
+    pub fn cached_position_lock(&self) -> std::sync::MutexGuard<'_, PtzPosition> {
+        self.cached_position.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// 🎯 规范化 RTSP URI
@@ -393,15 +544,51 @@ impl OnvifCamera {
             return Ok(());
         }
 
-        // 获取 Media 服务 URL
-        let media_url = if let Some(ref url) = self.media_service_url {
-            url.clone()
-        } else {
-            // 尝试推断
-            format!("http://{}:{}/onvif/Media", self.ip, self.port)
-        };
+        if let Some(token) = self.detect_profile_token().await {
+            log::info!(
+                "[{}] ✅ 自动检测到 PTZ Profile Token: {} (替换默认的 {})",
+                self.id,
+                token,
+                self.profile_token
+            );
+            self.profile_token = token;
+            return Ok(());
+        }
 
-        let soap = r#"<?xml version="1.0" encoding="UTF-8"?>
+        Err(OnvifError::DeviceResponse {
+            status: 404,
+            body: "未检测到 Profile Token".to_string(),
+        })
+    }
+
+    pub async fn detect_profile_token(&self) -> Option<String> {
+
+        let mut media_urls: Vec<String> = Vec::new();
+
+        if let Some(ref url) = self.media_service_url {
+            media_urls.push(url.clone());
+        }
+
+        let common_paths = [
+            "/onvif/Media",
+            "/onvif/media_service",
+            "/onvif/media",
+            "/onvif/device_service",
+        ];
+
+        for path in &common_paths {
+            let url = format!("http://{}:{}{}", self.ip, self.port, path);
+            if !media_urls.contains(&url) {
+                media_urls.push(url);
+            }
+        }
+
+        log::info!("[{}] 📋 Media URL 列表: 共 {} 个URL", self.id, media_urls.len());
+        for (i, u) in media_urls.iter().enumerate() {
+            log::info!("[{}]   [{}] {}", self.id, i, u);
+        }
+
+        let soap_simple = r#"<?xml version="1.0" encoding="UTF-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
             xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
   <s:Body>
@@ -409,49 +596,116 @@ impl OnvifCamera {
   </s:Body>
 </s:Envelope>"#;
 
-        // 尝试无认证
-        let mut profile_body: Option<String> = None;
+        let soap_action = "\"http://www.onvif.org/ver10/media/wsdl/GetProfiles\"";
+        let mut last_error = None;
 
-        if let Ok(res) = self
-            .client
-            .post(&media_url)
-            .header("Content-Type", "application/soap+xml; charset=utf-8")
-            .body(soap.to_string())
-            .send()
-            .await
-        {
-            if res.status().is_success() {
-                profile_body = Some(res.text().await.unwrap_or_default());
-            }
-        }
-
-        // 尝试 Basic Auth
-        if profile_body.is_none() {
+        for media_url in &media_urls {
+            log::info!("[{}] 尝试 GetProfiles (Basic Auth): {}", self.id, media_url);
             if let Ok(res) = self
                 .client
-                .post(&media_url)
+                .post(media_url)
                 .header("Content-Type", "application/soap+xml; charset=utf-8")
+                .header("SOAPAction", soap_action)
                 .basic_auth(&self.username, Some(&self.password))
-                .body(soap.to_string())
+                .body(soap_simple.to_string())
                 .send()
                 .await
             {
-                if res.status().is_success() {
-                    profile_body = Some(res.text().await.unwrap_or_default());
+                let status = res.status();
+                let body = res.text().await.unwrap_or_default();
+                if status.is_success() {
+                    if let Some(token) = Self::parse_profile_token_for_ptz(&body) {
+                        log::info!(
+                            "[{}] ✅ 自动检测到 PTZ Profile Token(Basic Auth): {} (替换默认的 {})",
+                            self.id,
+                            token,
+                            self.profile_token
+                        );
+                        return Some(token);
+                    }
+                }
+                last_error = Some((status.as_u16(), body));
+
+                if status.as_u16() == 401 {
+                    let soap_wsse = self.build_get_profiles_soap_wsse_digest();
+                    log::info!("[{}] 尝试 GetProfiles (WSSE PasswordDigest): {}", self.id, media_url);
+                    if let Ok(wsse_res) = self
+                        .client
+                        .post(media_url)
+                        .header("Content-Type", "application/soap+xml; charset=utf-8")
+                        .header("SOAPAction", soap_action)
+                        .body(soap_wsse)
+                        .send()
+                        .await
+                    {
+                        let wsse_status = wsse_res.status();
+                        let wsse_body = wsse_res.text().await.unwrap_or_default();
+                        if wsse_status.is_success() {
+                            if let Some(token) = Self::parse_profile_token_for_ptz(&wsse_body) {
+                                log::info!(
+                                    "[{}] ✅ 自动检测到 PTZ Profile Token(WSSE): {}",
+                                    self.id,
+                                    token
+                                );
+                                return Some(token);
+                            }
+                        }
+                        last_error = Some((wsse_status.as_u16(), wsse_body));
+
+                        let soap_wsse_text = self.build_get_profiles_soap_wsse_text();
+                        log::info!("[{}] 尝试 GetProfiles (WSSE PasswordText): {}", self.id, media_url);
+                        if let Ok(wsse_text_res) = self
+                            .client
+                            .post(media_url)
+                            .header("Content-Type", "application/soap+xml; charset=utf-8")
+                            .header("SOAPAction", soap_action)
+                            .body(soap_wsse_text)
+                            .send()
+                            .await
+                        {
+                            let wsse_text_status = wsse_text_res.status();
+                            let wsse_text_body = wsse_text_res.text().await.unwrap_or_default();
+                            if wsse_text_status.is_success() {
+                                if let Some(token) = Self::parse_profile_token_for_ptz(&wsse_text_body) {
+                                    log::info!(
+                                        "[{}] ✅ 自动检测到 PTZ Profile Token(WSSE-PasswordText): {}",
+                                        self.id,
+                                        token
+                                    );
+                                    return Some(token);
+                                }
+                            }
+                            last_error = Some((wsse_text_status.as_u16(), wsse_text_body));
+                        }
+                    }
                 }
             }
         }
 
-        if let Some(body) = profile_body {
-            if let Some(token) = Self::parse_profile_token_for_ptz(&body) {
-                log::info!(
-                    "[{}] ✅ 自动检测到 PTZ Profile Token: {} (替换默认的 {})",
-                    self.id,
-                    token,
-                    self.profile_token
-                );
-                self.profile_token = token;
-                return Ok(());
+        let last_code = last_error.as_ref().map(|(c, _)| *c).unwrap_or(0);
+        if last_code == 401 || last_code == 404 || last_code == 405 {
+            for media_url in &media_urls {
+                log::info!("[{}] 尝试 GetProfiles (无Auth): {}", self.id, media_url);
+                if let Ok(res) = self
+                    .client
+                    .post(media_url)
+                    .header("Content-Type", "application/soap+xml; charset=utf-8")
+                    .body(soap_simple.to_string())
+                    .send()
+                    .await
+                {
+                    if res.status().is_success() {
+                        let body = res.text().await.unwrap_or_default();
+                        if let Some(token) = Self::parse_profile_token_for_ptz(&body) {
+                            log::info!(
+                            "[{}] ✅ 自动检测到 PTZ Profile Token(无Auth): {}",
+                            self.id,
+                            token
+                        );
+                            return Some(token);
+                        }
+                    }
+                }
             }
         }
 
@@ -460,7 +714,97 @@ impl OnvifCamera {
             self.id,
             self.profile_token
         );
-        Ok(())
+        None
+    }
+
+    /// 构建 GetProfiles WSSE PasswordDigest SOAP 请求
+    fn build_get_profiles_soap_wsse_digest(&self) -> String {
+        let tokens = generate_onvif_auth_tokens(&self.password);
+        let username = xml_escape(&self.username);
+        let msg_id = format!(
+            "urn:uuid:{:x}-{:x}-{:x}-{:x}-{:x}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX)
+        );
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:trt="http://www.onvif.org/ver10/media/wsdl"
+            xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+            xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+            xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing">
+  <s:Header>
+    <wsa:MessageID>{}</wsa:MessageID>
+    <wsa:To s:mustUnderstand="1">http://www.onvif.org/ver10/media/wsdl</wsa:To>
+    <wsa:Action s:mustUnderstand="1">http://www.onvif.org/ver10/media/wsdl/GetProfiles</wsa:Action>
+    <wsse:Security s:mustUnderstand="1">
+      <wsse:UsernameToken>
+        <wsse:Username>{1}</wsse:Username>
+        <wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{2}</wsse:Nonce>
+        <wsu:Created>{3}</wsu:Created>
+        <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">{4}</wsse:Password>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </s:Header>
+  <s:Body>
+    <trt:GetProfiles/>
+  </s:Body>
+</s:Envelope>"#,
+            msg_id,
+            username,
+            tokens.nonce_base64,
+            tokens.created,
+            tokens.digest
+        )
+    }
+
+    /// 构建 GetProfiles WSSE PasswordText SOAP 请求
+    fn build_get_profiles_soap_wsse_text(&self) -> String {
+        let username = xml_escape(&self.username);
+        let password = xml_escape(&self.password);
+        let msg_id = format!(
+            "urn:uuid:{:x}-{:x}-{:x}-{:x}-{:x}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX)
+        );
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:trt="http://www.onvif.org/ver10/media/wsdl"
+            xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+            xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+            xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing">
+  <s:Header>
+    <wsa:MessageID>{}</wsa:MessageID>
+    <wsa:To s:mustUnderstand="1">http://www.onvif.org/ver10/media/wsdl</wsa:To>
+    <wsa:Action s:mustUnderstand="1">http://www.onvif.org/ver10/media/wsdl/GetProfiles</wsa:Action>
+    <wsse:Security s:mustUnderstand="1">
+      <wsse:UsernameToken>
+        <wsse:Username>{1}</wsse:Username>
+        <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">{2}</wsse:Password>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </s:Header>
+  <s:Body>
+    <trt:GetProfiles/>
+  </s:Body>
+</s:Envelope>"#,
+            msg_id,
+            username,
+            password
+        )
     }
 
     /// 从 GetProfiles XML 中提取带 PTZ 能力的 Profile Token
@@ -516,9 +860,10 @@ impl OnvifCamera {
             return Ok(url.clone());
         }
 
-        // 调用 get_media_service_url 获取 capabilities 响应
-        // 在该过程中同时解析 PTZ service URL
-        let port = self.port;
+        // 🎯 只使用用户配置的端口，不再尝试其他端口
+        // 设备注册时已经验证过端口可用性，这里不需要再探测
+        let ports_to_try = vec![self.port];
+
         let device_paths = [
             "/onvif/device_service",
             "/onvif/device",
@@ -528,28 +873,59 @@ impl OnvifCamera {
             "/onvif20/device_service",
         ];
 
-        for path in &device_paths {
-            let url = format!("http://{}:{}{}", self.ip, port, path);
+        for &port in &ports_to_try {
+            log::info!("[{}] 尝试在端口 {} 上获取 PTZ 服务地址", self.id, port);
+            for path in &device_paths {
+                let url = format!("http://{}:{}{}", self.ip, port, path);
 
-            // 尝试 GetCapabilities 并解析 PTZ service
-            match self.try_get_capabilities_and_ptz(&url).await {
-                Ok((media_url, ptz_url)) => {
-                    log::info!(
-                        "[{}] 获取 PTZ 服务地址成功: {}",
-                        self.id,
-                        ptz_url
-                    );
-                    self.ptz_service_url = Some(ptz_url.clone());
-                    self.media_service_url = Some(media_url);
-                    return Ok(ptz_url);
-                }
-                Err(e) => {
-                    log::debug!(
-                        "[{}] 路径 {} 获取 PTZ 服务失败: {}",
-                        self.id,
-                        path,
-                        e
-                    );
+                // 尝试 GetCapabilities 并解析 PTZ service
+                match self.try_get_capabilities_and_ptz(&url).await {
+                    Ok((media_url, ptz_url)) => {
+                        log::info!(
+                            "[{}] 获取 PTZ 服务地址成功: {} (端口 {})",
+                            self.id,
+                            ptz_url,
+                            port
+                        );
+
+                        // 🎯 验证设备返回的 PTZ 服务地址是否真正可用
+                        // 有些设备会返回错误的端口（如8080），但实际PTZ服务在其他端口（如2000）
+                        // 优先使用用户配置的端口替换设备返回的端口
+                        let verified_ptz_url = if self.verify_ptz_url(&ptz_url).await {
+                            ptz_url.clone()
+                        } else {
+                            log::warn!(
+                                "[{}] 设备返回的 PTZ 地址 {} 不可用，尝试用配置端口替换",
+                                self.id,
+                                ptz_url
+                            );
+                            // 用用户配置的端口替换PTZ URL中的端口
+                            let fixed_url = fix_url_port(&ptz_url, port);
+                            if self.verify_ptz_url(&fixed_url).await {
+                                fixed_url
+                            } else {
+                                log::warn!(
+                                    "[{}] 修正后的 PTZ 地址 {} 也不可用，继续尝试",
+                                    self.id,
+                                    fixed_url
+                                );
+                                continue;
+                            }
+                        };
+
+                        self.ptz_service_url = Some(verified_ptz_url.clone());
+                        self.media_service_url = Some(media_url);
+                        return Ok(verified_ptz_url);
+                    }
+                    Err(e) => {
+                        log::debug!(
+                            "[{}] 端口 {} 路径 {} 获取 PTZ 服务失败: {}",
+                            self.id,
+                            port,
+                            path,
+                            e
+                        );
+                    }
                 }
             }
         }
@@ -578,9 +954,14 @@ impl OnvifCamera {
         let body = response.text().await.unwrap_or_default();
 
         if !status.is_success() || body.is_empty() {
+            let error_body = if body.is_empty() {
+                format!("GetCapabilities失败，设备返回空响应，HTTP状态码: {}", status.as_u16())
+            } else {
+                body
+            };
             return Err(OnvifError::DeviceResponse {
                 status: status.as_u16(),
-                body,
+                body: error_body,
             });
         }
 
@@ -629,6 +1010,46 @@ impl OnvifCamera {
         );
 
         Ok((media_url, ptz_url))
+    }
+
+    /// 🎯 验证 PTZ 服务地址是否真正可用
+    /// 通过发送一个简单的 PTZ SOAP 请求来验证地址的有效性
+    async fn verify_ptz_url(&self, ptz_url: &str) -> bool {
+        log::info!("[{}] 验证 PTZ 地址: {}", self.id, ptz_url);
+        let soap = self.build_get_capabilities_soap_no_auth();
+
+        match self.client.post(ptz_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .body(soap)
+            .timeout(std::time::Duration::from_secs(3))
+            .send()
+            .await
+        {
+            Ok(response) => {
+                let status = response.status();
+                if status.is_success() {
+                    log::info!("[{}] ✅ PTZ 地址验证成功: {}", self.id, ptz_url);
+                    return true;
+                } else {
+                    log::warn!("[{}] ❌ PTZ 地址验证失败 (状态码: {}): {}", self.id, status, ptz_url);
+                    return false;
+                }
+            }
+            Err(e) => {
+                log::warn!("[{}] ❌ PTZ 地址验证失败 (连接错误): {} - {}", self.id, ptz_url, e);
+                return false;
+            }
+        }
+    }
+
+    /// 🎯 尝试用指定端口替换 PTZ URL 中的端口并验证
+    async fn fix_ptz_url_port_and_verify(&self, ptz_url: &str, new_port: u16) -> Option<String> {
+        let fixed_url = fix_url_port(ptz_url, new_port);
+        if self.verify_ptz_url(&fixed_url).await {
+            Some(fixed_url)
+        } else {
+            None
+        }
     }
 
     /// 从 GetCapabilities/GetServices 响应中解析 PTZ 服务地址
@@ -688,7 +1109,10 @@ impl OnvifCamera {
     }
 
     /// 测试 PTZ 服务是否可用（发送 GetServiceCapabilities 请求）
+    /// 测试 PTZ 服务是否可用
+    /// 使用 GetServiceCapabilities 探测，同时附带 Basic Auth 认证
     async fn test_ptz_service(&self, ptz_url: &str) -> Result<bool, OnvifError> {
+        // 策略0: 带 Basic Auth 的 GetServiceCapabilities
         let soap = r#"<?xml version="1.0" encoding="UTF-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
             xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl">
@@ -697,7 +1121,7 @@ impl OnvifCamera {
   </s:Body>
 </s:Envelope>"#;
 
-        log::debug!("[{}] 测试 PTZ 服务: {}", self.id, ptz_url);
+        log::debug!("[{}] 测试 PTZ 服务 (Basic Auth): {}", self.id, ptz_url);
 
         let response = self
             .client
@@ -707,6 +1131,7 @@ impl OnvifCamera {
                 "SOAPAction",
                 "\"http://www.onvif.org/ver20/ptz/wsdl/GetServiceCapabilities\"",
             )
+            .basic_auth(&self.username, Some(&self.password))
             .body(soap.to_string())
             .send()
             .await?;
@@ -720,26 +1145,49 @@ impl OnvifCamera {
                 self.id,
                 status.as_u16()
             );
-            Ok(true)
-        } else if status.as_u16() == 405 || status.as_u16() == 400 {
-            // 405 Method Not Allowed / 400 Bad Request
-            // 部分设备不支持 GetServiceCapabilities，但 PTZ 服务存在
-            // 尝试发送一个简单的 Stop 请求验证
-            self.test_ptz_with_stop(ptz_url).await
-        } else {
-            log::warn!(
-                "[{}] PTZ 服务返回错误 HTTP {}: {}",
-                self.id,
-                status.as_u16(),
-                &body[..body.len().min(200)]
-            );
-            Ok(false)
+            return Ok(true);
         }
+
+        // 如果返回 401，尝试不带 Basic Auth（设备可能用 WSSE 或不需要认证）
+        if status.as_u16() == 401 {
+            log::debug!("[{}] PTZ 服务返回 401，尝试不带认证", self.id);
+            let response2 = self
+                .client
+                .post(ptz_url)
+                .header("Content-Type", "application/soap+xml; charset=utf-8")
+                .header(
+                    "SOAPAction",
+                    "\"http://www.onvif.org/ver20/ptz/wsdl/GetServiceCapabilities\"",
+                )
+                .body(soap.to_string())
+                .send()
+                .await?;
+            if response2.status().is_success() {
+                log::info!("[{}] PTZ 服务 GetServiceCapabilities 成功 (无认证)", self.id);
+                return Ok(true);
+            }
+        }
+
+        // 405/400: 设备可能不支持 GetServiceCapabilities，但 PTZ 服务存在
+        if status.as_u16() == 405 || status.as_u16() == 400 {
+            log::debug!("[{}] GetServiceCapabilities 不支持 ({}), 降级用 Stop 验证", self.id, status.as_u16());
+            return self.test_ptz_with_stop(ptz_url).await;
+        }
+
+        log::warn!(
+            "[{}] PTZ 服务返回错误 HTTP {}: {}",
+            self.id,
+            status.as_u16(),
+            &body[..body.len().min(200)]
+        );
+        Ok(false)
     }
 
     /// 用 Stop 请求验证 PTZ 服务（兼容不支持 GetServiceCapabilities 的设备）
+    /// 同时尝试 ver10 和 ver20 命名空间
     async fn test_ptz_with_stop(&self, ptz_url: &str) -> Result<bool, OnvifError> {
-        let soap = format!(
+        // 策略1: ver20 + Basic Auth
+        let soap_v20 = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
             xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl">
@@ -754,40 +1202,161 @@ impl OnvifCamera {
             xml_escape(&self.profile_token)
         );
 
-        log::debug!("[{}] 用 Stop 请求验证 PTZ 服务: {}", self.id, ptz_url);
+        log::debug!("[{}] 用 Stop(ver20+BasicAuth) 验证 PTZ 服务: {}", self.id, ptz_url);
 
-        let response = self
+        let res_v20 = self
             .client
             .post(ptz_url)
             .header("Content-Type", "application/soap+xml; charset=utf-8")
-            .header(
-                "SOAPAction",
-                "\"http://www.onvif.org/ver20/ptz/wsdl/Stop\"",
-            )
-            .body(soap)
+            .header("SOAPAction", "\"http://www.onvif.org/ver20/ptz/wsdl/Stop\"")
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap_v20)
             .send()
-            .await?;
+            .await;
 
-        let status = response.status();
-
-        if status.is_success() {
-            log::info!("[{}] PTZ Stop 请求成功，确认为云台设备", self.id);
-            Ok(true)
-        } else {
-            log::info!("[{}] PTZ Stop 请求失败 (HTTP {})，非云台设备", self.id, status.as_u16());
-            Ok(false)
+        if let Ok(resp) = res_v20 {
+            let status = resp.status();
+            if status.is_success() {
+                log::info!("[{}] PTZ Stop(ver20+BasicAuth) 成功，确认为云台设备", self.id);
+                return Ok(true);
+            }
+            // 如果 ver20 返回 400，尝试 ver10
+            if status.as_u16() == 400 {
+                log::debug!("[{}] ver20 Stop 返回 400，尝试 ver10 命名空间", self.id);
+            } else {
+                log::info!("[{}] PTZ Stop(ver20+BasicAuth) 失败 (HTTP {})", self.id, status.as_u16());
+            }
         }
+
+        // 策略2: ver10 + Basic Auth（兼容早期国产设备）
+        let soap_v10 = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:tptz="http://www.onvif.org/ver10/ptz/wsdl">
+  <s:Body>
+    <tptz:Stop>
+      <tptz:ProfileToken>{}</tptz:ProfileToken>
+      <tptz:PanTilt>true</tptz:PanTilt>
+      <tptz:Zoom>true</tptz:Zoom>
+    </tptz:Stop>
+  </s:Body>
+</s:Envelope>"#,
+            xml_escape(&self.profile_token)
+        );
+
+        log::debug!("[{}] 用 Stop(ver10+BasicAuth) 验证 PTZ 服务: {}", self.id, ptz_url);
+
+        let res_v10 = self
+            .client
+            .post(ptz_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header("SOAPAction", "\"http://www.onvif.org/ver10/ptz/wsdl/Stop\"")
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap_v10)
+            .send()
+            .await;
+
+        if let Ok(resp) = res_v10 {
+            let status = resp.status();
+            if status.is_success() {
+                log::info!("[{}] PTZ Stop(ver10+BasicAuth) 成功，确认为云台设备", self.id);
+                return Ok(true);
+            }
+            log::info!("[{}] PTZ Stop(ver10+BasicAuth) 失败 (HTTP {})", self.id, status.as_u16());
+        }
+
+        // 策略3: 不带认证（仅当需要时）
+        log::debug!("[{}] 尝试 Stop 无认证", self.id);
+        let soap_noauth = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl">
+  <s:Body>
+    <tptz:Stop>
+      <tptz:ProfileToken>{}</tptz:ProfileToken>
+      <tptz:PanTilt>true</tptz:PanTilt>
+      <tptz:Zoom>true</tptz:Zoom>
+    </tptz:Stop>
+  </s:Body>
+</s:Envelope>"#,
+            xml_escape(&self.profile_token)
+        );
+
+        let res_noauth = self
+            .client
+            .post(ptz_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header("SOAPAction", "\"http://www.onvif.org/ver20/ptz/wsdl/Stop\"")
+            .body(soap_noauth)
+            .send()
+            .await;
+
+        if let Ok(resp) = res_noauth {
+            let status = resp.status();
+            if status.is_success() {
+                log::info!("[{}] PTZ Stop(无认证) 成功，确认为云台设备", self.id);
+                return Ok(true);
+            }
+        }
+
+        log::warn!("[{}] 所有 PTZ Stop 尝试均失败，标记为非云台设备", self.id);
+        Ok(false)
     }
 
     /// 获取 PTZ 配置选项（坐标系范围）
     /// 通过 GetPTZConfigurationOptions 获取设备的实际坐标系范围
+    /// 使用 WSSE 认证（与 PTZ 控制指令相同的认证方式），Basic Auth 作为降级
     pub async fn get_ptz_configuration_options(&mut self) -> Result<PtzRanges, OnvifError> {
         let ptz_urls = self.get_ptz_urls();
         if ptz_urls.is_empty() {
             return Err(OnvifError::DeviceResponse { status: 404, body: "PTZ服务URL未找到".to_string() });
         }
 
-        let soap = format!(
+        let soap_body = format!(
+            r#"<ptz:GetPTZConfigurationOptions>
+      <ptz:ConfigurationToken>{}</ptz:ConfigurationToken>
+    </ptz:GetPTZConfigurationOptions>"#,
+            xml_escape(&self.profile_token)
+        );
+
+        // 策略0: WSSE PasswordDigest 认证（最标准，国产设备必须）
+        let soap_wsse = self.build_ptz_soap_with_wsse("GetPTZConfigurationOptions", &soap_body);
+
+        for url in &ptz_urls {
+            log::info!("[{}] 获取 PTZ 配置选项 (WSSE): {}", self.id, url);
+            let res = match self
+                .client
+                .post(url)
+                .header("Content-Type", "application/soap+xml; charset=utf-8")
+                .header(
+                    "SOAPAction",
+                    "\"http://www.onvif.org/ver20/ptz/wsdl/GetPTZConfigurationOptions\"",
+                )
+                .body(soap_wsse.clone())
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    log::warn!("[{}] 获取 PTZ 配置选项(WSSE) 连接失败: {}", self.id, e);
+                    continue;
+                }
+            };
+
+            let status = res.status();
+            if status.is_success() {
+                let body = res.text().await.unwrap_or_default();
+                let ranges = Self::parse_ptz_ranges(&body);
+                log::info!("[{}] ✅ PTZ 坐标系范围(WSSE): {:?}", self.id, ranges);
+                self.ptz_ranges = ranges.clone();
+                return Ok(ranges);
+            }
+            let body = res.text().await.unwrap_or_default();
+            log::warn!("[{}] 获取 PTZ 配置选项(WSSE) 失败: HTTP {} - {}", self.id, status, &body[..body.len().min(200)]);
+        }
+
+        // 策略1: Basic Auth 降级
+        let soap_simple = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
             xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl">
@@ -801,7 +1370,7 @@ impl OnvifCamera {
         );
 
         for url in &ptz_urls {
-            log::info!("[{}] 获取 PTZ 配置选项: {}", self.id, url);
+            log::info!("[{}] 获取 PTZ 配置选项 (BasicAuth): {}", self.id, url);
             let res = match self
                 .client
                 .post(url)
@@ -811,13 +1380,13 @@ impl OnvifCamera {
                     "\"http://www.onvif.org/ver20/ptz/wsdl/GetPTZConfigurationOptions\"",
                 )
                 .basic_auth(&self.username, Some(&self.password))
-                .body(soap.clone())
+                .body(soap_simple.clone())
                 .send()
                 .await
             {
                 Ok(r) => r,
                 Err(e) => {
-                    log::warn!("[{}] 获取 PTZ 配置选项失败: {}", self.id, e);
+                    log::warn!("[{}] 获取 PTZ 配置选项(BasicAuth) 连接失败: {}", self.id, e);
                     continue;
                 }
             };
@@ -826,12 +1395,12 @@ impl OnvifCamera {
             if status.is_success() {
                 let body = res.text().await.unwrap_or_default();
                 let ranges = Self::parse_ptz_ranges(&body);
-                log::info!("[{}] PTZ 坐标系范围: {:?}", self.id, ranges);
+                log::info!("[{}] ✅ PTZ 坐标系范围(BasicAuth): {:?}", self.id, ranges);
                 self.ptz_ranges = ranges.clone();
                 return Ok(ranges);
             }
             let body = res.text().await.unwrap_or_default();
-            log::warn!("[{}] 获取 PTZ 配置选项失败: HTTP {} - {}", self.id, status, &body[..body.len().min(200)]);
+            log::warn!("[{}] 获取 PTZ 配置选项(BasicAuth) 失败: HTTP {} - {}", self.id, status, &body[..body.len().min(200)]);
         }
 
         Err(OnvifError::DeviceResponse { status: 404, body: "无法获取PTZ配置选项".to_string() })
@@ -849,195 +1418,289 @@ impl OnvifCamera {
 
         let mut ranges = PtzRanges::default();
 
+        // 🎯 查找 AbsolutePanTiltPositionSpace 节点
         if let Some(range_node) = doc
             .descendants()
             .find(|n| n.tag_name().name() == "AbsolutePanTiltPositionSpace")
         {
-            if let Some(x_min) = range_node.attribute("xmin") {
-                if let Ok(v) = x_min.parse::<f64>() {
-                    ranges.pan_min = v;
+            // 解析 space URI
+            if let Some(uri_node) = range_node.descendants().find(|n| n.tag_name().name() == "URI") {
+                if let Some(text) = uri_node.text() {
+                    ranges.pan_tilt_space_uri = text.trim().to_string();
+                    log::info!("[parse_ptz_ranges] 解析到 PanTilt Space URI: {}", ranges.pan_tilt_space_uri);
                 }
             }
-            if let Some(x_max) = range_node.attribute("xmax") {
-                if let Ok(v) = x_max.parse::<f64>() {
-                    ranges.pan_max = v;
+            // 解析 Pan (X) 范围
+            for child in range_node.descendants() {
+                if child.tag_name().name() == "XRange" {
+                    for sub_child in child.descendants() {
+                        if sub_child.tag_name().name() == "Min" {
+                            if let Some(text) = sub_child.text() {
+                                if let Ok(v) = text.trim().parse::<f64>() {
+                                    ranges.pan_min = v;
+                                }
+                            }
+                        }
+                        if sub_child.tag_name().name() == "Max" {
+                            if let Some(text) = sub_child.text() {
+                                if let Ok(v) = text.trim().parse::<f64>() {
+                                    ranges.pan_max = v;
+                                }
+                            }
+                        }
+                    }
+                }
+                // 解析 Tilt (Y) 范围
+                if child.tag_name().name() == "YRange" {
+                    for sub_child in child.descendants() {
+                        if sub_child.tag_name().name() == "Min" {
+                            if let Some(text) = sub_child.text() {
+                                if let Ok(v) = text.trim().parse::<f64>() {
+                                    ranges.tilt_min = v;
+                                }
+                            }
+                        }
+                        if sub_child.tag_name().name() == "Max" {
+                            if let Some(text) = sub_child.text() {
+                                if let Ok(v) = text.trim().parse::<f64>() {
+                                    ranges.tilt_max = v;
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            if let Some(y_min) = range_node.attribute("ymin") {
-                if let Ok(v) = y_min.parse::<f64>() {
-                    ranges.tilt_min = v;
-                }
-            }
-            if let Some(y_max) = range_node.attribute("ymax") {
-                if let Ok(v) = y_max.parse::<f64>() {
-                    ranges.tilt_max = v;
-                }
-            }
+            log::info!(
+                "[parse_ptz_ranges] 解析到 PTZ PanTilt 范围: pan=[{}, {}], tilt=[{}, {}]",
+                ranges.pan_min, ranges.pan_max, ranges.tilt_min, ranges.tilt_max
+            );
+        } else {
+            log::warn!("[parse_ptz_ranges] 未找到 AbsolutePanTiltPositionSpace 节点，使用默认值");
         }
 
+        // 解析 Zoom 范围
         if let Some(range_node) = doc
             .descendants()
             .find(|n| n.tag_name().name() == "AbsoluteZoomPositionSpace")
         {
-            if let Some(x_min) = range_node.attribute("xmin") {
-                if let Ok(v) = x_min.parse::<f64>() {
-                    ranges.zoom_min = v;
+            // 解析 zoom space URI
+            if let Some(uri_node) = range_node.descendants().find(|n| n.tag_name().name() == "URI") {
+                if let Some(text) = uri_node.text() {
+                    ranges.zoom_space_uri = text.trim().to_string();
+                    log::info!("[parse_ptz_ranges] 解析到 Zoom Space URI: {}", ranges.zoom_space_uri);
                 }
             }
-            if let Some(x_max) = range_node.attribute("xmax") {
-                if let Ok(v) = x_max.parse::<f64>() {
-                    ranges.zoom_max = v;
+            for child in range_node.descendants() {
+                if child.tag_name().name() == "XRange" {
+                    for sub_child in child.descendants() {
+                        if sub_child.tag_name().name() == "Min" {
+                            if let Some(text) = sub_child.text() {
+                                if let Ok(v) = text.trim().parse::<f64>() {
+                                    ranges.zoom_min = v;
+                                }
+                            }
+                        }
+                        if sub_child.tag_name().name() == "Max" {
+                            if let Some(text) = sub_child.text() {
+                                if let Ok(v) = text.trim().parse::<f64>() {
+                                    ranges.zoom_max = v;
+                                }
+                            }
+                        }
+                    }
                 }
             }
+            log::info!(
+                "[parse_ptz_ranges] 解析到 PTZ Zoom 范围: zoom=[{}, {}]",
+                ranges.zoom_min, ranges.zoom_max
+            );
         }
 
         ranges
     }
 
-    /// 绝对位置控制（ONVIF标准）
-    /// pan/tilt: [-1.0, 1.0], zoom: [1.0, 10.0]
+    /// 绝对位置控制（点击画面控制）— 不带 FOV 的兼容入口
+    /// pan/tilt: [-1.0, 1.0] 表示画面上的归一化点击位置（-1=左/下边缘，0=中心，1=右/上边缘）
+    /// zoom: [zoom_min, zoom_max] 变焦倍数，<=0 时保持当前 zoom
     pub async fn absolute_move(&self, pan: f64, tilt: f64, zoom: f64) -> Result<(), OnvifError> {
+        self.absolute_move_with_fov(pan, tilt, zoom, None, None, false).await
+    }
+
+    /// 带 FOV 参数的绝对位置控制（点击画面控制 / 划框变倍）
+    /// pan/tilt: [-1.0, 1.0]
+    ///   - 点击移动模式：表示画面上的归一化点击位置（-1=左/下边缘，0=中心，1=右/上边缘）
+    ///   - 划框变倍模式：表示框选中心相对画面中心的偏移（0=中心，±1=边缘）
+    /// zoom: 设备空间中的变焦值 [zoom_min, zoom_max]
+    ///   - 传入有效范围内的值（包括 0）：执行变焦
+    ///   - 传入特别小的值（如 -1.0 或更小）：保持当前 zoom
+    /// hfov/vfov: 摄像机最大水平/垂直视场角（度），用于归一化设备按 FOV 缩放偏移量
+    /// is_frame_zoom: 是否为划框变倍模式（true=划框变倍，false=点击移动）
+    ///
+    /// 行为分两种坐标系：
+    /// - 归一化设备 (range < 10)：使用 AbsoluteMove
+    ///   - 点击移动：偏移量按当前 FOV / 全景范围的比例缩放
+    ///   - 划框变倍：直接使用前端传入的偏移量（已按 FOV 计算好）
+    /// - 角度设备 (range >= 10)：用 AbsoluteMove 直接设目标角度
+    pub async fn absolute_move_with_fov(
+        &self,
+        pan: f64,
+        tilt: f64,
+        zoom: f64,
+        hfov: Option<f64>,
+        vfov: Option<f64>,
+        is_frame_zoom: bool,
+    ) -> Result<(), OnvifError> {
         let p = pan.clamp(-1.0, 1.0);
         let t_raw = tilt.clamp(-1.0, 1.0);
         let t = self.apply_tilt_inversion(t_raw);
-        let z = zoom.clamp(1.0, 10.0);
 
-        let mapped_pan = self.ptz_ranges.map_pan(p);
-        let mapped_tilt = self.ptz_ranges.map_tilt(t);
-        let mapped_zoom = self.ptz_ranges.map_zoom(z);
+        log::info!("[{}] 🎯 absolute_move_with_fov 入口: is_frame_zoom={}, 输入 zoom={:.2}",
+            self.id, is_frame_zoom, zoom);
 
-        log::info!("[{}] PTZ AbsoluteMove - 原始坐标: pan={}, tilt={}, zoom={}, 应用Tilt反转后: tilt={}, 坐标系映射后: pan={}, tilt={}, zoom={}, 范围: {:?}",
-            self.id, p, t_raw, z, t, mapped_pan, mapped_tilt, mapped_zoom, self.ptz_ranges);
+        // 优先使用 GetStatus 的 pan/tilt（设备实际位置），zoom 永远用缓存
+        // 原因：部分设备 GetStatus 不返回 Zoom 节点，解析器默认返回 1.0（而非 0.0），
+        //       会覆盖缓存中正确的 zoom 值，导致连续变倍和缩小失效。
+        let cached = self.cached_position.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let remote_status = self.get_status().await.unwrap_or(cached.clone());
+        // pan/tilt 从 GetStatus 获取（可靠），zoom 永远用缓存
+        let current_status = PtzPosition {
+            pan: remote_status.pan,
+            tilt: remote_status.tilt,
+            zoom: cached.zoom,
+        };
+        log::info!("[{}] PTZ当前位置(缓存zoom): pan={}, tilt={}, zoom={}",
+            self.id, current_status.pan, current_status.tilt, current_status.zoom);
 
-        let ptz_urls = self.get_ptz_urls();
-        let mut last_error = None;
+        // 计算目标变焦值
+        // 前端传入的 zoom 已经是设备空间值，直接使用或保持当前 zoom
+        // 判断逻辑：如果 zoom 在有效范围内（zoom_min 到 zoom_max），则使用该值
+        // 否则保持当前 zoom（用于纯定位操作）
+        // 注意：zoom=0 不在有效范围内（归一化设备 zoom_min=0 时除外）
+        let zoom_min = self.ptz_ranges.zoom_min;
+        let zoom_max = self.ptz_ranges.zoom_max;
+        let zoom_in_range = zoom >= zoom_min && zoom <= zoom_max;
+        
+        let target_zoom = if zoom_in_range {
+            // zoom 在有效范围内，直接使用并 clamp
+            zoom.clamp(zoom_min, zoom_max)
+        } else {
+            // zoom 超出范围，保持当前变焦
+            current_status.zoom.clamp(zoom_min, zoom_max)
+        };
+        
+        let need_zoom_change = (target_zoom - current_status.zoom).abs() > 0.001;
+        
+        log::info!("[{}] PTZ变焦 - 输入zoom={}, 目标zoom={}, 当前zoom={}, 需要改变={}, 范围=[{}, {}]",
+            self.id, zoom, target_zoom, current_status.zoom, need_zoom_change,
+            zoom_min, zoom_max);
 
-        // 🎯 策略0: 使用 WSSE PasswordDigest 认证（最标准的 ONVIF 认证方式）
-        // 部分设备（尤其是国产摄像头）要求 SOAP Header 中的 WSSE UsernameToken
+        let pan_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min;
+        let is_normalized = pan_range < 10.0;
+        
+        log::info!("[{}] PTZ设备类型判断: pan_range={:.2}, is_normalized={}, zoom_range=[{}, {}]",
+            self.id, pan_range, is_normalized, self.ptz_ranges.zoom_min, self.ptz_ranges.zoom_max);
+
+        // 公共变量：速度值和空间 URI
         let speed_val = (self.ptz_speed).clamp(0.1, 2.0);
-        let soap_wsse = self.build_ptz_soap_with_wsse(
-            "AbsoluteMove",
-            &format!(
-                r#"<ptz:ProfileToken>{}</ptz:ProfileToken>
-            <ptz:Position>
-                <tt:PanTilt x="{}" y="{}" xmlns:tt="http://www.onvif.org/ver10/schema"/>
-                <tt:Zoom x="{}" xmlns:tt="http://www.onvif.org/ver10/schema"/>
-            </ptz:Position>
-            <ptz:Speed>
-                <tt:PanTilt x="{}" y="{}" xmlns:tt="http://www.onvif.org/ver10/schema"/>
-                <tt:Zoom x="{}" xmlns:tt="http://www.onvif.org/ver10/schema"/>
-            </ptz:Speed>"#,
-                xml_escape(&self.profile_token), mapped_pan, mapped_tilt, mapped_zoom, speed_val, speed_val, speed_val
-            ),
-        );
+        let zoom_speed_val = (self.ptz_speed * 0.5).clamp(0.1, 1.0);
+        let pan_tilt_velocity_space = derive_velocity_space_uri(&self.ptz_ranges.pan_tilt_space_uri);
+        let zoom_velocity_space = self.ptz_ranges.get_zoom_velocity_space();
 
-        for url in &ptz_urls {
-            log::info!("[{}] 尝试 PTZ AbsoluteMove (WSSE): {}", self.id, url);
-            let res = match self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header(
-                    "SOAPAction",
-                    "\"http://www.onvif.org/ver20/ptz/wsdl/AbsoluteMove\"",
-                )
-                .body(soap_wsse.clone())
-                .send()
-                .await
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    log::warn!("[{}] PTZ AbsoluteMove(WSSE) 连接失败: {} (url: {})", self.id, e, url);
-                    last_error = Some((0, format!("连接失败(WSSE): {}", e)));
-                    continue;
-                }
-            };
+        if is_normalized {
+            // ====== 归一化坐标设备：使用 AbsoluteMove ======
+            // 策略：将点击位置作为"画面上的偏移"转换为设备坐标偏移
+            //
+            // 前端 p/t 含义：点击位置相对画面中心的偏移（0=中心, ±1=边缘）
+            // 转换思路：点击点距画面中心 p% → 设备需要移动 p * (FOV/全景) 的比例
+            //
+            // 全景范围推导：ptz_ranges 的 pan∈[min,max] 就是设备支持的全范围
+            //   pan_full_range = pan_max - pan_min（对 [-1,1] 设备 = 2.0）
+            // 当前 FOV 占全景比例 = current_fov_deg / pan_full_deg
+            // 但因为我们不知道实际全景角度，用另一种方式：
+            //   直接把前端偏移按 FOV/全景 比例缩放后加到当前位置上
 
-            let status = res.status();
-            if status.is_success() {
-                log::info!("✅ [{}] PTZ AbsoluteMove(WSSE) OK (url: {})", self.id, url);
-                return Ok(());
-            }
-            let body = res.text().await.unwrap_or_default();
-            log::info!("[{}] PTZ AbsoluteMove(WSSE) 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(200)]);
-            last_error = Some((status.as_u16(), body));
-        }
+            let current_zoom_val = current_status.zoom.max(if self.ptz_ranges.is_zoom_normalized() { 0.0 } else { 1.0 });
 
-        // 🎯 策略1: 使用 WS-Addressing + Basic Auth（兼容性最好）
-        let soap_with_wsa = self.build_absolute_move_soap(mapped_pan, mapped_tilt, mapped_zoom);
+            // 计算当前 FOV（度）
+        let max_hfov = hfov.or(Some(self.hfov)).unwrap_or(60.0);
+        let max_vfov = vfov.or(Some(self.vfov)).unwrap_or(34.0);
 
-        for url in &ptz_urls {
-            log::info!("[{}] 尝试 PTZ AbsoluteMove (WSA+Auth): {}", self.id, url);
-            let res = match self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header(
-                    "SOAPAction",
-                    "\"http://www.onvif.org/ver20/ptz/wsdl/AbsoluteMove\"",
-                )
-                .basic_auth(&self.username, Some(&self.password))
-                .body(soap_with_wsa.clone())
-                .send()
-                .await
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    log::warn!("[{}] PTZ AbsoluteMove 连接失败: {} (url: {})", self.id, e, url);
-                    last_error = Some((0, format!("连接失败: {}", e)));
-                    continue; // 🔧 连接失败不中断，尝试下一个 URL
-                }
-            };
-
-            let status = res.status();
-            if status.is_success() {
-                log::info!("✅ [{}] PTZ AbsoluteMove OK (url: {})", self.id, url);
-                return Ok(());
-            }
-            let body = res.text().await.unwrap_or_default();
-            log::info!("[{}] PTZ AbsoluteMove(WSA+Auth) 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(200)]);
-
-            // 🎯 如果是404/405，尝试相同路径不带 Basic Auth
-            if status.as_u16() == 404 || status.as_u16() == 405 {
-                log::info!("[{}] 尝试相同路径不带 Basic Auth: {}", self.id, url);
-                let res2 = match self
-                    .client
-                    .post(url)
-                    .header("Content-Type", "application/soap+xml; charset=utf-8")
-                    .header(
-                        "SOAPAction",
-                        "\"http://www.onvif.org/ver20/ptz/wsdl/AbsoluteMove\"",
-                    )
-                    .body(soap_with_wsa.clone())
-                    .send()
-                    .await
-                {
-                    Ok(r) => r,
-                    Err(e) => {
-                        log::warn!("[{}] PTZ AbsoluteMove(NoAuth) 连接失败: {} (url: {})", self.id, e, url);
-                        last_error = Some((0, format!("连接失败(NoAuth): {}", e)));
-                        continue;
-                    }
-                };
-
-                let status2 = res2.status();
-                if status2.is_success() {
-                    log::info!("✅ [{}] PTZ AbsoluteMove(WSA+NoAuth) OK (url: {})", self.id, url);
-                    return Ok(());
-                }
-                let body2 = res2.text().await.unwrap_or_default();
-                log::info!("[{}] PTZ AbsoluteMove(WSA+NoAuth) 失败 ({} {}): {}", self.id, url, status2, &body2[..body2.len().min(200)]);
-                last_error = Some((status2.as_u16(), body2));
+            // 🎯 框选变倍时用目标 zoom 的 FOV 计算偏移，点击移动用当前 zoom 的 FOV
+            // 因为放大后画面变窄，框选中心在放大后的画面中对应的角度更小
+            let zoom_for_fov = if is_frame_zoom && need_zoom_change {
+                target_zoom
             } else {
-                last_error = Some((status.as_u16(), body));
-            }
-        }
+                current_zoom_val
+            };
 
-        // 🎯 策略2: 使用简化 SOAP（无 WS-Addressing）+ Basic Auth
-        // 部分设备不接受 WS-Addressing Header
-        let speed_val = (self.ptz_speed).clamp(0.1, 2.0);
-        let soap_simple = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
+            // 对于归一化设备（zoom ∈ [0, 1]），需要将 zoom 转换为倍数后再计算 FOV
+            // 倍数 = 1 + zoom * (max_multiplier - 1)，其中 max_multiplier 是最大变焦倍数
+            // 使用设备报告的 zoom_max（如果 > 1 则作为倍数上限，否则使用默认 10x）
+            let zoom_multiplier = if self.ptz_ranges.is_zoom_normalized() {
+                let max_mult = if self.ptz_ranges.zoom_max > 1.0 { self.ptz_ranges.zoom_max } else { 10.0 };
+                1.0 + zoom_for_fov * (max_mult - 1.0)
+            } else {
+                zoom_for_fov.max(1.0)
+            };
+            
+            let current_fov_h = max_hfov / zoom_multiplier;
+            let current_fov_v = max_vfov / zoom_multiplier;
+
+            // 设备的全景范围（归一化坐标空间中的范围）
+            // pan ∈ [pan_min, pan_max], 例如 [-1, 1] → 全范围 = 2.0
+            let pan_full_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min; // 通常 2.0
+            let tilt_full_range = self.ptz_ranges.tilt_max - self.ptz_ranges.tilt_min; // 通常 2.0
+
+            // 将画面位置转为设备坐标
+            // p ∈ [-1, 1]：表示目标点相对画面中心的偏移（0=中心，±1=边缘）
+            // 无论是点击移动还是框选变焦，都使用相同的 FOV 缩放偏移计算
+            // 唯一区别是 zoom 值是否改变（由 zoom > 0.0 控制）
+            //
+            // 偏移角度 = p * (当前FOV/2)，因为画面边缘距中心的角度就是FOV的一半
+            // 归一化坐标偏移 = 偏移角度 / 全景角度 * 全景范围
+            let pan_delta = p * (current_fov_h / 2.0) / 360.0 * pan_full_range;
+            let tilt_delta = t * (current_fov_v / 2.0) / 180.0 * tilt_full_range;
+            
+            let target_pan = (current_status.pan + pan_delta).clamp(self.ptz_ranges.pan_min, self.ptz_ranges.pan_max);
+            let target_tilt = (current_status.tilt + tilt_delta).clamp(self.ptz_ranges.tilt_min, self.ptz_ranges.tilt_max);
+
+            // 使用前面已计算好的 need_zoom_change（基于 zoom 是否在有效范围内判断）
+            // 省略 Zoom 元素表示设备保持当前变焦
+
+            let zoom_xml = if need_zoom_change {
+                let zoom_str = format!("<tt:Zoom x=\"{}\" space=\"{}\"/>", target_zoom, self.ptz_ranges.zoom_space_uri);
+                log::info!("[{}] 构造Zoom XML: {}", self.id, zoom_str);
+                zoom_str
+            } else {
+                log::info!("[{}] 跳过Zoom XML: need_zoom_change={}, target_zoom={}, current_zoom={}",
+                    self.id, need_zoom_change, target_zoom, current_status.zoom);
+                String::new() // 省略 Zoom，设备保持当前变焦
+            };
+            let zoom_speed_xml = if need_zoom_change {
+                format!("<tt:Zoom x=\"{}\" space=\"{}\"/>", zoom_speed_val, zoom_velocity_space)
+            } else {
+                String::new()
+            };
+
+            let mode_str = if is_frame_zoom { "划框变倍" } else { "点击移动" };
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备, {}) - 偏移: pan={}, tilt={}", self.id, mode_str, p, t_raw);
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备, {}) - 当前zoom={}, FOV: H={:.1}° V={:.1}°",
+                self.id, mode_str, current_zoom_val, current_fov_h, current_fov_v);
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备, {}) - 全景范围: pan={}, tilt={}", self.id, mode_str, pan_full_range, tilt_full_range);
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备, {}) - 输入偏移: p={:.6}, t={:.6}", self.id, mode_str, p, t);
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备, {}) - 当前位置: pan={}, tilt={}, zoom={}", self.id, mode_str, current_status.pan, current_status.tilt, current_status.zoom);
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备, {}) - 目标位置: pan={}, tilt={}, zoom={}, need_zoom_change={}",
+                self.id, mode_str, target_pan, target_tilt, target_zoom, need_zoom_change);
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备) - 范围: pan=[{}, {}], tilt=[{}, {}], zoom=[{}, {}]",
+                self.id, self.ptz_ranges.pan_min, self.ptz_ranges.pan_max,
+                self.ptz_ranges.tilt_min, self.ptz_ranges.tilt_max,
+                self.ptz_ranges.zoom_min, self.ptz_ranges.zoom_max);
+            log::info!("[{}] PTZ AbsoluteMove(归一化设备) - Space URI: pan_tilt={}, zoom={}, pan_tilt_vel={}, zoom_vel={}",
+                self.id, self.ptz_ranges.pan_tilt_space_uri, self.ptz_ranges.zoom_space_uri,
+                pan_tilt_velocity_space, zoom_velocity_space);
+
+            let soap = format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
             xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
             xmlns:tt="http://www.onvif.org/ver10/schema">
@@ -1045,94 +1708,337 @@ impl OnvifCamera {
     <ptz:AbsoluteMove>
       <ptz:ProfileToken>{}</ptz:ProfileToken>
       <ptz:Position>
-        <tt:PanTilt x="{}" y="{}"/>
-        <tt:Zoom x="{}"/>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+        {}
       </ptz:Position>
       <ptz:Speed>
-        <tt:PanTilt x="{}" y="{}"/>
-        <tt:Zoom x="{}"/>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+        {}
       </ptz:Speed>
     </ptz:AbsoluteMove>
   </s:Body>
 </s:Envelope>"#,
-            xml_escape(&self.profile_token), mapped_pan, mapped_tilt, mapped_zoom, speed_val, speed_val, speed_val
-        );
+                xml_escape(&self.profile_token), target_pan, target_tilt, self.ptz_ranges.pan_tilt_space_uri, zoom_xml,
+                speed_val, speed_val, pan_tilt_velocity_space, zoom_speed_xml
+            );
 
-        log::info!("[{}] WSA 方式全部失败，尝试简化 SOAP...", self.id);
-
-        for url in &ptz_urls {
-            log::info!("[{}] 尝试 PTZ AbsoluteMove (Simple+Auth): {}", self.id, url);
-            let res = match self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header(
-                    "SOAPAction",
-                    "\"http://www.onvif.org/ver20/ptz/wsdl/AbsoluteMove\"",
-                )
-                .basic_auth(&self.username, Some(&self.password))
-                .body(soap_simple.clone())
-                .send()
-                .await
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    log::warn!("[{}] PTZ Simple 连接失败: {} (url: {})", self.id, e, url);
-                    last_error = Some((0, format!("连接失败: {}", e)));
-                    continue;
+            log::debug!("[{}] PTZ AbsoluteMove SOAP: {}", self.id, soap);
+            let result = self.send_ptz_soap(&soap).await;
+            
+            match &result {
+                Ok(_) => {
+                    log::info!("[{}] ✅ PTZ AbsoluteMove(归一化) 执行成功", self.id);
+                    
+                    let new_pos = PtzPosition {
+                        pan: target_pan,
+                        tilt: target_tilt,
+                        zoom: if need_zoom_change { target_zoom } else { current_status.zoom },
+                    };
+                    log::info!("[{}] 📍 位置缓存已更新: pan={}, tilt={}, zoom={}", self.id, new_pos.pan, new_pos.tilt, new_pos.zoom);
+                    *self.cached_position.lock().unwrap_or_else(|e| e.into_inner()) = new_pos;
                 }
+                Err(e) => {
+                    log::warn!("[{}] ❌ PTZ AbsoluteMove(归一化) 执行失败: {}", self.id, e);
+                    // 回退：先尝试不带 zoom 的 pan/tilt，成功后单独发送 zoom
+                    if need_zoom_change {
+                        log::warn!("[{}] 🔄 尝试不带 zoom 回退模式...", self.id);
+                        let fallback_soap = format!(
+                            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <ptz:AbsoluteMove>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+      <ptz:Position>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+      </ptz:Position>
+      <ptz:Speed>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+      </ptz:Speed>
+    </ptz:AbsoluteMove>
+  </s:Body>
+</s:Envelope>"#,
+                            xml_escape(&self.profile_token), target_pan, target_tilt, self.ptz_ranges.pan_tilt_space_uri,
+                            speed_val, speed_val, pan_tilt_velocity_space
+                        );
+                        let fallback_result = self.send_ptz_soap(&fallback_soap).await;
+                        match &fallback_result {
+                            Ok(_) => {
+                                log::info!("[{}] ✅ 回退模式（仅 pan/tilt）执行成功", self.id);
+                                // pan/tilt 成功后，使用 RelativeMove 单独发送 zoom 命令
+                                // 很多 ONVIF 设备在 AbsoluteMove 中不支持 Zoom，
+                                // 但在 RelativeMove 中支持 Zoom 的相对位移控制
+                                // 使用缓存的 zoom 值（而非 current_status.zoom），因为缓存更可靠
+                                let cached_zoom = self.cached_position.lock().unwrap_or_else(|e| e.into_inner()).zoom;
+                                let zoom_delta = target_zoom - cached_zoom;
+                                log::info!("[{}] 🔄 使用 RelativeMove 控制 zoom: target={}, cached={}, delta={}",
+                                    self.id, target_zoom, cached_zoom, zoom_delta);
+                                // RelativeMove 的 Zoom 必须使用 TranslationGenericSpace
+                                let zoom_translation_space = "http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationGenericSpace";
+                                let zoom_soap = format!(
+                                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <ptz:RelativeMove>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+      <ptz:Translation>
+        <tt:Zoom x="{}" space="{}"/>
+      </ptz:Translation>
+      <ptz:Speed>
+        <tt:Zoom x="{}" space="{}"/>
+      </ptz:Speed>
+    </ptz:RelativeMove>
+  </s:Body>
+</s:Envelope>"#,
+                                    xml_escape(&self.profile_token),
+                                    zoom_delta, zoom_translation_space,
+                                    zoom_speed_val, zoom_translation_space
+                                );
+                                match self.send_ptz_soap(&zoom_soap).await {
+                                    Ok(_) => {
+                                        log::info!("[{}] ✅ Zoom 命令执行成功", self.id);
+                                    }
+                                    Err(ze) => {
+                                        log::warn!("[{}] ⚠️ Zoom 命令失败: {}（pan/tilt 已成功）", self.id, ze);
+                                    }
+                                }
+                                let new_pos = PtzPosition {
+                                    pan: target_pan,
+                                    tilt: target_tilt,
+                                    zoom: target_zoom,
+                                };
+                                *self.cached_position.lock().unwrap_or_else(|e| e.into_inner()) = new_pos;
+                            }
+                            Err(e) => {
+                                log::error!("[{}] ❌ 回退模式也失败: {}", self.id, e);
+                            }
+                        }
+                        return fallback_result;
+                    }
+                }
+            }
+            result
+        } else {
+            // ====== 角度坐标设备：使用 AbsoluteMove ======
+            // 角度设备的 pan/tilt 以实际角度值表示（如 -180° 到 180°）
+            // 与归一化设备相同，使用 FOV 缩放偏移计算
+            let pan_full_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min;
+            let tilt_full_range = self.ptz_ranges.tilt_max - self.ptz_ranges.tilt_min;
+            
+            // 计算 FOV（度）
+            let max_hfov = hfov.or(Some(self.hfov)).unwrap_or(60.0);
+            let max_vfov = vfov.or(Some(self.vfov)).unwrap_or(34.0);
+            
+            // 🎯 框选变倍时用目标 zoom 的 FOV 计算偏移，点击移动用当前 zoom 的 FOV
+            // 因为放大后画面变窄，框选中心在放大后的画面中对应的角度更小
+            let zoom_for_fov = if is_frame_zoom && need_zoom_change {
+                target_zoom
+            } else {
+                current_status.zoom
+            };
+            let zoom_multiplier = zoom_for_fov.max(1.0);
+            let current_fov_h = max_hfov / zoom_multiplier;
+            let current_fov_v = max_vfov / zoom_multiplier;
+
+            // FOV 缩放偏移：p * (当前FOV/2) 就是实际角度偏移
+            // 因为画面边缘距中心的角度就是 FOV 的一半
+            let pan_delta = p * (current_fov_h / 2.0);
+            let tilt_delta = t * (current_fov_v / 2.0);
+            
+            let target_pan = (current_status.pan + pan_delta).clamp(self.ptz_ranges.pan_min, self.ptz_ranges.pan_max);
+            let target_tilt = (current_status.tilt + tilt_delta).clamp(self.ptz_ranges.tilt_min, self.ptz_ranges.tilt_max);
+
+            log::info!("[{}] PTZ AbsoluteMove(角度设备) - 点击位置: pan={}, tilt={}", self.id, p, t_raw);
+            log::info!("[{}] PTZ AbsoluteMove(角度设备) - 当前位置: pan={}, tilt={}, zoom={}", self.id, current_status.pan, current_status.tilt, current_status.zoom);
+            log::info!("[{}] PTZ AbsoluteMove(角度设备) - 范围: pan=[{}, {}], tilt=[{}, {}]",
+                self.id, self.ptz_ranges.pan_min, self.ptz_ranges.pan_max,
+                self.ptz_ranges.tilt_min, self.ptz_ranges.tilt_max);
+            log::info!("[{}] PTZ AbsoluteMove(角度设备) - 目标位置: pan={}, tilt={}, zoom={}",
+                self.id, target_pan, target_tilt, target_zoom);
+
+            // 使用前面已计算好的 need_zoom_change
+
+            let zoom_xml = if need_zoom_change {
+                format!("<tt:Zoom x=\"{}\" space=\"{}\"/>", target_zoom, self.ptz_ranges.zoom_space_uri)
+            } else {
+                String::new()
+            };
+            let zoom_speed_xml = if need_zoom_change {
+                format!("<tt:Zoom x=\"{}\" space=\"{}\"/>", zoom_speed_val, zoom_velocity_space)
+            } else {
+                String::new()
             };
 
-            let status = res.status();
-            if status.is_success() {
-                log::info!("✅ [{}] PTZ AbsoluteMove(Simple+Auth) OK (url: {})", self.id, url);
-                return Ok(());
-            }
-            let body = res.text().await.unwrap_or_default();
-            log::info!("[{}] PTZ AbsoluteMove(Simple+Auth) 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(200)]);
+            log::info!("[{}] PTZ AbsoluteMove(角度设备) - Space URI: pan_tilt={}, zoom={}, pan_tilt_vel={}, zoom_vel={}",
+                self.id, self.ptz_ranges.pan_tilt_space_uri, self.ptz_ranges.zoom_space_uri,
+                pan_tilt_velocity_space, zoom_velocity_space);
 
-            // 🎯 尝试不带认证
-            if status.as_u16() == 404 || status.as_u16() == 405 {
-                log::info!("[{}] 尝试 Simple+NoAuth: {}", self.id, url);
-                let res2 = match self
-                    .client
-                    .post(url)
-                    .header("Content-Type", "application/soap+xml; charset=utf-8")
-                    .header(
-                        "SOAPAction",
-                        "\"http://www.onvif.org/ver20/ptz/wsdl/AbsoluteMove\"",
-                    )
-                    .body(soap_simple.clone())
-                    .send()
-                    .await
-                {
-                    Ok(r) => r,
-                    Err(e) => {
-                        log::warn!("[{}] PTZ Simple(NoAuth) 连接失败: {} (url: {})", self.id, e, url);
-                        last_error = Some((0, format!("连接失败(NoAuth): {}", e)));
-                        continue;
-                    }
-                };
+            let soap = format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <ptz:AbsoluteMove>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+      <ptz:Position>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+        {}
+      </ptz:Position>
+      <ptz:Speed>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+        {}
+      </ptz:Speed>
+    </ptz:AbsoluteMove>
+  </s:Body>
+</s:Envelope>"#,
+                xml_escape(&self.profile_token), target_pan, target_tilt, self.ptz_ranges.pan_tilt_space_uri, zoom_xml,
+                speed_val, speed_val, pan_tilt_velocity_space, zoom_speed_xml
+            );
 
-                let status2 = res2.status();
-                if status2.is_success() {
-                    log::info!("✅ [{}] PTZ AbsoluteMove(Simple+NoAuth) OK (url: {})", self.id, url);
-                    return Ok(());
+            log::debug!("[{}] PTZ AbsoluteMove SOAP: {}", self.id, soap);
+            let result = self.send_ptz_soap(&soap).await;
+            match &result {
+                Ok(_) => {
+                    log::info!("[{}] ✅ PTZ AbsoluteMove(角度设备) 执行成功", self.id);
+                    
+                    let new_pos = PtzPosition {
+                        pan: target_pan,
+                        tilt: target_tilt,
+                        zoom: if need_zoom_change { target_zoom } else { current_status.zoom },
+                    };
+                    *self.cached_position.lock().unwrap_or_else(|e| e.into_inner()) = new_pos;
                 }
-                let body2 = res2.text().await.unwrap_or_default();
-                log::warn!("[{}] PTZ AbsoluteMove(Simple+NoAuth) 失败 ({} {}): {}", self.id, url, status2, &body2[..body2.len().min(200)]);
-                last_error = Some((status2.as_u16(), body2));
-            } else {
-                last_error = Some((status.as_u16(), body));
+                Err(e) => {
+                    log::warn!("[{}] ❌ PTZ AbsoluteMove(角度设备) 执行失败: {}", self.id, e);
+                    // 回退：先尝试不带 zoom 的 pan/tilt，成功后单独发送 zoom
+                    if need_zoom_change {
+                        log::warn!("[{}] 🔄 尝试不带 zoom 回退模式...", self.id);
+                        let fallback_soap = format!(
+                            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <ptz:AbsoluteMove>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+      <ptz:Position>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+      </ptz:Position>
+      <ptz:Speed>
+        <tt:PanTilt x="{}" y="{}" space="{}"/>
+      </ptz:Speed>
+    </ptz:AbsoluteMove>
+  </s:Body>
+</s:Envelope>"#,
+                            xml_escape(&self.profile_token), target_pan, target_tilt, self.ptz_ranges.pan_tilt_space_uri,
+                            speed_val, speed_val, pan_tilt_velocity_space
+                        );
+                        let fallback_result = self.send_ptz_soap(&fallback_soap).await;
+                        match &fallback_result {
+                            Ok(_) => {
+                                log::info!("[{}] ✅ 回退模式（仅 pan/tilt）执行成功", self.id);
+                                // pan/tilt 成功后，使用 RelativeMove 单独发送 zoom 命令
+                                // 很多 ONVIF 设备在 AbsoluteMove 中不支持 Zoom，
+                                // 但在 RelativeMove 中支持 Zoom 的相对位移控制
+                                // 使用缓存的 zoom 值（而非 current_status.zoom），因为缓存更可靠
+                                let cached_zoom = self.cached_position.lock().unwrap_or_else(|e| e.into_inner()).zoom;
+                                let zoom_delta = target_zoom - cached_zoom;
+                                log::info!("[{}] 🔄 使用 RelativeMove 控制 zoom: target={}, cached={}, delta={}",
+                                    self.id, target_zoom, cached_zoom, zoom_delta);
+                                // RelativeMove 的 Zoom 必须使用 TranslationGenericSpace
+                                let zoom_translation_space = "http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationGenericSpace";
+                                let zoom_soap = format!(
+                                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <ptz:RelativeMove>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+      <ptz:Translation>
+        <tt:Zoom x="{}" space="{}"/>
+      </ptz:Translation>
+      <ptz:Speed>
+        <tt:Zoom x="{}" space="{}"/>
+      </ptz:Speed>
+    </ptz:RelativeMove>
+  </s:Body>
+</s:Envelope>"#,
+                                    xml_escape(&self.profile_token),
+                                    zoom_delta, zoom_translation_space,
+                                    zoom_speed_val, zoom_translation_space
+                                );
+                                match self.send_ptz_soap(&zoom_soap).await {
+                                    Ok(_) => {
+                                        log::info!("[{}] ✅ Zoom 命令执行成功", self.id);
+                                    }
+                                    Err(ze) => {
+                                        log::warn!("[{}] ⚠️ Zoom 命令失败: {}（pan/tilt 已成功）", self.id, ze);
+                                    }
+                                }
+                                let new_pos = PtzPosition {
+                                    pan: target_pan,
+                                    tilt: target_tilt,
+                                    zoom: target_zoom,
+                                };
+                                *self.cached_position.lock().unwrap_or_else(|e| e.into_inner()) = new_pos;
+                            }
+                            Err(e) => {
+                                log::error!("[{}] ❌ 回退模式也失败: {}", self.id, e);
+                            }
+                        }
+                        return fallback_result;
+                    }
+                }
+            }
+            result
+        }
+    }
+
+    /// 带自动降级的绝对移动
+    /// 优先尝试 AbsoluteMove，若设备不支持则自动降级为 RelativeMove
+    /// current_pan/tilt/zoom: 当前位置（用于计算相对偏移量）
+    pub async fn absolute_move_with_fallback(
+        &self,
+        pan: f64,
+        tilt: f64,
+        zoom: f64,
+        current_pan: f64,
+        current_tilt: f64,
+        current_zoom: f64,
+    ) -> Result<String, OnvifError> {
+        // 先尝试绝对移动
+        match self.absolute_move(pan, tilt, zoom).await {
+            Ok(_) => Ok("absolute".to_string()),
+            Err(e) => {
+                let err_msg = format!("{}", e);
+                log::warn!(
+                    "[{}] AbsoluteMove 失败: {}，尝试降级为 RelativeMove",
+                    self.id,
+                    err_msg
+                );
+
+                // 计算相对偏移量：目标位置 - 当前位置
+                let rel_pan = (pan - current_pan).clamp(-1.0, 1.0);
+                let rel_tilt = (tilt - current_tilt).clamp(-1.0, 1.0);
+                let rel_zoom = (zoom - current_zoom).clamp(-1.0, 1.0);
+
+                log::info!(
+                    "[{}] RelativeMove 降级: 相对偏移 pan={}, tilt={}, zoom={} (当前: pan={}, tilt={}, zoom={}, 目标: pan={}, tilt={}, zoom={})",
+                    self.id, rel_pan, rel_tilt, rel_zoom,
+                    current_pan, current_tilt, current_zoom,
+                    pan, tilt, zoom
+                );
+
+                self.relative_move(rel_pan, rel_tilt, rel_zoom)
+                    .await
+                    .map(|_| "relative".to_string())
             }
         }
-
-        let (code, body) = last_error.unwrap_or((500, "所有 PTZ 路径均失败".to_string()));
-        log::error!("❌ [{}] PTZ 失败: HTTP {} {}", self.id, code, body);
-        Err(OnvifError::DeviceResponse {
-            status: code,
-            body,
-        })
     }
 
     /// 相对移动 (RelativeMove)
@@ -1155,8 +2061,8 @@ impl OnvifCamera {
     <ptz:RelativeMove>
       <ptz:ProfileToken>{}</ptz:ProfileToken>
       <ptz:Translation>
-        <tt:PanTilt x="{}" y="{}"/>
-        <tt:Zoom x="{}"/>
+        <tt:PanTilt x="{}" y="{}" space="http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace"/>
+        <tt:Zoom x="{}" space="http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationGenericSpace"/>
       </ptz:Translation>
       <ptz:Speed>
         <tt:PanTilt x="0.5" y="0.5"/>
@@ -1191,6 +2097,145 @@ impl OnvifCamera {
     }
 
     /// 连续移动 (ContinuousMove)
+    pub async fn get_status(&self) -> Result<PtzPosition, OnvifError> {
+        let ptz_urls = self.get_ptz_urls();
+        let soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl">
+  <s:Body>
+    <ptz:GetStatus>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+    </ptz:GetStatus>
+  </s:Body>
+</s:Envelope>"#,
+            xml_escape(&self.profile_token)
+        );
+
+        let soap_action = "\"http://www.onvif.org/ver20/ptz/wsdl/GetStatus\"";
+
+        for url in &ptz_urls {
+            log::info!("[{}] 获取 PTZ 状态: {}", self.id, url);
+            let res = match self
+                .client
+                .post(url)
+                .header("Content-Type", "application/soap+xml; charset=utf-8")
+                .header("SOAPAction", soap_action)
+                .basic_auth(&self.username, Some(&self.password))
+                .body(soap.clone())
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    log::warn!("[{}] 获取 PTZ 状态(Basic Auth) 连接失败: {}", self.id, e);
+                    continue;
+                }
+            };
+
+            let status = res.status();
+            if status.is_success() {
+                let body = res.text().await.unwrap_or_default();
+                log::info!("[{}] GetStatus 原始响应(Basic Auth): {}", self.id, &body[..body.len().min(800)]);
+                // 检查 SOAP Fault
+                if body.contains("<s:Fault") || body.contains(":Fault") {
+                    log::warn!("[{}] GetStatus 收到 SOAP Fault: {}", self.id, &body[..body.len().min(300)]);
+                    continue;
+                }
+                let pos = Self::parse_ptz_status(&body);
+                log::info!("[{}] ✅ PTZ 状态(Basic Auth): pan={}, tilt={}, zoom={}", self.id, pos.pan, pos.tilt, pos.zoom);
+                // 🎯 自动校正 zoom 范围：如果设备返回 [0,1] 范围内的 zoom，但配置仍是默认 [1,10]，
+                // 说明 GetPTZConfigurationOptions 失败或未返回正确范围，自动修正为 [0,1]
+                if pos.zoom >= 0.0 && pos.zoom <= 1.0 && self.ptz_ranges.is_zoom_range_default() {
+                    log::warn!("[{}] ⚠️ zoom 范围可能需要校正: 设备返回 zoom={}，但配置为默认 [1,10]。请通过 set_ptz_ranges 手动校正。",
+                        self.id, pos.zoom);
+                }
+                return Ok(pos);
+            }
+
+            if status.as_u16() == 401 {
+                let soap_wsse = self.build_ptz_soap_with_wsse_from_simple(&soap);
+                if let Ok(wsse_res) = self
+                    .client
+                    .post(url)
+                    .header("Content-Type", "application/soap+xml; charset=utf-8")
+                    .header("SOAPAction", soap_action)
+                    .body(soap_wsse)
+                    .send()
+                    .await
+                {
+                    let wsse_status = wsse_res.status();
+                    if wsse_status.is_success() {
+                        let body = wsse_res.text().await.unwrap_or_default();
+                        log::info!("[{}] GetStatus 原始响应(WSSE): {}", self.id, &body[..body.len().min(800)]);
+                        if body.contains("<s:Fault") || body.contains(":Fault") {
+                            log::warn!("[{}] GetStatus(WSSE) 收到 SOAP Fault: {}", self.id, &body[..body.len().min(300)]);
+                            continue;
+                        }
+                        let pos = Self::parse_ptz_status(&body);
+                        log::info!("[{}] ✅ PTZ 状态(WSSE): pan={}, tilt={}, zoom={}", self.id, pos.pan, pos.tilt, pos.zoom);
+                        // 🎯 自动校正 zoom 范围（WSSE 路径）
+                        if pos.zoom >= 0.0 && pos.zoom <= 1.0 && self.ptz_ranges.is_zoom_range_default() {
+                            log::warn!("[{}] ⚠️ zoom 范围可能需要校正(WSSE): 设备返回 zoom={}，但配置为默认 [1,10]。请通过 set_ptz_ranges 手动校正。",
+                                self.id, pos.zoom);
+                        }
+                        return Ok(pos);
+                    }
+                }
+            }
+        }
+
+        log::warn!("[{}] 获取 PTZ 状态失败，返回默认位置", self.id);
+        Ok(PtzPosition { pan: 0.0, tilt: 0.0, zoom: 1.0 })
+    }
+
+    fn parse_ptz_status(xml: &str) -> PtzPosition {
+        let doc = match roxmltree::Document::parse(xml) {
+            Ok(d) => d,
+            Err(e) => {
+                log::warn!("解析 PTZ 状态失败: {}", e);
+                return PtzPosition { pan: 0.0, tilt: 0.0, zoom: 1.0 };
+            }
+        };
+
+        let mut pos = PtzPosition { pan: 0.0, tilt: 0.0, zoom: 1.0 };
+
+        if let Some(node) = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "PanTilt")
+        {
+            log::info!("[parse_ptz_status] 找到 PanTilt 节点, 属性: x={:?}, y={:?}", node.attribute("x"), node.attribute("y"));
+            if let Some(x) = node.attribute("x") {
+                if let Ok(v) = x.parse::<f64>() {
+                    pos.pan = v;
+                }
+            }
+            if let Some(y) = node.attribute("y") {
+                if let Ok(v) = y.parse::<f64>() {
+                    pos.tilt = v;
+                }
+            }
+        } else {
+            log::warn!("[parse_ptz_status] 未找到 PanTilt 节点!");
+        }
+
+        if let Some(node) = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "Zoom")
+        {
+            log::info!("[parse_ptz_status] 找到 Zoom 节点, 属性: x={:?}", node.attribute("x"));
+            if let Some(x) = node.attribute("x") {
+                if let Ok(v) = x.parse::<f64>() {
+                    pos.zoom = v;
+                }
+            }
+        } else {
+            log::warn!("[parse_ptz_status] 未找到 Zoom 节点!");
+        }
+
+        pos
+    }
+
     pub async fn continuous_move(&self, pan: f64, tilt: f64, zoom: f64) -> Result<(), OnvifError> {
         let p = pan.clamp(-1.0, 1.0);
         let t_raw = tilt.clamp(-1.0, 1.0);
@@ -1209,8 +2254,8 @@ impl OnvifCamera {
     <ptz:ContinuousMove>
       <ptz:ProfileToken>{}</ptz:ProfileToken>
       <ptz:Velocity>
-        <tt:PanTilt x="{}" y="{}"/>
-        <tt:Zoom x="{}"/>
+        <tt:PanTilt x="{}" y="{}" space="http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace"/>
+        <tt:Zoom x="{}" space="http://www.onvif.org/ver10/tptz/ZoomSpaces/VelocityGenericSpace"/>
       </ptz:Velocity>
     </ptz:ContinuousMove>
   </s:Body>
@@ -1222,6 +2267,7 @@ impl OnvifCamera {
     }
 
     /// 停止移动 (Stop)
+    /// 优先尝试 ONVIF Stop 命令，失败则降级为零速度 ContinuousMove（部分设备不支持 Stop）
     pub async fn stop(&self) -> Result<(), OnvifError> {
         let soap = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -1238,15 +2284,57 @@ impl OnvifCamera {
             self.profile_token
         );
 
-        self.send_ptz_soap(&soap).await
+        // 策略1: 发送标准 ONVIF Stop 命令
+        match self.send_ptz_soap(&soap).await {
+            Ok(()) => {
+                log::info!("[{}] ✅ PTZ Stop 成功", self.id);
+                return Ok(());
+            }
+            Err(e) => {
+                log::warn!("[{}] ⚠️ PTZ Stop 失败({}), 降级为 ContinuousMove(0,0,0)", self.id, e);
+            }
+        }
+
+        // 策略2: 降级为零速度 ContinuousMove（很多国产设备只支持这种方式停止）
+        let fallback_soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <ptz:ContinuousMove>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+      <ptz:Velocity>
+        <tt:PanTilt x="0" y="0"/>
+        <tt:Zoom x="0"/>
+      </ptz:Velocity>
+    </ptz:ContinuousMove>
+  </s:Body>
+</s:Envelope>"#,
+            self.profile_token
+        );
+
+        match self.send_ptz_soap(&fallback_soap).await {
+            Ok(()) => {
+                log::info!("[{}] ✅ PTZ Stop 降级成功 (ContinuousMove 0,0,0)", self.id);
+                Ok(())
+            }
+            Err(e) => {
+                log::error!("[{}] ❌ PTZ Stop 降级也失败: {}", self.id, e);
+                Err(e)
+            }
+        }
     }
 
-    /// 获取 PTZ 服务地址（优先使用缓存的 URL，否则回退到标准路径）
+    /// 获取 PTZ 服务地址（优先使用缓存的 URL，否则使用用户配置的端口）
     fn get_ptz_url(&self) -> String {
-        self.ptz_service_url
-            .clone()
-            .map(|url| fix_ptz_url_port(&url))
-            .unwrap_or_else(|| format!("http://{}:2000/onvif/ptz_service", self.ip))
+        // 🎯 优先使用缓存的PTZ服务地址（通过GetCapabilities获取，包含正确的路径）
+        if let Some(ref cached) = self.ptz_service_url {
+            fix_ptz_url_port(cached)
+        } else {
+            // 🎯 没有缓存时，使用用户配置的端口和标准路径
+            format!("http://{}:{}/onvif/PTZ", self.ip, self.port)
+        }
     }
 
     /// 🎯 获取 PTZ 服务地址候选列表（按优先级排列）
@@ -1254,59 +2342,54 @@ impl OnvifCamera {
     fn get_ptz_urls(&self) -> Vec<String> {
         let mut urls = Vec::new();
 
-        // 1. 优先使用已缓存的 PTZ 服务地址（修正可能错误的端口为 80/2000/8080）
+        let user_configured_port = self.port;
+
+        // 🎯 如果有缓存的 PTZ 服务地址，优先使用它（使用用户配置的端口）
         if let Some(ref cached) = self.ptz_service_url {
+            // 优先使用用户配置的端口替换缓存地址中的端口
+            let user_port_cached = fix_url_port(cached, user_configured_port);
+            if !urls.contains(&user_port_cached) {
+                urls.push(user_port_cached);
+            }
+            // 然后尝试原始缓存地址（仅当端口与用户配置相同时）
             let fixed = fix_ptz_url_port(cached);
             if !urls.contains(&fixed) {
                 urls.push(fixed);
             }
-            // 同时也尝试其他常见 ONVIF 端口
-            for &alt_port in &[2000u16, 8080u16] {
-                let alt = fix_url_port(cached, alt_port);
-                if !urls.contains(&alt) {
-                    urls.push(alt);
-                }
+
+            log::info!(
+                "[{}] 📋 PTZ URL 列表 (用户端口={}, 使用缓存地址): 共 {} 个URL",
+                self.id,
+                user_configured_port,
+                urls.len()
+            );
+            for (i, u) in urls.iter().enumerate() {
+                log::info!("[{}]   [{}] {}", self.id, i, u);
             }
+
+            return urls;
         }
 
-        // 2. 常见 PTZ 路径，在多个端口上尝试
+        // 🎯 没有缓存时，只使用用户配置的端口
+        // 不再添加其他端口作为备选，避免发送到错误的端口
         let common_paths = [
-            "/onvif/ptz_service",
             "/onvif/PTZ",
+            "/onvif/ptz_service",
             "/onvif/ptz",
             "/onvif/device_service",
-            "/onvif/Media",
-            "/onvif/media_service",
-            "/onvif/Ptz",
-            "/onvif/PTZ_service",
-            "/onvif/services",
-            "/onvif/service",
-            "/onvif/soap",
-            "/onvif/wsdl",
-            "/onvif/v20/PTZ",
-            "/onvif/v20/Ptz",
         ];
 
-        let onvif_ports = if self.port == 554 || self.port == 8554 {
-            // RTSP 端口不是 ONVIF HTTP 端口，优先尝试 2000（海康/大华等国产设备常用）
-            vec![2000u16, 80, 8080]
-        } else {
-            vec![self.port, 2000, 80, 8080]
-        };
-
-        for &port in &onvif_ports {
-            for path in &common_paths {
-                let url = format!("http://{}:{}{}", self.ip, port, path);
-                if !urls.contains(&url) {
-                    urls.push(url);
-                }
+        for path in &common_paths {
+            let url = format!("http://{}:{}{}", self.ip, user_configured_port, path);
+            if !urls.contains(&url) {
+                urls.push(url);
             }
         }
 
         log::info!(
-            "[{}] 📋 PTZ URL 列表 (self.port={}, has_cache={}): 共 {} 个URL",
+            "[{}] 📋 PTZ URL 列表 (用户端口={}, has_cache={}): 共 {} 个URL",
             self.id,
-            self.port,
+            user_configured_port,
             self.ptz_service_url.is_some(),
             urls.len()
         );
@@ -1332,49 +2415,81 @@ impl OnvifCamera {
         }
     }
 
+    /// 检查 SOAP 响应体中是否包含 Fault
+    /// ONVIF 设备经常返回 HTTP 200 + SOAP Fault，不检查会导致"假成功"
+    fn check_soap_fault(&self, body: &str) -> Result<(), OnvifError> {
+        if body.contains("<s:Fault") || body.contains("<SOAP-ENV:Fault") || body.contains(":Fault") {
+            // 提取 faultcode 和 faulttext 用于日志
+            let fault_code = Self::extract_xml_text(body, "faultcode")
+                .or_else(|| Self::extract_xml_text(body, "s:faultcode"))
+                .unwrap_or_else(|| "Unknown".to_string());
+            let fault_text = Self::extract_xml_text(body, "faultstring")
+                .or_else(|| Self::extract_xml_text(body, "s:faultstring"))
+                .unwrap_or_else(|| "Unknown fault".to_string());
+
+            log::error!("❌ [{}] PTZ SOAP Fault: code={}, text={}", self.id, fault_code, fault_text);
+
+            if fault_text.contains("NoProfile") || body.contains("ter:NoProfile") {
+                return Err(OnvifError::NoProfile);
+            }
+
+            return Err(OnvifError::DeviceResponse {
+                status: 200,
+                body: format!("SOAP Fault: {} - {}", fault_code, fault_text),
+            });
+        }
+        Ok(())
+    }
+
+    /// 从 XML 中提取指定标签的文本内容（简单实现，不依赖完整 XML 解析）
+    fn extract_xml_text(xml: &str, tag: &str) -> Option<String> {
+        // 支持带命名空间前缀的标签，如 s:faultcode 或 faultcode
+        let patterns = [
+            format!("<{}>", tag),
+            format!("<{} ", tag),
+            format!("<s:{}>", tag),
+            format!("<s:{} ", tag),
+            format!("<SOAP-ENV:{}>", tag),
+            format!("<SOAP-ENV:{} ", tag),
+            format!("<soap:{}>", tag),
+            format!("<soap:{} ", tag),
+            format!("<ter:{}>", tag),
+            format!("<ter:{} ", tag),
+        ];
+
+        for pattern in &patterns {
+            if let Some(start) = xml.find(pattern) {
+                let after_tag = &xml[start + pattern.len()..];
+                // 跳过属性到 '>'
+                let content_start = after_tag.find('>').map(|i| i + 1)?;
+                let content = &after_tag[content_start..];
+                // 找到对应的结束标签
+                let end_patterns = [
+                    format!("</{}>", tag),
+                    format!("</s:{}>", tag),
+                    format!("</SOAP-ENV:{}>", tag),
+                    format!("</soap:{}>", tag),
+                    format!("</ter:{}>", tag),
+                ];
+                for end_pattern in &end_patterns {
+                    if let Some(end) = content.find(end_pattern) {
+                        return Some(content[..end].trim().to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
     async fn send_ptz_soap(&self, soap: &str) -> Result<(), OnvifError> {
         let urls = self.get_ptz_urls();
         let mut last_error = None;
 
-        // 🎯 从 SOAP body 中提取操作名，构建正确的 SOAPAction
         let operation = self.extract_ptz_operation(soap);
         let soap_action = format!("\"http://www.onvif.org/ver20/ptz/wsdl/{}\"", operation);
 
-        // 🎯 策略0: 使用 WSSE PasswordDigest 认证（最标准的 ONVIF 认证方式）
-        // 提取 SOAP Body 中的操作名和内容
-        let soap_wsse = self.build_ptz_soap_with_wsse_from_simple(soap);
         for url in &urls {
-            log::info!("[{}] 尝试 PTZ SOAP (WSSE, operation={}): {}", self.id, operation, url);
-            let res = match self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header("SOAPAction", &soap_action)
-                .body(soap_wsse.clone())
-                .send()
-                .await
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    log::warn!("[{}] PTZ SOAP(WSSE) 连接失败: {} (url: {})", self.id, e, url);
-                    last_error = Some((0, format!("连接失败(WSSE): {}", e)));
-                    continue;
-                }
-            };
-
-            let status = res.status();
-            if status.is_success() {
-                log::info!("✅ [{}] PTZ 指令执行成功(WSSE) (url: {})", self.id, url);
-                return Ok(());
-            }
-            let body = res.text().await.unwrap_or_default();
-            log::info!("[{}] PTZ SOAP(WSSE) 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(200)]);
-            last_error = Some((status.as_u16(), body));
-        }
-
-        for url in &urls {
-            log::info!("[{}] 尝试发送 PTZ SOAP: {}", self.id, url);
-            // 🎯 策略1: 使用具体 SOAPAction（更标准的做法）
+            log::info!("[{}] 尝试 PTZ SOAP (Basic Auth, operation={}): {}", self.id, operation, url);
             let res = match self
                 .client
                 .post(url)
@@ -1387,24 +2502,92 @@ impl OnvifCamera {
             {
                 Ok(r) => r,
                 Err(e) => {
-                    log::warn!("[{}] PTZ SOAP 连接失败: {} (url: {})", self.id, e, url);
-                    last_error = Some((0, format!("连接失败: {}", e)));
+                    log::warn!("[{}] PTZ SOAP(Basic Auth) 连接失败: {} (url: {})", self.id, e, url);
+                    last_error = Some((0, format!("连接失败(Basic Auth): {}", e)));
                     continue;
                 }
             };
 
             let status = res.status();
             if status.is_success() {
-                log::info!("✅ [{}] PTZ 指令执行成功 (url: {})", self.id, url);
+                let body = res.text().await.unwrap_or_default();
+                // 检查 SOAP Fault（ONVIF 设备常返回 HTTP 200 + Fault）
+                if let Err(e) = self.check_soap_fault(&body) {
+                    log::warn!("[{}] PTZ SOAP(Basic Auth) HTTP 200 但包含 Fault", self.id);
+                    last_error = Some((200, format!("{:?}", e)));
+                    continue;
+                }
+                log::info!("✅ [{}] PTZ 指令执行成功(Basic Auth) (url: {})", self.id, url);
                 return Ok(());
             }
             let body = res.text().await.unwrap_or_default();
-            log::info!("[{}] PTZ SOAP 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(200)]);
+            log::error!("[{}] ❌ PTZ SOAP(Basic Auth) 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(500)]);
+            log::error!("[{}] ❌ PTZ SOAP 请求体: {}", self.id, soap);
 
-            // 🎯 策略2: 如果是 404/405，尝试不带认证
-            if status.as_u16() == 404 || status.as_u16() == 405 {
-                log::info!("[{}] 尝试无 Basic Auth: {}", self.id, url);
-                let res2 = match self
+            if status.as_u16() == 401 || status.as_u16() == 400 {
+                let soap_wsse = self.build_ptz_soap_with_wsse_from_simple(soap);
+                log::info!("[{}] 尝试 PTZ SOAP (WSSE, operation={}): {}", self.id, operation, url);
+                if let Ok(wsse_res) = self
+                    .client
+                    .post(url)
+                    .header("Content-Type", "application/soap+xml; charset=utf-8")
+                    .header("SOAPAction", &soap_action)
+                    .body(soap_wsse)
+                    .send()
+                    .await
+                {
+                    let wsse_status = wsse_res.status();
+                    if wsse_status.is_success() {
+                        let wsse_body = wsse_res.text().await.unwrap_or_default();
+                        if let Err(e) = self.check_soap_fault(&wsse_body) {
+                            log::warn!("[{}] PTZ SOAP(WSSE) HTTP 200 但包含 Fault", self.id);
+                            last_error = Some((200, format!("{:?}", e)));
+                            continue;
+                        }
+                        log::info!("✅ [{}] PTZ 指令执行成功(WSSE) (url: {})", self.id, url);
+                        return Ok(());
+                    }
+                    let wsse_body = wsse_res.text().await.unwrap_or_default();
+                    log::error!("[{}] ❌ PTZ SOAP(WSSE) 失败 ({} {}): {}", self.id, url, wsse_status, &wsse_body[..wsse_body.len().min(500)]);
+                    last_error = Some((wsse_status.as_u16(), wsse_body));
+                }
+
+                let soap_wsse_text = self.build_ptz_soap_with_wsse_text_from_simple(soap);
+                log::info!("[{}] 尝试 PTZ SOAP (WSSE-PasswordText): {}", self.id, url);
+                if let Ok(wsse_text_res) = self
+                    .client
+                    .post(url)
+                    .header("Content-Type", "application/soap+xml; charset=utf-8")
+                    .header("SOAPAction", &soap_action)
+                    .body(soap_wsse_text)
+                    .send()
+                    .await
+                {
+                    let wsse_text_status = wsse_text_res.status();
+                    if wsse_text_status.is_success() {
+                        let wsse_text_body = wsse_text_res.text().await.unwrap_or_default();
+                        if let Err(e) = self.check_soap_fault(&wsse_text_body) {
+                            log::warn!("[{}] PTZ SOAP(WSSE-PasswordText) HTTP 200 但包含 Fault", self.id);
+                            last_error = Some((200, format!("{:?}", e)));
+                            continue;
+                        }
+                        log::info!("✅ [{}] PTZ 指令执行成功(WSSE-PasswordText) (url: {})", self.id, url);
+                        return Ok(());
+                    }
+                    let wsse_text_body = wsse_text_res.text().await.unwrap_or_default();
+                    log::error!("[{}] ❌ PTZ SOAP(WSSE-PasswordText) 失败 ({} {}): {}", self.id, url, wsse_text_status, &wsse_text_body[..wsse_text_body.len().min(500)]);
+                    last_error = Some((wsse_text_status.as_u16(), wsse_text_body));
+                }
+            } else {
+                last_error = Some((status.as_u16(), body));
+            }
+        }
+
+        let last_code = if let Some((code, _)) = &last_error { *code } else { 0 };
+        if last_code == 400 || last_code == 401 || last_code == 404 || last_code == 405 {
+            for url in &urls {
+                log::info!("[{}] 尝试发送 PTZ SOAP(无Auth): {}", self.id, url);
+                let res = match self
                     .client
                     .post(url)
                     .header("Content-Type", "application/soap+xml; charset=utf-8")
@@ -1421,24 +2604,40 @@ impl OnvifCamera {
                     }
                 };
 
-                let status2 = res2.status();
-                if status2.is_success() {
-                    log::info!("✅ [{}] PTZ 指令执行成功(无Basic Auth) (url: {})", self.id, url);
+                let status = res.status();
+                if status.is_success() {
+                    let body = res.text().await.unwrap_or_default();
+                    if let Err(e) = self.check_soap_fault(&body) {
+                        log::warn!("[{}] PTZ SOAP(无Auth) HTTP 200 但包含 Fault", self.id);
+                        last_error = Some((200, format!("{:?}", e)));
+                        continue;
+                    }
+                    log::info!("✅ [{}] PTZ 指令执行成功(无Auth) (url: {})", self.id, url);
                     return Ok(());
                 }
-                let body2 = res2.text().await.unwrap_or_default();
-                log::info!("[{}] PTZ SOAP(无Auth) 失败 ({} {}): {}", self.id, url, status2, &body2[..body2.len().min(200)]);
-                last_error = Some((status2.as_u16(), body2));
-            } else {
+                let body = res.text().await.unwrap_or_default();
+                log::info!("[{}] PTZ SOAP(无Auth) 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(200)]);
                 last_error = Some((status.as_u16(), body));
             }
         }
 
         let (code, body) = last_error.unwrap_or((500, "所有 PTZ 路径均失败".to_string()));
-        log::error!("❌ [{}] PTZ 失败: HTTP {} {}", self.id, code, body);
+
+        if code == 400 && body.contains("ter:NoProfile") {
+            return Err(OnvifError::NoProfile);
+        }
+
+        // 处理空错误消息的情况
+        let error_body = if body.trim().is_empty() {
+            format!("PTZ操作失败，设备返回HTTP状态码: {}", code)
+        } else {
+            body
+        };
+
+        log::error!("❌ [{}] PTZ 失败: HTTP {} {}", self.id, code, error_body);
         Err(OnvifError::DeviceResponse {
             status: code,
-            body,
+            body: error_body,
         })
     }
 
@@ -1465,7 +2664,7 @@ impl OnvifCamera {
         log::error!("[{}] ONVIF RTSP地址获取失败", self.id);
         Err(OnvifError::DeviceResponse {
             status: 500,
-            body: "ONVIF获取RTSP地址失败，请检查：\n1. 摄像机ONVIF功能是否已启用\n2. 用户名和密码是否正确\n3. 网络连接是否正常\n4. ONVIF端口是否正确（通常为80、8080等）\n5. 摄像机型号是否支持ONVIF协议\n6. 摄像机是否在线且工作正常".to_string(),
+            body: "ONVIF获取RTSP地址失败，请检查：\n1. 摄像机ONVIF功能是否已启用\n2. 用户名和密码是否正确\n3. 网络连接是否正常\n4. ONVIF端口是否正确（国产设备通常为2000，其他设备通常为80、8080等）\n5. 摄像机型号是否支持ONVIF协议\n6. 摄像机是否在线且工作正常".to_string(),
         })
     }
 
@@ -1573,7 +2772,15 @@ impl OnvifCamera {
             Ok(uri) => return Ok(uri),
             Err(_) => {}
         }
-        // 2. WS-Security PasswordDigest（ONVIF标准认证）
+        // 2. Basic Auth
+        match self
+            .try_get_stream_uri_with_basic_auth(media_url, profile_token)
+            .await
+        {
+            Ok(uri) => return Ok(uri),
+            Err(_) => {}
+        }
+        // 3. WS-Security PasswordDigest（ONVIF标准认证）
         self.try_get_stream_uri_with_ws_digest(media_url, profile_token)
             .await
     }
@@ -1645,28 +2852,91 @@ impl OnvifCamera {
                 }
 
                 if status_code == 500 {
-                    return Err(OnvifError::DeviceResponse {
-                        status: 500,
-                        body: format!(
+                    let error_body = if body.trim().is_empty() {
+                        format!("设备内部错误(HTTP 500)，响应体为空")
+                    } else {
+                        format!(
                             "设备内部错误(HTTP 500)，响应体: {}",
                             &body[..body.len().min(200)]
-                        ),
+                        )
+                    };
+                    return Err(OnvifError::DeviceResponse {
+                        status: 500,
+                        body: error_body,
                     });
                 }
                 log::warn!(
-                    "⚠️ [{}] GetStreamUri(无认证) 无法解析, HTTP {}",
+                    "[{}] GetStreamUri(无认证) 无法解析, HTTP {}, 响应体(前500字符): {}",
                     self.id,
-                    status_code
+                    status_code,
+                    &body[..body.len().min(500)]
                 );
             }
             Err(e) => {
-                log::warn!("⚠️ [{}] GetStreamUri(无认证) 请求失败: {}", self.id, e);
+                log::warn!("[{}] GetStreamUri(无认证) 请求失败: {}", self.id, e);
+            }
+        }
+
+        Err(OnvifError::DeviceResponse {
+            status: 500,
+            body: "GetStreamUri 无认证失败".to_string(),
+        })
+    }
+
+    /// 使用 Basic Auth 认证尝试 GetStreamUri
+    async fn try_get_stream_uri_with_basic_auth(
+        &self,
+        media_url: &str,
+        profile_token: &str,
+    ) -> Result<StreamUri, OnvifError> {
+        let soap = self.build_get_stream_uri_soap_no_auth(profile_token);
+
+        log::debug!("📄 [{}] GetStreamUri(Basic Auth) 请求", self.id);
+
+        match self
+            .client
+            .post(media_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header(
+                "SOAPAction",
+                "\"http://www.onvif.org/ver10/media/wsdl/GetStreamUri\"",
+            )
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap)
+            .send()
+            .await
+        {
+            Ok(res) => {
+                let status = res.status();
+                if status.is_success() {
+                    let body = res.text().await.unwrap_or_default();
+                    log::info!("✅ [{}] GetStreamUri(Basic Auth) 成功", self.id);
+                    if let Ok(uri) = self.parse_stream_uri(&body) {
+                        return Ok(StreamUri {
+                            uri: uri.clone(),
+                            protocol: "RTSP".to_string(),
+                            timeout: "PT30S".to_string(),
+                            media_urls: uri,
+                        });
+                    }
+                } else {
+                    let body = res.text().await.unwrap_or_default();
+                    log::warn!(
+                        "⚠️ [{}] GetStreamUri(Basic Auth) 返回错误 {}: {}",
+                        self.id,
+                        status.as_u16(),
+                        &body[..body.len().min(500)]
+                    );
+                }
+            }
+            Err(e) => {
+                log::warn!("⚠️ [{}] GetStreamUri(Basic Auth) 请求失败: {}", self.id, e);
             }
         }
 
         Err(OnvifError::DeviceResponse {
             status: 401,
-            body: "无认证失败".to_string(),
+            body: "GetStreamUri Basic Auth 认证失败".to_string(),
         })
     }
 
@@ -1741,28 +3011,34 @@ impl OnvifCamera {
                 }
 
                 if status_code == 500 {
-                    return Err(OnvifError::DeviceResponse {
-                        status: 500,
-                        body: format!(
+                    let error_body = if body.trim().is_empty() {
+                        format!("设备内部错误(HTTP 500)，响应体为空")
+                    } else {
+                        format!(
                             "设备内部错误(HTTP 500)，响应体: {}",
                             &body[..body.len().min(200)]
-                        ),
+                        )
+                    };
+                    return Err(OnvifError::DeviceResponse {
+                        status: 500,
+                        body: error_body,
                     });
                 }
                 log::warn!(
-                    "⚠️ [{}] GetStreamUri(Digest) 无法解析, HTTP {}",
+                    "[{}] GetCapabilities(无认证) 无法解析, HTTP {}, 响应体(前500字符): {}",
                     self.id,
-                    status_code
+                    status.as_u16(),
+                    &body[..body.len().min(500)]
                 );
             }
             Err(e) => {
-                log::warn!("⚠️ [{}] GetStreamUri(Digest) 请求失败: {}", self.id, e);
+                log::warn!("[{}] GetCapabilities(无认证) 请求失败: {}", self.id, e);
             }
         }
 
         Err(OnvifError::DeviceResponse {
-            status: 401,
-            body: "WS-Security PasswordDigest 认证失败".to_string(),
+            status: 500,
+            body: "GetCapabilities 无认证失败".to_string(),
         })
     }
 
@@ -1772,7 +3048,7 @@ impl OnvifCamera {
     pub async fn get_profiles_with_url(&self, media_url: &str) -> Result<Vec<String>, OnvifError> {
         log::info!("🔍 [{}] 调用 GetProfiles: {}", self.id, media_url);
 
-        // 精简认证：无认证 + Digest
+        // 认证方式：无认证 → Basic Auth → PasswordDigest
 
         // 1. 无认证
         match self.get_profiles_without_auth(media_url).await {
@@ -1780,7 +3056,13 @@ impl OnvifCamera {
             _ => {}
         }
 
-        // 2. PasswordDigest
+        // 2. Basic Auth
+        match self.get_profiles_with_basic_auth(media_url).await {
+            Ok(tokens) if !tokens.is_empty() => return Ok(tokens),
+            _ => {}
+        }
+
+        // 3. PasswordDigest
         match self.try_get_profiles_with_digest(media_url).await {
             Ok(tokens) if !tokens.is_empty() => return Ok(tokens),
             _ => {}
@@ -1845,6 +3127,58 @@ impl OnvifCamera {
     }
 
     /// 使用 WS-Security PasswordText 获取 Profile 列表
+
+    /// 使用 Basic Auth 获取 Profile 列表
+    async fn get_profiles_with_basic_auth(&self, media_url: &str) -> Result<Vec<String>, OnvifError> {
+        let soap = r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
+  <s:Body>
+    <trt:GetProfiles />
+  </s:Body>
+</s:Envelope>"#;
+
+        log::info!("🔍 [{}] 调用 GetProfiles (Basic Auth): {}", self.id, media_url);
+
+        match self
+            .client
+            .post(media_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header(
+                "SOAPAction",
+                "\"http://www.onvif.org/ver10/media/wsdl/GetProfiles\"",
+            )
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap)
+            .send()
+            .await
+        {
+            Ok(res) => {
+                let status = res.status();
+                if status.is_success() {
+                    let body = res.text().await?;
+                    log::info!("✅ [{}] GetProfiles (Basic Auth) 成功", self.id);
+                    return Ok(self.parse_profile_tokens(&body));
+                } else {
+                    let body = res.text().await.unwrap_or_default();
+                    log::warn!(
+                        "⚠️ [{}] GetProfiles (Basic Auth) 返回错误 {}: {}",
+                        self.id,
+                        status.as_u16(),
+                        &body[..body.len().min(200)]
+                    );
+                }
+            }
+            Err(e) => {
+                log::warn!("⚠️ [{}] GetProfiles (Basic Auth) 请求失败: {}", self.id, e);
+            }
+        }
+
+        Err(OnvifError::DeviceResponse {
+            status: 401,
+            body: "Basic Auth 认证失败".to_string(),
+        })
+    }
 
     /// 不带认证获取 Profile 列表（降级方案）
     async fn get_profiles_without_auth(&self, media_url: &str) -> Result<Vec<String>, OnvifError> {
@@ -2412,8 +3746,9 @@ impl OnvifCamera {
         {
             Ok(res) => {
                 let status = res.status();
+                let status_code = status.as_u16();
                 let body = res.text().await.unwrap_or_default();
-                log::info!("[{}] GetServices 状态码: {}", self.id, status.as_u16());
+                log::info!("[{}] GetServices 状态码: {}", self.id, status_code);
 
                 if !body.is_empty() {
                     // 尝试解析 Media Service XAddr
@@ -2428,20 +3763,30 @@ impl OnvifCamera {
                 }
 
                 log::warn!(
-                    "[{}] GetServices 无法解析, HTTP {}",
+                    "[{}] GetServices 无法解析, HTTP {}, 响应体(前500字符): {}",
                     self.id,
-                    status.as_u16()
+                    status_code,
+                    &body[..body.len().min(500)]
                 );
+
+                let error_body = if body.trim().is_empty() {
+                    format!("GetServices 失败: HTTP {}，设备返回空响应", status_code)
+                } else {
+                    format!("GetServices 失败: HTTP {}，响应体: {}", status_code, &body[..body.len().min(200)])
+                };
+                Err(OnvifError::DeviceResponse {
+                    status: status_code,
+                    body: error_body,
+                })
             }
             Err(e) => {
                 log::warn!("[{}] GetServices 请求失败: {}", self.id, e);
+                Err(OnvifError::DeviceResponse {
+                    status: 0,
+                    body: format!("请求失败: {}", e),
+                })
             }
         }
-
-        Err(OnvifError::DeviceResponse {
-            status: 500,
-            body: "GetServices 失败".to_string(),
-        })
     }
 
     /// 无认证尝试 GetCapabilities（很多摄像机不需要认证）
@@ -2464,11 +3809,12 @@ impl OnvifCamera {
         {
             Ok(res) => {
                 let status = res.status();
+                let status_code = status.as_u16();
                 let body = res.text().await.unwrap_or_default();
                 log::info!(
                     "[{}] GetCapabilities(无认证) 状态码: {}",
                     self.id,
-                    status.as_u16()
+                    status_code
                 );
 
                 if !body.is_empty() {
@@ -2487,20 +3833,30 @@ impl OnvifCamera {
                 }
 
                 log::warn!(
-                    "[{}] GetCapabilities(无认证) 无法解析, HTTP {}",
+                    "[{}] GetCapabilities(无认证) 无法解析, HTTP {}, 响应体(前500字符): {}",
                     self.id,
-                    status.as_u16()
+                    status_code,
+                    &body[..body.len().min(500)]
                 );
+
+                let error_body = if body.trim().is_empty() {
+                    format!("GetCapabilities(无认证) 失败: HTTP {}，设备返回空响应", status_code)
+                } else {
+                    format!("GetCapabilities(无认证) 失败: HTTP {}，响应体: {}", status_code, &body[..body.len().min(200)])
+                };
+                Err(OnvifError::DeviceResponse {
+                    status: status_code,
+                    body: error_body,
+                })
             }
             Err(e) => {
                 log::warn!("[{}] GetCapabilities(无认证) 请求失败: {}", self.id, e);
+                Err(OnvifError::DeviceResponse {
+                    status: 0,
+                    body: format!("请求失败: {}", e),
+                })
             }
         }
-
-        Err(OnvifError::DeviceResponse {
-            status: 500,
-            body: "GetCapabilities 无认证失败".to_string(),
-        })
     }
 
     /// 无认证尝试 GetCapabilities（使用自定义客户端，用于HTTPS）
@@ -2526,11 +3882,12 @@ impl OnvifCamera {
         {
             Ok(res) => {
                 let status = res.status();
+                let status_code = status.as_u16();
                 let body = res.text().await.unwrap_or_default();
                 log::info!(
                     "[{}] GetCapabilities(无认证) 状态码: {}",
                     self.id,
-                    status.as_u16()
+                    status_code
                 );
 
                 if !body.is_empty() {
@@ -2549,20 +3906,30 @@ impl OnvifCamera {
                 }
 
                 log::warn!(
-                    "[{}] GetCapabilities(无认证) 无法解析, HTTP {}",
+                    "[{}] GetCapabilities(无认证) 无法解析, HTTP {}, 响应体(前500字符): {}",
                     self.id,
-                    status.as_u16()
+                    status_code,
+                    &body[..body.len().min(500)]
                 );
+
+                let error_body = if body.trim().is_empty() {
+                    format!("GetCapabilities(无认证) 失败: HTTP {}，设备返回空响应", status_code)
+                } else {
+                    format!("GetCapabilities(无认证) 失败: HTTP {}，响应体: {}", status_code, &body[..body.len().min(200)])
+                };
+                Err(OnvifError::DeviceResponse {
+                    status: status_code,
+                    body: error_body,
+                })
             }
             Err(e) => {
                 log::warn!("[{}] GetCapabilities(无认证) 请求失败: {}", self.id, e);
+                Err(OnvifError::DeviceResponse {
+                    status: 0,
+                    body: format!("请求失败: {}", e),
+                })
             }
         }
-
-        Err(OnvifError::DeviceResponse {
-            status: 500,
-            body: "GetCapabilities 无认证失败".to_string(),
-        })
     }
 
     /// 使用 WS-Security PasswordDigest 认证尝试 GetCapabilities
@@ -2584,11 +3951,12 @@ impl OnvifCamera {
             Ok(res) => {
                 let status = res.status();
                 let body = res.text().await.unwrap_or_default();
+                let status_code = status.as_u16();
                 log::info!(
                     "📥 [{}] GetCapabilities(Digest) URL {} 状态码: {}",
                     self.id,
                     url,
-                    status.as_u16()
+                    status_code
                 );
 
                 // 🎯 即使HTTP状态码非200，也尝试解析SOAP响应体
@@ -2617,10 +3985,22 @@ impl OnvifCamera {
                 }
 
                 log::warn!(
-                    "⚠️ [{}] GetCapabilities(Digest) URL {} 无法解析Media URL",
+                    "⚠️ [{}] GetCapabilities(Digest) URL {} 无法解析Media URL, HTTP {}, 响应体(前500字符): {}",
                     self.id,
-                    url
+                    url,
+                    status_code,
+                    &body[..body.len().min(500)]
                 );
+
+                let error_body = if body.trim().is_empty() {
+                    format!("GetCapabilities(Digest) 失败: HTTP {}，设备返回空响应", status_code)
+                } else {
+                    format!("GetCapabilities(Digest) 失败: HTTP {}，响应体: {}", status_code, &body[..body.len().min(200)])
+                };
+                Err(OnvifError::DeviceResponse {
+                    status: status_code,
+                    body: error_body,
+                })
             }
             Err(e) => {
                 log::warn!(
@@ -2629,13 +4009,12 @@ impl OnvifCamera {
                     url,
                     e
                 );
+                Err(OnvifError::DeviceResponse {
+                    status: 0,
+                    body: format!("请求失败: {}", e),
+                })
             }
         }
-
-        Err(OnvifError::DeviceResponse {
-            status: 401,
-            body: "WS-Security PasswordDigest 认证失败".to_string(),
-        })
     }
 
     /// 使用 WS-Security PasswordText 认证尝试 GetCapabilities
@@ -2936,34 +4315,53 @@ impl OnvifCamera {
     fn build_ptz_soap_with_wsse(&self, operation: &str, body_xml: &str) -> String {
         let tokens = generate_onvif_auth_tokens(&self.password);
         let username = xml_escape(&self.username);
+
+        // 生成 WS-Addressing MessageID
+        let msg_id = format!(
+            "urn:uuid:{:x}-{:x}-{:x}-{:x}-{:x}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX)
+        );
+
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
             xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
             xmlns:tt="http://www.onvif.org/ver10/schema"
             xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
-            xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
+            xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+            xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing">
   <s:Header>
+    <wsa:MessageID>{}</wsa:MessageID>
+    <wsa:To s:mustUnderstand="1">http://www.onvif.org/ver20/ptz/wsdl</wsa:To>
+    <wsa:Action s:mustUnderstand="1">http://www.onvif.org/ver20/ptz/wsdl/{1}</wsa:Action>
     <wsse:Security s:mustUnderstand="1">
       <wsse:UsernameToken>
-        <wsse:Username>{}</wsse:Username>
-        <wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{}</wsse:Nonce>
-        <wsu:Created>{}</wsu:Created>
-        <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">{}</wsse:Password>
+        <wsse:Username>{2}</wsse:Username>
+        <wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{3}</wsse:Nonce>
+        <wsu:Created>{4}</wsu:Created>
+        <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">{5}</wsse:Password>
       </wsse:UsernameToken>
     </wsse:Security>
   </s:Header>
   <s:Body>
-    <ptz:{4}>
-{5}
-    </ptz:{4}>
+    <ptz:{1}>
+{6}
+    </ptz:{1}>
   </s:Body>
 </s:Envelope>"#,
+            msg_id,
+            operation,
             username,
             tokens.nonce_base64,
             tokens.created,
             tokens.digest,
-            operation,
             body_xml
         )
     }
@@ -3003,13 +4401,96 @@ impl OnvifCamera {
         self.build_ptz_soap_with_wsse(&operation, &body_content)
     }
 
+    /// 🎯 WSSE PasswordText认证（明文密码，某些设备支持）
+    fn build_ptz_soap_with_wsse_text(&self, operation: &str, body_xml: &str) -> String {
+        let username = xml_escape(&self.username);
+        let password = xml_escape(&self.password);
+
+        // 生成 WS-Addressing MessageID
+        let msg_id = format!(
+            "urn:uuid:{:x}-{:x}-{:x}-{:x}-{:x}",
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX)
+        );
+
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema"
+            xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+            xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+            xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing">
+  <s:Header>
+    <wsa:MessageID>{}</wsa:MessageID>
+    <wsa:To s:mustUnderstand="1">http://www.onvif.org/ver20/ptz/wsdl</wsa:To>
+    <wsa:Action s:mustUnderstand="1">http://www.onvif.org/ver20/ptz/wsdl/{1}</wsa:Action>
+    <wsse:Security s:mustUnderstand="1">
+      <wsse:UsernameToken>
+        <wsse:Username>{2}</wsse:Username>
+        <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">{3}</wsse:Password>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </s:Header>
+  <s:Body>
+    <ptz:{1}>
+{4}
+    </ptz:{1}>
+  </s:Body>
+</s:Envelope>"#,
+            msg_id,
+            operation,
+            username,
+            password,
+            body_xml
+        )
+    }
+
+    /// 从简单 SOAP 请求构建 WSSE PasswordText 版本
+    fn build_ptz_soap_with_wsse_text_from_simple(&self, soap: &str) -> String {
+        let operation = if let Some(tag_start) = soap.find("<ptz:") {
+            let after_ptz = &soap[tag_start + 5..];
+            if let Some(tag_end) = after_ptz.find(|c: char| c == '>' || c == ' ' || c == '/') {
+                after_ptz[..tag_end].to_string()
+            } else {
+                "Unknown".to_string()
+            }
+        } else {
+            "Unknown".to_string()
+        };
+
+        let body_content = if let Some(body_start) = soap.find("<s:Body>") {
+            let after_body = &soap[body_start + 8..];
+            if let Some(body_end) = after_body.find("</s:Body>") {
+                after_body[..body_end]
+                    .trim()
+                    .lines()
+                    .map(|l| l.trim())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
+
+        self.build_ptz_soap_with_wsse_text(&operation, &body_content)
+    }
+
     fn build_absolute_move_soap(&self, pan: f64, tilt: f64, zoom: f64) -> String {
         // 动态生成 WS-Addressing MessageID 防重放
         let msg_id = format!(
             "urn:uuid:{:x}-{:x}-{:x}-{:x}-{:x}",
             SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap()
+                .unwrap_or_default()
                 .as_secs(),
             fastrand::u64(0..u64::MAX),
             fastrand::u64(0..u64::MAX),
@@ -3018,6 +4499,9 @@ impl OnvifCamera {
         );
 
         let speed_val = (self.ptz_speed).clamp(0.1, 2.0);
+
+        // wsa:To 使用实际 PTZ 服务地址（而非硬编码 /onvif/ptz_service）
+        let ptz_to_url = self.get_ptz_url();
 
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -3028,23 +4512,23 @@ impl OnvifCamera {
   <s:Header>
     <wsa:Action>http://www.onvif.org/ver20/ptz/wsdl/AbsoluteMove</wsa:Action>
     <wsa:MessageID>{}</wsa:MessageID>
-    <wsa:To>http://{}:{}/onvif/ptz_service</wsa:To>
+    <wsa:To>{}</wsa:To>
   </s:Header>
   <s:Body>
     <ptz:AbsoluteMove>
       <ptz:ProfileToken>{}</ptz:ProfileToken>
       <ptz:Position>
-        <tt:PanTilt x="{}" y="{}"/>
-        <tt:Zoom x="{}"/>
+        <tt:PanTilt x="{}" y="{}" space="http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace"/>
+        <tt:Zoom x="{}" space="http://www.onvif.org/ver10/tptz/ZoomSpaces/PositionGenericSpace"/>
       </ptz:Position>
       <ptz:Speed>
-        <tt:PanTilt x="{}" y="{}"/>
-        <tt:Zoom x="{}"/>
+        <tt:PanTilt x="{}" y="{}" space="http://www.onvif.org/ver10/tptz/PanTiltSpaces/VelocityGenericSpace"/>
+        <tt:Zoom x="{}" space="http://www.onvif.org/ver10/tptz/ZoomSpaces/VelocityGenericSpace"/>
       </ptz:Speed>
     </ptz:AbsoluteMove>
   </s:Body>
 </s:Envelope>"#,
-            msg_id, self.ip, self.port, self.profile_token, pan, tilt, zoom, speed_val, speed_val, speed_val
+            msg_id, ptz_to_url, xml_escape(&self.profile_token), pan, tilt, zoom, speed_val, speed_val, speed_val
         )
     }
 
@@ -3206,10 +4690,51 @@ impl OnvifCamera {
         self.ptz_speed
     }
 
+    pub fn get_ptz_ranges(&self) -> &PtzRanges {
+        &self.ptz_ranges
+    }
+
+    /// 获取 AI 跟踪区域
+    pub fn get_ai_tracking_region(&self) -> Option<AiTrackingRegion> {
+        self.ai_tracking_region
+    }
+
+    /// 获取 AI 跟踪是否启用
+    pub fn is_ai_tracking_enabled(&self) -> bool {
+        self.ai_tracking_enabled
+    }
+
+    /// 获取 AI 跟踪目标类型
+    pub fn get_ai_target_type(&self) -> &str {
+        &self.ai_target_type
+    }
+
     /// 设置 Tilt 方向反转
     pub fn set_invert_tilt(&mut self, invert: bool) {
         self.invert_tilt = invert;
         log::info!("[{}] Tilt 方向反转已设置为 {}", self.id, self.invert_tilt);
+    }
+
+    /// 设置 PTZ 坐标系范围
+    /// pan_min/max: 水平角度范围（如 -170.0 ~ 170.0）
+    /// tilt_min/max: 垂直角度范围（如 -60.0 ~ 60.0）
+    /// zoom_min/max: 变焦范围（如 1.0 ~ 20.0）
+    /// pan_tilt_space_uri: AbsolutePanTiltPositionSpace 的 URI
+    /// zoom_space_uri: AbsoluteZoomPositionSpace 的 URI
+    pub fn set_ptz_ranges(&mut self, pan_min: f64, pan_max: f64, tilt_min: f64, tilt_max: f64, zoom_min: f64, zoom_max: f64, pan_tilt_space_uri: Option<String>, zoom_space_uri: Option<String>) {
+        self.ptz_ranges = PtzRanges {
+            pan_min,
+            pan_max,
+            tilt_min,
+            tilt_max,
+            zoom_min,
+            zoom_max,
+            pan_tilt_space_uri: pan_tilt_space_uri.unwrap_or_else(|| self.ptz_ranges.pan_tilt_space_uri.clone()),
+            zoom_space_uri: zoom_space_uri.unwrap_or_else(|| self.ptz_ranges.zoom_space_uri.clone()),
+        };
+        log::info!("[{}] PTZ 坐标系范围已手动设置: pan=[{}, {}], tilt=[{}, {}], zoom=[{}, {}], pan_tilt_uri={}, zoom_uri={}",
+            self.id, pan_min, pan_max, tilt_min, tilt_max, zoom_min, zoom_max,
+            self.ptz_ranges.pan_tilt_space_uri, self.ptz_ranges.zoom_space_uri);
     }
 
     /// 获取 Tilt 方向反转设置
@@ -3395,190 +4920,42 @@ impl OnvifCamera {
 
     // ========== AI 自动跟踪功能 ==========
 
-    /// 启用AI自动跟踪
-    /// 实现方式：基于 ONVIF AuxiliaryCommands 扩展 + 应用层模拟
-    /// 对于支持 ONVIF Analytics 的设备，尝试启用内置跟踪
-    /// 对于不支持内置跟踪的设备，记录状态供应用层模拟
+    /// 启用AI自动跟踪（应用层模式）
+    /// 实现方式：标记跟踪状态 + 停止PTZ移动
+    /// 实际的视觉检测和PTZ控制由应用层的 AiTracker 模块完成
+    /// 状态管理由 PtzDeviceManager 的 ai_states 处理
     pub async fn start_ai_tracking(
         &self,
         target_type: &str,
     ) -> Result<(), OnvifError> {
         log::info!(
-            "[{}] 🎯 启用AI自动跟踪，目标类型: {}",
+            "[{}] 🎯 启用AI自动跟踪（应用层模式），目标类型: {}",
             self.id,
             target_type
         );
 
-        // 策略1: 尝试 ONVIF AuxiliaryCommands (部分高端PTZ支持)
-        let aux_soap = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
-      xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
-      xmlns:tt="http://www.onvif.org/ver10/schema">
-  <s:Body>
-    <ptz:AuxiliaryOperation>
-      <ptz:ProfileToken>{}</ptz:ProfileToken>
-      <tt:AuxiliaryData>tt:Track</tt:AuxiliaryData>
-    </ptz:AuxiliaryOperation>
-  </s:Body>
-</s:Envelope>"#,
-            xml_escape(&self.profile_token)
-        );
-
-        let urls = self.get_ptz_urls();
-        for url in &urls {
-            let res = self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header(
-                    "SOAPAction",
-                    "\"http://www.onvif.org/ver20/ptz/wsdl/AuxiliaryOperation\"",
-                )
-                .basic_auth(&self.username, Some(&self.password))
-                .body(aux_soap.clone())
-                .send()
-                .await;
-
-            match res {
-                Ok(resp) => {
-                    if resp.status().is_success() {
-                        log::info!(
-                            "[{}] ✅ AI跟踪已通过ONVIF AuxiliaryCommands启用",
-                            self.id
-                        );
-                        return Ok(());
-                    } else {
-                        let body = resp.text().await.unwrap_or_default();
-                        log::debug!(
-                            "[{}] AuxiliaryCommands 失败: {}",
-                            self.id,
-                            &body[..body.len().min(200)]
-                        );
-                    }
-                }
-                Err(e) => {
-                    log::debug!(
-                        "[{}] AuxiliaryCommands 请求失败: {}",
-                        self.id,
-                        e
-                    );
-                }
-            }
-        }
-
-        // 策略2: 厂商特定扩展 - 海康/大华自动跟踪命令
-        // 海康: 通过 ISAPI 或 ONVIF 扩展
-        let vendor_soap = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
-      xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
-      xmlns:tt="http://www.onvif.org/ver10/schema">
-  <s:Body>
-    <ptz:SendAuxiliaryCommand>
-      <ptz:ProfileToken>{}</ptz:ProfileToken>
-      <tt:AuxiliaryCommand>
-        <tt:AuxiliaryData>autotracking</tt:AuxiliaryData>
-        <tt:Type>ptz:AutoTrack</tt:Type>
-      </tt:AuxiliaryCommand>
-    </ptz:SendAuxiliaryCommand>
-  </s:Body>
-</s:Envelope>"#,
-            xml_escape(&self.profile_token)
-        );
-
-        for url in &urls {
-            let res = self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header(
-                    "SOAPAction",
-                    "\"http://www.onvif.org/ver20/ptz/wsdl/SendAuxiliaryCommand\"",
-                )
-                .basic_auth(&self.username, Some(&self.password))
-                .body(vendor_soap.clone())
-                .send()
-                .await;
-
-            match res {
-                Ok(resp) => {
-                    if resp.status().is_success() {
-                        log::info!(
-                            "[{}] ✅ AI跟踪已通过厂商扩展命令启用",
-                            self.id
-                        );
-                        return Ok(());
-                    }
-                }
-                Err(_) => {}
-            }
-        }
-
-        // 策略3: 应用层模拟模式 - 记录跟踪意图
-        // 实际的视觉检测 + PTZ 跟踪联动由前端/VisionAnalysis 窗口实现
-        log::info!(
-            "[{}] 🎯 设备不支持ONVIF原生跟踪，将使用应用层模拟模式 (target={})",
-            self.id,
-            target_type
-        );
-        Ok(())
-    }
-
-    /// 停止AI自动跟踪
-    pub async fn stop_ai_tracking(&self) -> Result<(), OnvifError> {
-        log::info!("[{}] 🛑 停止AI自动跟踪", self.id);
-
-        // 尝试通过 ONVIF AuxiliaryCommands 停止
-        let aux_soap = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
-      xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
-      xmlns:tt="http://www.onvif.org/ver10/schema">
-  <s:Body>
-    <ptz:AuxiliaryOperation>
-      <ptz:ProfileToken>{}</ptz:ProfileToken>
-      <tt:AuxiliaryData>tt:TrackCancel</tt:AuxiliaryData>
-    </ptz:AuxiliaryOperation>
-  </s:Body>
-</s:Envelope>"#,
-            xml_escape(&self.profile_token)
-        );
-
-        let urls = self.get_ptz_urls();
-        for url in &urls {
-            let res = self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header(
-                    "SOAPAction",
-                    "\"http://www.onvif.org/ver20/ptz/wsdl/AuxiliaryOperation\"",
-                )
-                .basic_auth(&self.username, Some(&self.password))
-                .body(aux_soap.clone())
-                .send()
-                .await;
-
-            match res {
-                Ok(resp) => {
-                    if resp.status().is_success() {
-                        log::info!("[{}] ✅ AI跟踪已通过ONVIF命令停止", self.id);
-                        return Ok(());
-                    }
-                }
-                Err(_) => {}
-            }
-        }
-
-        // 停止PTZ移动作为兜底
         self.stop().await?;
-        log::info!("[{}] 🎯 AI跟踪已停止（应用层模式）", self.id);
+
+        log::info!("[{}] ✅ AI跟踪已启用（应用层模式）", self.id);
         Ok(())
     }
 
-    /// 设置AI跟踪区域
-    /// 区域坐标使用归一化值 (0-100)，映射到 ONVIF 配置
+    /// 停止AI自动跟踪（应用层模式）
+    /// 实现方式：标记跟踪状态 + 停止PTZ移动
+    /// 状态管理由 PtzDeviceManager 的 ai_states 处理
+    pub async fn stop_ai_tracking(&self) -> Result<(), OnvifError> {
+        log::info!("[{}] 🛑 停止AI自动跟踪（应用层模式）", self.id);
+
+        self.stop().await?;
+
+        log::info!("[{}] ✅ AI跟踪已停止（应用层模式）", self.id);
+        Ok(())
+    }
+
+    /// 设置AI跟踪区域（应用层模式）
+    /// 区域坐标使用归一化值 (0-100)
+    /// 仅记录区域到设备配置，不再发送 ONVIF SetConfiguration
+    /// 状态管理由 PtzDeviceManager 的 ai_states 处理
     pub async fn set_ai_tracking_region(
         &self,
         x: f64,
@@ -3587,83 +4964,791 @@ impl OnvifCamera {
         height: f64,
     ) -> Result<(), OnvifError> {
         log::info!(
-            "[{}] 🎯 设置AI跟踪区域: x={}, y={}, w={}, h={}",
+            "[{}] 🎯 设置AI跟踪区域（应用层模式）: x={}, y={}, w={}, h={}",
             self.id, x, y, width, height
         );
 
-        // 将归一化坐标转换为 ONVIF 配置空间
-        // 尝试通过 SetConfiguration 设置区域（支持此功能的设备）
-        let config_soap = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
-      xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl"
-      xmlns:tt="http://www.onvif.org/ver10/schema">
-  <s:Body>
-    <ptz:SetConfiguration>
-      <ptz:PTZConfiguration token="{}">
-        <tt:PanTiltLimits>
-          <tt:Range>
-            <tt:Min>
-              <tt:Pan>{}</tt:Pan>
-              <tt:Tilt>{}</tt:Tilt>
-            </tt:Min>
-            <tt:Max>
-              <tt:Pan>{}</tt:Pan>
-              <tt:Tilt>{}</tt:Tilt>
-            </tt:Max>
-          </tt:Range>
-        </tt:PanTiltLimits>
-      </ptz:PTZConfiguration>
-    </ptz:SetConfiguration>
-  </s:Body>
-</s:Envelope>"#,
-            xml_escape(&self.profile_token),
-            x / 100.0 - 1.0, // 归一化到 ONVIF 坐标系 (-1 到 1)
-            y / 100.0 - 1.0,
-            (x + width) / 100.0 - 1.0,
-            (y + height) / 100.0 - 1.0,
-        );
-
-        let urls = self.get_ptz_urls();
-        for url in &urls {
-            let res = self
-                .client
-                .post(url)
-                .header("Content-Type", "application/soap+xml; charset=utf-8")
-                .header(
-                    "SOAPAction",
-                    "\"http://www.onvif.org/ver20/ptz/wsdl/SetConfiguration\"",
-                )
-                .basic_auth(&self.username, Some(&self.password))
-                .body(config_soap.clone())
-                .send()
-                .await;
-
-            match res {
-                Ok(resp) => {
-                    if resp.status().is_success() {
-                        log::info!("[{}] ✅ AI跟踪区域设置成功", self.id);
-                        return Ok(());
-                    }
-                }
-                Err(_) => {}
-            }
-        }
-
-        // 即使设备不支持区域设置，也记录意图供应用层使用
         log::info!(
-            "[{}] 🎯 跟踪区域已记录 (应用层模式): x={}, y={}, w={}, h={}",
-            self.id, x, y, width, height
+            "[{}] ✅ AI跟踪区域已记录（应用层模式）",
+            self.id
         );
         Ok(())
     }
 
-    /// 更新AI跟踪目标类型
+    /// 更新AI跟踪目标类型（应用层模式）
+    /// 仅记录目标类型到设备配置
+    /// 状态管理由 PtzDeviceManager 的 ai_states 处理
     pub async fn update_ai_target(&self, target_type: &str) -> Result<(), OnvifError> {
-        log::info!("[{}] 🎯 更新AI跟踪目标: {}", self.id, target_type);
-        // 目标类型由应用层视觉分析模块处理
-        // ONVIF 协议本身不区分跟踪目标类型
+        log::info!("[{}] 🎯 更新AI跟踪目标类型（应用层模式）: {}", self.id, target_type);
+
+        log::info!("[{}] ✅ AI跟踪目标类型已记录（应用层模式）", self.id);
         Ok(())
+    }
+
+    // ========== 聚焦控制 (Imaging 服务) ==========
+
+    /// 获取 Imaging 服务地址
+    /// 优先使用缓存，否则通过 GetCapabilities 检测
+    async fn get_imaging_url(&self) -> Result<String, OnvifError> {
+        if let Some(ref cached) = self.imaging_service_url {
+            return Ok(fix_ptz_url_port(cached));
+        }
+
+        // 通过 GetCapabilities 检测 Imaging 服务地址
+        let device_url = format!("http://{}:{}{}", self.ip, self.port,
+            self.onvif_path.as_deref().unwrap_or("/onvif/device_service"));
+
+        let soap = self.build_get_capabilities_soap_no_auth();
+        let response = self.client
+            .post(&device_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .body(soap)
+            .send()
+            .await?;
+
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+
+        if !status.is_success() {
+            let error_body = if body.trim().is_empty() {
+                format!("GetCapabilities 失败: HTTP {}，设备返回空响应", status)
+            } else {
+                format!("GetCapabilities 失败: HTTP {}，响应体: {}", status, &body[..body.len().min(200)])
+            };
+            return Err(OnvifError::DeviceResponse {
+                status: status.as_u16(),
+                body: error_body,
+            });
+        }
+
+        // 解析 Imaging 服务地址
+        let imaging_url = self.parse_imaging_service_url(&body).unwrap_or_else(|| {
+            // 降级：使用设备地址拼接标准 Imaging 路径
+            format!("http://{}:{}/onvif/Imaging", self.ip, self.port)
+        });
+
+        log::info!("[{}] 🔍 Imaging 服务地址: {}", self.id, imaging_url);
+        Ok(imaging_url)
+    }
+
+    /// 从 GetCapabilities 响应中解析 Imaging 服务地址
+    fn parse_imaging_service_url(&self, xml: &str) -> Option<String> {
+        match Document::parse(xml) {
+            Ok(doc) => {
+                // 查找 Imaging 元素
+                let imaging = doc.descendants().find(|n| n.has_tag_name("Imaging"));
+                if let Some(imaging_elem) = imaging {
+                    let xaddr = imaging_elem.descendants().find(|n| n.has_tag_name("XAddr"));
+                    if let Some(xaddr_elem) = xaddr {
+                        if let Some(url) = xaddr_elem.text() {
+                            let url_trimmed = url.trim();
+                            if !url_trimmed.is_empty() && url_trimmed.starts_with("http") {
+                                log::info!("[{}] ✅ 解析到 Imaging 服务地址: {}", self.id, url_trimmed);
+                                return Some(url_trimmed.to_string());
+                            }
+                        }
+                    }
+                }
+                None
+            }
+            Err(_) => {
+                // 降级：手工解析
+                let imaging_start = xml.find("<Imaging>")
+                    .or_else(|| xml.find("<tt:Imaging>"))
+                    .or_else(|| xml.find("<trt:Imaging>"))?;
+                let xaddr_start = xml[imaging_start..].find("<XAddr>")
+                    .or_else(|| xml[imaging_start..].find("<tt:XAddr>"))?;
+                let content_start = imaging_start + xaddr_start + "<XAddr>".len();
+                let xaddr_end = xml[content_start..].find("</XAddr>")?;
+                let url = xml[content_start..content_start + xaddr_end].trim().to_string();
+                if !url.is_empty() && url.starts_with("http") {
+                    log::info!("[{}] ✅ 备用解析到 Imaging 服务地址: {}", self.id, url);
+                    Some(url)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    /// 获取 Video Source Token
+    /// 通过 GetVideoSources 获取第一个视频源的 token
+    async fn get_video_source_token(&self) -> Result<String, OnvifError> {
+        if let Some(ref token) = self.video_source_token {
+            return Ok(token.clone());
+        }
+
+        let media_url = if let Some(ref cached) = self.media_service_url {
+            fix_ptz_url_port(cached)
+        } else {
+            format!("http://{}:{}/onvif/Media", self.ip, self.port)
+        };
+
+        // 方法1: 尝试 GetVideoSources
+        let soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
+  <s:Body>
+    <trt:GetVideoSources/>
+  </s:Body>
+</s:Envelope>"#
+        );
+
+        let soap_action = "\"http://www.onvif.org/ver10/media/wsdl/GetVideoSources\"";
+
+        let response = self.client
+            .post(&media_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header("SOAPAction", soap_action)
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap)
+            .send()
+            .await?;
+
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+
+        if status.is_success() {
+            if let Some(token) = self.parse_video_source_token(&body) {
+                log::info!("[{}] ✅ 获取到 VideoSource token: {}", self.id, token);
+                return Ok(token);
+            }
+        }
+
+        // 方法2: 从 GetProfiles 中提取 VideoSourceToken
+        // Profile -> VideoSourceConfiguration -> SourceToken (这才是正确的 VideoSourceToken)
+        log::info!("[{}] ⚠️ GetVideoSources 失败，尝试从 GetProfiles 获取 VideoSourceToken", self.id);
+        if let Some(token) = self.get_video_source_token_from_profiles().await {
+            return Ok(token);
+        }
+
+        // 方法3: 使用通用默认值
+        log::warn!("[{}] ⚠️ 无法获取 VideoSource token，使用默认值", self.id);
+        Ok("0".to_string())
+    }
+
+    /// 从 GetVideoSources 响应中解析 VideoSource token
+    fn parse_video_source_token(&self, xml: &str) -> Option<String> {
+        match Document::parse(xml) {
+            Ok(doc) => {
+                let source = doc.descendants().find(|n| n.has_tag_name("VideoSource"))?;
+                if let Some(token) = source.attribute("token") {
+                    if !token.is_empty() {
+                        return Some(token.to_string());
+                    }
+                }
+                None
+            }
+            Err(_) => {
+                // 降级：手工解析 token 属性
+                let source_start = xml.find("<VideoSource")
+                    .or_else(|| xml.find("<tt:VideoSource"))?;
+                let after = &xml[source_start..];
+                let token_start = after.find("token=\"")?;
+                let token_content_start = source_start + token_start + "token=\"".len();
+                let token_end = xml[token_content_start..].find('"')?;
+                let token = xml[token_content_start..token_content_start + token_end].to_string();
+                if !token.is_empty() {
+                    Some(token)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    /// 从 GetProfiles 响应中提取 VideoSourceToken
+    async fn get_video_source_token_from_profiles(&self) -> Option<String> {
+        let media_url = if let Some(ref cached) = self.media_service_url {
+            fix_ptz_url_port(cached)
+        } else {
+            format!("http://{}:{}/onvif/Media", self.ip, self.port)
+        };
+
+        let soap = r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
+  <s:Body>
+    <trt:GetProfiles/>
+  </s:Body>
+</s:Envelope>"#;
+
+        let soap_action = "\"http://www.onvif.org/ver10/media/wsdl/GetProfiles\"";
+
+        if let Ok(response) = self.client
+            .post(&media_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header("SOAPAction", soap_action)
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap.to_string())
+            .send()
+            .await
+        {
+            if response.status().is_success() {
+                if let Ok(body) = response.text().await {
+                    if let Some(token) = self.parse_video_source_token_from_profiles(&body) {
+                        log::info!("[{}] ✅ 从 GetProfiles 获取到 VideoSourceToken: {}", self.id, token);
+                        return Some(token);
+                    }
+                }
+            }
+        }
+
+        None
+    }
+
+    /// 从 GetProfiles XML 中解析 VideoSourceToken
+    fn parse_video_source_token_from_profiles(&self, xml: &str) -> Option<String> {
+        match roxmltree::Document::parse(xml) {
+            Ok(doc) => {
+                for node in doc.descendants() {
+                    if node.has_tag_name("VideoSourceConfiguration") || node.has_tag_name("tt:VideoSourceConfiguration") {
+                        for child in node.descendants() {
+                            if child.has_tag_name("SourceToken") || child.has_tag_name("tt:SourceToken") {
+                                if let Some(token) = child.text() {
+                                    let trimmed = token.trim();
+                                    if !trimmed.is_empty() {
+                                        return Some(trimmed.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                None
+            }
+            Err(_) => {
+                if let Ok(re) = regex::Regex::new(r#"<VideoSourceConfiguration[^>]*>.*?<SourceToken[^>]*>([^<]+)</SourceToken>"#) {
+                    if let Some(caps) = re.captures(xml) {
+                        if let Some(m) = caps.get(1) {
+                            let token = m.as_str().trim();
+                            if !token.is_empty() {
+                                return Some(token.to_string());
+                            }
+                        }
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    /// 发送 Imaging 服务 SOAP 请求（支持多路径重试 + 认证降级）
+    async fn send_imaging_soap(&self, soap: &str) -> Result<(), OnvifError> {
+        let imaging_url = self.get_imaging_url().await?;
+        let urls = vec![
+            imaging_url.clone(),
+            format!("http://{}:{}/onvif/Imaging", self.ip, self.port),
+            format!("http://{}:{}/onvif/imaging", self.ip, self.port),
+        ];
+
+        let mut last_error = None;
+
+        // 从 SOAP 中提取操作名
+        let operation = if let Some(tag_start) = soap.find("<timg:") {
+            let after_ns = &soap[tag_start + 6..];
+            if let Some(tag_end) = after_ns.find(|c: char| c == '>' || c == ' ' || c == '/') {
+                after_ns[..tag_end].to_string()
+            } else {
+                "Unknown".to_string()
+            }
+        } else {
+            "Unknown".to_string()
+        };
+
+        let soap_action = format!("\"http://www.onvif.org/ver20/imaging/wsdl/{}\"", operation);
+
+        for url in &urls {
+            // 策略1: Basic Auth
+            log::info!("[{}] 尝试 Imaging SOAP (Basic Auth, operation={}): {}", self.id, operation, url);
+            let res = match self.client
+                .post(url)
+                .header("Content-Type", "application/soap+xml; charset=utf-8")
+                .header("SOAPAction", &soap_action)
+                .basic_auth(&self.username, Some(&self.password))
+                .body(soap.to_string())
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    log::warn!("[{}] Imaging SOAP(Basic Auth) 连接失败: {} (url: {})", self.id, e, url);
+                    last_error = Some(format!("连接失败(Basic Auth): {}", e));
+                    continue;
+                }
+            };
+
+            let status = res.status();
+            if status.is_success() {
+                log::info!("✅ [{}] Imaging 指令执行成功(Basic Auth) (url: {})", self.id, url);
+                return Ok(());
+            }
+            let body = res.text().await.unwrap_or_default();
+            log::info!("[{}] Imaging SOAP(Basic Auth) 失败 ({} {}): {}", self.id, url, status, &body[..body.len().min(200)]);
+            last_error = Some(body);
+
+            // 策略2: WSSE PasswordDigest (401 时)
+            if status.as_u16() == 401 {
+                let wsse_soap = self.build_imaging_soap_with_wsse_from_simple(soap);
+                log::info!("[{}] 尝试 Imaging SOAP (WSSE): {}", self.id, url);
+                if let Ok(wsse_res) = self.client
+                    .post(url)
+                    .header("Content-Type", "application/soap+xml; charset=utf-8")
+                    .header("SOAPAction", &soap_action)
+                    .body(wsse_soap)
+                    .send()
+                    .await
+                {
+                    let wsse_status = wsse_res.status();
+                    if wsse_status.is_success() {
+                        log::info!("✅ [{}] Imaging 指令执行成功(WSSE) (url: {})", self.id, url);
+                        return Ok(());
+                    }
+                    let wsse_body = wsse_res.text().await.unwrap_or_default();
+                    log::info!("[{}] Imaging SOAP(WSSE) 失败 ({}): {}", self.id, wsse_status, &wsse_body[..wsse_body.len().min(200)]);
+                    last_error = Some(wsse_body);
+                }
+            }
+        }
+
+        let body = last_error.unwrap_or_else(|| "所有 Imaging 路径均失败".to_string());
+
+        // 处理空错误消息的情况
+        let error_body = if body.trim().is_empty() {
+            "Imaging操作失败，设备返回空响应".to_string()
+        } else {
+            body
+        };
+
+        log::error!("❌ [{}] Imaging 失败: {}", self.id, error_body);
+        Err(OnvifError::DeviceResponse {
+            status: 500,
+            body: error_body,
+        })
+    }
+
+    /// 构建带 WSSE PasswordDigest 认证的 Imaging SOAP 请求
+    fn build_imaging_soap_with_wsse_from_simple(&self, soap: &str) -> String {
+        let tokens = generate_onvif_auth_tokens(&self.password);
+        let username = xml_escape(&self.username);
+
+        // 提取操作名
+        let operation = if let Some(tag_start) = soap.find("<timg:") {
+            let after = &soap[tag_start + 6..];
+            if let Some(end) = after.find(|c: char| c == '>' || c == ' ' || c == '/') {
+                after[..end].to_string()
+            } else {
+                "Unknown".to_string()
+            }
+        } else {
+            "Unknown".to_string()
+        };
+
+        // 提取 Body 内容
+        let body_content = if let Some(body_start) = soap.find("<s:Body>") {
+            let after = &soap[body_start + 8..];
+            if let Some(body_end) = after.find("</s:Body>") {
+                after[..body_end].trim().lines().map(|l| l.trim()).collect::<Vec<_>>().join("\n")
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
+
+        let msg_id = format!(
+            "urn:uuid:{:x}-{:x}-{:x}-{:x}-{:x}",
+            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs(),
+            fastrand::u64(0..u64::MAX), fastrand::u64(0..u64::MAX),
+            fastrand::u64(0..u64::MAX), fastrand::u64(0..u64::MAX)
+        );
+
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:timg="http://www.onvif.org/ver20/imaging/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema"
+            xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+            xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
+  <s:Header>
+    <wsse:Security s:mustUnderstand="1">
+      <wsse:UsernameToken>
+        <wsse:Username>{}</wsse:Username>
+        <wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{}</wsse:Nonce>
+        <wsu:Created>{}</wsu:Created>
+        <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">{}</wsse:Password>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </s:Header>
+  <s:Body>
+    <timg:{}>
+{}
+    </timg:{}>
+  </s:Body>
+</s:Envelope>"#,
+            username, tokens.nonce_base64, tokens.created, tokens.digest,
+            operation, body_content, operation
+        )
+    }
+
+    /// 连续聚焦 (Imaging ContinuousFocus)
+    /// speed: [-1.0, 1.0]，正=远焦(Far)，负=近焦(Near)
+    pub async fn start_focus(&self, speed: f64) -> Result<(), OnvifError> {
+        let s = speed.clamp(-1.0, 1.0);
+        let video_source_token = self.get_video_source_token().await?;
+
+        log::info!("[{}] 🔍 StartFocus - speed={}, videoSourceToken={}", self.id, s, video_source_token);
+
+        let soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:timg="http://www.onvif.org/ver20/imaging/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <timg:Move>
+      <timg:VideoSourceToken>{}</timg:VideoSourceToken>
+      <timg:Focus>
+        <tt:Continuous>
+          <tt:Speed>{}</tt:Speed>
+        </tt:Continuous>
+      </timg:Focus>
+    </timg:Move>
+  </s:Body>
+</s:Envelope>"#,
+            xml_escape(&video_source_token), s
+        );
+
+        self.send_imaging_soap(&soap).await
+    }
+
+    /// 停止聚焦
+    pub async fn stop_focus(&self) -> Result<(), OnvifError> {
+        let video_source_token = self.get_video_source_token().await?;
+
+        log::info!("[{}] 🔍 StopFocus - videoSourceToken={}", self.id, video_source_token);
+
+        // 发送速度为 0 的 Move 命令来停止聚焦
+        let soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:timg="http://www.onvif.org/ver20/imaging/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <timg:Move>
+      <timg:VideoSourceToken>{}</timg:VideoSourceToken>
+      <timg:Focus>
+        <tt:Continuous>
+          <tt:Speed>0</tt:Speed>
+        </tt:Continuous>
+      </timg:Focus>
+    </timg:Move>
+  </s:Body>
+</s:Envelope>"#,
+            xml_escape(&video_source_token)
+        );
+
+        self.send_imaging_soap(&soap).await
+    }
+
+    /// 设置自动/手动聚焦模式
+    /// auto_mode: true=自动聚焦, false=手动聚焦
+    pub async fn set_auto_focus(&self, auto_mode: bool) -> Result<(), OnvifError> {
+        let video_source_token = self.get_video_source_token().await?;
+
+        log::info!("[{}] 🔍 SetAutoFocus - auto={}, videoSourceToken={}", self.id, auto_mode, video_source_token);
+
+        // 通过 SetImagingSettings 设置 AutoFocusMode
+        let soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:timg="http://www.onvif.org/ver20/imaging/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <timg:SetImagingSettings>
+      <timg:VideoSourceToken>{}</timg:VideoSourceToken>
+      <timg:ImagingSettings>
+        <tt:Focus>
+          <tt:AutoFocusMode>{}</tt:AutoFocusMode>
+        </tt:Focus>
+      </timg:ImagingSettings>
+    </timg:SetImagingSettings>
+  </s:Body>
+</s:Envelope>"#,
+            xml_escape(&video_source_token),
+            if auto_mode { "AUTO" } else { "MANUAL" }
+        );
+
+        self.send_imaging_soap(&soap).await
+    }
+
+    // ========== 标准 GotoHomePosition ==========
+
+    /// 标准 ONVIF GotoHomePosition
+    /// 优先尝试标准 GotoHomePosition 命令，失败则降级为 AbsoluteMove(0,0,1)
+    pub async fn goto_home_position(&self) -> Result<(), OnvifError> {
+        let soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:ptz="http://www.onvif.org/ver20/ptz/wsdl">
+  <s:Body>
+    <ptz:GotoHomePosition>
+      <ptz:ProfileToken>{}</ptz:ProfileToken>
+    </ptz:GotoHomePosition>
+  </s:Body>
+</s:Envelope>"#,
+            xml_escape(&self.profile_token)
+        );
+
+        log::info!("[{}] 🏠 GotoHomePosition 尝试标准命令", self.id);
+
+        match self.send_ptz_soap(&soap).await {
+            Ok(()) => {
+                log::info!("[{}] ✅ GotoHomePosition 成功", self.id);
+                Ok(())
+            }
+            Err(e) => {
+                log::warn!("[{}] ⚠️ GotoHomePosition 失败({}), 降级为 AbsoluteMove(0,0,1)", self.id, e);
+                // 降级为 AbsoluteMove(0, 0, 1.0)
+                self.absolute_move(0.0, 0.0, 1.0).await
+            }
+        }
+    }
+
+    /// 设置 Imaging 服务地址（外部调用设置缓存）
+    pub fn set_imaging_url(&mut self, url: Option<String>) {
+        self.imaging_service_url = url;
+    }
+
+    /// 设置 Video Source Token（外部调用设置缓存）
+    pub fn set_video_source_token(&mut self, token: Option<String>) {
+        self.video_source_token = token;
+    }
+
+    /// 🎯 自动探测镜头视场角 (FOV)
+    /// 通过 ONVIF GetVideoSourceConfigurations 获取传感器尺寸和焦距，计算 FOV
+    /// FOV = 2 * arctan(sensor_size / 2 / focal_length)
+    /// 探测失败时返回 None，调用方使用默认值
+    pub async fn detect_fov(&self) -> Option<(f64, f64)> {
+        log::info!("[{}] 🔍 开始探测镜头 FOV...", self.id);
+
+        let media_url = if let Some(ref cached) = self.media_service_url {
+            fix_ptz_url_port(cached)
+        } else {
+            format!("http://{}:{}/onvif/Media", self.ip, self.port)
+        };
+
+        // 调用 GetVideoSourceConfigurations
+        let soap = r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
+  <s:Body>
+    <trt:GetVideoSourceConfigurations/>
+  </s:Body>
+</s:Envelope>"#;
+
+        let soap_action = "\"http://www.onvif.org/ver10/media/wsdl/GetVideoSourceConfigurations\"";
+
+        let response = match self.client
+            .post(&media_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header("SOAPAction", soap_action)
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap.to_string())
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                log::warn!("[{}] GetVideoSourceConfigurations 请求失败: {}", self.id, e);
+                return None;
+            }
+        };
+
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+
+        if !status.is_success() {
+            log::warn!("[{}] GetVideoSourceConfigurations HTTP {} ({} bytes)", self.id, status, body.len());
+            return None;
+        }
+
+        // 尝试从响应中解析传感器尺寸
+        let (sensor_width, sensor_height) = match self.parse_sensor_dimensions(&body) {
+            Some(dims) => {
+                log::info!("[{}] ✅ 解析到传感器尺寸: {}x{} um", self.id, dims.0, dims.1);
+                dims
+            }
+            None => {
+                log::info!("[{}] GetVideoSourceConfigurations 未包含传感器尺寸信息", self.id);
+                return None;
+            }
+        };
+
+        // 尝试获取焦距 (通过 GetImagingSettings)
+        let focal_length = match self.get_focal_length().await {
+            Some(fl) => {
+                log::info!("[{}] ✅ 获取到焦距: {} um", self.id, fl);
+                fl
+            }
+            None => {
+                log::info!("[{}] 无法获取焦距，FOV 探测失败", self.id);
+                return None;
+            }
+        };
+
+        // FOV = 2 * arctan(sensor_dim / 2 / focal_length) * (180 / PI)
+        let hfov_rad = 2.0 * (sensor_width / 2.0 / focal_length).atan();
+        let vfov_rad = 2.0 * (sensor_height / 2.0 / focal_length).atan();
+        let hfov_deg = hfov_rad.to_degrees();
+        let vfov_deg = vfov_rad.to_degrees();
+
+        // 合理性校验：FOV 应在 10°~180° 之间
+        if hfov_deg < 10.0 || hfov_deg > 180.0 || vfov_deg < 10.0 || vfov_deg > 180.0 {
+            log::warn!("[{}] FOV 计算结果异常: hfov={:.1}° vfov={:.1}°，放弃使用", self.id, hfov_deg, vfov_deg);
+            return None;
+        }
+
+        log::info!("[{}] ✅ FOV 探测成功: hfov={:.1}°, vfov={:.1}°", self.id, hfov_deg, vfov_deg);
+        Some((hfov_deg, vfov_deg))
+    }
+
+    /// 从 GetVideoSourceConfigurations 响应中解析传感器尺寸 (单位: um)
+    /// ONVIF VideoSourceConfiguration 可包含 SensorDimension 元素
+    fn parse_sensor_dimensions(&self, xml: &str) -> Option<(f64, f64)> {
+        match Document::parse(xml) {
+            Ok(doc) => {
+                // 查找 SensorDimension 节点 (ONVIF Profile S 扩展)
+                let sensor = doc.descendants()
+                    .find(|n| n.has_tag_name("SensorDimension") || n.has_tag_name("tt:SensorDimension"));
+
+                if let Some(sensor_node) = sensor {
+                    let width = sensor_node.attribute("Width")
+                        .and_then(|v| v.parse::<f64>().ok());
+                    let height = sensor_node.attribute("Height")
+                        .and_then(|v| v.parse::<f64>().ok());
+
+                    if let (Some(w), Some(h)) = (width, height) {
+                        if w > 0.0 && h > 0.0 {
+                            return Some((w, h));
+                        }
+                    }
+                }
+
+                // 备选：查找 Bounds 元素
+                let bounds = doc.descendants()
+                    .find(|n| n.has_tag_name("Bounds") || n.has_tag_name("tt:Bounds"));
+
+                if let Some(bounds_node) = bounds {
+                    let width = bounds_node.attribute("width")
+                        .or_else(|| bounds_node.attribute("Width"))
+                        .and_then(|v| v.parse::<f64>().ok());
+                    let height = bounds_node.attribute("height")
+                        .or_else(|| bounds_node.attribute("Height"))
+                        .and_then(|v| v.parse::<f64>().ok());
+
+                    if let (Some(w), Some(h)) = (width, height) {
+                        if w > 0.0 && h > 0.0 {
+                            return Some((w, h));
+                        }
+                    }
+                }
+
+                None
+            }
+            Err(_) => {
+                // 降级：正则解析
+                if let Ok(re) = regex::Regex::new(
+                    r#"SensorDimension[^>]*Width="([0-9.]+)"[^>]*Height="([0-9.]+)""#
+                ) {
+                    if let Some(caps) = re.captures(xml) {
+                        if let (Some(w), Some(h)) = (caps.get(1), caps.get(2)) {
+                            if let (Ok(w_val), Ok(h_val)) = (w.as_str().parse::<f64>(), h.as_str().parse::<f64>()) {
+                                if w_val > 0.0 && h_val > 0.0 {
+                                    return Some((w_val, h_val));
+                                }
+                            }
+                        }
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    /// 通过 GetImagingSettings 获取焦距 (单位: um)
+    /// 注意：大多数 ONVIF 设备不返回焦距信息，此方法成功率有限
+    async fn get_focal_length(&self) -> Option<f64> {
+        let video_source_token = self.get_video_source_token().await.ok()?;
+
+        let imaging_url = self.get_imaging_url().await.ok()?;
+
+        let soap = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"
+            xmlns:timg="http://www.onvif.org/ver20/imaging/wsdl"
+            xmlns:tt="http://www.onvif.org/ver10/schema">
+  <s:Body>
+    <timg:GetImagingSettings>
+      <timg:VideoSourceToken>{}</timg:VideoSourceToken>
+    </timg:GetImagingSettings>
+  </s:Body>
+</s:Envelope>"#,
+            video_source_token
+        );
+
+        let soap_action = "\"http://www.onvif.org/ver20/imaging/wsdl/GetImagingSettings\"";
+
+        let response = self.client
+            .post(&imaging_url)
+            .header("Content-Type", "application/soap+xml; charset=utf-8")
+            .header("SOAPAction", soap_action)
+            .basic_auth(&self.username, Some(&self.password))
+            .body(soap)
+            .send()
+            .await
+            .ok()?;
+
+        if !response.status().is_success() {
+            return None;
+        }
+
+        let body = response.text().await.unwrap_or_default();
+
+        // 尝试从响应中解析焦距
+        match Document::parse(&body) {
+            Ok(doc) => {
+                // 查找 FocalLength 或 FocalLengthInMicron
+                for node in doc.descendants() {
+                    let tag = node.tag_name().name();
+                    if tag == "FocalLength" || tag == "FocalLengthInMicron" {
+                        if let Some(text) = node.text() {
+                            if let Ok(val) = text.trim().parse::<f64>() {
+                                if val > 0.0 {
+                                    return Some(val);
+                                }
+                            }
+                        }
+                    }
+                }
+                None
+            }
+            Err(_) => {
+                // 降级：正则
+                if let Ok(re) = regex::Regex::new(r"<(?:tt:)?FocalLength[^>]*>([0-9.]+)</(?:tt:)?FocalLength>") {
+                    if let Some(caps) = re.captures(&body) {
+                        if let Some(m) = caps.get(1) {
+                            if let Ok(val) = m.as_str().trim().parse::<f64>() {
+                                if val > 0.0 {
+                                    return Some(val);
+                                }
+                            }
+                        }
+                    }
+                }
+                None
+            }
+        }
     }
 }
 

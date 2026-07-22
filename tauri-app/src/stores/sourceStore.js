@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia'
-import apiService from '@/services/apiService'
 import { normalizeDiscoveredCamera, normalizeStoreSource, isSameCamera } from '@/types/camera.js'
 
 export const useSourceStore = defineStore('source', {
   state: () => ({
     sources: [],
+    fetchError: null,
     selectedSource: null,
     // 存储每个信号源是否已添加到预览的状态
     sourcePreviewStatus: {},
@@ -15,7 +15,9 @@ export const useSourceStore = defineStore('source', {
     // AI 抠像切换事件（供 ChromakeyDialog -> LocalCameraContent 通信）
     aiKeyingToggleEvent: null,
     // 绿幕抠像切换事件（供 ChromakeyDialog -> LocalCameraContent 通信）
-    chromakeyToggleEvent: null
+    chromakeyToggleEvent: null,
+    // 虚拟背景切换事件（供 VirtualBackgroundDialog -> VideoPreview 通信）
+    virtualBackgroundEvent: null
   }),
 
   getters: {
@@ -62,28 +64,36 @@ export const useSourceStore = defineStore('source', {
   actions: {
     // 初始化信号源
     async fetchSources() {
-      const fallbackSources = [
-        { id: 'camera-1', name: '教室摄像头', type: 'localCamera', resolution: '1920x1080', fps: 30, status: 'online', addedToPreview: false },
-        { id: 'camera-2', name: '实验区摄像头', type: 'localCamera', resolution: '1280x720', fps: 30, status: 'online', addedToPreview: false },
-        { id: 'video-1', name: '教学视频.mp4', type: 'localVideo', duration: '14:51', size: '256 MB', status: 'online', addedToPreview: false },
-        { id: 'screen-1', name: '教师屏幕', type: 'remoteDesktop', resolution: '1920x1080', status: 'online', addedToPreview: false },
-        { id: 'doc-1', name: '课件.pptx', type: 'ppt', status: 'online', addedToPreview: false }
-      ];
-
+      this.fetchError = null;
       try {
-        console.log('[SourceStore] 开始从API获取信号源列表...');
-        const apiSources = await apiService.get('/api/sources');
+        console.log('[SourceStore] 从本地加载信号源列表...');
+      // 从 localStorage 加载信号源，无数据时返回空数组
+        const localSources = localStorage.getItem('sources');
+        this.sources = localSources ? JSON.parse(localSources) : [];
+        console.log(`[SourceStore] 已加载 ${this.sources.length} 个本地信号源`);
 
-        if (apiSources && apiSources.length > 0) {
-          this.sources = apiSources;
-          console.log(`[SourceStore] 从API加载了 ${apiSources.length} 个信号源`);
-        } else {
-          console.log('[SourceStore] API返回空数据，使用本地模拟数据');
-          this.sources = fallbackSources;
+        // 🎯 修复：多维度去重，避免同一设备出现多个重复条目
+        const seenKeys = new Set();
+        const uniqueSources = [];
+        for (const source of this.sources) {
+          // 去重键: address > streamUrl > name+type
+          const key = source.address ||
+                      source.streamUrl ||
+                      source.rtspUrl ||
+                      (source.name && source.type ? `${source.name}_${source.type}` : source.id);
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            uniqueSources.push(source);
+          } else {
+            console.log(`[SourceStore] 去重跳过重复信号源: ${source.name} (${key})`);
+          }
         }
+        this.sources = uniqueSources;
+        console.log(`[SourceStore] 去重后剩余 ${this.sources.length} 个信号源`);
       } catch (error) {
-        console.warn('[SourceStore] API请求失败，使用本地模拟数据:', error);
-        this.sources = fallbackSources;
+        console.warn('[SourceStore] 本地加载失败:', error);
+        this.sources = [];
+        this.fetchError = error.message || '无法获取信号源列表';
       }
 
       // 初始化信号源预览状态
@@ -97,33 +107,40 @@ export const useSourceStore = defineStore('source', {
 
     // 添加信号源
     addSource(source, options = {}) {
-      // 🎯 去重检查：根据 ID 检查是否已存在
-      const existingById = this.sources.find(s => s.id === source.id);
-      if (existingById) {
-        console.warn(`[SourceStore] 信号源已存在，跳过重复添加: ${source.name} (${source.id})`);
-        return existingById;
-      }
-
-      // 🎯 去重检查：根据 deviceId 检查是否已存在（针对摄像头类设备）
-      const hasDeviceId = source.deviceId || source.device?.deviceId;
-      if (hasDeviceId && !options.forceAdd) {
-        const existingDevice = this.sources.find(s => s.deviceId === hasDeviceId);
-        if (existingDevice) {
-          console.warn(`[SourceStore] 设备已存在，跳过重复添加: ${source.name} (deviceId: ${hasDeviceId})`);
-          return existingDevice;
-        }
-      }
-
       // 🎯 阶段5重构：对网络摄像机使用标准化格式
       let processedSource = source;
       if (source.type === 'networkCamera') {
         processedSource = normalizeStoreSource(source);
       }
 
+      // 🎯 去重检查：根据 ID 检查是否已存在
+      const existingById = this.sources.find(s => s.id === processedSource.id);
+      if (existingById) {
+        console.warn(`[SourceStore] 信号源已存在，跳过重复添加: ${processedSource.name} (${processedSource.id})`);
+        return existingById;
+      }
+
+      // 🎯 去重检查：根据 deviceId / address 检查是否已存在（针对摄像头类设备）
+      const hasDeviceId = processedSource.deviceId || processedSource.device?.deviceId;
+      const cameraAddress = processedSource.address || processedSource.rtspUrl || processedSource.onvifUrl || processedSource.streamUrl;
+      const existingDevice = !options.forceAdd ? this.sources.find(s => {
+        if (s.type !== processedSource.type) return false;
+        if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) return true;
+        if (processedSource.type === 'networkCamera') {
+          return isSameCamera(s, processedSource) || (cameraAddress && (s.address === cameraAddress || s.rtspUrl === cameraAddress || s.onvifUrl === cameraAddress));
+        }
+        return false;
+      }) : null;
+      if (existingDevice) {
+        console.warn(`[SourceStore] 设备已存在，合并更新为同一信号源: ${processedSource.name} (deviceId: ${hasDeviceId || cameraAddress})`);
+        this.updateSource(existingDevice.id, processedSource);
+        return existingDevice;
+      }
+
       // 确保信号源有唯一ID
       const newSource = {
         ...processedSource,
-        id: processedSource.id || `source-${Date.now()}`,
+        id: processedSource.id || `source_${(processedSource.address || processedSource.name || 'camera').replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}`,
         status: processedSource.status || 'offline',
         addedToPreview: processedSource.addedToPreview ?? false,
         createdAt: new Date().toISOString()
@@ -333,15 +350,11 @@ export const useSourceStore = defineStore('source', {
       }
 
       try {
-        // 模拟连接过程
         this.setSourceStreamStatus(id, 'connecting');
 
-        // 模拟连接延迟
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
-        // 设置为已连接
+        // 移除后端 API 调用，仅做本地状态更新
         this.setSourceStreamStatus(id, 'connected');
-        this.updateSource(id, { status: 'online' });
+        this.updateSource(id, { status: 'online', connected: true });
 
         console.log(`[SourceStore] 已连接信号源: ${source.name}`);
         return true;
@@ -377,6 +390,11 @@ export const useSourceStore = defineStore('source', {
       this.chromakeyToggleEvent = { ...config, timestamp: Date.now() }
     },
 
+    // 虚拟背景切换（供 VirtualBackgroundDialog -> VideoPreview 通信）
+    triggerVirtualBackgroundChange(config) {
+      this.virtualBackgroundEvent = { ...config, timestamp: Date.now() }
+    },
+
     // 重置store
     reset() {
       this.sources = [];
@@ -386,6 +404,7 @@ export const useSourceStore = defineStore('source', {
       this.sourceStreamStatus = {};
       this.aiKeyingToggleEvent = null
       this.chromakeyToggleEvent = null
+      this.virtualBackgroundEvent = null
       console.log('[SourceStore] 已重置所有状态');
     }
   }

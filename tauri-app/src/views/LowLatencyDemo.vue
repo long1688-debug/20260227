@@ -187,6 +187,7 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { Loading, VideoCamera } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
+import { invoke } from '@tauri-apps/api/core';
 import LowLatencyPlayer from '@/components/LowLatencyPlayer.vue';
 
 // 播放器引用
@@ -347,12 +348,20 @@ const testConnection = async () => {
   addLog('正在测试连接...');
   
   try {
-    // 简单的连接测试
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    addLog('连接测试完成', 'success');
-    ElMessage.success('连接测试成功');
+    // 真实的 RTSP 连接探测
+    const result = await invoke('test_rtsp_connection', {
+      rtspUrl: formData.rtspUrl,
+      timeoutMs: 5000
+    });
+    if (result.success) {
+      addLog(`连接测试完成: RTSP服务响应正常 (${result.latency || '-'}ms)`, 'success');
+      ElMessage.success('连接测试成功');
+    } else {
+      addLog(`连接测试失败: ${result.error || '无法连接RTSP服务'}`, 'error');
+      ElMessage.error('连接测试失败: ' + (result.error || '无法连接'));
+    }
   } catch (error) {
-    addLog(`连接测试失败: ${error.message}`, 'error');
+    addLog(`连接测试失败: ${error.message || error}`, 'error');
     ElMessage.error('连接测试失败');
   } finally {
     testing.value = false;

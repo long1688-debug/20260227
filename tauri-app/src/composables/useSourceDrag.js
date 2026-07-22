@@ -65,10 +65,12 @@ export function useSourceDrag(options = {}) {
     canvasSourceMap,         // 画布源映射
     currentLayout,           // 当前布局索引
     removeFromPreview,       // 从预览区域移除源的函数
-    // 🎯 其他依赖
+    // 🎯 关键修复：以下两个参数之前未从 options 解构，导致 typeof 检查始终为 undefined
+    assignSource,            // 将信号源分配到布局槽位的函数（来自 useLayoutStates）
+    saveLayoutMap,           // 保存布局状态到 localStorage 的函数（来自 useLayoutStates）
+    // 🎯 画中画支持
     getPipVideoPreview,      // 懒加载函数：获取画中画视频预览组件
     getPipVisible,           // 懒加载函数：获取画中画可见状态
-    // 🎯 其他依赖
   } = options
 
   // 暴露给外部使用的拖拽状态
@@ -96,7 +98,8 @@ export function useSourceDrag(options = {}) {
     startX: 0,
     startY: 0,
     ghostElement: null,
-    isFromPreview: false  // 🎯 标识是否从预览区域拖拽
+    isFromPreview: false,  // 🎯 标识是否从预览区域拖拽
+    lastMouseEvent: null   // 🎯 记录最后的鼠标移动事件，供 mouseup 重新检测目标
   };
 
   // 🎯 方案A：统一的拖拽信号源解析函数
@@ -337,12 +340,75 @@ export function useSourceDrag(options = {}) {
     return icons[type] || '📺';
   };
 
+  // 🎯 统一的拖拽目标检测函数（供 onMouseMove 和 handleMouseUp 共用）
+  const detectDropTarget = (clientX, clientY) => {
+    // 临时隐藏 ghost 元素，避免它遮挡 elementsFromPoint 检测
+    const ghostWasVisible = mouseDragState.ghostElement && mouseDragState.ghostElement.style.display !== 'none';
+    if (ghostWasVisible) {
+      mouseDragState.ghostElement.style.display = 'none';
+    }
+
+    const elements = document.elementsFromPoint(clientX, clientY) || [];
+
+    // 恢复 ghost 元素显示
+    if (ghostWasVisible && mouseDragState.ghostElement) {
+      mouseDragState.ghostElement.style.display = '';
+    }
+
+    if (elements.length === 0) {
+      return null;
+    }
+
+    // 查找最上层的 video-item
+    for (const el of elements) {
+      const videoItem = el.closest ? (el.closest('.video-item') || el.closest('.cell-wrapper-mask')) : null;
+      if (videoItem) {
+        const actualVideoItem = videoItem.classList.contains('video-item') ? videoItem : videoItem.parentElement?.closest('.video-item');
+        if (actualVideoItem && actualVideoItem.dataset && actualVideoItem.dataset.index) {
+          const index = parseInt(actualVideoItem.dataset.index, 10);
+          if (!isNaN(index)) {
+            return index;
+          }
+        }
+      }
+    }
+
+    // 如果没有找到 .video-item，尝试检测渲染引擎容器（Canvas）
+    for (const el of elements) {
+      const renderContainer = el.closest ? (el.closest('.render-engine-wrapper') || el.closest('.video-display-container') || el.closest('.video-grid')) : null;
+      if (renderContainer) {
+        const rect = renderContainer.getBoundingClientRect();
+        const relativeX = clientX - rect.left;
+        const relativeY = clientY - rect.top;
+
+        const foundIndex = calculateSlotFromPosition(relativeX, relativeY, rect.width, rect.height);
+        if (foundIndex !== null) {
+          return foundIndex;
+        }
+      }
+    }
+
+    return null;
+  };
+
   // 🎯 处理鼠标拖拽开始
   const handleMouseDown = (source, event, isFromPreview = false) => {
     // 🎯 阻止 HTML5 原生拖拽事件，避免同时触发两条拖拽路径
     if (event && typeof event.preventDefault === 'function') {
       event.preventDefault();
       event.stopPropagation();
+    }
+
+    // 🎯 防重复保护：如果已经在拖拽中，先清理旧状态再开始新拖拽
+    if (mouseDragState.isDragging) {
+      console.warn('[鼠标拖拽] 检测到重复触发，清理旧拖拽状态后重新开始');
+      // 移除旧监听器（防止累积）
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+      // 清理旧 ghost 元素
+      if (mouseDragState.ghostElement && mouseDragState.ghostElement.parentNode) {
+        document.body.removeChild(mouseDragState.ghostElement);
+      }
     }
 
     console.log(`[鼠标拖拽] 开始拖拽: ${source.name} ${source.type}`);
@@ -356,7 +422,8 @@ export function useSourceDrag(options = {}) {
       startX: event.clientX,
       startY: event.clientY,
       ghostElement: null,
-      isFromPreview
+      isFromPreview,
+      lastMouseEvent: null
     };
 
     // 创建拖拽ghost元素
@@ -394,75 +461,25 @@ export function useSourceDrag(options = {}) {
 
     event.preventDefault();
 
+    // 🎯 记录最后的鼠标事件，供 handleMouseUp 在 dragOverIndex 失效时重新检测
+    mouseDragState.lastMouseEvent = { clientX: event.clientX, clientY: event.clientY };
+
     // 更新幽灵元素位置
     if (mouseDragState.ghostElement) {
       mouseDragState.ghostElement.style.left = `${event.clientX + 10}px`;
       mouseDragState.ghostElement.style.top = `${event.clientY + 10}px`;
-      // 🎯 临时隐藏幽灵元素，避免遮挡检测
-      mouseDragState.ghostElement.style.pointerEvents = 'none';
     }
 
-    // 检测鼠标下方的元素
-    const elements = document.elementsFromPoint(event.clientX, event.clientY) || [];
-
-    // 恢复幽灵元素的 pointer-events
-    if (mouseDragState.ghostElement) {
-      mouseDragState.ghostElement.style.pointerEvents = 'none'; // 保持 none，让鼠标事件穿透
-    }
-
-    if (elements.length === 0) {
-      console.log('[鼠标拖拽] 未检测到元素');
-      dragOverIndex.value = null;
-      return;
-    }
-
-    // 查找最上层的 video-item，优先 PIP / 小窗口内的节点
-    let foundIndex = null;
-    for (const el of elements) {
-      // 🎯 修复：同时检测 .video-item 和 .cell-wrapper-mask（遮罩层）
-      const videoItem = el.closest ? (el.closest('.video-item') || el.closest('.cell-wrapper-mask')) : null;
-      if (videoItem) {
-        // 如果是遮罩层，需要找到其父级的 .video-item
-        const actualVideoItem = videoItem.classList.contains('video-item') ? videoItem : videoItem.parentElement?.closest('.video-item');
-        if (actualVideoItem && actualVideoItem.dataset && actualVideoItem.dataset.index) {
-          const index = parseInt(actualVideoItem.dataset.index, 10);
-          if (!isNaN(index)) {
-            foundIndex = index;
-            break;
-          }
-        }
-      }
-    }
-
-    // 🎯 如果没有找到 .video-item，尝试检测渲染引擎容器（Canvas）
-    if (foundIndex === null) {
-      for (const el of elements) {
-        // 检测 .render-engine-wrapper 或 .video-display-container
-        const renderContainer = el.closest ? (el.closest('.render-engine-wrapper') || el.closest('.video-display-container')) : null;
-        if (renderContainer) {
-          console.log('[鼠标拖拽] 检测到渲染引擎容器');
-
-          // 获取容器的尺寸和位置
-          const rect = renderContainer.getBoundingClientRect();
-          const relativeX = event.clientX - rect.left;
-          const relativeY = event.clientY - rect.top;
-
-          // 根据位置计算槽位（使用简单的网格计算）
-          // 🎯 注意：这里使用默认的 1-based 索引，与 .video-item 保持一致
-          foundIndex = calculateSlotFromPosition(relativeX, relativeY, rect.width, rect.height);
-
-          if (foundIndex !== null) {
-            console.log(`[鼠标拖拽] 从 Canvas 容器计算得到槽位: ${foundIndex}`);
-            break;
-          }
-        }
-      }
-    }
+    // 🎯 使用统一的检测函数
+    const foundIndex = detectDropTarget(event.clientX, event.clientY);
 
     if (foundIndex !== null) {
       dragOverIndex.value = foundIndex;
       console.log(`[鼠标拖拽] 检测到画布 ${foundIndex}`);
     } else {
+      if (dragOverIndex.value !== null) {
+        console.log('[鼠标拖拽] 目标丢失，清除 dragOverIndex');
+      }
       dragOverIndex.value = null;
     }
   };
@@ -549,28 +566,46 @@ export function useSourceDrag(options = {}) {
     // 性能优化：恢复视频渲染
     resumeVideoRendering();
 
-    console.log('[鼠标拖拽] 放置，目标索引:', dragOverIndex.value);
+    // 🎯 关键修复：在 mouseup 时重新检测放置目标
+    // 不依赖可能过期的 dragOverIndex（最后一次 mousemove 可能恰好在网格间隙，清除了索引）
+    let dropIndex = dragOverIndex.value;
+
+    // 如果 dragOverIndex 已失效，使用最后已知的鼠标位置重新检测
+    const lastMouseEvent = mouseDragState.lastMouseEvent;
+    if (dropIndex === null && lastMouseEvent) {
+      console.log('[鼠标拖拽] dragOverIndex 为 null，使用最后鼠标位置重新检测');
+      dropIndex = detectDropTarget(lastMouseEvent.clientX, lastMouseEvent.clientY);
+      if (dropIndex !== null) {
+        console.log(`[鼠标拖拽] 重新检测到有效目标: ${dropIndex}`);
+      }
+    }
+
+    console.log('[鼠标拖拽] 放置，目标索引:', dropIndex);
     console.log('[鼠标拖拽] mouseDragState.source:', mouseDragState.source);
 
     // 🎯 关键修复：处理鼠标拖拽放置（与触摸拖拽保持一致）
     const draggedSource = resolveDraggedSource(null, mouseDragState.source);
-    if (draggedSource && dragOverIndex.value !== null) {
-      console.log(`[鼠标拖拽] 放置到索引 ${dragOverIndex.value}，源:`, draggedSource.name);
+    if (draggedSource && dropIndex !== null) {
+      console.log(`[鼠标拖拽] 放置到索引 ${dropIndex}，源:`, draggedSource.name);
 
       // 🎯 无论从哪里拖拽，都创建克隆（不从预览区域移除原始源）
-      const sourceToDrop = cloneSourceForCanvas(draggedSource, dragOverIndex.value, true);
+      const sourceToDrop = cloneSourceForCanvas(draggedSource, dropIndex, true);
 
       if (sourceToDrop) {
         console.log('[鼠标拖拽] 创建克隆源:', sourceToDrop.id, '保留预览区域原始源');
 
         // 🎯 关键修复：直接更新 canvasSourceMap 和布局状态，
         // 而不是调用 handleDropToCanvas（handleDrop 内部会再次 cloneSourceForCanvas，导致重复添加）
-        canvasSourceMap.value[dragOverIndex.value] = sourceToDrop.id;
+        // 🎯 修复：使用对象展开创建新引用，确保 Vue 响应式触发
+        canvasSourceMap.value = {
+          ...canvasSourceMap.value,
+          [dropIndex]: sourceToDrop.id
+        };
 
         const layout = getCurrentLayoutValue();
         if (typeof assignSource === 'function') {
-          assignSource(dragOverIndex.value, sourceToDrop.id);
-          console.log(`[拖拽] ✅ 已保存到 layoutStates: 布局${layout} 槽位${dragOverIndex.value} -> ${sourceToDrop.id}`);
+          assignSource(dropIndex, sourceToDrop.id);
+          console.log(`[拖拽] ✅ 已保存到 layoutStates: 布局${layout} 槽位${dropIndex} -> ${sourceToDrop.id}`);
         }
         if (typeof saveLayoutMap === 'function') {
           saveLayoutMap();
@@ -581,7 +616,7 @@ export function useSourceDrag(options = {}) {
       }
     } else if (!draggedSource) {
       console.warn('[鼠标拖拽] 未找到有效的信号源数据');
-    } else if (dragOverIndex.value === null) {
+    } else if (dropIndex === null) {
       console.warn('[鼠标拖拽] 未放置到有效区域');
     }
 
@@ -724,7 +759,11 @@ export function useSourceDrag(options = {}) {
 
         // 🎯 关键修复：直接更新 canvasSourceMap 和布局状态，
         // 而不是调用 handleDropToCanvas（handleDrop 内部会再次 cloneSourceForCanvas，导致重复添加）
-        canvasSourceMap.value[dragOverIndex.value] = sourceToDrop.id;
+        // 🎯 修复：使用对象展开创建新引用，确保 Vue 响应式触发
+        canvasSourceMap.value = {
+          ...canvasSourceMap.value,
+          [dragOverIndex.value]: sourceToDrop.id
+        };
 
         const layout = getCurrentLayoutValue();
         if (typeof assignSource === 'function') {
@@ -784,7 +823,11 @@ export function useSourceDrag(options = {}) {
     console.log(`[鼠标拖拽] 创建克隆源: ${clonedSource.id}，保留预览区域原始源`);
 
     // 🎯 关键修复：更新画布源映射，只存储 ID 字符串
-    canvasSourceMap.value[targetCanvasIndex] = clonedSource.id;
+    // 🎯 修复：使用对象展开创建新引用，确保 Vue 响应式触发
+    canvasSourceMap.value = {
+      ...canvasSourceMap.value,
+      [targetCanvasIndex]: clonedSource.id
+    };
 
     // 保存到布局状态
     const layout = getCurrentLayoutValue();

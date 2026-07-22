@@ -592,9 +592,37 @@
         }
 
         const answer = await response.json();
+        // 规整 SDP，过滤不兼容的 TCP 候选，避免浏览器抛错
+        function sanitizeSdpInline(sdpText) {
+          if (!sdpText) return sdpText;
+          try {
+            let text = typeof sdpText === 'string' ? sdpText : (sdpText.sdp || '');
+            text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+            text = text.replace(/(\S)(?=a=candidate:)/g, '$1\n');
+            const lines = text.split('\n');
+            const out = [];
+            for (let line of lines) {
+              if (!line.startsWith('a=candidate:')) { out.push(line); continue; }
+              let rest = line.substring('a=candidate:'.length).trim();
+              rest = rest.replace(/^candidate[\s:]*/i, '').trim();
+              const parts = rest.split(/\s+/).filter(p => p);
+              if (parts.length < 6) continue;
+              let transport = parts[2] || '';
+              transport = String(transport).replace(/\d+$/i, '');
+              if (transport.toLowerCase() === 'tcp') continue;
+              out.push('a=candidate:' + [parts[0], parts[1], transport, parts[3], parts[4], parts[5], parts.slice(6).join(' ')].join(' '));
+            }
+            return out.join('\r\n');
+          } catch (e) {
+            console.warn('[mobile-app] sanitizeSdpInline 失败', e);
+            return typeof sdpText === 'string' ? sdpText : (sdpText.sdp || '');
+          }
+        }
+
+        const sanitizedAnswer = sanitizeSdpInline(answer.sdp || answer);
         await state.peerConnection.setRemoteDescription(new RTCSessionDescription({
           type: 'answer',
-          sdp: answer.sdp
+          sdp: sanitizedAnswer
         }));
 
         log('WebRTC连接建立成功', 'success');

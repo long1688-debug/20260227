@@ -1,5 +1,7 @@
 // 语音识别和字幕生成服务
 
+import { LocalSubtitleGenerator } from './offlineSpeechRecognition';
+
 /**
  * 增强版语音识别服务类
  * 支持更多配置选项和优化
@@ -402,14 +404,22 @@ export class SubtitleService {
 }
 
 /**
- * 字幕生成器 - 模拟 AI 生成
+ * 字幕生成器 - 基于离线 Whisper 语音识别
+ * 委托 LocalSubtitleGenerator 完成真实的音频转写，不生成任何模拟字幕
  */
 export class SubtitleGenerator {
   constructor() {
     this.isGenerating = false;
     this.progress = 0;
+    this.progressCallback = null;
   }
 
+  /**
+   * 从音频文件生成字幕
+   * @param {File|Blob} audioFile - 音频文件
+   * @param {Object} options - 选项 { onProgress? }
+   * @returns {Promise<Array>} 字幕数组（startTime/endTime/text）
+   */
   async generateFromAudio(audioFile, options = {}) {
     if (this.isGenerating) {
       throw new Error('正在生成中');
@@ -419,59 +429,43 @@ export class SubtitleGenerator {
     this.progress = 0;
 
     try {
-      // 模拟生成过程
-      // 实际项目中应该调用后端 AI 服务
-      const duration = audioFile.duration || 60;
-      const stepDuration = 1000;
-      const totalSteps = Math.ceil(duration / stepDuration);
+      const generator = new LocalSubtitleGenerator({
+        onProgress: (progressInfo) => {
+          // progressInfo 可能是 { progress, message } 或数值
+          if (typeof progressInfo === 'number') {
+            this.progress = progressInfo;
+          } else if (progressInfo && typeof progressInfo.progress === 'number') {
+            this.progress = progressInfo.progress;
+          }
+          this.updateProgress();
+          if (options.onProgress) {
+            options.onProgress(this.progress);
+          }
+        }
+      });
 
-      for (let i = 0; i < totalSteps; i++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-        this.progress = ((i + 1) / totalSteps) * 100;
-      }
+      // 调用真实的 Whisper 转写，返回 segments: [{ start, end, text }]
+      const segments = await generator.generateFromFile(audioFile);
 
-      // 生成示例字幕
-      const subtitles = this.generateSampleSubtitles(duration);
+      // 转换为字幕格式（startTime/endTime 为 SRT 时间字符串）
+      const subtitles = (segments || []).map((seg, index) => ({
+        id: Date.now() + index,
+        startTime: this.formatSeconds(seg.start || 0),
+        endTime: this.formatSeconds(seg.end || (seg.start || 0) + 3),
+        text: (seg.text || '').trim()
+      }));
+
+      this.progress = 100;
+      this.updateProgress();
       return subtitles;
+    } catch (error) {
+      console.error('[SubtitleGenerator] Whisper 转写失败:', error);
+      // 模型不可用或转写失败时返回空数组，不注入模拟字幕
+      return [];
     } finally {
       this.isGenerating = false;
       this.progress = 0;
     }
-  }
-
-  generateSampleSubtitles(duration) {
-    const subtitles = [];
-    const sampleTexts = [
-      '大家好，欢迎来到今天的课程',
-      '今天我们要学习的是计算机网络基础',
-      '首先，让我们了解一下什么是网络协议',
-      '网络协议是计算机网络中通信双方必须遵守的规则',
-      '常见的网络协议包括 TCP/IP、HTTP、FTP 等',
-      'TCP/IP 是互联网的基础协议',
-      'HTTP 是用于传输网页的协议',
-      'FTP 是用于文件传输的协议',
-      '接下来，我们学习如何配置网络',
-      '希望大家认真学习，有问题随时提问'
-    ];
-
-    let currentTime = 0;
-    const segmentDuration = duration / sampleTexts.length;
-
-    for (let i = 0; i < sampleTexts.length; i++) {
-      const startTime = currentTime;
-      const endTime = currentTime + segmentDuration;
-
-      subtitles.push({
-        id: Date.now() + i,
-        startTime: this.formatSeconds(startTime),
-        endTime: this.formatSeconds(endTime),
-        text: sampleTexts[i]
-      });
-
-      currentTime = endTime;
-    }
-
-    return subtitles;
   }
 
   formatSeconds(seconds) {

@@ -268,6 +268,11 @@ export interface CastSession {
   stream_id: string
   device_name: string | null
   status: 'waiting' | 'connected' | 'disconnected'
+  /** 新方案：手机端通过 WebSocket 推流地址（MediaRecorder + WS） */
+  ws_push_url?: string
+  /** 新方案：教师端通过 WebSocket 拉流并用 MSE 播放 */
+  ws_play_url?: string
+  /** 旧字段（保留兼容，新方案不再使用） */
   webrtc_push_url: string
   flv_url: string
   ws_flv_url: string
@@ -278,10 +283,31 @@ export interface CastSession {
 // 服务器基础 URL（Node.js 服务器）
 const SERVER_URL = 'http://localhost:8080'
 
+// HTTPS 服务器配置 - 手机投屏必须使用 HTTPS 才能访问摄像头/屏幕共享
+const HTTPS_PORT = 8443
+const HTTP_PORT = 8080
+
 // 服务器可用状态缓存
 let _serverAvailable: boolean | null = null
 let _serverCheckTime = 0
 const SERVER_CHECK_INTERVAL = 10000 // 10秒内不重复检查
+
+/**
+ * 检查 HTTPS 服务器是否可用（手机投屏必须用 HTTPS）
+ */
+async function checkHttpsServerAvailable(hostname: string): Promise<boolean> {
+  try {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 2000)
+    const url = `https://${hostname}:${HTTPS_PORT}/api/health`
+    const response = await fetch(url, { signal: controller.signal })
+    clearTimeout(timeout)
+    return response.ok
+  } catch (error) {
+    console.warn(`[手机投屏] HTTPS 检查失败: https://${hostname}:${HTTPS_PORT}/api/health`, error)
+    return false
+  }
+}
 
 /**
  * 检查后端服务器是否可用
@@ -324,10 +350,18 @@ function getLocalIPFallback(): string {
  * 生成二维码投屏连接信息
  * 教师端调用后获取二维码内容，前端渲染二维码供手机扫描
  * 支持离线模式：后端不可用时本地生成会话信息
+ *
+ * ⚠️ 重要：手机投屏必须使用 HTTPS，因为 getUserMedia/getDisplayMedia
+ *    在移动端浏览器中要求安全上下文（Secure Context）才能使用。
+ *    HTTP 页面中 navigator.mediaDevices 为 undefined。
  */
 export async function generateCastQrcode(deviceName?: string): Promise<QrCodeCastInfo> {
-  const serverAvailable = await checkServerAvailable()
+  const serverStatus = await getServerStatus()
+  const serverIp = serverStatus.server_ip || getLocalIPFallback()
+  const httpsEnabled = !!serverStatus.https_enabled
+  const httpsPort = serverStatus.https_port || HTTPS_PORT
 
+  const serverAvailable = await checkServerAvailable()
   if (serverAvailable) {
     try {
       // 调用 Node.js 服务器 API 创建投屏会话
@@ -347,7 +381,9 @@ export async function generateCastQrcode(deviceName?: string): Promise<QrCodeCas
       }
 
       const session = result.data
-      const serverIp = await getServerIP()
+      const useHttps = httpsEnabled
+      const protocol = useHttps ? 'https' : 'http'
+      const port = useHttps ? httpsPort : HTTP_PORT
 
       const qrInfo: QrCodeCastInfo = {
         type: 'mobile_cast',
@@ -355,11 +391,12 @@ export async function generateCastQrcode(deviceName?: string): Promise<QrCodeCas
         stream_id: session.stream_id,
         webrtc_push_url: session.webrtc_push_url,
         server_ip: serverIp,
-        server_port: 8443,
-        cast_page_url: `https://${serverIp}:8443/mobile-cast`,
+        server_port: port,
+        cast_page_url: `${protocol}://${serverIp}:${port}/mobile-cast`,
         timestamp: Date.now()
       }
 
+      console.log(`[手机投屏] 二维码URL: ${qrInfo.cast_page_url} (HTTPS enabled: ${httpsEnabled})`)
       return qrInfo
     } catch (error) {
       console.warn('[手机投屏] 服务器创建会话失败，切换到本地模式:', error)
@@ -369,39 +406,52 @@ export async function generateCastQrcode(deviceName?: string): Promise<QrCodeCas
 
   // 本地离线模式：不依赖后端，本地生成会话信息
   console.log('[手机投屏] 使用本地模式生成二维码（后端服务未启动）')
-  const serverIp = getLocalIPFallback()
   const sessionId = generateLocalId('cast')
   const streamId = generateLocalId('live')
+
+  const useHttps = httpsEnabled
+  const protocol = useHttps ? 'https' : 'http'
+  const port = useHttps ? httpsPort : HTTP_PORT
 
   const qrInfo: QrCodeCastInfo = {
     type: 'mobile_cast',
     session_id: sessionId,
     stream_id: streamId,
-    webrtc_push_url: `webrtc://${serverIp}:8443/${streamId}`,
+    webrtc_push_url: `webrtc://${serverIp}:${port}/${streamId}`,
     server_ip: serverIp,
-    server_port: 8443,
-    cast_page_url: `https://${serverIp}:8443/mobile-cast`,
+    server_port: port,
+    cast_page_url: `${protocol}://${serverIp}:${port}/mobile-cast`,
     timestamp: Date.now()
   }
 
+  console.log(`[手机投屏] 本地模式二维码URL: ${qrInfo.cast_page_url} (HTTPS: ${useHttps})`)
   return qrInfo
 }
 
 /**
  * 获取服务器 IP 地址（用于手机连接）
  */
-async function getServerIP(): Promise<string> {
+interface ServerStatus {
+  server_ip?: string
+  https_enabled?: boolean
+  https_port?: number
+}
+
+async function getServerStatus(): Promise<ServerStatus> {
   try {
     const response = await fetch(`${SERVER_URL}/api/status`)
     if (response.ok) {
-      const data = await response.json()
-      if (data.server_ip) return data.server_ip
+      return await response.json()
     }
   } catch (e) {
     // 忽略错误
   }
-  // 回退到当前页面主机名
-  return window.location.hostname || 'localhost'
+  return { server_ip: window.location.hostname || 'localhost', https_enabled: false }
+}
+
+async function getServerIP(): Promise<string> {
+  const status = await getServerStatus()
+  return status.server_ip || window.location.hostname || 'localhost'
 }
 
 /**

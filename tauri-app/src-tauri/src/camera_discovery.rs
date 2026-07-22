@@ -290,10 +290,10 @@ impl CameraDiscovery {
             }
         }
 
-        // 🎯 方案2：从配置文件读取（如果存在）
-        // TODO: 可以从Tauri的配置文件中读取
+        // 🎯 方案2：从应用配置目录读取扫描参数（如有需要可实现）
+        // 当前使用环境变量 CAMERA_SUBNETS 或默认配置
 
-        // 🎯 方案3：返回空列表，需要用户手动配置
+        // 🎯 方案3：返回空列表，需要用户通过环境变量手动配置
         Vec::new()
     }
 
@@ -611,7 +611,7 @@ impl CameraDiscovery {
 
                     // 收集结果
                     {
-                        let mut cameras_vec = all_cameras_clone.lock().unwrap();
+                        let mut cameras_vec = all_cameras_clone.lock().unwrap_or_else(|e| e.into_inner());
                         for result in results {
                             for camera in result {
                                 // 去重检查
@@ -636,7 +636,7 @@ impl CameraDiscovery {
 
         // 返回所有发现的设备
         let cameras = {
-            let guard = all_cameras.lock().unwrap();
+            let guard = all_cameras.lock().unwrap_or_else(|e| e.into_inner());
             guard.clone()
         };
 

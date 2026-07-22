@@ -7,11 +7,14 @@ export const useTrainingStore = defineStore('training', {
 
   actions: {
     async fetchTrainings() {
-      this.trainings = [
-        { id: 1, name: '基础操作训练', status: 'ongoing', studentCount: 25, progress: 65 },
-        { id: 2, name: '进阶技能训练', status: 'pending', studentCount: 20, progress: 0 },
-        { id: 3, name: '综合实训', status: 'completed', studentCount: 30, progress: 100 }
-      ]
+      try {
+        // 从 localStorage 加载训练数据，无数据时返回空数组
+        const data = localStorage.getItem('trainings')
+        this.trainings = data ? JSON.parse(data) : []
+      } catch (error) {
+        console.debug('[TrainingStore] 本地加载失败，列表保持为空')
+        this.trainings = []
+      }
     },
 
     addTraining(training) {

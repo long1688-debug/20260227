@@ -135,7 +135,7 @@
 <script setup>import { ref, onMounted, onUnmounted } from 'vue';
 import { tauriWebRTC } from '@/services';
 const roomInput = ref('');
-const peerName = ref('用户' + Math.floor(Math.random() * 1000));
+const peerName = ref(localStorage.getItem('webrtc_peer_name') || ('用户' + Date.now().toString(36).slice(-4))); localStorage.setItem('webrtc_peer_name', peerName.value);
 const roomId = ref('');
 const peerId = ref('');
 const isConnected = ref(false);
