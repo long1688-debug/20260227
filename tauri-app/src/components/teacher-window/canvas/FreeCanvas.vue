@@ -1,8 +1,9 @@
 <template>
   <div
+    ref="canvasRef"
     class="free-canvas"
     :style="canvasStyle"
-    :class="{ 'drag-over': isDragOver, 'fullscreen-mode': fullscreenSource }"
+    :class="{ 'drag-over': isDragOver, 'fullscreen-mode': fullscreenSource, 'dragging': isLayerDragging }"
     @click="handleCanvasClick"
     @dragover.prevent="handleDragOver"
     @dragleave="handleDragLeave"
@@ -18,14 +19,26 @@
       :source="source"
       :is-selected="selectedSourceId === source.id && !fullscreenSource"
       :filter-css="getFilterCSS(source.id)"
+      :container-size="canvasSize"
       :class="{ 'fullscreen-source': fullscreenSource?.id === source.id }"
       @select="handleSelectSource"
       @move="handleMoveSource"
       @resize="handleResizeSource"
       @context-menu="handleContextMenu"
       @fullscreen="handleFullscreen"
+      @edit-mindmap="handleEditMindmap"
       @ptz-click="handlePtzClick"
+      @toggle-visibility="(id) => canvasStore.toggleSourceVisibility(id)"
+      @toggle-lock="(id) => canvasStore.toggleSourceLock(id)"
+      @move-up="(id) => canvasStore.moveUpLayer(id)"
+      @move-down="(id) => canvasStore.moveDownLayer(id)"
+      @bring-to-front="(id) => canvasStore.bringToFront(id)"
+      @send-to-back="(id) => canvasStore.sendToBack(id)"
+      @delete="(id) => canvasStore.removeSource(id)"
     />
+
+    <!-- 图层面板 -->
+    <LayerPanel v-if="!fullscreenSource" />
 
     <!-- 全屏模式下的控制栏 -->
     <div v-if="fullscreenSource" class="fullscreen-controls">
@@ -72,9 +85,28 @@
       :x="contextMenu.x"
       :y="contextMenu.y"
       :source="contextMenu.source"
+      mode="free"
       @close="closeContextMenu"
       @action="handleContextMenuAction"
     />
+
+    <!-- 思维导图编辑弹窗 -->
+    <el-dialog
+      v-model="mindmapEditDialog.visible"
+      :title="mindmapEditDialog.title || '思维导图编辑'"
+      width="90%"
+      :close-on-click-modal="false"
+      destroy-on-close
+      class="mindmap-edit-dialog"
+      @close="onMindmapEditClose"
+    >
+      <MindMapEditor
+        v-if="mindmapEditDialog.visible"
+        ref="mindmapEditorRef"
+        :initial-data="mindmapEditDialog.data"
+        @save="handleMindmapSave"
+      />
+    </el-dialog>
 
     <!-- 属性面板对话框 -->
     <SourcePropertiesDialog ref="propertiesDialogRef" />
@@ -86,13 +118,20 @@ import { computed, ref, reactive, onMounted, onUnmounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
 import { FullScreen, ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
+import { storeToRefs } from 'pinia';
 import { useCanvasStore } from '@/stores/canvasStore';
+import { useSourceStore } from '@/stores/sourceStore';
 import { useSourceDrag } from '@/composables/useSourceDrag';
+import streamRegistry from '@/utils/streamRegistry';
+import { cloneMediaStream } from '@/utils/sharedCameraStream';
 import CanvasSourceItem from './CanvasSourceItem.vue';
+import LayerPanel from './LayerPanel.vue';
 import ContextMenu from './CanvasContextMenu.vue';
 import SourcePropertiesDialog from './SourcePropertiesDialog.vue';
+import MindMapEditor from './contents/MindMapEditor.vue';
 
 const canvasStore = useCanvasStore();
+const sourceStore = useSourceStore();
 
 // 拖拽管理
 const { isDraggingSource, resolveDraggedSource } = useSourceDrag();
@@ -103,12 +142,28 @@ const propertiesDialogRef = ref(null);
 // 拖放状态
 const isDragOver = ref(false);
 
+// 图层拖拽状态（用于禁用 iframe 指针事件）
+const isLayerDragging = ref(false);
+
+// 画布容器引用和尺寸
+const canvasRef = ref(null);
+const canvasSize = ref({ width: 0, height: 0 });
+
 // 全屏状态
 const fullscreenSource = ref(null);
 
 // PTZ 控制相关状态
 const ptzBusy = ref(false);
 const ptzZoomLevel = ref(3.0);
+
+// 思维导图编辑弹窗状态
+const mindmapEditDialog = reactive({
+  visible: false,
+  title: '',
+  source: null,
+  data: null
+});
+const mindmapEditorRef = ref(null);
 
 // 文档类型标识
 const documentTypes = ['ppt', 'word', 'pdf', 'mindmap', 'webpage', 'document', 'text', 'image'];
@@ -135,16 +190,15 @@ const handlePageChange = (direction) => {
   }
 };
 
-// 解构 Store
+const { selectedSourceId, sortedSources } = storeToRefs(canvasStore);
 const {
-  sortedSources,
-  selectedSourceId,
   getFilterCSS,
   selectSource,
   deselectSource,
   moveSource,
   resizeSource,
-  addSource
+  addSource,
+  duplicateSource
 } = canvasStore;
 
 // 右键菜单状态
@@ -168,30 +222,108 @@ const canvasStyle = computed(() => ({
 // 生命周期钩子
 // ============================================
 
+let resizeObserver = null;
+
 onMounted(() => {
-  // 监听键盘事件
   document.addEventListener('keydown', handleKeyDown);
+  document.addEventListener('mouseup', handleMouseUpOnCanvas);
+
+  resizeObserver = new ResizeObserver((entries) => {
+    const entry = entries[0];
+    if (entry) {
+      canvasSize.value = {
+        width: entry.contentRect.width,
+        height: entry.contentRect.height
+      };
+    }
+  });
+  if (canvasRef.value) {
+    resizeObserver.observe(canvasRef.value);
+  }
 });
 
 onUnmounted(() => {
-  // 清理事件监听
   document.removeEventListener('keydown', handleKeyDown);
-  // 确保退出全屏
+  document.removeEventListener('mouseup', handleMouseUpOnCanvas);
+  resizeObserver?.disconnect();
   exitFullscreen();
 });
 
-// ============================================
-// 键盘事件处理
-// ============================================
-
-/**
- * 处理键盘事件
- */
 const handleKeyDown = (e) => {
-  // ESC 键退出全屏
-  if (e.key === 'Escape' && fullscreenSource.value) {
-    e.preventDefault();
-    exitFullscreen();
+  if (e.key === 'Escape') {
+    if (fullscreenSource.value) {
+      e.preventDefault();
+      exitFullscreen();
+    } else if (selectedSourceId.value) {
+      e.preventDefault();
+      deselectSource();
+    }
+    return;
+  }
+
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+
+  if (!selectedSourceId.value) return;
+
+  switch (e.key) {
+    case 'Delete':
+    case 'Backspace':
+      e.preventDefault();
+      canvasStore.removeSource(selectedSourceId.value);
+      break;
+    case 'ArrowUp':
+      e.preventDefault();
+      moveSource(selectedSourceId.value, 0, e.shiftKey ? -5 : -1);
+      break;
+    case 'ArrowDown':
+      e.preventDefault();
+      moveSource(selectedSourceId.value, 0, e.shiftKey ? 5 : 1);
+      break;
+    case 'ArrowLeft':
+      e.preventDefault();
+      moveSource(selectedSourceId.value, e.shiftKey ? -5 : -1, 0);
+      break;
+    case 'ArrowRight':
+      e.preventDefault();
+      moveSource(selectedSourceId.value, e.shiftKey ? 5 : 1, 0);
+      break;
+    case 'd':
+    case 'D':
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        duplicateSource(selectedSourceId.value);
+      }
+      break;
+    case ']':
+    case '}':
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          canvasStore.bringToFront(selectedSourceId.value);
+        } else {
+          canvasStore.moveUpLayer(selectedSourceId.value);
+        }
+      }
+      break;
+    case '[':
+    case '{':
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          canvasStore.sendToBack(selectedSourceId.value);
+        } else {
+          canvasStore.moveDownLayer(selectedSourceId.value);
+        }
+      }
+      break;
+    case 'PageUp':
+      e.preventDefault();
+      canvasStore.moveUpLayer(selectedSourceId.value);
+      break;
+    case 'PageDown':
+      e.preventDefault();
+      canvasStore.moveDownLayer(selectedSourceId.value);
+      break;
   }
 };
 
@@ -245,6 +377,31 @@ const handleDrop = (e) => {
     }
 
     if (source) {
+      // 🎯 关键修复：恢复 JSON 序列化丢失的不可序列化字段（MediaStream、File）
+      const sourceId = source.id || source.streamId;
+      const originalSource = sourceStore.sources.find(s => s.id === sourceId || s.streamId === sourceId);
+      if (originalSource) {
+        if (!source.stream || !(source.stream instanceof MediaStream)) {
+          source.stream = originalSource.stream || null;
+        }
+        if (!source.file || !(source.file instanceof File)) {
+          source.file = originalSource.file || null;
+        }
+        if (!source.filePath) {
+          source.filePath = originalSource.filePath || null;
+        }
+        if (!source.deviceId) {
+          source.deviceId = originalSource.deviceId || originalSource.device?.deviceId || null;
+        }
+      }
+      // 从 streamRegistry 恢复流
+      if ((!source.stream || !(source.stream instanceof MediaStream)) && source.streamId) {
+        const cached = streamRegistry.get(source.streamId);
+        if (cached) {
+          source.stream = cached;
+        }
+      }
+
       // 根据源类型映射到画布源类型
       const canvasSourceType = mapToCanvasSourceType(source.type);
 
@@ -255,6 +412,12 @@ const handleDrop = (e) => {
 
       // 🎯 获取视频状态（从预览区域克隆）
       const videoState = source.videoState || {};
+
+      // 🎯 克隆 MediaStream，避免多个画布共享同一流导致冲突
+      let clonedStream = null;
+      if (source.stream && source.stream instanceof MediaStream) {
+        clonedStream = cloneMediaStream(source.stream) || source.stream;
+      }
 
       // 添加到画布
       addSource(canvasSourceType, {
@@ -267,16 +430,26 @@ const handleDrop = (e) => {
         url: source.url || source.streamUrl,
         streamUrl: source.streamUrl,
         rtspUrl: source.rtspUrl,
+        // 🎯 传递克隆的 stream 和 streamId，避免画面丢失
+        stream: clonedStream || source.stream || null,
+        streamId: source.streamId || null,
+        filePath: source.filePath,
+        file: source.file,
         properties: {
           sourceId: source.id,
           originalType: source.type,
           url: source.url,
           streamUrl: source.streamUrl,
           rtspUrl: source.rtspUrl,
+          stream: clonedStream || source.stream || null,
+          streamId: source.streamId || null,
           deviceId: source.deviceId || source.device?.deviceId || source.properties?.deviceId,
           file: source.file,
+          filePath: source.filePath,
           // 🎯 传递视频状态，实现预览状态克隆
-          videoState: videoState
+          videoState: videoState,
+          // 🎯 保留原始 properties 中的关键字段（如 mobileCast 的 wsPlayUrl、flvUrl 等）
+          ...source.properties
         }
       });
 
@@ -343,14 +516,19 @@ const handleSelectSource = (sourceId) => {
  * 移动信号源
  */
 const handleMoveSource = ({ sourceId, deltaX, deltaY }) => {
+  isLayerDragging.value = true;
   moveSource(sourceId, deltaX, deltaY);
 };
 
-/**
- * 调整信号源大小
- */
 const handleResizeSource = ({ sourceId, deltaWidth, deltaHeight }) => {
+  isLayerDragging.value = true;
   resizeSource(sourceId, deltaWidth, deltaHeight);
+};
+
+const handleMouseUpOnCanvas = () => {
+  if (isLayerDragging.value) {
+    isLayerDragging.value = false;
+  }
 };
 
 /**
@@ -401,11 +579,23 @@ const handleContextMenuAction = ({ action, source }) => {
     case 'toggleLock':
       canvasStore.toggleSourceLock(source.id);
       break;
+    case 'toggleShowTitle':
+      canvasStore.updateSource(source.id, { showTitle: !source.showTitle });
+      break;
+    case 'filter':
+      showPropertiesPanel(source);
+      break;
+    case 'clearFilter':
+      canvasStore.resetFilters(source.id);
+      break;
     case 'fullscreen':
       handleFullscreen(source);
       break;
     case 'properties':
       showPropertiesPanel(source);
+      break;
+    case 'toggleSegmentation':
+      sourceStore.triggerSegmentationToggle(source.id);
       break;
   }
 
@@ -413,10 +603,16 @@ const handleContextMenuAction = ({ action, source }) => {
 };
 
 /**
- * 全屏显示信号源
+ * 全屏显示信号源（再次双击同一源则退出全屏）
  */
 const handleFullscreen = (source) => {
   if (!source) return;
+
+  // 已在全屏且为同一源，则退出全屏
+  if (fullscreenSource.value && fullscreenSource.value.id === source.id) {
+    exitFullscreen();
+    return;
+  }
 
   fullscreenSource.value = source;
 
@@ -450,6 +646,61 @@ const showPropertiesPanel = (source) => {
   if (propertiesDialogRef.value) {
     propertiesDialogRef.value.open(source.id);
   }
+};
+
+/**
+ * 处理思维导图编辑事件
+ * 双击画布中的思维导图时触发，打开编辑弹窗
+ */
+const handleEditMindmap = (source) => {
+  if (!source) return;
+  console.log('[FreeCanvas] 打开思维导图编辑:', source.name, source.id);
+
+  // 从 source 中获取思维导图数据
+  let mindmapData = null;
+  if (source.content) {
+    try {
+      mindmapData = typeof source.content === 'string'
+        ? JSON.parse(source.content)
+        : source.content;
+    } catch (e) {
+      console.warn('[FreeCanvas] 解析思维导图数据失败:', e);
+    }
+  }
+
+  mindmapEditDialog.title = source.name || '思维导图编辑';
+  mindmapEditDialog.source = source;
+  mindmapEditDialog.data = mindmapData;
+  mindmapEditDialog.visible = true;
+};
+
+/**
+ * 思维导图编辑保存回调
+ * 将编辑后的数据同步回画布上的思维导图源
+ */
+const handleMindmapSave = (data) => {
+  console.log('[FreeCanvas] 思维导图编辑已保存');
+  if (mindmapEditDialog.source) {
+    // 更新画布源的内容数据
+    mindmapEditDialog.source.content = JSON.stringify(data);
+    // 通知画布刷新显示
+    const canvasEl = document.querySelector('.free-canvas');
+    if (canvasEl) {
+      canvasEl.dispatchEvent(new CustomEvent('mindmap-updated', {
+        detail: { sourceId: mindmapEditDialog.source.id, data }
+      }));
+    }
+    ElMessage.success('思维导图已更新');
+  }
+};
+
+/**
+ * 思维导图编辑弹窗关闭
+ */
+const onMindmapEditClose = () => {
+  mindmapEditDialog.visible = false;
+  mindmapEditDialog.source = null;
+  mindmapEditDialog.data = null;
 };
 
 /**
@@ -511,10 +762,10 @@ const handlePtzClick = async (data) => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #1a1a2e;
-  outline: none; // 移除聚焦时的默认边框
+  background: #0a0a0a;
+  outline: none;
 
-  // 网格背景(可选)
+  // 网格背景
   &::before {
     content: '';
     position: absolute;
@@ -523,16 +774,23 @@ const handlePtzClick = async (data) => {
     right: 0;
     bottom: 0;
     background-image:
-      linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-    background-size: 20px 20px;
+      linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
     pointer-events: none;
   }
 
   // 拖放高亮
   &.drag-over {
-    border: 2px dashed #4CC9F0;
-    background: rgba(76, 201, 240, 0.05);
+    border: 2px dashed #4a90d9;
+    background: rgba(74, 144, 217, 0.05);
+  }
+
+  // 拖拽图层时禁用 iframe 指针事件，避免鼠标被 iframe 捕获
+  &.dragging {
+    iframe {
+      pointer-events: none;
+    }
   }
 
   // 全屏模式
@@ -567,17 +825,27 @@ const handlePtzClick = async (data) => {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 12px 24px;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(10px);
+  padding: 10px 20px;
+  background: rgba(15, 15, 15, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 
   .fullscreen-title {
     color: #fff;
     font-size: 14px;
     font-weight: 500;
     white-space: nowrap;
+  }
+}
+
+// 思维导图编辑弹窗样式
+:deep(.mindmap-edit-dialog) {
+  .el-dialog__body {
+    padding: 0;
+    height: calc(80vh - 54px);
+    overflow: hidden;
   }
 }
 </style>

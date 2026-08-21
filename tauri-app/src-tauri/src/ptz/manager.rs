@@ -22,6 +22,18 @@ pub struct PtzDeviceManager {
     rtsp_cache: Arc<RwLock<HashMap<String, String>>>,
     // 🎯 AI 跟踪状态存储（按 device_id 独立存储，与 OnvifCamera 解耦）
     ai_states: Arc<RwLock<HashMap<String, AiDeviceState>>>,
+    // 🎯 厂商默认配置（品牌 -> 默认凭据/端口）
+    vendor_defaults: Arc<RwLock<Vec<VendorDefault>>>,
+}
+
+/// 厂商默认设备配置
+#[derive(Clone, Debug)]
+pub struct VendorDefault {
+    pub brand: String,
+    pub default_port: u16,
+    pub default_username: String,
+    pub default_password: String,
+    pub onvif_path: String,
 }
 
 impl PtzDeviceManager {
@@ -30,7 +42,57 @@ impl PtzDeviceManager {
             devices: Arc::new(RwLock::new(HashMap::new())),
             rtsp_cache: Arc::new(RwLock::new(HashMap::new())),
             ai_states: Arc::new(RwLock::new(HashMap::new())),
+            vendor_defaults: Arc::new(RwLock::new(Vec::new())),
         }
+    }
+
+    /// 注册常见厂商默认配置
+    /// 包含海康威视、大华、宇视等主流品牌的默认 ONVIF 端口和凭据
+    pub async fn register_vendor_defaults(&self) {
+        let defaults = vec![
+            VendorDefault {
+                brand: "Hikvision".into(),
+                default_port: 80,
+                default_username: "admin".into(),
+                default_password: "admin12345".into(),
+                onvif_path: "/onvif/device_service".into(),
+            },
+            VendorDefault {
+                brand: "Dahua".into(),
+                default_port: 80,
+                default_username: "admin".into(),
+                default_password: "admin".into(),
+                onvif_path: "/onvif/device_service".into(),
+            },
+            VendorDefault {
+                brand: "Uniview".into(),
+                default_port: 80,
+                default_username: "admin".into(),
+                default_password: "123456".into(),
+                onvif_path: "/onvif/device_service".into(),
+            },
+            VendorDefault {
+                brand: "General".into(),
+                default_port: 80,
+                default_username: "admin".into(),
+                default_password: "admin".into(),
+                onvif_path: "/onvif/device_service".into(),
+            },
+        ];
+
+        let mut store = self.vendor_defaults.write().await;
+        *store = defaults.clone();
+        drop(store);
+
+        println!("[PtzDeviceManager] ✅ 已注册 {} 个厂商默认配置", defaults.len());
+        for d in &defaults {
+            println!("  - {} (端口:{}, 用户:{})", d.brand, d.default_port, d.default_username);
+        }
+    }
+
+    /// 获取厂商默认配置列表
+    pub async fn get_vendor_defaults(&self) -> Vec<VendorDefault> {
+        self.vendor_defaults.read().await.clone()
     }
 
     pub async fn register(&self, cam: OnvifCamera) {

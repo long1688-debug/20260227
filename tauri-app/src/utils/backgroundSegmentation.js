@@ -106,6 +106,85 @@ export async function segmentPerson(imageData) {
   return _segmentPersonWeb(imageData)
 }
 
+// ==================== ReID 目标人锁定 / 重识别 API ====================
+
+/**
+ * 初始化 ReID 模型（目标人重识别）
+ */
+export async function initReidModel() {
+  if (isTauriEnvironment()) {
+    const native = await getNativeBackend()
+    return await native.initReidModel()
+  }
+  return { success: false, message: 'Web 环境不支持目标人重识别，请在 Tauri 桌面环境中使用' }
+}
+
+/**
+ * 下载 ReID 模型（OSNet）
+ */
+export async function downloadReidModel() {
+  if (isTauriEnvironment()) {
+    const native = await getNativeBackend()
+    return await native.downloadReidModel()
+  }
+  return { success: false, message: 'Web 环境不支持模型下载' }
+}
+
+/**
+ * 检查 ReID 模型是否已下载
+ */
+export async function checkReidModel() {
+  if (isTauriEnvironment()) {
+    const native = await getNativeBackend()
+    return await native.checkReidModel()
+  }
+  return false
+}
+
+/**
+ * 锁定目标人物：以最近帧 (x,y) 处的人物为锁定目标（多维度重识别模板）
+ */
+export async function lockSegmentationTarget(x, y, frameData) {
+  if (isTauriEnvironment()) {
+    const native = await getNativeBackend()
+    return await native.lockSegmentationTarget(x, y, frameData)
+  }
+  return { success: false, message: 'Web 环境不支持目标人锁定' }
+}
+
+/**
+ * 目标人物分割（多维度视角信息处理 + 重识别）：仅输出锁定目标的 mask
+ */
+export async function segmentTargetPerson(imageData) {
+  if (isTauriEnvironment()) {
+    const native = await getNativeBackend()
+    return await native.segmentTargetPerson(imageData)
+  }
+  return _segmentPersonWeb(imageData)
+}
+
+/**
+ * 解除目标锁定
+ */
+export async function unlockSegmentationTarget() {
+  if (isTauriEnvironment()) {
+    const native = await getNativeBackend()
+    return await native.unlockSegmentationTarget()
+  }
+  return { success: true }
+}
+
+/**
+ * 获取目标跟踪状态
+ */
+export async function getSegmentationTrackingStatus() {
+  if (isTauriEnvironment()) {
+    const native = await getNativeBackend()
+    return await native.getSegmentationTrackingStatus()
+  }
+  return { locked: false, bbox: null, confidence: 0, lost: false, candidateCount: 0, reidReady: false }
+}
+
 /**
  * 对视频帧进行背景移除
  */
@@ -145,7 +224,7 @@ export async function getSegmenter(modelType = 'isnet') {
 // ==================== 原生流包装器 ====================
 
 function createNativeStreamWrapper(videoElement, options) {
-  const { fps = 15, onProgress, onError } = options
+  const { fps = 15, onProgress, onError, trackTarget = false } = options
   let nativeController = null
   let isStarted = false
 
@@ -160,6 +239,7 @@ function createNativeStreamWrapper(videoElement, options) {
         fps,
         onProgress,
         onError,
+        trackTarget,
       })
       await nativeController.start()
     },
@@ -181,6 +261,30 @@ function createNativeStreamWrapper(videoElement, options) {
         return nativeController.canvas
       }
       return fallbackCanvas
+    },
+    // ===== ReID 目标跟踪转发 =====
+    lockTarget: async (x, y) => {
+      if (nativeController?.lockTarget) {
+        return nativeController.lockTarget(x, y)
+      }
+      const native = await getNativeBackend()
+      return native.lockSegmentationTarget(x, y)
+    },
+    unlockTarget: async () => {
+      if (nativeController?.unlockTarget) {
+        return nativeController.unlockTarget()
+      }
+      const native = await getNativeBackend()
+      return native.unlockSegmentationTarget()
+    },
+    setTrackTarget: (enabled) => {
+      if (nativeController?.setTrackTarget) {
+        nativeController.setTrackTarget(enabled)
+      }
+    },
+    getTrackStatus: async () => {
+      const native = await getNativeBackend()
+      return native.getSegmentationTrackingStatus()
     },
   }
 }
@@ -572,7 +676,31 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
         if (controller?.setBackground) {
           await controller.setBackground(config)
         }
-      }
+      },
+      // ===== ReID 目标跟踪转发 =====
+      lockTarget: async (x, y) => {
+        if (controller?.lockTarget) {
+          return controller.lockTarget(x, y)
+        }
+        const backend = await native
+        return backend.lockSegmentationTarget(x, y)
+      },
+      unlockTarget: async () => {
+        if (controller?.unlockTarget) {
+          return controller.unlockTarget()
+        }
+        const backend = await native
+        return backend.unlockSegmentationTarget()
+      },
+      setTrackTarget: (enabled) => {
+        if (controller?.setTrackTarget) {
+          controller.setTrackTarget(enabled)
+        }
+      },
+      getTrackStatus: async () => {
+        const backend = await native
+        return backend.getSegmentationTrackingStatus()
+      },
     }
     return wrapper
   }
@@ -580,6 +708,74 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
   // Web 环境：暂不支持带背景的抠像流，回退到普通抠像流
   console.warn('[backgroundSegmentation] Web环境暂不支持虚拟背景，回退到普通抠像流')
   return _createSegmentedStreamWeb(videoElement, options)
+}
+
+/**
+ * 从 <img> 元素创建带虚拟背景的AI抠像流（用于 MJPEG 低延迟模式）
+ * Tauri 环境使用 Rust 后端 + Canvas 合成；Web 环境回退到普通抠像流
+ * @param {HTMLImageElement} imgElement - 图像元素
+ * @param {Object} options - { fps, skipFrames, background, onProgress, onError }
+ * @returns {Object} - { start, stop, getStream, canvas, setBackground }
+ */
+export function createSegmentedStreamFromImgWithBackground(imgElement, options = {}) {
+  if (isTauriEnvironment()) {
+    const native = getNativeBackend()
+    let controller = null
+
+    const wrapper = {
+      async start() {
+        const backend = await native
+        controller = backend.createSegmentedStreamFromImgWithBackground(imgElement, options)
+        await controller.start()
+      },
+      stop() {
+        if (controller) {
+          controller.stop()
+          controller = null
+        }
+      },
+      getStream() {
+        return controller?.getStream() || null
+      },
+      get canvas() {
+        return controller?.canvas || null
+      },
+      async setBackground(config) {
+        if (controller?.setBackground) {
+          await controller.setBackground(config)
+        }
+      },
+      // ===== ReID 目标跟踪转发 =====
+      lockTarget: async (x, y) => {
+        if (controller?.lockTarget) {
+          return controller.lockTarget(x, y)
+        }
+        const backend = await native
+        return backend.lockSegmentationTarget(x, y)
+      },
+      unlockTarget: async () => {
+        if (controller?.unlockTarget) {
+          return controller.unlockTarget()
+        }
+        const backend = await native
+        return backend.unlockSegmentationTarget()
+      },
+      setTrackTarget: (enabled) => {
+        if (controller?.setTrackTarget) {
+          controller.setTrackTarget(enabled)
+        }
+      },
+      getTrackStatus: async () => {
+        const backend = await native
+        return backend.getSegmentationTrackingStatus()
+      },
+    }
+    return wrapper
+  }
+
+  // Web 环境：回退到普通抠像流（imgElement 适配）
+  console.warn('[backgroundSegmentation] Web环境暂不支持MJPEG模式虚拟背景，回退到普通抠像流')
+  return _createSegmentedStreamWeb(imgElement, options)
 }
 
 export function applyChromakey(imageData, chromakeyColor, similarity = 0.4, blend = 0.1) {

@@ -204,6 +204,7 @@ fn main() {
         .manage(WhisperState::new())
         .manage(VideoAudioCaptureState::new())
         .manage(RecordingManager::new())
+        .manage(receiver_commands::DesktopRecordingState::new())
         .manage(CaptureDeviceManager::new())
         .manage(MultiCodecManager::new())
         .manage(PtzDeviceManager::new())
@@ -254,6 +255,11 @@ fn main() {
             get_registration_status,
             activate_registration,
             deactivate_registration,
+            generate_registration_codes,
+            list_registration_codes,
+            revoke_registration_code,
+            import_registration_codes,
+            export_registration_codes,
             // 系统相关
             get_system_info,
             check_port_available,
@@ -269,6 +275,9 @@ fn main() {
             download_segmentation_model,
             delete_model,
             clear_model_cache,
+            // ReID 模型下载/检查（AI 抠像目标人重识别）
+            download_reid_model,
+            check_reid_model,
             // 后端服务器管理
             start_backend_server,
             stop_backend_server,
@@ -348,6 +357,8 @@ fn main() {
             ai_start_tracking,
             ai_stop_tracking,
             ai_get_tracking_status,
+            ai_lock_target,
+            ai_unlock_target,
             // 🎯 聚焦控制命令
             ptz_start_focus,
             ptz_stop_focus,
@@ -436,6 +447,7 @@ fn main() {
             scan_specific_subnets,
             discover_all_cameras,
             get_local_ip,
+            get_lan_ip_candidates,
             get_network_interfaces_info,
             // 🎯 RTSP 流管理
             start_rtsp_stream,
@@ -516,6 +528,13 @@ fn main() {
             release_segmentation_model,
             segment_image,
             get_segmentation_ep,
+            // 🎯 AI 抠像目标人锁定 / 重识别（多维度视角信息处理）
+            init_reid_model,
+            is_reid_ready,
+            lock_segmentation_target,
+            segment_target_person,
+            unlock_segmentation_target,
+            get_segmentation_tracking_status,
             // 🎯 GPU 并发信号量
             acquire_gpu_semaphore,
             release_gpu_semaphore,
@@ -578,6 +597,8 @@ fn main() {
             ptz_set_ptz_ranges,
             start_canvas_recording,
             start_preview_recording,
+            start_desktop_recording,
+            stop_desktop_recording,
             set_audio_device,
             // 🎯 新增：服务重启/缓存清理/语音设置/ONVIF PTZ 控制
             restart_zlmediakit,
@@ -588,14 +609,28 @@ fn main() {
             onvif_ptz_stop,
             onvif_get_presets,
             onvif_goto_preset,
+            // 桌面悬浮工具栏
+            create_desktop_overlay,
+            show_main_window,
+            hide_main_window,
+            enter_annotation_mode,
+            exit_annotation_mode,
+            show_annotation,
+            hide_annotation,
+            toggle_annotation,
+            toggle_annotation_capture,
+            collapse_toolbar,
+            resize_toolbar,
+            save_toolbar_position,
+            send_key,
         ])
         .setup(move |app| {
             // 初始化 PTZ 设备管理器
             let _manager = app.state::<PtzDeviceManager>();
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let _manager = app_handle.state::<PtzDeviceManager>();
-                // register_vendor_defaults 方法尚未实现，跳过默认厂商设备注册
+                let manager = app_handle.state::<PtzDeviceManager>();
+                manager.register_vendor_defaults().await;
             });
 
             // 初始化 AI 跟踪器
@@ -656,32 +691,52 @@ fn main() {
                         }
                     };
 
-                    if let Some(detection) = ai_tracker_clone.inner().process_jpeg_frame(&jpeg_data) {
-                        log::info!(
-                            "[Main] 帧{} 检测到目标: {} (置信度={:.3}, 中心=({:.1},{:.1})), 调用track_target",
-                            frame_recv_count,
-                            detection.label,
-                            detection.confidence,
-                            detection.center_x(),
-                            detection.center_y()
-                        );
-                        let decision = ai_tracker_clone.inner().track_target(&detection, width, height).await;
-                        if let crate::ai_tracker::TrackingDecision::Stop = decision {
+                    // ===== 锁定模式 vs 自由模式 =====
+                    let is_locked = ai_tracker_clone.inner().is_target_locked();
+
+                    if is_locked {
+                        // 锁定模式：获取所有检测结果，匹配锁定目标后跟随
+                        let all_detections = ai_tracker_clone.inner().process_jpeg_frame_all(&jpeg_data);
+                        if all_detections.is_empty() {
+                            // 没有检测到任何目标 → 停止 PTZ，累计丢失计数
                             let device_id = ai_tracker_clone.inner().get_target_device_id();
-                            if !device_id.is_empty() {
+                            if !device_id.is_empty() && ai_tracker_clone.inner().is_tracking_enabled() {
                                 if let Some(manager) = ai_tracker_clone.inner().get_ptz_manager() {
                                     let _ = manager.stop(&device_id).await;
                                 }
                             }
+                        } else {
+                            if frame_recv_count % 30 == 1 {
+                                log::info!(
+                                    "[Main] 帧{} 锁定模式: 检测到{}个目标",
+                                    frame_recv_count,
+                                    all_detections.len()
+                                );
+                            }
+                            let decision = ai_tracker_clone.inner().track_locked(&all_detections, width, height).await;
+                            if let crate::ai_tracker::TrackingDecision::Stop = decision {
+                                let device_id = ai_tracker_clone.inner().get_target_device_id();
+                                if !device_id.is_empty() {
+                                    if let Some(manager) = ai_tracker_clone.inner().get_ptz_manager() {
+                                        let _ = manager.stop(&device_id).await;
+                                    }
+                                }
+                            }
                         }
                     } else {
-                        // 🎯 每10帧输出一次诊断，确认process_jpeg_frame被调用但返回None
-                        if frame_recv_count % 10 == 1 {
-                            log::info!("[Main] 帧{} process_jpeg_frame返回None (session={} tracking={})",
-                                frame_recv_count,
-                                ai_tracker_clone.inner().is_model_loaded(),
-                                ai_tracker_clone.inner().is_tracking_enabled()
-                            );
+                        // 自由模式：只检测不跟踪，必须先锁定目标才能跟踪
+                        if let Some(detection) = ai_tracker_clone.inner().process_jpeg_frame(&jpeg_data) {
+                            if frame_recv_count % 30 == 1 {
+                                log::info!(
+                                    "[Main] 帧{} 检测到目标(未锁定): {} (置信度={:.3}, 中心=({:.1},{:.1}))",
+                                    frame_recv_count,
+                                    detection.label,
+                                    detection.confidence,
+                                    detection.center_x(),
+                                    detection.center_y()
+                                );
+                            }
+                            // 不下发 PTZ 指令，等待用户锁定目标
                         }
                     }
                 }

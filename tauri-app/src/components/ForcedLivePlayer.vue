@@ -104,6 +104,8 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Close, Loading, Warning } from '@/components/icons';
+import { sanitizeSdp } from '@/utils/sdp-sanitizer';
+import { validateSdp } from '@/utils/sdp-validator';
 
 const props = defineProps({
   // MJPEG 流地址（TCP 直播模式，浏览器 <img> 直接加载）
@@ -510,39 +512,26 @@ async function connectViaWebRTC() {
 
     const answerSdp = await response.text();
 
-    // 客户端 SDP 规整：过滤 TCP 候选并修复常见粘连问题，避免浏览器解析失败
-    function sanitizeSdpClient(sdpText) {
-      try {
-        let text = sdpText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-        text = text.replace(/(\S)(?=a=candidate:)/g, '$1\n');
-        const lines = text.split('\n');
-        const out = [];
-        for (let line of lines) {
-          if (!line.startsWith('a=candidate:')) { out.push(line); continue; }
-          let rest = line.substring('a=candidate:'.length).trim();
-          rest = rest.replace(/^candidate[\s:]*/i, '').trim();
-          rest = rest.replace(/tcptype(passive|active|so)/gi, 'tcptype $1');
-          const parts = rest.split(/\s+/).filter(p => p);
-          if (parts.length < 6) continue;
-          let transport = parts[2] || '';
-          transport = String(transport).replace(/\d+$/i, '');
-          if (transport.toLowerCase() === 'tcp') continue; // 过滤 TCP 候选
-          const foundation = parts[0] && parts[0].toLowerCase() === 'tcp' ? '1' : parts[0];
-          const componentId = parts[1] || '1';
-          const priority = parts[3] || '0';
-          const addr = parts[4] || '';
-          const port = parts[5] || '';
-          const restAttrs = parts.slice(6).join(' ');
-          out.push('a=candidate:' + [foundation, componentId, transport, priority, addr, port, restAttrs].filter(p => p !== undefined).join(' '));
-        }
-        return out.join('\r\n');
-      } catch (e) {
-        console.warn('[LivePlayer] SDP 规整失败，使用原始 SDP', e);
-        return sdpText;
+    // 6.1 客户端 SDP 规整与校验拦截（双重防御）
+    let sanitized;
+    try {
+      const sanitizeResult = sanitizeSdp(answerSdp, { filterTcpCandidates: true });
+      sanitized = sanitizeResult.sanitized;
+      if (sanitizeResult.report.tcpFilteredCount > 0) {
+        console.log(`[LivePlayer] SDP 规整: 过滤 ${sanitizeResult.report.tcpFilteredCount} 个 TCP 候选`);
       }
+    } catch (sanitizeErr) {
+      console.error('[LivePlayer] SDP 规整失败:', sanitizeErr);
+      throw new Error('SDP 规整失败: ' + sanitizeErr.message);
     }
 
-    const sanitized = sanitizeSdpClient(answerSdp);
+    const validationResult = validateSdp(sanitized);
+    if (!validationResult.valid) {
+      const firstInvalid = validationResult.invalidLines[0];
+      console.error('[LivePlayer] SDP 校验失败:', firstInvalid);
+      throw new Error('SDP 校验失败: ' + firstInvalid.reason);
+    }
+
     await pc.setRemoteDescription(new RTCSessionDescription({
       type: 'answer',
       sdp: sanitized
@@ -550,8 +539,9 @@ async function connectViaWebRTC() {
 
   } catch (error) {
     console.error('[LivePlayer] WebRTC 连接失败:', error);
-    ElMessage.error('WebRTC 连接失败，尝试其他方式');
-    connectViaWebSocket();
+    ElMessage.error('WebRTC 连接失败，尝试 FLV 拉流');
+    // 6.2 统一降级目标为 FLV（而非 WebSocket）
+    connectViaFlv();
   }
 }
 

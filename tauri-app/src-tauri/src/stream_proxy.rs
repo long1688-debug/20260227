@@ -924,7 +924,7 @@ pub async fn capture_window_screenshot(
     window_title: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let title = window_title.unwrap_or_else(|| "实训教学系统 - 教师端".to_string());
-    
+
     Ok(serde_json::json!({
         "success": true,
         "message": format!("虚拟摄像头功能已切换为屏幕共享模式，请在浏览器弹出的窗口选择器中选择 '{}'", title),
@@ -1122,10 +1122,8 @@ pub async fn proxy_teacher_window_capture(
 /// 手机屏幕投屏选项
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct MobileScreenOptions {
-    pub connection_type: String,      // 连接方式：wifi, usb, qrcode
+    pub connection_type: String,      // 连接方式：wifi, qrcode
     pub device_ip: Option<String>,  // 设备IP地址（WiFi模式）
-    pub device_serial: Option<String>, // 设备序列号（USB模式）
-    pub adb_port: Option<u16>,      // ADB端口（USB模式），默认5555
     pub resolution: Option<String>, // 分辨率，如 "1920x1080"
     pub framerate: Option<u32>,     // 帧率
     pub bitrate: Option<u32>,       // 码率(kbps)
@@ -1137,10 +1135,9 @@ pub struct MobileScreenOptions {
 
 /// 代理手机屏幕到 ZLMediaKit
 ///
-/// 支持三种连接方式：
+/// 支持两种连接方式：
 /// 1. WiFi局域网：通过RTSP/WebRTC接收手机推流
-/// 2. USB数据线：通过ADB捕获手机屏幕
-/// 3. 二维码扫码：生成二维码供手机扫描连接
+/// 2. 二维码扫码：生成二维码供手机扫描连接
 #[tauri::command]
 pub async fn proxy_mobile_screen(
     app: AppHandle,
@@ -1158,7 +1155,7 @@ pub async fn proxy_mobile_screen(
         }
     }
 
-    let client = &state.http_client;
+
     let host = &state.zlmediakit_host;
     let port = state.zlmediakit_port;
     let secret = &state.zlmediakit_secret;
@@ -1170,15 +1167,11 @@ pub async fn proxy_mobile_screen(
             // WiFi模式：等待手机推流到指定端口
             proxy_mobile_screen_wifi(&state, &stream_id, &opts, host, port, secret).await
         }
-        "usb" => {
-            // USB模式：使用ADB捕获屏幕
-            proxy_mobile_screen_usb(&state, &stream_id, &opts, client, host, port, secret).await
-        }
         "qrcode" => {
             // 二维码模式：生成连接信息
             proxy_mobile_screen_qrcode(&state, &stream_id, &opts, host, port, secret).await
         }
-        _ => Err(format!("不支持的连接方式: {}", connection_type)),
+        _ => Err(format!("不支持的连接方式: {}（支持: wifi, qrcode）", connection_type)),
     }
 }
 
@@ -1239,26 +1232,6 @@ async fn proxy_mobile_screen_wifi(
     Ok(meta)
 }
 
-/// USB模式：使用ADB捕获屏幕
-async fn proxy_mobile_screen_usb(
-    _state: &tauri::State<'_, StreamState>,
-    stream_id: &str,
-    opts: &MobileScreenOptions,
-    _client: &Client,
-    _host: &str,
-    _port: u16,
-    _secret: &str,
-) -> Result<StreamMeta, String> {
-    let adb_port = opts.adb_port.unwrap_or(5555);
-    println!(
-        "[手机投屏-USB] 流 {} 请求 ADB 端口 {}，但手机投屏功能未实现",
-        stream_id, adb_port
-    );
-    // 手机投屏（USB/ADB 模式）需要 scrcpy/ADB 支持来捕获手机屏幕并推流到 ZLMediaKit。
-    // 当前后端未集成 scrcpy-server 与 ADB 屏幕捕获管线，因此返回明确错误，
-    // 不构造任何假播放 URL，避免前端拿到无法播放的地址。
-    Err("手机投屏功能需要 scrcpy/ADB 支持，当前环境未配置".to_string())
-}
 
 /// 二维码模式：生成连接信息
 async fn proxy_mobile_screen_qrcode(

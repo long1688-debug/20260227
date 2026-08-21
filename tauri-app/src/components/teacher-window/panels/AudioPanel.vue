@@ -97,35 +97,6 @@
         </div>
       </div>
 
-      <!-- 🎯 分屏视频音频选择 -->
-      <div class="audio-section">
-        <h4 class="section-title">分屏视频音频</h4>
-        <div class="audio-section-description">
-          <span class="description-text">选择哪个分屏视频播放声音（同一时刻只有一个视频发声）</span>
-        </div>
-        <div v-if="splitScreenVideos.length === 0" class="empty-state">
-          <span>暂无分屏视频</span>
-        </div>
-        <div v-for="video in splitScreenVideos" :key="video.id" class="split-screen-video-item">
-          <div class="video-radio-group">
-            <el-radio
-              :value="video.id"
-              :model-value="currentAudioVideoId"
-              @change="selectAudioVideo"
-            >
-              <div class="video-info">
-                <span class="video-name">{{ video.name }}</span>
-                <span class="video-type">{{ video.isPreview ? '预览区域' : '分屏区域' }}</span>
-              </div>
-            </el-radio>
-          </div>
-          <div class="video-status">
-            <span :class="['status-badge', video.isMaster ? 'active' : 'muted']">
-              {{ video.isMaster ? '🔊 发声中' : '🔇 已静音' }}
-            </span>
-          </div>
-        </div>
-      </div>
 
       <!-- 系统音频 -->
       <div class="audio-section">
@@ -260,12 +231,22 @@ const localVideoSources = computed(() => {
     source.type === 'localVideo' || source.type === 'video'
   )
 
-  // 合并两个列表，去重
+  // 合并两个列表，按 id、url、name 去重
   const allSources = [...sourcesFromMediaStore, ...sourcesFromSourceStore]
-  const seen = new Set()
+  const seenIds = new Set()
+  const seenUrls = new Set()
+  const seenNames = new Set()
   return allSources.filter(source => {
-    if (seen.has(source.id)) return false
-    seen.add(source.id)
+    // 按 id 去重
+    if (seenIds.has(source.id)) return false
+    // 按 url 去重（同一文件 url 视为同一视频）
+    const url = source.url || source.filePath || source.objectUrl
+    if (url && seenUrls.has(url)) return false
+    // 按 name 去重（同一文件名视为同一视频）
+    if (source.name && seenNames.has(source.name)) return false
+    seenIds.add(source.id)
+    if (url) seenUrls.add(url)
+    if (source.name) seenNames.add(source.name)
     return true
   })
 })
@@ -338,7 +319,7 @@ const microphoneLevel = ref(0)
 const systemLevel = ref(0)
 
 // 麦克风状态
-const isMicrophoneEnabled = ref(false)
+const isMicrophoneEnabled = ref(true)
 
 // 定时器
 let levelInterval = null
@@ -671,45 +652,6 @@ const handleAudioEffectChange = () => {
   // 应用音频效果设置
 }
 
-// ==================== 🎯 新增：分屏视频音频选择 ====================
-
-// 获取分屏视频列表（从音频路由获取）
-const splitScreenVideos = computed(() => {
-  if (!audioStatus.value) return []
-
-  return audioStatus.value.outputs.map(output => {
-    // 查找对应的源信息
-    const source = localVideoSources.value.find(s => s.id === output.sourceId)
-    return {
-      ...output,
-      name: source?.name || `视频 ${output.id}`
-    }
-  })
-})
-
-// 当前发声视频ID
-const currentAudioVideoId = computed(() => {
-  return audioStatus.value?.master || null
-})
-
-// 选择发声视频
-const selectAudioVideo = (videoId) => {
-  if (audioRouter) {
-    audioRouter.selectAudioOutput(videoId)
-    updateAudioStatus()
-    // 找到视频名称显示提示
-    const video = splitScreenVideos.value.find(v => v.id === videoId)
-    ElMessage.success(`已选择 "${video?.name || videoId}" 播放声音`)
-  }
-}
-
-// 切换视频音频状态
-const toggleVideoAudio = (videoId) => {
-  if (audioRouter) {
-    audioRouter.toggleCanvasAudio(videoId)
-    updateAudioStatus()
-  }
-}
 
 // 导出事件
 const emit = defineEmits([
@@ -726,15 +668,24 @@ onMounted(async () => {
   await getMicrophones()
   await getSpeakers()
 
-  // 如果有麦克风，默认选择第一个
+  // 如果有麦克风，默认选择第一个并自动启动监听
   if (microphones.value.length > 0) {
     audioSettings.value.microphone = microphones.value[0].deviceId
+    // 🎯 麦克风默认开启：自动启动监听
+    await startMicrophoneMonitoring(microphones.value[0].deviceId)
+    emit('microphone-change', { deviceId: microphones.value[0].deviceId, volume: audioSettings.value.microphoneVolume })
   }
 
   // 如果有扬声器，默认选择第一个
   if (speakers.value.length > 0) {
     audioSettings.value.speaker = speakers.value[0].deviceId
   }
+
+  // 🎯 系统音频默认开启：触发事件通知父组件
+  emit('system-audio-change', {
+    enabled: audioSettings.value.systemAudioEnabled,
+    volume: audioSettings.value.systemAudioVolume
+  })
 
   // 初始化音频状态
   updateAudioStatus()
@@ -926,67 +877,4 @@ onUnmounted(() => {
   color: #888888;
 }
 
-/* 分屏视频项样式 */
-.split-screen-video-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px;
-  background: #0F2035;
-  border-radius: 6px;
-  margin-bottom: 6px;
-  border: 1px solid transparent;
-  transition: all 0.2s ease;
-}
-
-.split-screen-video-item:hover {
-  background: #1A2A3A;
-  border-color: #4A90E2;
-}
-
-.split-screen-video-item.selected {
-  background: #1A3A5C;
-  border-color: #4A90E2;
-}
-
-.video-radio-group {
-  flex: 1;
-}
-
-.video-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.video-name {
-  font-size: 13px;
-  color: #FFFFFF;
-  font-weight: 500;
-}
-
-.video-type {
-  font-size: 11px;
-  color: #888888;
-}
-
-.video-status {
-  margin-left: 10px;
-}
-
-.status-badge {
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 12px;
-}
-
-.status-badge.active {
-  background: #1E3A3A;
-  color: #00FF88;
-}
-
-.status-badge.muted {
-  background: #3A1E1E;
-  color: #FF6B6B;
-}
 </style>

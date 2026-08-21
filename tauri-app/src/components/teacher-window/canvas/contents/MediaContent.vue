@@ -25,7 +25,7 @@
     <WebpageContent v-else-if="isWebpage" :source="source" />
     <RemoteDesktopContent v-else-if="isRemoteDesktop" :source="source" />
     <TextContent v-else-if="isText" :source="source" />
-    <MindmapContent v-else-if="isMindmap" :source="source" />
+    <MindmapContent v-else-if="isMindmap" :source="source" @request-edit="emit('request-edit')" />
 
     <!-- 默认占位符 -->
     <DefaultContent v-else :source="source" />
@@ -71,7 +71,7 @@ const props = defineProps({
  default: false
  }
 });
-const emit = defineEmits(['play', 'pause', 'volume-change', 'error', 'ptz-click']);
+const emit = defineEmits(['play', 'pause', 'volume-change', 'error', 'ptz-click', 'request-edit']);
 
 // NetworkCameraContent 组件引用
 const networkCameraRef = ref(null);

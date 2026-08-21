@@ -27,13 +27,31 @@
           @click.stop="toggleLock"
           :icon="source.locked ? 'Lock' : 'Unlock'"
         />
+        <el-button size="small" text @click.stop="emit('move-up', source.id)" title="上移一层">
+          <el-icon><Top /></el-icon>
+        </el-button>
+        <el-button size="small" text @click.stop="emit('move-down', source.id)" title="下移一层">
+          <el-icon><Bottom /></el-icon>
+        </el-button>
+        <el-button size="small" text @click.stop="emit('bring-to-front', source.id)" title="置顶">
+          <el-icon><SortUp /></el-icon>
+        </el-button>
+        <el-button size="small" text @click.stop="emit('send-to-back', source.id)" title="置底">
+          <el-icon><SortDown /></el-icon>
+        </el-button>
+        <el-button size="small" text @click.stop="emit('fullscreen', source)" title="全屏">
+          <el-icon><FullScreen /></el-icon>
+        </el-button>
+        <el-button size="small" text type="danger" @click.stop="emit('delete', source.id)" title="删除">
+          <el-icon><Delete /></el-icon>
+        </el-button>
       </div>
     </div>
 
     <!-- 内容区域 -->
     <div class="source-content" :style="{ filter: filterCSS }">
       <!-- 🎯 统一的媒体内容渲染组件 -->
-      <MediaContent ref="mediaContentRef" :source="source" @ptz-click="handlePtzClick" />
+      <MediaContent ref="mediaContentRef" :source="source" @ptz-click="handlePtzClick" @request-edit="handleDoubleClick" />
     </div>
 
     <!-- 选中边框和控制点 -->
@@ -52,7 +70,7 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import { Document } from '@element-plus/icons-vue';
+import { Document, Top, Bottom, FullScreen, Delete, SortUp, SortDown } from '@element-plus/icons-vue';
 import MediaContent from './contents/MediaContent.vue';
 
 const props = defineProps({
@@ -67,10 +85,14 @@ const props = defineProps({
   filterCSS: {
     type: String,
     default: ''
+  },
+  containerSize: {
+    type: Object,
+    default: () => ({ width: 0, height: 0 })
   }
 });
 
-const emit = defineEmits(['select', 'move', 'resize', 'context-menu', 'fullscreen', 'ptz-click']);
+const emit = defineEmits(['select', 'move', 'resize', 'context-menu', 'fullscreen', 'edit-mindmap', 'ptz-click', 'toggle-visibility', 'toggle-lock', 'move-up', 'move-down', 'bring-to-front', 'send-to-back', 'delete']);
 
 // MediaContent 组件引用
 const mediaContentRef = ref(null);
@@ -100,17 +122,22 @@ const resizeHandles = [
 /**
  * 信号源样式
  */
-const itemStyle = computed(() => ({
-  position: 'absolute',
-  left: `${props.source.x}%`,
-  top: `${props.source.y}%`,
-  width: `${props.source.width}%`,
-  height: `${props.source.height}%`,
-  zIndex: props.source.zIndex,
-  transform: `rotate(${props.source.rotation}deg)`,
-  opacity: props.source.opacity,
-  cursor: props.source.locked ? 'default' : 'move'
-}));
+const itemStyle = computed(() => {
+  const cw = props.containerSize.width || 0;
+  const ch = props.containerSize.height || 0;
+  const px = cw > 0 ? (props.source.x / 100) * cw : 0;
+  const py = ch > 0 ? (props.source.y / 100) * ch : 0;
+  return {
+    position: 'absolute',
+    width: `${props.source.width}%`,
+    height: `${props.source.height}%`,
+    zIndex: props.source.zIndex,
+    transform: `translate3d(${px}px, ${py}px, 0) rotate(${props.source.rotation}deg)`,
+    opacity: props.source.opacity,
+    cursor: props.source.locked ? 'default' : 'move',
+    willChange: 'transform'
+  };
+});
 
 // ============================================
 // 事件处理
@@ -124,7 +151,7 @@ const handleMouseDown = (e) => {
 
   // 如果点击的是控制点,不触发拖拽
   if (e.target.classList.contains('resize-handle')) return;
-  
+
   // 如果点击的是 PTZ 可点击的视频元素，不启动拖拽
   if (e.target.closest('.ptz-clickable')) return;
 
@@ -150,16 +177,14 @@ const handleMouseMove = (e) => {
   const deltaX = e.clientX - dragStart.value.x;
   const deltaY = e.clientY - dragStart.value.y;
 
-  // 判断是否发生了实际移动（超过 3px 才算拖拽）
   if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
     hasMoved.value = true;
   }
 
   if (!hasMoved.value) return;
 
-  // 将像素偏移转换为百分比
-  const containerWidth = e.target.parentElement?.offsetWidth || window.innerWidth;
-  const containerHeight = e.target.parentElement?.offsetHeight || window.innerHeight;
+  const containerWidth = props.containerSize.width || window.innerWidth;
+  const containerHeight = props.containerSize.height || window.innerHeight;
 
   const percentX = (deltaX / containerWidth) * 100;
   const percentY = (deltaY / containerHeight) * 100;
@@ -208,8 +233,8 @@ const startResize = (e, handlePosition) => {
 const handleResizeMove = (e) => {
   if (!isResizing.value) return;
 
-  const containerWidth = e.target.parentElement?.parentElement?.offsetWidth || window.innerWidth;
-  const containerHeight = e.target.parentElement?.parentElement?.offsetHeight || window.innerHeight;
+  const containerWidth = props.containerSize.width || window.innerWidth;
+  const containerHeight = props.containerSize.height || window.innerHeight;
 
   const deltaX = ((e.clientX - resizeStart.value.x) / containerWidth) * 100;
   const deltaY = ((e.clientY - resizeStart.value.y) / containerHeight) * 100;
@@ -253,23 +278,25 @@ const handleContextMenu = (e) => {
  * 切换可见性
  */
 const toggleVisibility = () => {
-  // 通过父组件或Store处理
-  console.log('[CanvasSourceItem] 切换可见性');
+  emit('toggle-visibility', props.source.id);
 };
 
-/**
- * 切换锁定
- */
 const toggleLock = () => {
-  console.log('[CanvasSourceItem] 切换锁定');
+  emit('toggle-lock', props.source.id);
 };
 
 /**
- * 双击全屏
+ * 双击处理
  */
 const handleDoubleClick = () => {
+  // 思维导图在画布中双击执行全屏展示（编辑只能在预览区域双击触发）
+  if (props.source.type === 'mindmap') {
+    emit('fullscreen', props.source);
+    return;
+  }
+
   // 只对文档类型（全屏后需要翻页的）触发全屏
-  const fullscreenableTypes = ['ppt', 'word', 'pdf', 'mindmap', 'webpage', 'document', 'text', 'image'];
+  const fullscreenableTypes = ['ppt', 'word', 'pdf', 'webpage', 'document', 'text', 'image'];
   if (fullscreenableTypes.includes(props.source.type)) {
     emit('fullscreen', props.source);
   }
@@ -287,19 +314,23 @@ const handlePtzClick = (data) => {
 <style scoped lang="scss">
 .canvas-source-item {
   position: absolute;
-  background: #2d3748;
+  background: #1e1e1e;
   border: 2px solid transparent;
-  border-radius: 8px;
+  border-radius: 6px;
   overflow: hidden;
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color 0.15s, box-shadow 0.15s;
+
+  &:hover:not(.locked) {
+    border-color: rgba(74, 144, 217, 0.4);
+  }
 
   &.selected {
-    border-color: #4299e1;
-    box-shadow: 0 0 0 2px rgba(66, 153, 225, 0.3);
+    border-color: #4a90d9;
+    box-shadow: 0 0 0 1px rgba(74, 144, 217, 0.3), 0 4px 16px rgba(0, 0, 0, 0.4);
   }
 
   &.locked {
-    opacity: 0.7;
+    opacity: 0.6;
     cursor: default;
   }
 
@@ -307,56 +338,70 @@ const handlePtzClick = (data) => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 4px 8px;
-    background: rgba(0, 0, 0, 0.6);
-    color: white;
+    padding: 3px 8px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #e2e8f0;
     font-size: 12px;
+    min-height: 26px;
 
     .source-title {
       flex: 1;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      font-weight: 500;
     }
 
     .source-controls {
       display: flex;
-      gap: 4px;
+      gap: 2px;
+
+      .el-button {
+        padding: 2px;
+        height: 22px;
+        width: 22px;
+        color: #94a3b8;
+
+        &:hover {
+          color: #60a5fa;
+        }
+      }
     }
   }
 
   .source-content {
     width: 100%;
-    height: calc(100% - 28px);
+    height: calc(100% - 26px);
     overflow: hidden;
   }
 
   .selection-border {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    top: -2px;
+    left: -2px;
+    right: -2px;
+    bottom: -2px;
     pointer-events: none;
+    border: 2px solid #4a90d9;
+    border-radius: 6px;
 
     .resize-handle {
       position: absolute;
-      width: 10px;
-      height: 10px;
-      background: white;
-      border: 2px solid #4299e1;
-      border-radius: 50%;
+      width: 8px;
+      height: 8px;
+      background: #4a90d9;
+      border: 1px solid #fff;
+      border-radius: 2px;
       pointer-events: all;
-      cursor: pointer;
 
-      &.nw { top: -5px; left: -5px; cursor: nw-resize; }
-      &.n { top: -5px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
-      &.ne { top: -5px; right: -5px; cursor: ne-resize; }
-      &.w { top: 50%; left: -5px; transform: translateY(-50%); cursor: w-resize; }
-      &.e { top: 50%; right: -5px; transform: translateY(-50%); cursor: e-resize; }
-      &.sw { bottom: -5px; left: -5px; cursor: sw-resize; }
-      &.s { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
-      &.se { bottom: -5px; right: -5px; cursor: se-resize; }
+      &.nw { top: -4px; left: -4px; cursor: nw-resize; }
+      &.n { top: -4px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
+      &.ne { top: -4px; right: -4px; cursor: ne-resize; }
+      &.w { top: 50%; left: -4px; transform: translateY(-50%); cursor: w-resize; }
+      &.e { top: 50%; right: -4px; transform: translateY(-50%); cursor: e-resize; }
+      &.sw { bottom: -4px; left: -4px; cursor: sw-resize; }
+      &.s { bottom: -4px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
+      &.se { bottom: -4px; right: -4px; cursor: se-resize; }
     }
   }
 }

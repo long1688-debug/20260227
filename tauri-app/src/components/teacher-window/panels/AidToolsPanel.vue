@@ -49,25 +49,34 @@
       <div class="tool-section">
         <div class="section-header">
           <h4 class="section-title">🧠 思维导图</h4>
+          <el-tag v-if="mindmapActive" size="small" type="success" effect="dark">活跃</el-tag>
         </div>
         <div class="mindmap-controls">
-          <el-button type="primary" size="small" @click="loadMindmapFile">
-            📂 加载思维导图
+          <el-button
+            type="primary"
+            size="small"
+            @click="createMindmap"
+            :disabled="mindmapActive"
+          >
+            ✨ 创建思维导图
           </el-button>
-          <el-button type="info" size="small" @click="clearMindmap" :disabled="!mindmapLoaded">
+          <el-button size="small" @click="loadMindmapFile" :disabled="mindmapActive">
+            📂 加载已有导图
+          </el-button>
+          <el-button type="info" size="small" @click="clearMindmap" :disabled="!mindmapActive">
             🗑️ 清除
           </el-button>
         </div>
-        <div class="mindmap-preview" v-if="mindmapLoaded">
+        <div class="mindmap-preview" v-if="mindmapActive">
           <div class="mindmap-info">
-            <span>已加载: {{ mindmapFileName }}</span>
-            <span class="hint">双击预览区域可编辑，编辑后拖到视频展示区域</span>
+            <span>{{ mindmapFileName || '本地思维导图' }}</span>
+            <span class="hint">支持节点增删、拖拽、编辑、缩放；右键菜单操作</span>
           </div>
         </div>
         <div class="mindmap-hint" v-else>
-          <p>支持格式: JSON, XMind, PNG, JPG, SVG</p>
-          <p>将自动渲染或显示为图片</p>
-          <p>加载后在预览区域显示，双击可编辑</p>
+          <p>本地创建并实时编辑思维导图</p>
+          <p>支持节点增删改、分支展开/折叠、主题样式</p>
+          <p>可导出 JSON / SVG / PNG 格式</p>
         </div>
       </div>
 
@@ -228,13 +237,17 @@ import {
 import { SOURCE_TYPES } from '@/constants/canvasSourceTypes'
 import { invoke } from '@tauri-apps/api/core'
 import { generateQrCodeDataUrl } from '@/utils/qrcodeGenerator'
+import { createEmptyMindmap } from '@/utils/mindmapConverter'
 
 const aidToolsStore = useAidToolsStore()
 const sourceStore = useSourceStore()
 const castStore = useCastStore()
 
 // 📱 手机投屏状态
-const castSessions = ref<CastSession[]>([])
+const _allCastSessions = ref<CastSession[]>([])
+const castSessions = computed(() => {
+  return _allCastSessions.value.filter(s => s.status === 'waiting' || s.status === 'connected')
+})
 let castRefreshTimer = null
 
 const allActiveSessions = ref([])
@@ -251,8 +264,8 @@ const logoIconUrl = ref('')
 const logoPosition = ref('top-right')
 const logoColor = ref('#4ECDC4')
 
-// 思维导图状态
-const mindmapLoaded = ref(false)
+// 思维导图状态（基于 sourceStore 中是否已有思维导图源初始化，防止切换标签页后重复创建）
+const mindmapActive = ref(sourceStore.sources.some(s => s.type === 'mindmap'))
 const mindmapFileName = ref('')
 
 // 计算属性
@@ -315,11 +328,11 @@ async function generateNewQrCode() {
 let _castSessionErrorCount = 0
 async function refreshCastSessions() {
   try {
-    castSessions.value = await getCastSessions()
+    _allCastSessions.value = await getCastSessions()
     _castSessionErrorCount = 0  // 重置错误计数
 
     // 更新 castStore 中的连接状态
-    for (const session of castSessions.value) {
+    for (const session of _allCastSessions.value) {
       if (session.status === 'connected') {
         castStore.markConnected(session.session_id, session.device_name)
         // 自动将已连接的投屏添加到预览区
@@ -438,6 +451,37 @@ function generateStreamId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
 }
 
+// 创建思维导图
+function createMindmap() {
+  // 🎯 去重检查：如果已存在思维导图源，则不再重复创建
+  const existingMindmap = sourceStore.sources.find(s => s.type === 'mindmap')
+  if (existingMindmap) {
+    mindmapActive.value = true
+    ElMessage.info('已存在思维导图，请在预览区双击编辑')
+    return
+  }
+
+  mindmapActive.value = true
+  mindmapFileName.value = ''
+
+  const mindmapData = createEmptyMindmap('中心主题')
+
+  sourceStore.addSource({
+    id: `mindmap_${Date.now()}`,
+    name: '思维导图',
+    type: 'mindmap',
+    content: JSON.stringify(mindmapData),
+    status: 'online',
+    addedToPreview: true,
+    properties: {
+      editable: true,
+      isNew: true
+    }
+  })
+
+  ElMessage.success('思维导图已创建，可在预览区编辑')
+}
+
 // 加载思维导图文件
 function loadMindmapFile() {
   const input = document.createElement('input')
@@ -445,43 +489,47 @@ function loadMindmapFile() {
   input.accept = '.json,.xmind,.png,.jpg,.jpeg,.svg'
   input.onchange = (e) => {
     const file = e.target.files?.[0]
-    if (file) {
-      mindmapFileName.value = file.name
-      mindmapLoaded.value = true
+      if (file) {
+        mindmapActive.value = true
+        mindmapFileName.value = file.name
 
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        const content = event.target?.result
+        const reader = new FileReader()
+        reader.onload = (event) => {
+          const content = event.target?.result
 
-        sourceStore.addSource({
-          id: `mindmap_${Date.now()}`,
-          name: file.name,
-          type: 'mindmap',
-          filePath: URL.createObjectURL(file),
-          content: content,
-          status: 'online',
-          addedToPreview: true,
-          fileType: file.type
-        })
+          sourceStore.addSource({
+            id: `mindmap_${Date.now()}`,
+            name: file.name,
+            type: 'mindmap',
+            filePath: URL.createObjectURL(file),
+            content: content,
+            status: 'online',
+            addedToPreview: true,
+            fileType: file.type
+          })
 
-        ElMessage.success(`思维导图已加载: ${file.name}`)
-      }
+          ElMessage.success(`思维导图已加载: ${file.name}`)
+        }
 
-      if (file.type.startsWith('image/')) {
-        reader.readAsDataURL(file)
-      } else {
-        reader.readAsText(file)
+        if (file.type.startsWith('image/')) {
+          reader.readAsDataURL(file)
+        } else {
+          reader.readAsText(file)
+        }
       }
     }
+    input.click()
   }
-  input.click()
-}
 
-// 清除思维导图
-const clearMindmap = () => {
-  mindmapLoaded.value = false
-  mindmapFileName.value = ''
-}
+  // 清除思维导图
+  const clearMindmap = () => {
+    mindmapActive.value = false
+    mindmapFileName.value = ''
+    // 🎯 同时从 sourceStore 中移除所有思维导图源
+    sourceStore.sources
+      .filter(s => s.type === 'mindmap')
+      .forEach(s => sourceStore.removeSource(s.id))
+  }
 
 onMounted(() => {
   refreshCastSessions()
@@ -616,6 +664,7 @@ onUnmounted(() => {
     display: flex;
     gap: 6px;
     margin-bottom: 8px;
+    flex-wrap: wrap;
   }
 
   .mindmap-preview {

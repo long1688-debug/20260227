@@ -70,6 +70,39 @@ export async function startPreviewRecording(params) {
 }
 
 /**
+ * 开始桌面全屏录制（切换桌面时自动调用）
+ */
+export async function startDesktopRecording(params) {
+  try {
+    console.log('[Tauri API] startDesktopRecording 调用, 参数:', params);
+    const result = await invoke('start_desktop_recording', {
+      sessionId: params.sessionId ?? params.session_id,
+      config: params.config
+    });
+    console.log('[Tauri API] startDesktopRecording 成功:', result);
+    return result;
+  } catch (error) {
+    console.error('[Tauri API] startDesktopRecording 失败:', error);
+    throw error;
+  }
+}
+
+/**
+ * 停止桌面全屏录制
+ */
+export async function stopDesktopRecording(sessionId) {
+  try {
+    console.log('[Tauri API] stopDesktopRecording 调用, sessionId:', sessionId);
+    const result = await invoke('stop_desktop_recording', { sessionId });
+    console.log('[Tauri API] stopDesktopRecording 成功:', result);
+    return result;
+  } catch (error) {
+    console.error('[Tauri API] stopDesktopRecording 失败:', error);
+    throw error;
+  }
+}
+
+/**
  * 暂停录制
  */
 export async function pauseRecording(sessionId) {

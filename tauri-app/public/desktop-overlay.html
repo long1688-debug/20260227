@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>桌面工具栏</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    html,body { width:100%; height:100%; overflow:hidden; }
+    body { background:transparent; font-family:-apple-system, BlinkMacSystemFont, sans-serif; }
+
+    /* 根容器 */
+    #root {
+      width:100%; height:100%;
+      display:flex; align-items:center; justify-content:center;
+    }
+
+    /* 工具栏 */
+    .toolbar {
+      display:inline-flex; align-items:center; gap:4px;
+      padding:6px 10px; border-radius:24px;
+      background:rgba(20,20,28,0.92);
+      border:1px solid rgba(255,255,255,0.15);
+      box-shadow:0 4px 20px rgba(0,0,0,0.4);
+      user-select:none; white-space:nowrap;
+    }
+    .toolbar.collapsed { padding:5px; gap:0; border-radius:20px; }
+
+    /* 拖拽手柄 - 整个工具栏可拖拽，手柄只是视觉指示 */
+    .handle {
+      display:flex; align-items:center; justify-content:center;
+      width:14px; height:28px;
+      color:rgba(255,255,255,0.25); cursor:grab;
+      border-radius:4px; flex-shrink:0;
+    }
+    .handle:hover { color:rgba(255,255,255,0.6); }
+    .handle:active { cursor:grabbing; }
+
+    .group { display:flex; align-items:center; gap:3px; }
+
+    .tbtn {
+      display:inline-flex; align-items:center; justify-content:center;
+      width:32px; height:32px; border:none; border-radius:50%;
+      background:rgba(255,255,255,0.08); color:#fff;
+      cursor:pointer; transition:all 0.12s; flex-shrink:0;
+    }
+    .tbtn:hover { background:rgba(255,255,255,0.2); }
+    .tbtn.on { background:#4CC9F0; color:#0A101A; }
+    .tbtn.act { background:rgba(76,201,240,0.2); }
+    .tbtn.act:hover { background:rgba(76,201,240,0.4); }
+    .tbtn.ret { background:rgba(231,76,60,0.2); }
+    .tbtn.ret:hover { background:rgba(231,76,60,0.4); }
+    .tbtn.exit { background:rgba(231,76,60,0.15); }
+    .tbtn.exit:hover { background:rgba(231,76,60,0.4); }
+    .tbtn.fold { width:28px; height:28px; background:rgba(255,255,255,0.04); }
+    .tbtn.fold:hover { background:rgba(255,255,255,0.15); }
+
+    .cpick {
+      width:28px; height:28px; border:2px solid rgba(255,255,255,0.15);
+      border-radius:50%; cursor:pointer; background:none; padding:2px; flex-shrink:0;
+    }
+    .sep { width:1px; height:20px; background:rgba(255,255,255,0.1); margin:0 2px; }
+
+    /* 批注画布 */
+    .annotation-canvas {
+      position:fixed; top:0; left:0;
+      width:100%; height:100%;
+      cursor:crosshair; z-index:1;
+      background:rgba(0,0,0,0.001); /* 几乎透明，但可接收鼠标事件 */
+    }
+
+    .hidden { display:none !important; }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <div class="toolbar" id="toolbar">
+      <div class="handle" id="dragHandle">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/>
+          <circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>
+          <circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/>
+        </svg>
+      </div>
+
+      <div class="group" id="defaultGroup">
+        <button class="tbtn act" id="btnAnnotate" title="批注">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+          </svg>
+        </button>
+        <button class="tbtn ret" id="btnBack" title="返回教师端">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="group hidden" id="annotateGroup">
+        <button class="tbtn on" id="btnPen" title="画笔">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+          </svg>
+        </button>
+        <button class="tbtn" id="btnHighlighter" title="荧光笔">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 11l-6 6v3h3l6-6M14 6l5 5M3 21l18-18"/>
+          </svg>
+        </button>
+        <button class="tbtn" id="btnEraser" title="橡皮擦">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 20H7L3 16c-1-1-1-3 0-4l9-9c1-1 3-1 4 0l5 5c1 1 1 3 0 4l-4 4"/>
+          </svg>
+        </button>
+        <input type="color" id="colorPicker" class="cpick" value="#FF0000" title="颜色"/>
+        <span class="sep"></span>
+        <button class="tbtn" id="btnClear" title="清空">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>
+          </svg>
+        </button>
+        <button class="tbtn exit" id="btnExitAnnotate" title="退出批注">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <button class="tbtn fold" id="btnCollapse" title="收起">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 15l-6-6-6 6"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <canvas id="canvas" class="annotation-canvas hidden"></canvas>
+
+  <script>
+    // ===================== 状态 =====================
+    let isAnnotating = false;
+    let brushType = 'pen';
+    let brushColor = '#FF0000';
+    let brushSize = 5;
+    let isDrawing = false;
+    let ctx = null;
+    let lastX = 0, lastY = 0;
+    let isCollapsed = false;
+
+    // ===================== Tauri API =====================
+    // tauri.conf.json 中 withGlobalTauri: true，所以 window.__TAURI__ 可用
+    const T = window.__TAURI__;
+
+    function log(msg) { console.log('[Overlay]', msg); }
+    function logErr(msg, e) { console.error('[Overlay]', msg, e); }
+
+    // 延迟获取 API 引用（页面加载后可能还没完全就绪）
+    function getTauriAPI() {
+      const api = window.__TAURI__;
+      if (!api) return null;
+      return {
+        window: api.window,
+        event: api.event,
+        core: api.core
+      };
+    }
+
+    async function getWin() {
+      const api = getTauriAPI();
+      if (api && api.window && api.window.getCurrentWindow) {
+        try {
+          return await api.window.getCurrentWindow();
+        } catch (e) {
+          logErr('getCurrentWindow failed', e);
+        }
+      }
+      return null;
+    }
+
+    async function emitReturn() {
+      const api = getTauriAPI();
+      if (api && api.event && api.event.emit) {
+        try {
+          await api.event.emit('desktop-overlay-return');
+          log('Emitted desktop-overlay-return');
+        } catch (e) {
+          logErr('Emit failed', e);
+        }
+      } else {
+        log('Tauri event API not available');
+      }
+    }
+
+    // ===================== 批注模式 =====================
+    async function enterAnnotation() {
+      isAnnotating = true;
+      document.getElementById('defaultGroup').classList.add('hidden');
+      document.getElementById('annotateGroup').classList.remove('hidden');
+      document.getElementById('canvas').classList.remove('hidden');
+      document.getElementById('root').classList.add('hidden');
+
+      const win = await getWin();
+      if (win) {
+        try {
+          // 获取屏幕尺寸并设为全屏
+          const sw = window.screen.width;
+          const sh = window.screen.height;
+          await win.setSize({ type: 'Physical', width: sw, height: sh });
+          await win.setPosition({ type: 'Physical', x: 0, y: 0 });
+          log('Annotation mode: window fullscreen');
+        } catch (e) { logErr('Fullscreen failed', e); }
+      }
+
+      const canvas = document.getElementById('canvas');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      ctx = canvas.getContext('2d');
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+    }
+
+    async function exitAnnotation() {
+      isAnnotating = false;
+      document.getElementById('defaultGroup').classList.remove('hidden');
+      document.getElementById('annotateGroup').classList.add('hidden');
+      document.getElementById('canvas').classList.add('hidden');
+      document.getElementById('root').classList.remove('hidden');
+
+      const win = await getWin();
+      if (win) {
+        try {
+          // 恢复工具栏大小
+          await win.setSize({ type: 'Physical', width: 480, height: 52 });
+          log('Annotation mode: window restored');
+        } catch (e) { logErr('Restore size failed', e); }
+      }
+    }
+
+    // ===================== 绘图 =====================
+    function startDrawing(e) {
+      if (!isAnnotating || !ctx) return;
+      isDrawing = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+    }
+
+    function draw(e) {
+      if (!isDrawing || !isAnnotating || !ctx) return;
+      const isHL = brushType === 'highlighter';
+      ctx.strokeStyle = brushType === 'eraser' ? 'rgba(0,0,0,1)' : brushColor;
+      ctx.lineWidth = brushType === 'eraser' ? brushSize * 3 : (isHL ? brushSize * 2 : brushSize);
+      ctx.globalCompositeOperation = brushType === 'eraser' ? 'destination-out' : 'source-over';
+      ctx.globalAlpha = isHL ? 0.4 : 1;
+      ctx.lineTo(e.clientX, e.clientY);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
+
+    function stopDrawing() { isDrawing = false; }
+
+    function clearCanvas() {
+      if (ctx) {
+        const canvas = document.getElementById('canvas');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    // ===================== 返回教师端 =====================
+    async function goBack() {
+      log('Going back to teacher window...');
+      // 先 emit 事件让主窗口显示
+      await emitReturn();
+      // 延迟关闭，确保主窗口已经显示
+      setTimeout(async () => {
+        const win = await getWin();
+        if (win) {
+          try {
+            await win.close();
+            log('Overlay closed');
+          } catch (e) {
+            logErr('Close failed', e);
+          }
+        }
+      }, 100);
+    }
+
+    // ===================== 拖拽 =====================
+    async function startDrag(e) {
+      // 阻止事件冒泡，避免触发其他按钮
+      e.stopPropagation();
+      const win = await getWin();
+      if (win && win.startDragging) {
+        try {
+          await win.startDragging();
+          log('Dragging started');
+        } catch (e) { logErr('Drag failed', e); }
+      }
+    }
+
+    // ===================== 收起/展开 =====================
+    function toggleCollapse() {
+      const toolbar = document.getElementById('toolbar');
+      const defaultGroup = document.getElementById('defaultGroup');
+      const annotateGroup = document.getElementById('annotateGroup');
+
+      isCollapsed = !isCollapsed;
+      toolbar.classList.toggle('collapsed', isCollapsed);
+
+      if (isCollapsed) {
+        defaultGroup.classList.add('hidden');
+        annotateGroup.classList.add('hidden');
+      } else {
+        if (isAnnotating) {
+          annotateGroup.classList.remove('hidden');
+        } else {
+          defaultGroup.classList.remove('hidden');
+        }
+      }
+    }
+
+    // ===================== 按钮状态 =====================
+    function updateBrushButtons() {
+      document.getElementById('btnPen').classList.toggle('on', brushType === 'pen');
+      document.getElementById('btnHighlighter').classList.toggle('on', brushType === 'highlighter');
+      document.getElementById('btnEraser').classList.toggle('on', brushType === 'eraser');
+    }
+
+    // ===================== 初始化 =====================
+    document.addEventListener('DOMContentLoaded', function() {
+      const api = getTauriAPI();
+      log('Tauri available: ' + !!api);
+      if (api) {
+        log('Window API: ' + !!api.window);
+        log('Event API: ' + !!api.event);
+      }
+
+      // 拖拽手柄
+      document.getElementById('dragHandle').addEventListener('mousedown', startDrag);
+
+      // 默认模式按钮
+      document.getElementById('btnAnnotate').addEventListener('click', enterAnnotation);
+      document.getElementById('btnBack').addEventListener('click', goBack);
+      document.getElementById('btnCollapse').addEventListener('click', toggleCollapse);
+
+      // 批注模式按钮
+      document.getElementById('btnPen').addEventListener('click', function() {
+        brushType = 'pen'; updateBrushButtons();
+      });
+      document.getElementById('btnHighlighter').addEventListener('click', function() {
+        brushType = 'highlighter'; updateBrushButtons();
+      });
+      document.getElementById('btnEraser').addEventListener('click', function() {
+        brushType = 'eraser'; updateBrushButtons();
+      });
+      document.getElementById('colorPicker').addEventListener('change', function(e) {
+        brushColor = e.target.value;
+      });
+      document.getElementById('btnClear').addEventListener('click', clearCanvas);
+      document.getElementById('btnExitAnnotate').addEventListener('click', exitAnnotation);
+
+      // 画布事件
+      var canvas = document.getElementById('canvas');
+      canvas.addEventListener('mousedown', startDrawing);
+      canvas.addEventListener('mousemove', draw);
+      canvas.addEventListener('mouseup', stopDrawing);
+      canvas.addEventListener('mouseleave', stopDrawing);
+
+      // 初始按钮状态
+      updateBrushButtons();
+
+      log('Initialized');
+    });
+  </script>
+</body>
+</html>

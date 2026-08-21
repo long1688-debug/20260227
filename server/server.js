@@ -7,11 +7,51 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { WebSocketServer } = require('ws');
 const crypto = require('crypto');
 const cocoDataset = require('./coco-dataset');
 const serverMonitor = require('./services/server-monitor');
 const { whisperService } = require('./services/whisper-service');
+const { sanitizeSdp } = require('./services/sdp-sanitizer');
+
+// ====== 全局工具路径探测 ======
+// 在 Windows cmd 环境下，openssl 可能不在默认 PATH 中（只在 Git Bash/MSYS PATH 里）。
+// 这里提前探测 openssl 绝对路径，供 ensureCertificate 使用。
+const OPENSSL_PATH = (function findOpenSSL() {
+    // 1. 直接尝试 openssl（某些 Node 进程中 PATH 是正确的）
+    try {
+        const { execSync } = require('child_process');
+        const result = execSync('where openssl 2>nul', { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+        if (result) return result.split(/\r?\n/)[0].trim();
+    } catch (e) {
+        // 2. 在 Node.js 自己的 PATH 环境变量中搜索 mingw64\bin\openssl.exe
+        const pathEnv = process.env.PATH || '';
+        const pathDirs = pathEnv.split(path.delimiter);
+        for (const dir of pathDirs) {
+            if (dir.toLowerCase().includes('mingw64') || dir.toLowerCase().includes('git')) {
+                const candidate = path.join(dir, 'openssl.exe');
+                if (fs.existsSync(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+        // 3. 常见固定路径兜底
+        const commonPaths = [
+            path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Git', 'mingw64', 'bin', 'openssl.exe'),
+            'C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe',
+            'C:\\Program Files (x86)\\Git\\mingw64\\bin\\openssl.exe',
+            'C:\\msys64\\mingw64\\bin\\openssl.exe',
+            'C:\\Users\\15719\\AppData\\Roaming\\qianfan-desktop-app\\lightsandbox\\git\\mingw64\\bin\\openssl.exe',
+        ];
+        for (const p of commonPaths) {
+            if (fs.existsSync(p)) return p;
+        }
+    }
+    // 4. 最后回退到 bare openssl，让子进程 PATH 去碰运气
+    return 'openssl';
+})();
+console.log(`[证书] OpenSSL 路径: ${OPENSSL_PATH}`);
 
 // ==================== 配置 ====================
 const CONFIG = {
@@ -92,7 +132,12 @@ function getLocalIP() {
     return 'localhost';
 }
 
-function fixIceCandidateLines(sdp) {
+// fixIceCandidateLines: SDP 候选行格式修复
+// options.filterTcpCandidates: 是否过滤 TCP 候选，默认 false（向后兼容）
+// 当 filterTcpCandidates=true 时过滤 protocol=tcp 的候选行并记录审计日志
+// SDP 中转路由调用时传 { filterTcpCandidates: true }，其他调用点保持默认
+function fixIceCandidateLines(sdp, options = { filterTcpCandidates: false }) {
+    const filterTcp = options && options.filterTcpCandidates === true;
     let normalized = sdp.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     normalized = normalized.replace(/(\S)(?=a=candidate:)/g, '$1\n');
     const lines = normalized.split('\n');
@@ -111,6 +156,7 @@ function fixIceCandidateLines(sdp) {
             rest = rest.replace(/^candidate[:\s]*/i, '').trim();
         }
         rest = rest.replace(/tcptype\s*([^"]+)/gi, 'tcptype $1');
+        rest = rest.replace(/^(\d+)\.(\d+)\s+/i, '$1 $2 ');
 
         const candidateRe = /^(?<foundation>\S+)\s+(?<component>\d+)\s+(?<transport>\S+)\s+(?<priority>\d+)\s+(?<addr>\S+)\s+(?<port>\d+)\s+typ\s+(?<type>\S+)(?<extras>.*)$/i;
         const match = rest.match(candidateRe);
@@ -123,7 +169,7 @@ function fixIceCandidateLines(sdp) {
         let foundation = match.groups.foundation;
         const componentId = match.groups.component;
         let transport = match.groups.transport;
-        const priority = match.groups.priority;
+        let priority = match.groups.priority;
         const addr = match.groups.addr;
         const port = match.groups.port;
         const typ = match.groups.type.toLowerCase();
@@ -137,6 +183,11 @@ function fixIceCandidateLines(sdp) {
             foundation = '1';
         }
 
+        if (parseInt(priority, 10) < 1000) {
+            const typePref = typ === 'host' ? 126 : (typ === 'srflx' ? 100 : 110);
+            priority = String((typePref << 24) | (componentId === '1' ? 0 : 1));
+        }
+
         const transportMatch = transport.match(/^(tcp|udp)(\d+)$/i);
         if (transportMatch) {
             transport = transportMatch[1].toLowerCase();
@@ -144,8 +195,9 @@ function fixIceCandidateLines(sdp) {
             transport = transport.replace(/\d+$/i, '').toLowerCase();
         }
 
-        if (transport === 'tcp') {
+        if (filterTcp && transport === 'tcp') {
             tcpFiltered++;
+            console.log(`[ICE修复] 过滤 TCP 候选: ${line}`);
             return '';
         }
 
@@ -527,7 +579,17 @@ const castStreams = new Map(); // sessionId -> { pusher, pullers: Set<ws>, codec
 function getCastStream(sessionId, create = false) {
     let s = castStreams.get(sessionId);
     if (!s && create) {
-        s = { pusher: null, pullers: new Set(), codec: null, lastActive: Date.now(), initSegment: null };
+        s = {
+            pusher: null,
+            pullers: new Set(),
+            codec: null,
+            mode: 'webm',
+            jpegWidth: 0,
+            jpegHeight: 0,
+            jpegFps: 0,
+            lastActive: Date.now(),
+            initSegment: null
+        };
         castStreams.set(sessionId, s);
     }
     return s;
@@ -551,7 +613,7 @@ function notifyPullers(stream, message) {
     if (!stream) return;
     const msg = JSON.stringify(message);
     for (const ws of stream.pullers) {
-        try { if (ws.readyState === 1) ws.send(msg); } catch (e) {}
+        try { if (ws.readyState === 1) ws.send(msg); } catch (e) { }
     }
 }
 
@@ -601,28 +663,41 @@ function attachCastWebSocketServer(server, protocol = 'wss') {
             ws.on('message', (data, isBinary) => {
                 stream.lastActive = Date.now();
                 if (isBinary) {
-                    // 缓冲前几个 chunk 直到找到 WebM 初始化段
-                    // 某些 Android 设备的首个 chunk 可能不是完整的初始化段
-                    if (!stream.initSegment) {
-                        if (isWebMInitSegment(data)) {
-                            stream.initSegment = Buffer.from(data);
-                            console.log(`[投屏WS] 缓冲初始化段: ${data.length} 字节 (${sessionId})`);
-                        } else {
-                            // 首个 chunk 不是 WebM 头，也缓冲（可能是非标准实现）
-                            stream.initSegment = Buffer.from(data);
-                            console.log(`[投屏WS] 缓冲首个 chunk (非标准头): ${data.length} 字节, hex: ${data.slice(0, 8).toString('hex')} (${sessionId})`);
+                    if (stream.mode === 'jpeg') {
+                        // JPEG 帧模式：直接转发，无需缓冲初始化段
+                        forwardToPullers(stream, data, true);
+                    } else {
+                        // WebM/MediaRecorder 模式：缓冲初始化段
+                        if (!stream.initSegment) {
+                            if (isWebMInitSegment(data)) {
+                                stream.initSegment = Buffer.from(data);
+                                console.log(`[投屏WS] 缓冲初始化段: ${data.length} 字节 (${sessionId})`);
+                            } else {
+                                stream.initSegment = Buffer.from(data);
+                                console.log(`[投屏WS] 缓冲首个 chunk: ${data.length} 字节, hex: ${data.slice(0, 8).toString('hex')} (${sessionId})`);
+                            }
                         }
+                        forwardToPullers(stream, data, true);
                     }
-                    // 转发二进制分片
-                    forwardToPullers(stream, data, true);
                 } else {
-                    // 处理 JSON 控制消息
+                    // JSON 控制消息
                     try {
                         const msg = JSON.parse(data.toString());
                         if (msg.type === 'init') {
-                            stream.codec = msg.codec || 'video/webm;codecs=vp8';
-                            console.log(`[投屏WS] 推流编码: ${stream.codec} (${sessionId})`);
-                            notifyPullers(stream, { type: 'init', codec: stream.codec });
+                            if (msg.mode === 'jpeg') {
+                                stream.mode = 'jpeg';
+                                stream.jpegWidth = msg.width;
+                                stream.jpegHeight = msg.height;
+                                stream.jpegFps = msg.fps;
+                                stream.codec = 'image/jpeg';
+                                console.log(`[投屏WS] JPEG 模式: ${msg.width}x${msg.height}@${msg.fps}fps, quality=${msg.quality} (${sessionId})`);
+                                notifyPullers(stream, { type: 'init', mode: 'jpeg', width: msg.width, height: msg.height, fps: msg.fps });
+                            } else {
+                                stream.mode = 'webm';
+                                stream.codec = msg.codec || 'video/webm;codecs=vp8';
+                                console.log(`[投屏WS] WebM 编码: ${stream.codec} (${sessionId})`);
+                                notifyPullers(stream, { type: 'init', codec: stream.codec });
+                            }
                         } else if (msg.type === 'end') {
                             notifyPullers(stream, { type: 'ended' });
                         }
@@ -647,9 +722,18 @@ function attachCastWebSocketServer(server, protocol = 'wss') {
 
             // 立即发送当前状态
             if (stream.pusher && stream.pusher.readyState === 1) {
-                if (stream.codec) {
+                if (stream.mode === 'jpeg' && stream.codec === 'image/jpeg') {
+                    // JPEG 模式：通知拉流端切换到图片模式
+                    ws.send(JSON.stringify({
+                        type: 'init',
+                        mode: 'jpeg',
+                        width: stream.jpegWidth,
+                        height: stream.jpegHeight,
+                        fps: stream.jpegFps
+                    }));
+                } else if (stream.codec) {
                     ws.send(JSON.stringify({ type: 'init', codec: stream.codec }));
-                    // 重放缓冲的初始化段（解决时序问题：拉流端连接晚于推流端首发）
+                    // 重放缓冲的初始化段
                     if (stream.initSegment) {
                         try {
                             ws.send(stream.initSegment, { binary: true });
@@ -787,14 +871,127 @@ function createHttpServer() {
     return http.createServer(createRequestHandler());
 }
 
+// ====== 自签名证书自适应生成 ======
+function getLocalIPAddresses() {
+    const ips = [];
+    const interfaces = os.networkInterfaces();
+    const virtualKeywords = ['vmware', 'virtual', 'docker', 'hyper-v', 'vbox', 'loopback', 'tun', 'tap', 'vethernet', 'default switch', 'hyperv', 'nat'];
+    const skipSubnets = ['169.254.', '172.17.', '172.18.', '172.19.', '172.20.', '172.21.', '172.22.', '172.23.', '172.24.', '172.25.', '172.26.', '172.27.', '172.28.', '172.29.', '172.30.', '172.31.'];
+    for (const [name, addrs] of Object.entries(interfaces)) {
+        const lowerName = name.toLowerCase();
+        const isVirtual = virtualKeywords.some(k => lowerName.includes(k));
+        if (isVirtual) continue;
+        for (const addr of addrs) {
+            if (addr.family === 'IPv4' && !addr.internal) {
+                const isSkipSubnet = skipSubnets.some(s => addr.address.startsWith(s));
+                if (isSkipSubnet) continue;
+                ips.push(addr.address);
+            }
+        }
+    }
+    return ips;
+}
+
+function parseCertificateIPs(certPath) {
+    try {
+        if (!fs.existsSync(certPath)) return [];
+        const output = require('child_process').execSync(
+            `${OPENSSL_PATH} x509 -in "${certPath}" -noout -text`,
+            { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+        const sanMatch = output.match(/X509v3 Subject Alternative Name:\s*\n\s*(.+)/);
+        if (!sanMatch) return [];
+        const sanLine = sanMatch[1];
+        const ips = [];
+        const ipMatches = sanLine.matchAll(/IP Address:([^,\s]+)/g);
+        for (const m of ipMatches) {
+            if (m[1] && m[1] !== '127.0.0.1') ips.push(m[1]);
+        }
+        return ips;
+    } catch (e) {
+        console.warn('[证书] 解析证书失败:', e.message);
+        return [];
+    }
+}
+
+function ensureCertificate() {
+    const certPath = CONFIG.sslCert;
+    const keyPath = CONFIG.sslKey;
+    const certDir = path.dirname(certPath);
+
+    // 获取当前所有局域网IP
+    const currentIPs = getLocalIPAddresses();
+    if (currentIPs.length === 0) {
+        console.warn('[证书] 未找到局域网IP，使用默认回退');
+        currentIPs.push('127.0.0.1');
+    }
+
+    // 检查现有证书
+    let needRegenerate = false;
+    if (!fs.existsSync(certPath) || !fs.existsSync(keyPath)) {
+        console.log('[证书] 证书文件不存在，需要生成');
+        needRegenerate = true;
+    } else {
+        const certIPs = parseCertificateIPs(certPath);
+        console.log('[证书] 当前证书IP:', certIPs.join(', ') || '(无)');
+        console.log('[证书] 本机实际IP:', currentIPs.join(', '));
+
+        // 检查是否所有当前IP都包含在证书中
+        const missingIPs = currentIPs.filter(ip => !certIPs.includes(ip));
+        if (missingIPs.length > 0) {
+            console.log('[证书] 以下IP未包含在证书中:', missingIPs.join(', '));
+            needRegenerate = true;
+        }
+    }
+
+    if (!needRegenerate) {
+        console.log('[证书] 证书与当前网络环境匹配，无需更新');
+        return true;
+    }
+
+    // 生成新证书
+    try {
+        if (!fs.existsSync(certDir)) {
+            fs.mkdirSync(certDir, { recursive: true });
+        }
+
+        const primaryIP = currentIPs[0];
+        const allIPs = [...new Set([...currentIPs, '127.0.0.1'])];
+
+        // 构建 SAN 扩展
+        const sanEntries = [
+            ...allIPs.map(ip => `IP:${ip}`),
+            'DNS:localhost'
+        ];
+        const sanString = sanEntries.join(',');
+
+        console.log('[证书] 正在生成新证书...');
+        console.log('[证书] 包含IP:', allIPs.join(', '));
+
+        // 使用 OpenSSL 生成自签名证书（MSYS_NO_PATHCONV=1 防止 Git Bash 路径转换）
+        const cmd = `"${OPENSSL_PATH}" req -x509 -newkey rsa:2048 -keyout "${keyPath}" -out "${certPath}" -days 3650 -nodes -subj "/CN=${primaryIP}/O=TrainingSystem/C=CN" -addext "subjectAltName=${sanString}"`;
+
+        require('child_process').execSync(cmd, {
+            stdio: 'pipe',
+            timeout: 30000,
+            env: { ...process.env, MSYS_NO_PATHCONV: '1' }
+        });
+
+        console.log('[证书] 新证书已生成:', certPath);
+        return true;
+    } catch (e) {
+        console.error('[证书] 生成证书失败:', e.message);
+        console.error('[证书] 请手动运行:');
+        console.error(`  "${OPENSSL_PATH}" req -x509 -newkey rsa:2048 -keyout "${keyPath}" -out "${certPath}" -days 3650 -nodes -subj "/CN=${currentIPs[0]}/O=TrainingSystem/C=CN" -addext "subjectAltName=IP:${currentIPs[0]},IP:127.0.0.1,DNS:localhost"`);
+        return false;
+    }
+}
+
 function createHttpsServer() {
-    // 检查证书文件是否存在
-    if (!fs.existsSync(CONFIG.sslCert) || !fs.existsSync(CONFIG.sslKey)) {
-        console.warn('⚠️ SSL 证书文件不存在，HTTPS 服务器未启动');
-        console.warn(`  证书路径: ${CONFIG.sslCert}`);
-        console.warn(`  密钥路径: ${CONFIG.sslKey}`);
-        console.warn('  请运行以下命令生成自签名证书:');
-        console.warn('  cd server/certs && openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 3650 -nodes -subj "//CN=<你的局域网IP\\O=TrainingSystem\\C=CN" -addext "subjectAltName=IP:<你的局域网IP>,IP:127.0.0.1,DNS:localhost"');
+    // 启动时自动确保证书与当前网络环境匹配
+    const certReady = ensureCertificate();
+    if (!certReady) {
+        console.warn('⚠️ SSL 证书生成失败，HTTPS 服务器未启动');
         return null;
     }
 
@@ -1029,276 +1226,24 @@ async function handleRequest(req, res, pathname, url) {
         else if (pathname === '/api/subtitles' && req.method === 'POST') {
             // 保存新字幕
             const body = await parseBody(req);
-            const allData = readSubtitles();
-            const recordingId = body.recordingId;
-            if (!recordingId) {
-                sendJSON(res, { success: false, message: 'recordingId 不能为空' }, 400);
-            } else {
-                if (!allData[recordingId]) {
-                    allData[recordingId] = [];
-                }
-                const newSubtitle = {
-                    id: `sub_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-                    recordingId,
-                    text: body.text || '',
-                    startTime: body.startTime || 0,
-                    endTime: body.endTime || 0,
-                    createdAt: new Date().toISOString()
-                };
-                allData[recordingId].push(newSubtitle);
+            if (body.recordingId && body.items) {
+                const allData = readSubtitles();
+                const list = allData[body.recordingId] || [];
+                list.push({
+                    id: body.id || Date.now().toString(),
+                    text: body.text,
+                    startTime: body.startTime,
+                    endTime: body.endTime,
+                    speaker: body.speaker || '未知',
+                    confidence: body.confidence || 0,
+                    language: body.language || 'zh',
+                    timestamp: new Date().toISOString()
+                });
+                allData[body.recordingId] = list;
                 writeSubtitles(allData);
-                sendJSON(res, { success: true, data: newSubtitle });
-            }
-        }
-        else if (pathname.match(/^\/api\/subtitles\/[^/]+$/) && req.method === 'PUT') {
-            // 更新字幕
-            const subtitleId = pathname.split('/')[3];
-            const body = await parseBody(req);
-            const allData = readSubtitles();
-            let updated = null;
-            for (const recId of Object.keys(allData)) {
-                const idx = allData[recId].findIndex(s => s.id === subtitleId);
-                if (idx !== -1) {
-                    const existing = allData[recId][idx];
-                    allData[recId][idx] = {
-                        ...existing,
-                        text: body.text !== undefined ? body.text : existing.text,
-                        startTime: body.startTime !== undefined ? body.startTime : existing.startTime,
-                        endTime: body.endTime !== undefined ? body.endTime : existing.endTime,
-                        updatedAt: new Date().toISOString()
-                    };
-                    updated = allData[recId][idx];
-                    break;
-                }
-            }
-            if (updated) {
-                writeSubtitles(allData);
-                sendJSON(res, { success: true, data: updated });
+                sendJSON(res, { success: true, message: '字幕保存成功' });
             } else {
-                sendJSON(res, { success: false, message: '字幕不存在' }, 404);
-            }
-        }
-        else if (pathname.match(/^\/api\/subtitles\/[^/]+$/) && req.method === 'DELETE') {
-            // 删除字幕
-            const subtitleId = pathname.split('/')[3];
-            const allData = readSubtitles();
-            let deleted = false;
-            for (const recId of Object.keys(allData)) {
-                const before = allData[recId].length;
-                allData[recId] = allData[recId].filter(s => s.id !== subtitleId);
-                if (allData[recId].length < before) {
-                    deleted = true;
-                    if (allData[recId].length === 0) {
-                        delete allData[recId];
-                    }
-                    break;
-                }
-            }
-            if (deleted) {
-                writeSubtitles(allData);
-                sendJSON(res, { success: true, message: '删除成功' });
-            } else {
-                sendJSON(res, { success: false, message: '字幕不存在' }, 404);
-            }
-        }
-        // ========== 录制管理 API ==========
-        else if (pathname === '/api/recordings' && req.method === 'GET') {
-            // 获取录制列表（实际录制由 Tauri 命令管理，此处返回空数组）
-            sendJSON(res, []);
-        }
-        else if (pathname.match(/^\/api\/recordings\/[^/]+$/) && req.method === 'DELETE') {
-            // 删除录制（实际删除由 Tauri 命令管理，此处返回成功）
-            sendJSON(res, { success: true, message: '录制已删除' });
-        }
-        // ========== 学生远程桌面/摄像头/音频 API ==========
-        else if (pathname === '/api/students/remote-desktop/status' && req.method === 'GET') {
-            // 获取所有学生远程桌面状态列表（精确匹配，需在 /api/students/{id}/... 之前）
-            sendJSON(res, []);
-        }
-        else if (pathname.match(/^\/api\/students\/[^/]+\/remote-desktop\/status$/) && req.method === 'GET') {
-            // 获取指定学生远程桌面状态
-            sendJSON(res, { enabled: false });
-        }
-        else if (pathname.match(/^\/api\/students\/[^/]+\/remote-desktop\/url$/) && req.method === 'GET') {
-            // 获取指定学生远程桌面 URL
-            sendJSON(res, { url: null });
-        }
-        else if (pathname.match(/^\/api\/students\/[^/]+\/camera\/url$/) && req.method === 'GET') {
-            // 获取指定学生摄像头 URL
-            sendJSON(res, { url: null });
-        }
-        else if (pathname.match(/^\/api\/students\/[^/]+\/remote-desktop\/toggle$/) && req.method === 'POST') {
-            // 切换远程桌面
-            sendJSON(res, { success: true, enabled: false });
-        }
-        else if (pathname.match(/^\/api\/students\/[^/]+\/camera\/toggle$/) && req.method === 'POST') {
-            // 切换摄像头
-            sendJSON(res, { success: true, enabled: false });
-        }
-        else if (pathname.match(/^\/api\/students\/[^/]+\/audio\/toggle$/) && req.method === 'POST') {
-            // 切换音频
-            sendJSON(res, { success: true, enabled: false });
-        }
-        else if (pathname.match(/^\/api\/students\/[^/]+\/remote-desktop\/force$/) && req.method === 'POST') {
-            // 强制开启远程桌面
-            sendJSON(res, { success: false, message: 'WebRTC信令服务未配置' });
-        }
-        // ========== 训练管理 API ==========
-        else if (pathname === '/api/trainings' && req.method === 'GET') {
-            // 获取训练列表
-            const trainings = readTrainings();
-            sendJSON(res, { success: true, data: trainings });
-        }
-        else if (pathname === '/api/classes' && req.method === 'POST') {
-            const body = await parseBody(req);
-            const classId = body.id || `class_${Date.now()}`;
-            const newClass = {
-                id: classId,
-                name: body.name,
-                teacherId: body.teacherId,
-                studentCount: 0,
-                createdAt: new Date().toISOString()
-            };
-            dataStore.classes.set(classId, newClass);
-            sendJSON(res, { success: true, data: newClass });
-        }
-        else if (pathname.startsWith('/api/classes/') && req.method === 'PUT') {
-            const classId = pathname.split('/')[3];
-            const body = await parseBody(req);
-            const cls = dataStore.classes.get(classId);
-            if (cls) {
-                const updated = { ...cls, ...body };
-                dataStore.classes.set(classId, updated);
-                sendJSON(res, { success: true, data: updated });
-            } else {
-                sendJSON(res, { success: false, message: '班级不存在' }, 404);
-            }
-        }
-        else if (pathname.startsWith('/api/classes/') && req.method === 'DELETE') {
-            const classId = pathname.split('/')[3];
-            if (dataStore.classes.delete(classId)) {
-                sendJSON(res, { success: true, message: '删除成功' });
-            } else {
-                sendJSON(res, { success: false, message: '班级不存在' }, 404);
-            }
-        }
-        else if (pathname === '/api/tasks' && req.method === 'GET') {
-            const tasks = dataStore.getTasks();
-            sendJSON(res, { success: true, data: tasks });
-        }
-        else if (pathname === '/api/tasks' && req.method === 'POST') {
-            const body = await parseBody(req);
-            const taskId = body.id || `task_${Date.now()}`;
-            const newTask = {
-                id: taskId,
-                title: body.title,
-                description: body.description,
-                classId: body.classId,
-                status: body.status || 'in-progress',
-                submitted: 0,
-                total: body.total || 0,
-                createdAt: new Date().toISOString()
-            };
-            dataStore.tasks.set(taskId, newTask);
-            sendJSON(res, { success: true, data: newTask });
-        }
-        else if (pathname.startsWith('/api/tasks/') && req.method === 'PUT') {
-            const taskId = pathname.split('/')[3];
-            const body = await parseBody(req);
-            const task = dataStore.tasks.get(taskId);
-            if (task) {
-                const updated = { ...task, ...body };
-                dataStore.tasks.set(taskId, updated);
-                sendJSON(res, { success: true, data: updated });
-            } else {
-                sendJSON(res, { success: false, message: '任务不存在' }, 404);
-            }
-        }
-        else if (pathname.startsWith('/api/tasks/') && req.method === 'DELETE') {
-            const taskId = pathname.split('/')[3];
-            if (dataStore.tasks.delete(taskId)) {
-                sendJSON(res, { success: true, message: '删除成功' });
-            } else {
-                sendJSON(res, { success: false, message: '任务不存在' }, 404);
-            }
-        }
-        else if (pathname.startsWith('/api/tasks/') && pathname.endsWith('/submit') && req.method === 'POST') {
-            const taskId = pathname.split('/')[3];
-            const body = await parseBody(req);
-            dataStore.submissions.push({
-                id: `sub_${Date.now()}`,
-                taskId,
-                studentId: body.studentId,
-                content: body.content,
-                submittedAt: new Date().toISOString()
-            });
-            const task = dataStore.tasks.get(taskId);
-            if (task) {
-                task.submitted = (task.submitted || 0) + 1;
-            }
-            sendJSON(res, { success: true, message: '提交成功' });
-        }
-        else if (pathname === '/api/evaluation' && req.method === 'POST') {
-            const body = await parseBody(req);
-            const result = dataStore.saveEvaluation(body);
-            sendJSON(res, { success: true, data: result });
-        }
-        else if (pathname === '/api/evaluation/history' && req.method === 'GET') {
-            const studentId = url.searchParams.get('studentId');
-            const limit = parseInt(url.searchParams.get('limit')) || 100;
-            const evaluations = dataStore.getEvaluations(studentId, limit);
-            sendJSON(res, { success: true, data: evaluations });
-        }
-        else if (pathname.startsWith('/api/evaluation/') && req.method === 'GET') {
-            const evaluationId = pathname.split('/')[3];
-            const evaluation = dataStore.evaluations.find(e => e.id === evaluationId || e.id === '1');
-            if (evaluation) {
-                sendJSON(res, { success: true, data: evaluation });
-            } else {
-                sendJSON(res, { success: false, message: '评估不存在' }, 404);
-            }
-        }
-        else if (pathname === '/api/vision/result' && req.method === 'POST') {
-            const body = await parseBody(req);
-            const result = dataStore.saveVisionResult(body);
-            sendJSON(res, { success: true, data: result });
-        }
-        // ========== COCO 数据集相关 ==========
-        else if (pathname === '/api/coco/stats' && req.method === 'GET') {
-            try {
-                const stats = cocoDataset.getStats();
-                sendJSON(res, { success: true, data: stats });
-            } catch (error) {
-                sendJSON(res, { success: false, message: error.message }, 500);
-            }
-        }
-        else if (pathname === '/api/coco/images' && req.method === 'GET') {
-            try {
-                const dataset = url.searchParams.get('dataset') || 'val';
-                const limit = parseInt(url.searchParams.get('limit')) || 100;
-                const offset = parseInt(url.searchParams.get('offset')) || 0;
-
-                console.log(`[COCO API] 获取图像列表: dataset=${dataset}, limit=${limit}, offset=${offset}`);
-                const result = cocoDataset.getImageList(dataset, limit, offset);
-                console.log(`[COCO API] 返回 ${result.images.length} 张图像，总计 ${result.total} 张`);
-                sendJSON(res, { success: true, data: result });
-            } catch (error) {
-                console.error('[COCO API] 获取图像列表失败:', error);
-                sendJSON(res, { success: false, message: error.message }, 500);
-            }
-        }
-        else if (pathname === '/api/coco/random' && req.method === 'GET') {
-            try {
-                const dataset = url.searchParams.get('dataset') || 'val';
-                const image = cocoDataset.getRandomImage(dataset);
-
-                if (image) {
-                    sendJSON(res, { success: true, data: image });
-                } else {
-                    sendJSON(res, { success: false, message: '未找到随机图像' }, 404);
-                }
-            } catch (error) {
-                sendJSON(res, { success: false, message: error.message }, 500);
+                sendJSON(res, { success: false, message: '缺少 recordingId 或 items' }, 400);
             }
         }
         // ========== 投屏会话管理 API ==========
@@ -1310,7 +1255,9 @@ async function handleRequest(req, res, pathname, url) {
         else if (pathname === '/api/cast-sessions' && req.method === 'POST') {
             // 创建新的投屏会话（教师端调用）
             const body = await parseBody(req);
-            const serverIp = getLocalIP();
+            // 使用请求 Host 头（客户端实际访问的地址），而非 getLocalIP()
+            // 这样手机通过哪个 IP 访问，WebSocket URL 就用哪个 IP
+            const serverIp = req.headers.host?.split(':')[0] || getLocalIP();
             const httpsPort = CONFIG.httpsPort;
 
             // 优先查找已有的 waiting 状态会话，避免重复创建
@@ -1323,10 +1270,12 @@ async function handleRequest(req, res, pathname, url) {
             }
 
             if (existingSession) {
+                // 更新设备名称，复用已有会话
                 existingSession.device_name = body.device_name || existingSession.device_name;
                 console.log(`[投屏] 复用已有会话: ${existingSession.session_id}, streamId: ${existingSession.stream_id}`);
                 sendJSON(res, { success: true, data: existingSession });
             } else {
+                // 创建新会话
                 const sessionId = `cast_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
                 const streamId = `live_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
                 // 根据请求协议动态选择 ws:// 或 wss://
@@ -1361,7 +1310,9 @@ async function handleRequest(req, res, pathname, url) {
         else if (pathname === '/api/cast-session/create' && req.method === 'POST') {
             // 创建投屏会话（手机端调用，兼容旧接口）
             const body = await parseBody(req);
-            const serverIp = getLocalIP();
+            // 使用请求 Host 头（客户端实际访问的地址），而非 getLocalIP()
+            // 这样手机通过哪个 IP 访问，WebSocket URL 就用哪个 IP
+            const serverIp = req.headers.host?.split(':')[0] || getLocalIP();
             const httpsPort = CONFIG.httpsPort;
 
             // 优先查找已有的 waiting 状态会话，避免重复创建
@@ -1555,12 +1506,28 @@ async function handleRequest(req, res, pathname, url) {
                     .replace(/\b127\.0\.0\.1\b/g, serverIp)
                     .replace(/\b0\.0\.0\.0\b/g, serverIp);
 
-                finalAnswerSdp = fixIceCandidateLines(finalAnswerSdp)
+                // 修复 ice-ufrag / ice-pwd 中的非法字符（RFC 5245 只允许 A-Za-z0-9+/）
+                finalAnswerSdp = finalAnswerSdp
+                    .replace(/(a=ice-ufrag:)([^\r\n]*)/g, (m, p1, p2) => p1 + p2.replace(/[^A-Za-z0-9+/]/g, 'A'))
+                    .replace(/(a=ice-pwd:)([^\r\n]*)/g, (m, p1, p2) => p1 + p2.replace(/[^A-Za-z0-9+/]/g, 'A'));
+
+                finalAnswerSdp = fixIceCandidateLines(finalAnswerSdp, { filterTcpCandidates: true })
                     .replace(/(\S)a=candidate:/g, '$1\r\na=candidate:')
                     // 防御性清理：移除所有残留的重复 "candidate" 关键字
                     .replace(/a=candidate:candidate\b/gi, 'a=candidate:')
                     .replace(/a=candidate:\scandidate\b/gi, 'a=candidate:')
                     .trim();
+
+                // SDP 规整：过滤 TCP 候选 + 格式修复（双重防御）
+                try {
+                    const { sanitized, report } = sanitizeSdp(finalAnswerSdp, { filterTcpCandidates: true });
+                    if (report.tcpFilteredCount > 0) {
+                        console.log(`[SDP规整] 会话 ${sessionId} 过滤 ${report.tcpFilteredCount} 个 TCP 候选`);
+                    }
+                    finalAnswerSdp = sanitized;
+                } catch (sanitizeErr) {
+                    console.error(`[SDP规整] 会话 ${sessionId} 规整失败:`, sanitizeErr.message);
+                }
 
                 console.log(`[投屏] 修复后的 Answer SDP:\n${finalAnswerSdp}`);
 

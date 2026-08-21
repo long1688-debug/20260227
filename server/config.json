@@ -66,5 +66,10 @@
     "file": "./server.log",
     "maxSize": "10MB",
     "maxFiles": 5
+  },
+  "cast": {
+    "sdpSanitize": {
+      "filterTcpCandidates": true
+    }
   }
 }

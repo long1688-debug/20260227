@@ -9,7 +9,7 @@
       <!-- 设备列表和投屏控制 -->
       <div class="devices-grid">
         <div
-          v-for="device in devices"
+          v-for="device in connectedDevices"
           :key="device.serial"
           class="device-card"
           :class="{ 'active': isDeviceActive(device.serial) }"
@@ -229,7 +229,7 @@
       </div>
 
       <!-- 空状态 -->
-      <div v-if="devices.length === 0 && wifiSessions.length === 0" class="empty-state">
+      <div v-if="connectedDevices.length === 0 && wifiSessions.length === 0" class="empty-state">
         <el-empty description="暂无连接的设备" :image-size="80" />
         <p style="color: #909399; font-size: 13px; text-align: center; margin-top: 8px;">
           使用USB连接手机或在上方输入WiFi地址进行投屏
@@ -280,6 +280,11 @@ interface AirPlaySession {
 // 设备列表
 const devices = ref<AdbDevice[]>([])
 const loadingDevices = ref(false)
+
+// 只显示已连接的设备
+const connectedDevices = computed(() => {
+  return devices.value.filter(d => d.status === 'device')
+})
 
 // WiFi配置
 const wifiDeviceIp = ref('')
@@ -349,9 +354,11 @@ function isDeviceActive(serial: string): boolean {
   )
 }
 
-// 获取设备会话
+// 获取设备会话（只返回活跃会话）
 function getDeviceSession(serial: string): MobileScreenStatus | undefined {
-  return allSessions.value.find(s => s.device_serial === serial)
+  return allSessions.value.find(
+    s => s.device_serial === serial && (s.status === 'starting' || s.status === 'active')
+  )
 }
 
 // 获取会话状态文本
@@ -394,9 +401,11 @@ function getSessionStreamUrl(serial: string): string {
   return session.ws_flv_url || session.flv_url || `http://localhost:801/live/${session.stream_id}.live.flv`
 }
 
-// WiFi会话列表
+// WiFi会话列表（只显示活跃会话）
 const wifiSessions = computed(() => {
-  return allSessions.value.filter(s => s.connection_type === 'wifi')
+  return allSessions.value.filter(s =>
+    s.connection_type === 'wifi' && (s.status === 'starting' || s.status === 'active')
+  )
 })
 
 // 所有活跃会话
@@ -603,7 +612,7 @@ async function playAirPlayStream(session: AirPlaySession) {
       if (existingSource.addedToPreview) {
         ElMessage.success(`${deviceName} 已在预览区域`)
       } else {
-        existingSource.addedToPreview = true
+        sourceStore.setSourcePreviewStatus(existingSource.id, true)
         ElMessage.success(`${deviceName} 已添加到预览区域`)
       }
       return
@@ -648,7 +657,7 @@ async function playWifiStream(session: any) {
       if (existingSource.addedToPreview) {
         ElMessage.success(`${deviceName} 已在预览区域`)
       } else {
-        existingSource.addedToPreview = true
+        sourceStore.setSourcePreviewStatus(existingSource.id, true)
         ElMessage.success(`${deviceName} 已添加到预览区域`)
       }
       return

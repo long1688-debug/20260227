@@ -57,6 +57,14 @@
               placeholder="请输入用户名"
             />
           </div>
+          <div class="form-group">
+            <label class="form-label">服务器地址（留空则离线激活）</label>
+            <input
+              v-model="serverUrl"
+              class="form-input"
+              placeholder="如 http://localhost:3000/api"
+            />
+          </div>
           <button class="btn-primary" @click="activateRegistration" :disabled="activating">
             {{ activating ? '激活中...' : '激活' }}
           </button>
@@ -73,18 +81,84 @@
               <span class="info-value">{{ registrationStatus.user_name || '-' }}</span>
             </div>
             <div class="info-item">
+              <span class="info-label">许可证类型</span>
+              <span class="info-value">{{ registrationStatus.license_type === 'permanent' ? '永久版' : '临时版' }}</span>
+            </div>
+            <div class="info-item">
               <span class="info-label">激活时间</span>
-              <span class="info-value">{{ registrationStatus.activation_date || '-' }}</span>
+              <span class="info-value">{{ formatDate(registrationStatus.activation_date) }}</span>
             </div>
             <div class="info-item">
               <span class="info-label">到期时间</span>
-              <span class="info-value">{{ registrationStatus.expiry_date || '-' }}</span>
+              <span class="info-value">{{ registrationStatus.expiry_date ? formatDate(registrationStatus.expiry_date) : '永久' }}</span>
+            </div>
+            <div class="info-item">
+              <span class="info-label">机器码</span>
+              <span class="info-value" style="font-size: 12px; word-break: break-all;">{{ registrationStatus.machine_code || '-' }}</span>
             </div>
           </div>
           <div class="card-footer">
             <button class="btn-danger" @click="deactivateRegistration" :disabled="deactivating">
               {{ deactivating ? '停用中...' : '停用注册' }}
             </button>
+          </div>
+        </div>
+
+        <!-- 注册码管理面板 -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">🎫 注册码管理</span>
+            <button class="btn-action" @click="loadCodeList">刷新</button>
+          </div>
+          <!-- 生成注册码 -->
+          <div class="form-group" style="padding-top: 16px;">
+            <label class="form-label">生成新注册码</label>
+            <div class="generate-row">
+              <select v-model="generateForm.licenseType" class="form-select">
+                <option value="permanent">永久版</option>
+                <option value="temporary">临时版</option>
+              </select>
+              <input v-model.number="generateForm.count" type="number" class="form-input" placeholder="数量" min="1" max="100" style="width: 80px;" />
+              <input v-model.number="generateForm.trialMonths" type="number" class="form-input" placeholder="月数" min="1" v-if="generateForm.licenseType === 'temporary'" style="width: 80px;" />
+              <input v-model.number="generateForm.maxDevices" type="number" class="form-input" placeholder="设备数" min="1" max="10" style="width: 80px;" />
+              <button class="btn-action" @click="generateCodes" :disabled="generating">
+                {{ generating ? '生成中...' : '生成' }}
+              </button>
+            </div>
+          </div>
+          <!-- 注册码列表 -->
+          <div class="code-list" v-if="codeList.length > 0">
+            <table class="code-table">
+              <thead>
+                <tr>
+                  <th>注册码</th>
+                  <th>类型</th>
+                  <th>状态</th>
+                  <th>设备</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in codeList" :key="item.code">
+                  <td class="code-cell">{{ item.code }}</td>
+                  <td>{{ item.license_type === 'permanent' ? '永久' : `${item.trial_months || 1}月` }}</td>
+                  <td>
+                    <span class="status-tag" :class="`tag-${item.status}`">{{ statusText(item.status) }}</span>
+                  </td>
+                  <td>{{ item.used_machine_codes.length }}/{{ item.max_devices }}</td>
+                  <td>
+                    <button v-if="item.status !== 'revoked'" class="btn-action btn-revoke" @click="revokeCode(item.code)">吊销</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="empty-hint">暂无注册码</div>
+          <!-- 导入导出 -->
+          <div class="card-footer">
+            <button class="btn-action" @click="exportCodes">导出</button>
+            <button class="btn-action" @click="triggerImport">导入</button>
+            <input ref="importFileInput" type="file" accept=".json" style="display:none" @change="importCodes" />
           </div>
         </div>
 
@@ -97,7 +171,7 @@
           <div class="server-status-row">
             <span class="status-dot" :class="licenseServerStatus === 'online' ? 'dot-online' : 'dot-offline'"></span>
             <span class="status-text">{{ licenseServerStatus === 'online' ? '在线' : '离线' }}</span>
-            <span class="server-addr">http://localhost:8082</span>
+            <input v-model="serverAddress" class="server-addr-input" placeholder="服务器地址" @change="checkLicenseServer" />
           </div>
         </div>
       </div>
@@ -112,15 +186,30 @@ import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js'
 const machineCode = ref('')
 const registrationCode = ref('')
 const userName = ref('')
+const serverUrl = ref('')
 const activating = ref(false)
 const deactivating = ref(false)
 const registrationStatus = ref({
   is_activated: false,
   user_name: '',
+  license_type: '',
   activation_date: '',
-  expiry_date: ''
+  expiry_date: '',
+  machine_code: ''
 })
 const licenseServerStatus = ref('offline')
+const serverAddress = ref('http://localhost:8082')
+
+// 注册码管理
+const codeList = ref([])
+const generating = ref(false)
+const generateForm = ref({
+  licenseType: 'permanent',
+  count: 1,
+  trialMonths: 3,
+  maxDevices: 1
+})
+const importFileInput = ref(null)
 
 const minimize = () => minimizeWindow()
 const maximize = () => maximizeWindow()
@@ -130,6 +219,7 @@ onMounted(async () => {
   await loadMachineCode()
   await loadRegistrationStatus()
   await checkLicenseServer()
+  await loadCodeList()
 })
 
 async function loadMachineCode() {
@@ -149,7 +239,16 @@ async function loadRegistrationStatus() {
   try {
     if (window.__TAURI__) {
       const { invoke } = await import('@tauri-apps/api/core')
-      registrationStatus.value = await invoke('get_registration_status')
+      const status = await invoke('get_registration_status')
+      // 映射后端 RegistrationStatus → 前端格式
+      registrationStatus.value = {
+        is_activated: status.activated || false,
+        user_name: status.info?.user_name || '',
+        license_type: status.info?.license_type || '',
+        activation_date: status.info?.register_date || '',
+        expiry_date: status.info?.expiry_date || '',
+        machine_code: status.info?.machine_code || status.machine_code || ''
+      }
     }
   } catch (error) {
     console.error('Failed to load registration status:', error)
@@ -158,7 +257,7 @@ async function loadRegistrationStatus() {
 
 async function checkLicenseServer() {
   try {
-    const response = await fetch('http://localhost:8082/api/health')
+    const response = await fetch(`${serverAddress.value}/api/health`)
     licenseServerStatus.value = response.ok ? 'online' : 'offline'
   } catch {
     licenseServerStatus.value = 'offline'
@@ -172,16 +271,21 @@ async function activateRegistration() {
     if (window.__TAURI__) {
       const { invoke } = await import('@tauri-apps/api/core')
       const result = await invoke('activate_registration', {
-        registrationCode: registrationCode.value,
-        userName: userName.value,
-        machineCode: machineCode.value
+        request: {
+          registrationCode: registrationCode.value,
+          userName: userName.value,
+          serverUrl: serverUrl.value || null
+        }
       })
       if (result.success) {
         await loadRegistrationStatus()
+      } else {
+        alert(result.message || '激活失败')
       }
     }
   } catch (error) {
     console.error('Failed to activate:', error)
+    alert('激活失败: ' + error)
   } finally {
     activating.value = false
   }
@@ -193,10 +297,8 @@ async function deactivateRegistration() {
   try {
     if (window.__TAURI__) {
       const { invoke } = await import('@tauri-apps/api/core')
-      const result = await invoke('deactivate_registration')
-      if (result.success) {
-        await loadRegistrationStatus()
-      }
+      await invoke('deactivate_registration')
+      await loadRegistrationStatus()
     }
   } catch (error) {
     console.error('Failed to deactivate:', error)
@@ -207,6 +309,112 @@ async function deactivateRegistration() {
 
 function copyMachineCode() {
   navigator.clipboard.writeText(machineCode.value)
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return '-'
+  try {
+    return new Date(dateStr).toLocaleString('zh-CN')
+  } catch {
+    return dateStr
+  }
+}
+
+// ==================== 注册码管理 ====================
+
+async function loadCodeList() {
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      codeList.value = await invoke('list_registration_codes')
+    }
+  } catch (error) {
+    console.error('Failed to load code list:', error)
+  }
+}
+
+async function generateCodes() {
+  generating.value = true
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const newCodes = await invoke('generate_registration_codes', {
+        request: {
+          count: generateForm.value.count,
+          licenseType: generateForm.value.licenseType,
+          trialMonths: generateForm.value.licenseType === 'temporary' ? generateForm.value.trialMonths : null,
+          maxDevices: generateForm.value.maxDevices
+        }
+      })
+      await loadCodeList()
+      alert(`成功生成 ${newCodes.length} 个注册码`)
+    }
+  } catch (error) {
+    console.error('Failed to generate codes:', error)
+    alert('生成失败: ' + error)
+  } finally {
+    generating.value = false
+  }
+}
+
+async function revokeCode(code) {
+  if (!confirm(`确定要吊销注册码 ${code} 吗？`)) return
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('revoke_registration_code', { code })
+      await loadCodeList()
+    }
+  } catch (error) {
+    console.error('Failed to revoke code:', error)
+    alert('吊销失败: ' + error)
+  }
+}
+
+async function exportCodes() {
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const codes = await invoke('export_registration_codes')
+      const blob = new Blob([JSON.stringify(codes, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `registration-codes-${Date.now()}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    }
+  } catch (error) {
+    console.error('Failed to export codes:', error)
+  }
+}
+
+function triggerImport() {
+  importFileInput.value?.click()
+}
+
+async function importCodes(event) {
+  const file = event.target.files[0]
+  if (!file) return
+  try {
+    const text = await file.text()
+    const codes = JSON.parse(text)
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const added = await invoke('import_registration_codes', { codes })
+      await loadCodeList()
+      alert(`成功导入 ${added} 个注册码`)
+    }
+  } catch (error) {
+    console.error('Failed to import codes:', error)
+    alert('导入失败: ' + error)
+  } finally {
+    event.target.value = ''
+  }
+}
+
+function statusText(status) {
+  return { active: '可用', used: '已用完', revoked: '已吊销' }[status] || status
 }
 </script>
 
@@ -534,6 +742,99 @@ $radius-btn: 6px;
     color: $text-secondary;
     font-family: 'Courier New', monospace;
   }
+
+  .server-addr-input {
+    flex: 1;
+    background: $bg-deep;
+    color: $text-primary;
+    border: 1px solid $border-light;
+    border-radius: $radius-btn;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-family: 'Courier New', monospace;
+    outline: none;
+
+    &:focus { border-color: $accent; }
+  }
+}
+
+.generate-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.form-select {
+  background: $bg-deep;
+  color: $text-primary;
+  border: 1px solid $border-light;
+  border-radius: $radius-btn;
+  padding: 10px 14px;
+  font-size: 14px;
+  outline: none;
+  cursor: pointer;
+
+  &:focus { border-color: $accent; }
+}
+
+.code-list {
+  padding: 12px 20px;
+  overflow-x: auto;
+}
+
+.code-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th {
+    text-align: left;
+    padding: 8px 10px;
+    color: $text-secondary;
+    font-weight: 600;
+    border-bottom: 1px solid $border-default;
+  }
+
+  td {
+    padding: 8px 10px;
+    color: $text-regular;
+    border-bottom: 1px solid $border-light;
+  }
+
+  .code-cell {
+    font-family: 'Courier New', monospace;
+    color: $accent;
+    white-space: nowrap;
+  }
+}
+
+.status-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+
+  &.tag-active { background: rgba(74,222,128,0.15); color: $success; }
+  &.tag-used { background: rgba(250,204,21,0.15); color: $warning; }
+  &.tag-revoked { background: rgba(239,68,68,0.15); color: $danger; }
+}
+
+.btn-revoke {
+  color: $danger !important;
+  border-color: rgba(239,68,68,0.3) !important;
+
+  &:hover {
+    background: rgba(239,68,68,0.1) !important;
+  }
+}
+
+.empty-hint {
+  padding: 24px 20px;
+  text-align: center;
+  color: $text-muted;
+  font-size: 14px;
 }
 
 ::-webkit-scrollbar { width: 6px; }

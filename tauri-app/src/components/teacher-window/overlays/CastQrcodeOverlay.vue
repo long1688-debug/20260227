@@ -8,6 +8,15 @@
       </div>
 
       <div class="cast-content">
+        <!-- IP 选择（多网卡时显示） -->
+        <div v-if="ipCandidates.length > 1" class="ip-select-section">
+          <label class="ip-label">本机 IP</label>
+          <select v-model="selectedIp" class="ip-select">
+            <option v-for="c in ipCandidates" :key="c.ip" :value="c.ip">
+              {{ c.is_wireless ? '📶' : '🔗' }} {{ c.name }} ({{ c.ip }})
+            </option>
+          </select>
+        </div>
         <!-- 二维码展示区 -->
         <div class="qrcode-section">
           <div v-if="activeQrCode" class="qrcode-item active">
@@ -54,13 +63,24 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useCastStore } from '@/stores/castStore'
-import { generateCastQrcode } from '@/services/mobileScreenService'
+import { generateCastQrcode, getLanIpCandidates } from '@/services/mobileScreenService'
 import { ElMessage } from 'element-plus'
 import { generateQrCodeDataUrl } from '@/utils/qrcodeGenerator'
 
 const castStore = useCastStore()
+
+// 本机局域网 IP 候选（WLAN 优先），供用户选择
+const ipCandidates = ref([])
+const selectedIp = ref('')
+onMounted(async () => {
+  const list = await getLanIpCandidates()
+  ipCandidates.value = list
+  if (list.length > 0) {
+    selectedIp.value = list[0].ip
+  }
+})
 
 // 当前显示的二维码
 const activeQrCode = computed(() => {
@@ -72,7 +92,7 @@ const activeQrCode = computed(() => {
 // 生成新二维码
 async function generateNewQrCode() {
   try {
-    const data = await generateCastQrcode()
+    const data = await generateCastQrcode(undefined, selectedIp.value || undefined)
 
     // 使用本地库生成二维码图片，替代外部API
     const imageUrl = await generateQrCodeDataUrl(data.cast_page_url, 300)
@@ -178,6 +198,33 @@ function clearAll() {
 
 .cast-content {
   margin-bottom: 12px;
+}
+
+.ip-select-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px;
+  background: rgba(65, 90, 119, 0.2);
+  border-radius: 6px;
+}
+
+.ip-label {
+  font-size: 12px;
+  color: #778DA9;
+  white-space: nowrap;
+}
+
+.ip-select {
+  flex: 1;
+  background: rgba(27, 38, 59, 0.8);
+  border: 1px solid #415A77;
+  border-radius: 4px;
+  color: #E0E1DD;
+  font-size: 12px;
+  padding: 4px 6px;
+  outline: none;
 }
 
 .qrcode-section {

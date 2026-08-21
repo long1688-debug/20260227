@@ -49,6 +49,14 @@
                 :disabled="activating"
               />
             </el-form-item>
+            <el-form-item label="服务器地址">
+              <el-input
+                v-model="activationForm.serverUrl"
+                placeholder="留空则使用离线激活"
+                size="large"
+                :disabled="activating"
+              />
+            </el-form-item>
             <el-form-item>
               <el-button
                 type="primary"
@@ -64,14 +72,22 @@
         </div>
 
         <!-- 试用信息 -->
-        <div class="trial-info" v-if="trialInfo">
+        <div class="trial-info" v-if="trialActive && !isActivated">
           <el-alert
             title="试用版"
-            :description="`剩余试用时间: ${trialInfo.remaining} 毫秒`"
-            type="info"
+            type="warning"
             show-icon
             :closable="false"
-          />
+          >
+            <template #default>
+              <div class="trial-countdown">
+                <span>剩余试用时间：</span>
+                <span class="countdown-time" :class="{ 'countdown-warning': isWarning }">
+                  {{ remainingFormatted }}
+                </span>
+              </div>
+            </template>
+          </el-alert>
         </div>
 
         <!-- 服务器状态 -->
@@ -90,9 +106,9 @@
 
         <!-- 试用按钮 -->
         <div class="trial-button-section">
-          <el-button 
-            type="warning" 
-            size="large" 
+          <el-button
+            type="warning"
+            size="large"
             plain
             @click="startTrial"
             :loading="startingTrial"
@@ -102,12 +118,12 @@
           </el-button>
           <p class="trial-hint">试用期间可体验全部功能，到期后需激活许可证才能继续使用</p>
         </div>
-        
+
         <!-- 退出应用按钮 -->
         <div class="exit-section">
-          <el-button 
-            type="info" 
-            size="large" 
+          <el-button
+            type="info"
+            size="large"
             plain
             @click="exitApplication"
             style="width: 100%;"
@@ -207,8 +223,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { useTrial } from '../composables/useTrial';
 
 // Props
 const props = defineProps({
@@ -219,20 +236,20 @@ const props = defineProps({
 });
 
 // Emits
-const emit = defineEmits(['license-verified', 'license-failed']);
+const emit = defineEmits(['license-verified', 'license-failed', 'trial-expired']);
 
 // 响应式数据
 const machineCode = ref('');
 const isActivated = ref(false);
 const registrationInfo = ref(null);
-const trialInfo = ref(null);
 const serverOnline = ref(false);
 const activating = ref(false);
 const showLicenseDetails = ref(false);
 
 const activationForm = ref({
   registrationCode: '',
-  userName: ''
+  userName: '',
+  serverUrl: ''
 });
 
 const activationRules = {
@@ -246,19 +263,39 @@ const activationRules = {
   ]
 };
 
-// 试用相关
+// 试用相关 - 使用 useTrial composable
+const {
+  TRIAL_MINUTES,
+  trialActive,
+  remainingFormatted,
+
+  expired,
+  isWarning,
+  startTrial: trialStart,
+  stopTrial,
+  initFromBackend,
+  restoreFromStorage
+} = useTrial();
+
 const startingTrial = ref(false);
 const showTrialExpiredDialog = ref(false);
-const TRIAL_MINUTES = 30;
 
-// 计算属性
-const isTrialExpired = computed(() => {
-  if (!trialInfo.value) return false;
-  return trialInfo.value.remaining <= 0;
+// 监听试用到期
+watch(expired, (isExpired) => {
+  if (isExpired) {
+    showTrialExpiredDialog.value = true;
+    emit('trial-expired');
+  }
 });
 
 // 方法
 onMounted(async () => {
+  // 先尝试从 localStorage 恢复试用状态（刷新不丢失）
+  const restored = restoreFromStorage();
+  if (restored) {
+    emit('license-verified');
+  }
+
   if (props.autoCheck) {
     await checkLicenseStatus();
     await checkServerStatus();
@@ -276,10 +313,15 @@ async function checkLicenseStatus() {
 
       if (status.activated && status.info) {
         registrationInfo.value = status.info;
+        // 已激活，停止试用倒计时
+        if (trialActive.value) {
+          stopTrial();
+        }
       }
 
-      if (status.trial) {
-        trialInfo.value = status.trial;
+      // 从后端同步试用状态
+      if (status.trial && !status.activated) {
+        initFromBackend(status.trial);
       }
     } else {
       // 浏览器模式下无法获取真实机器码，提示使用桌面应用
@@ -303,54 +345,40 @@ async function checkServerStatus() {
 }
 
 // 开始试用
-let trialTimer = null;
 async function startTrial() {
   startingTrial.value = true;
-  
+
   try {
+    // 调用后端获取试用状态（会复用已有未过期试用）
     if (window.__TAURI__) {
       const { invoke } = await import('@tauri-apps/api/core');
-      // 使用后端的试用功能（30天试用）
       const result = await invoke('get_registration_status');
-      
+
       if (result.trial) {
-        // 保存试用开始时间和结束时间到 localStorage
-        const trialStart = Date.now();
-        const trialEnd = trialStart + (TRIAL_MINUTES * 60 * 1000);
-        localStorage.setItem('trial_start', trialStart.toString());
-        localStorage.setItem('trial_end', trialEnd.toString());
-        localStorage.setItem('trial_mode', 'true');
-        
-        ElMessage.success(`已开始${TRIAL_MINUTES}分钟试用`);
+        // 使用后端返回的试用信息初始化倒计时
+        initFromBackend(result.trial);
         emit('license-verified');
-        
-        // 设置30分钟后弹窗
-        setTimeout(() => {
-          showTrialExpiredDialog.value = true;
-        }, TRIAL_MINUTES * 60 * 1000);
+      } else if (result.activated) {
+        // 已激活，无需试用
+        isActivated.value = true;
+        if (result.info) registrationInfo.value = result.info;
+        emit('license-verified');
       }
     } else {
-      // 浏览器模式
-      const trialStart = Date.now();
-      const trialEnd = trialStart + (TRIAL_MINUTES * 60 * 1000);
-      localStorage.setItem('trial_start', trialStart.toString());
-      localStorage.setItem('trial_end', trialEnd.toString());
-      localStorage.setItem('trial_mode', 'true');
-      
-      ElMessage.success(`已开始${TRIAL_MINUTES}分钟试用`);
+      // 浏览器模式 - 纯前端试用
+      trialStart();
       emit('license-verified');
-      
-      setTimeout(() => {
-        showTrialExpiredDialog.value = true;
-      }, TRIAL_MINUTES * 60 * 1000);
     }
   } catch (error) {
     console.error('启动试用失败:', error);
-    ElMessage.error('启动试用失败');
+    // 降级：纯前端试用
+    trialStart();
+    emit('license-verified');
   } finally {
     startingTrial.value = false;
   }
 }
+
 
 async function activateLicense() {
   if (!activationForm.value.registrationCode || !activationForm.value.userName) {
@@ -364,8 +392,11 @@ async function activateLicense() {
     if (window.__TAURI__) {
       const { invoke } = await import('@tauri-apps/api/core');
       const result = await invoke('activate_registration', {
-        registrationCode: activationForm.value.registrationCode,
-        userName: activationForm.value.userName
+        request: {
+          registrationCode: activationForm.value.registrationCode,
+          userName: activationForm.value.userName,
+          serverUrl: activationForm.value.serverUrl || null
+        }
       });
 
       if (result.success) {
@@ -465,7 +496,8 @@ defineExpose({
   checkLicenseStatus,
   activateLicense,
   deactivateLicense,
-  startTrial
+  startTrial,
+  stopTrial
 });
 </script>
 
@@ -565,6 +597,30 @@ defineExpose({
 .trial-info :deep(.el-alert__description) {
   font-size: 12px; /* 缩小描述 */
   margin-top: 2px;
+}
+
+.trial-countdown {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.countdown-time {
+  font-weight: 700;
+  font-size: 16px;
+  color: #e6a23c;
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown-warning {
+  color: #f56c6c;
+  animation: blink 1s ease-in-out infinite;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
 }
 
 .server-status {

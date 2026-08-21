@@ -17,7 +17,11 @@ export const useSourceStore = defineStore('source', {
     // 绿幕抠像切换事件（供 ChromakeyDialog -> LocalCameraContent 通信）
     chromakeyToggleEvent: null,
     // 虚拟背景切换事件（供 VirtualBackgroundDialog -> VideoPreview 通信）
-    virtualBackgroundEvent: null
+    virtualBackgroundEvent: null,
+    // 右键菜单触发的抠像切换事件（sourceId + timestamp）
+    segmentationToggleEvent: null,
+    // 抠像启用状态映射 { sourceId: boolean }
+    segmentationEnabledMap: {}
   }),
 
   getters: {
@@ -67,7 +71,7 @@ export const useSourceStore = defineStore('source', {
       this.fetchError = null;
       try {
         console.log('[SourceStore] 从本地加载信号源列表...');
-      // 从 localStorage 加载信号源，无数据时返回空数组
+        // 从 localStorage 加载信号源，无数据时返回空数组
         const localSources = localStorage.getItem('sources');
         this.sources = localSources ? JSON.parse(localSources) : [];
         console.log(`[SourceStore] 已加载 ${this.sources.length} 个本地信号源`);
@@ -78,9 +82,9 @@ export const useSourceStore = defineStore('source', {
         for (const source of this.sources) {
           // 去重键: address > streamUrl > name+type
           const key = source.address ||
-                      source.streamUrl ||
-                      source.rtspUrl ||
-                      (source.name && source.type ? `${source.name}_${source.type}` : source.id);
+            source.streamUrl ||
+            source.rtspUrl ||
+            (source.name && source.type ? `${source.name}_${source.type}` : source.id);
           if (!seenKeys.has(key)) {
             seenKeys.add(key);
             uniqueSources.push(source);
@@ -135,6 +139,18 @@ export const useSourceStore = defineStore('source', {
         console.warn(`[SourceStore] 设备已存在，合并更新为同一信号源: ${processedSource.name} (deviceId: ${hasDeviceId || cameraAddress})`);
         this.updateSource(existingDevice.id, processedSource);
         return existingDevice;
+      }
+
+      // 🎯 通用去重检查：同名同类型视为同一源（防止重复添加显示）
+      if (!options.forceAdd) {
+        const existingSameNameType = this.sources.find(s =>
+          s.type === processedSource.type &&
+          s.name === processedSource.name
+        );
+        if (existingSameNameType) {
+          console.warn(`[SourceStore] 同名同类型信号源已存在，跳过重复添加: ${processedSource.name} (${processedSource.type})`);
+          return existingSameNameType;
+        }
       }
 
       // 确保信号源有唯一ID
@@ -393,6 +409,16 @@ export const useSourceStore = defineStore('source', {
     // 虚拟背景切换（供 VirtualBackgroundDialog -> VideoPreview 通信）
     triggerVirtualBackgroundChange(config) {
       this.virtualBackgroundEvent = { ...config, timestamp: Date.now() }
+    },
+
+    // 右键菜单触发抠像切换
+    triggerSegmentationToggle(sourceId) {
+      this.segmentationToggleEvent = { sourceId, timestamp: Date.now() }
+    },
+
+    // 更新抠像启用状态
+    setSegmentationEnabled(sourceId, enabled) {
+      this.segmentationEnabledMap = { ...this.segmentationEnabledMap, [sourceId]: enabled }
     },
 
     // 重置store

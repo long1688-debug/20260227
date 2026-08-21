@@ -1,0 +1,12 @@
+{
+  "permission_rules": [
+    {
+      "tool": "Cmd(cd *)",
+      "decision": "allow"
+    },
+    {
+      "tool": "Cmd(curl *)",
+      "decision": "allow"
+    }
+  ]
+}

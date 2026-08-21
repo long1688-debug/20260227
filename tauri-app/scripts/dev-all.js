@@ -42,6 +42,15 @@ const GST_BIN = 'C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\bin'
 const GST_LIBPROXY = 'C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\lib\\libproxy'
 const GST_PATH = `${GST_BIN};${GST_LIBPROXY}`
 
+// 需要加入 PATH 的额外目录（确保 openssl 等 MSYS 工具在 cmd 环境下可用）
+const EXTRA_PATH_DIRS = [
+  'C:\\Users\\15719\\AppData\\Roaming\\qianfan-desktop-app\\lightsandbox\\git\\mingw64\\bin',
+].filter(Boolean)
+const EXTRA_PATH = EXTRA_PATH_DIRS.join(';')
+
+// 组合最终 PATH 前缀：GStreamer + 额外目录
+const PATH_PREFIX = `${GST_PATH};${EXTRA_PATH}`
+
 // dev 模式下所有窗口共享同一个 mainBinaryName，只编译一次 Rust 二进制
 // 通过 main.rs 的命令行参数区分窗口路由（--student / --server / --license）
 const TEACHER_CONFIG_REL = 'src-tauri\\tauri.teacher.dev.conf.json'
@@ -453,7 +462,7 @@ function spawnCmd(command, label, colorCode, extraEnv = {}) {
     windowsHide: false,
     env: {
       ...process.env,
-      PATH: `${GST_PATH};${process.env.PATH}`,
+      PATH: `${PATH_PREFIX};${process.env.PATH}`,
       // 抑制 GIO 代理模块加载警告（giolibproxy.dll 依赖 pxbackend-1.0.dll，后者在 lib/libproxy 下）
       GIO_EXTRA_MODULES: '',
       GIO_USE_VFS: 'local',
@@ -717,7 +726,7 @@ async function main() {
       env: {
         ...process.env,
         LICENSE_PORT: String(LICENSE_PORT),
-        PATH: `${GST_PATH};${process.env.PATH}`,
+        PATH: `${PATH_PREFIX};${process.env.PATH}`,
       },
     })
     const licPrefix = '\x1b[36m[License]\x1b[0m '
@@ -764,6 +773,28 @@ async function main() {
   const viteReady = await waitForVite(viteProc)
   if (!viteReady) {
     console.error('[dev-all] Vite dev server 未就绪，中止启动')
+    // 此时 cleanup 尚未注册（定义在 Vite 就绪之后），必须显式清理已启动的子进程，
+    // 否则 Vite/Server/ZLM/License 子进程会变成孤儿进程，持续占用端口导致下次启动再次失败
+    const earlyProcs = [
+      { name: 'Vite', proc: viteProc },
+      { name: 'Server', proc: serverProc },
+      ...(zlmProc ? [{ name: 'ZLM', proc: zlmProc }] : []),
+      ...(licenseProc ? [{ name: 'License', proc: licenseProc }] : []),
+    ]
+    earlyProcs.forEach(({ name, proc }) => killProcessTreeSync(proc, name))
+    // 再次确保关键端口释放，避免僵尸子进程残留
+    for (const port of [VITE_PORT, SERVER_PORT, LICENSE_PORT, ZLM_PORT]) {
+      try {
+        const result = execSync(`netstat -ano | findstr :${port} | findstr LISTENING`, {
+          encoding: 'utf-8', stdio: 'pipe', windowsHide: true,
+        })
+        const pids = result.trim().split(/\r?\n/).filter(Boolean)
+          .map(l => l.trim().split(/\s+/).pop()).filter(p => /^\d+$/.test(p))
+        for (const pid of pids) {
+          try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' }) } catch { /* ignore */ }
+        }
+      } catch { /* netstat 无输出表示端口已释放 */ }
+    }
     process.exit(1)
   }
 
@@ -861,7 +892,7 @@ async function main() {
           cwd: resolve(__dirname, '..', 'src-tauri', 'target', 'debug'),
           env: {
             ...process.env,
-            PATH: `${GST_PATH};${process.env.PATH}`,
+            PATH: `${PATH_PREFIX};${process.env.PATH}`,
             GIO_EXTRA_MODULES: '',
             GIO_USE_VFS: 'local',
             ...app.extraEnv,

@@ -851,6 +851,67 @@ pub fn get_local_ip() -> Result<String, String> {
     crate::camera_discovery::get_local_ip().ok_or_else(|| "Failed to get local IP".to_string())
 }
 
+/// 局域网 IP 候选项（供前端选择）
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct LanIpCandidate {
+    pub ip: String,
+    pub name: String,
+    pub is_wireless: bool,
+}
+
+/// 获取本机所有可用局域网 IP 候选（WLAN 优先），供手机投屏时用户选择
+#[tauri::command]
+pub fn get_lan_ip_candidates() -> Vec<LanIpCandidate> {
+    #[cfg(target_os = "windows")]
+    {
+        return get_lan_ip_candidates_windows();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        return Vec::new();
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn get_lan_ip_candidates_windows() -> Vec<LanIpCandidate> {
+    let ps = "Get-NetAdapter | Where-Object {$_.Status -eq 'Up' -and $_.InterfaceType -ne 'Loopback' -and $_.Name -notmatch 'vEthernet|vmware|docker|virtual|vbox|Default Switch|Hyper-V'} | ForEach-Object { $a=$_; (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue) | ForEach-Object { [PSCustomObject]@{ip=$_.IPAddress;name=$a.Name;is_wireless=($a.InterfaceType -eq 71 -or $a.PhysicalMediaType -eq 'Native 802.11' -or $a.Name -match 'WLAN|Wi-Fi|无线')} } } | ConvertTo-Json -Compress";
+    let output = match std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .output()
+    {
+        Ok(o) => o,
+        Err(_) => return Vec::new(),
+    };
+    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if s.is_empty() {
+        return Vec::new();
+    }
+    // ConvertTo-Json 单对象时返回 {} 而非数组，统一包装成数组
+    let json = if s.starts_with('[') { s } else { format!("[{}]", s) };
+    let mut list = match serde_json::from_str::<Vec<LanIpCandidate>>(&json) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    // 过滤 link-local(169.254.) 与 docker/内部虚拟网段(172.17-31.)
+    list.retain(|c| {
+        if c.ip.starts_with("169.254.") {
+            return false;
+        }
+        let parts: Vec<&str> = c.ip.split('.').collect();
+        if parts.len() >= 2 && parts[0] == "172" {
+            if let Ok(b) = parts[1].parse::<u8>() {
+                if (17..=31).contains(&b) {
+                    return false;
+                }
+            }
+        }
+        true
+    });
+    // WLAN 优先（is_wireless=true 排前）
+    list.sort_by(|a, b| b.is_wireless.cmp(&a.is_wireless));
+    list
+}
+
 /// 扫描本地子网（带实时进度）
 #[tauri::command]
 pub async fn scan_local_subnet_with_progress(
@@ -3347,8 +3408,35 @@ pub async fn ai_get_tracking_status(
         "target_confidence": status.target_confidence,
         "frame_count": status.frame_count,
         "detection_count": status.detection_count,
-        "model_loaded": tracker.is_model_loaded()
+        "model_loaded": tracker.is_model_loaded(),
+        "is_locked": status.is_locked,
+        "locked_lost_count": status.locked_lost_count,
+        "visible_count": status.visible_count
     }))
+}
+
+/// 锁定当前检测到的目标（最高置信度目标）
+#[tauri::command]
+pub async fn ai_lock_target(
+    tracker: State<'_, AiTracker>,
+) -> Result<String, String> {
+    if !tracker.is_tracking_enabled() {
+        return Err("请先开始AI跟踪再锁定目标".to_string());
+    }
+    if tracker.lock_current_target() {
+        Ok("已锁定当前目标".to_string())
+    } else {
+        Err("未检测到目标，无法锁定。请确保画面中有人物".to_string())
+    }
+}
+
+/// 解除锁定
+#[tauri::command]
+pub async fn ai_unlock_target(
+    tracker: State<'_, AiTracker>,
+) -> Result<String, String> {
+    tracker.unlock_target();
+    Ok("锁定已解除".to_string())
 }
 
 // ========== 聚焦控制命令 ==========

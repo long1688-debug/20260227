@@ -5,6 +5,7 @@
       v-if="!licenseVerified"
       @license-verified="onLicenseVerified"
       @license-failed="onLicenseFailed"
+      @trial-expired="onTrialExpired"
     />
 
     <!-- 主教师界面 -->
@@ -117,6 +118,8 @@
                 @recording-changed="handleRecordingChanged"
                 @set-video-preview-ref="handleSetVideoPreviewRef"
                 @set-pip-ref="handleSetPipRef"
+                @clear-cell="handleClearCell"
+                @show-properties="handleShowSourceProperties"
               />
 
               <!-- 全局批注画布（覆盖整个视频区域，通过 annotationStore 控制显隐） -->
@@ -158,19 +161,43 @@
                 @mouse-down="processMouseDown"
                 @touch-start="processTouchStart"
                 @preview-recording-change="handlePreviewRecordingChange"
+                @seeked="handlePreviewSeeked"
+                @edit-mindmap="handleEditMindmap"
               />
             </div>
+
+            <!-- 🎯 思维导图编辑弹窗（双击源预览栏思维导图项触发） -->
+            <el-dialog
+              v-model="mindmapEditDialog.visible"
+              :title="mindmapEditDialog.title"
+              fullscreen
+              :close-on-click-modal="false"
+              destroy-on-close
+              append-to-body
+              class="mindmap-edit-dialog"
+              @close="onMindmapEditClose"
+            >
+              <MindMapEditor
+                v-if="mindmapEditDialog.visible"
+                :initial-data="mindmapEditDialog.data"
+                @save="handleMindmapSave"
+                style="height: calc(100vh - 55px)"
+              />
+            </el-dialog>
           </div>
         </div>
 
         <!-- 右侧边栏（拉通到最底部） -->
         <SidePanel
           ref="sidePanelRef"
+          :is-preview-recording="isPreviewRecording"
+          :preview-record-time="previewRecordTime"
           @start-stream="handleStartStream"
           @stop-stream="handleStopStream"
           @start-recording="handleStartRecording"
           @pause-recording="handlePauseRecording"
           @stop-recording="handleStopRecording"
+          @toggle-preview-recording="handleTogglePreviewRecording"
           @rename-source="handleOpenRenameSource"
           @local-video-audio-change="handleLocalVideoAudioChange"
           @system-audio-change="handleSystemAudioChange"
@@ -274,6 +301,12 @@
         @chromakey-toggle="handleChromakeyToggle"
       />
 
+      <!-- AI抠像 + 虚拟背景对话框（完整版：含背景类型选择/图片/视频/模糊/纯色 + 录制） -->
+      <VirtualBackgroundDialog
+        v-model="showVirtualBackgroundDialog"
+        @apply="handleVirtualBackgroundApply"
+      />
+
       <!-- VR/360° 录制对话框 -->
       <VrRecordingDialog
         v-model="showVrDialog"
@@ -312,6 +345,9 @@
         :source="renameSourceTarget"
         @rename="handleRenameSource"
       />
+
+      <!-- 信号源属性对话框（右键菜单触发） -->
+      <SourcePropertiesDialog ref="sourcePropertiesDialogRef" />
 
       <!-- 🆕 使用独立的字幕编辑对话框组件 -->
       <SubtitleEditDialog
@@ -359,15 +395,15 @@
         <WhisperModelManager />
       </el-dialog>
 
-      <!-- 📥 模型管理浮动按钮 -->
-      <el-button
+      <!-- 📥 模型管理浮动按钮（已隐藏） -->
+      <!-- <el-button
         @click="showModelManager = true"
         circle
         title="Whisper 模型管理"
         class="model-manager-float-btn"
       >
         <el-icon><Download /></el-icon>
-      </el-button>
+      </el-button> -->
     </div>
   </div>
 </template>
@@ -406,6 +442,7 @@ import AddSourceDialog from './teacher-window/dialogs/AddSourceDialog.vue'
 import MulticamDialog from './teacher-window/dialogs/MulticamDialog.vue'
 import VrRecordingDialog from './teacher-window/dialogs/VrRecordingDialog.vue'
 import ChromakeyDialog from './teacher-window/dialogs/ChromakeyDialog.vue'
+import VirtualBackgroundDialog from './teacher-window/dialogs/VirtualBackgroundDialog.vue'
 import VideoToSubtitleDialog from './teacher-window/dialogs/VideoToSubtitleDialog.vue'
 // 🆕 许可证验证组件
 import LicenseGuard from './LicenseGuard.vue'
@@ -414,6 +451,7 @@ import PlaybackDialog from './teacher-window/dialogs/PlaybackDialog.vue'
 import NetworkDetailDialog from './teacher-window/dialogs/NetworkDetailDialog.vue'
 import RenameSourceDialog from './teacher-window/dialogs/RenameSourceDialog.vue'
 import MediaCodecDialog from './teacher-window/dialogs/MediaCodecDialog.vue'
+import SourcePropertiesDialog from './teacher-window/canvas/SourcePropertiesDialog.vue'
 import VideoMeetingWindow from './VideoMeetingWindow.vue'
 // 🆕 渲染引擎组件
 import RenderEngineWrapper from './render/RenderEngineWrapper.vue'
@@ -455,6 +493,7 @@ import apiService from '@/services/apiService'
 import { proxyLocalVideo, proxyNetworkStream, stopStreamProxy, controlStreamAudio } from '@/utils/cpp-bridge.js'
 import { minimizeWindow, maximizeWindow, closeApp } from '@/utils/tauri-api.js'
 import { listCaptureDevices, filterCaptureCards, filterDocumentScanners } from '@/services/captureDeviceService'
+import MindMapEditor from './teacher-window/canvas/contents/MindMapEditor.vue'
 import { speechRecognition } from '@/services/subtitleService'
 import { videoToSubtitleService } from '@/services/videoToSubtitleService'
 
@@ -557,6 +596,7 @@ const {
   registerSlaveVideo,
   unregisterSlaveVideo,
   clearMasterVideo,
+  seekAll,
   checkAudioSync,
   getSyncStatus,
   addSource: addSourceToVideoSync  // 获取useVideoSync的addSource函数
@@ -772,6 +812,23 @@ const handleDropSource = ({ source, slotIndex, position }) => {
   }
 
   ElMessage.success(`已将 "${source.name}" 添加到画布 ${slotIndex}`)
+}
+
+// 🎯 处理右键菜单清空格子
+const handleClearCell = (index) => {
+  console.log('[TeacherWindow] 清空格子:', index)
+  const sourceId = canvasSourceMap.value[index]
+  if (sourceId) {
+    delete canvasSourceMap.value[index]
+    console.log('[TeacherWindow] 已从 canvasSourceMap 移除:', index, '->', sourceId)
+  }
+}
+
+// 🎯 处理右键菜单显示属性
+const handleShowSourceProperties = (source) => {
+  if (source && sourcePropertiesDialogRef.value) {
+    sourcePropertiesDialogRef.value.open(source.id)
+  }
 }
 
 // 🎯 处理 VideoGrid 的 HTML5 拖拽放置事件
@@ -1087,6 +1144,7 @@ watch(currentLayout, (newLayout, oldLayout) => {
 const showMulticamDialog = ref(false)
 const showVrDialog = ref(false)
 const showChromakeyDialog = ref(false)
+const showVirtualBackgroundDialog = ref(false)
 
 // 视频会议窗口
 const showVideoMeetingWindow = ref(false)
@@ -1130,6 +1188,7 @@ const showSubtitleEditDialog = ref(false)
 const showSubtitleImportDialog = ref(false)
 const showVideoToSubtitleDialog = ref(false)
 const showScreenShareDialog = ref(false)
+const sourcePropertiesDialogRef = ref(null)
 
 // 多路音视频编解码对话框
 const showMediaCodecDialog = ref(false)
@@ -1214,6 +1273,7 @@ const isRecording = ref(false)          // 画布全局录制状态
 const isRecordingPaused = ref(false)    // 画布全局录制暂停状态
 const isPreviewRecording = ref(false)   // 预览区域录制状态
 const sourcePreviewBarRef = ref(null)   // SourcePreviewBar 组件引用
+const previewRecordTime = computed(() => sourcePreviewBarRef.value?.previewRecordTime || '00:00:00')
 
 // ============================================
 // 暴露全局方法供子组件调用
@@ -1231,6 +1291,12 @@ const onLicenseVerified = () => {
 const onLicenseFailed = (error) => {
   console.error('[TeacherWindow] 许可证验证失败:', error)
   ElMessage.error('许可证验证失败，请检查许可证服务器状态')
+}
+
+const onTrialExpired = () => {
+  console.log('[TeacherWindow] 试用已到期，锁定界面')
+  licenseVerified.value = false
+  ElMessage.warning('试用时间已到期，请激活许可证继续使用')
 }
 
 // ============================================
@@ -1422,6 +1488,16 @@ const handleStopAllCanvasRecording = async () => {
 const handlePreviewRecordingChange = ({ recording }) => {
   console.log('[录制] 预览区域录制状态变更:', recording)
   isPreviewRecording.value = recording
+
+}
+
+// 信号源录制切换处理（从 SidePanel 触发）
+const handleTogglePreviewRecording = () => {
+  if (sourcePreviewBarRef.value && sourcePreviewBarRef.value.togglePreviewRecording) {
+    sourcePreviewBarRef.value.togglePreviewRecording()
+  } else {
+    console.warn('[录制] SourcePreviewBar 未暴露 togglePreviewRecording 方法')
+  }
 }
 
 // ============================================
@@ -1433,7 +1509,8 @@ const handleRecordingCommand = (command) => {
     console.log('[录制-预览区域] 触发多路摄像头录制')
     handleStartMultiRecording()
   } else if (command === 'chromakey') {
-    showChromakeyDialog.value = true
+    // 启用完整版 AI抠像+虚拟背景对话框（支持背景类型选择/图片/视频/模糊/纯色）
+    showVirtualBackgroundDialog.value = true
   } else if (command === 'vr') {
     showVrDialog.value = true
   }
@@ -2361,7 +2438,17 @@ const handleLayoutChange = async (newLayout) => {
 
       if (isOldFreeLayout) {
         // 🎯 自由布局：保存 canvasStore 的 sources 到 window.__layoutStates
-        window.__layoutStates[oldLayout].freeSources = JSON.parse(JSON.stringify(canvasStore.sources))
+        // 保留 stream/streamId 等不可序列化字段，避免切回时画面丢失
+        window.__layoutStates[oldLayout].freeSources = canvasStore.sources.map(s => {
+          const cloned = JSON.parse(JSON.stringify(s))
+          if (s.stream) cloned.stream = s.stream
+          if (s.streamId) cloned.streamId = s.streamId
+          if (s.properties) {
+            if (s.properties.stream) cloned.properties.stream = s.properties.stream
+            if (s.properties.streamId) cloned.properties.streamId = s.properties.streamId
+          }
+          return cloned
+        })
         window.__layoutStates[oldLayout].maximizedIndex = maximizedIndex.value
         console.log(`[布局切换] 已保存自由布局 ${oldLayout} 的信号源:`, canvasStore.sources.length, '个')
       } else {
@@ -3961,6 +4048,19 @@ const handleChromakeyToggle = ({ enabled, color, similarity, blend, background_i
   }
 }
 
+// 处理 VirtualBackgroundDialog 应用配置（对话框内部已通过 sourceStore.triggerAiKeyingToggle/triggerChromakeyToggle 通知各组件）
+const handleVirtualBackgroundApply = (config) => {
+  console.log('[TeacherWindow] 虚拟背景配置已应用:', config)
+  // 同步内部录制配置状态
+  if (config.keying.mode === 'ai') {
+    recordingConfig.aiKeyingEnabled = true
+    recordingConfig.aiKeyingModel = config.keying.model
+    recordingConfig.aiKeyingFps = config.keying.fps
+  } else if (config.keying.mode === 'chroma') {
+    recordingConfig.enableChromakey = true
+  }
+}
+
 // ============================================
 // 🆕 渲染引擎相关方法
 // ============================================
@@ -5041,35 +5141,157 @@ const handleRenameSource = (sourceId, newName) => {
 // SourcePreviewBar 事件处理函数
 // ============================================
 
+// 🎯 预览区本地视频 seeked 事件 - 强制同步到画布
+const handlePreviewSeeked = (payload) => {
+  const { event, source } = payload || {}
+  const video = event?.target
+  if (!video || !source) return
+
+  if (source.type === 'localVideo' && video.currentTime !== undefined) {
+    console.log(`[TeacherWindow] 预览区 seeked 同步: sourceId=${source.id}, time=${video.currentTime.toFixed(2)}s`)
+    try {
+      seekAll(video.currentTime, source.id)
+    } catch (e) {
+      console.warn('[TeacherWindow] seekAll 调用失败:', e)
+    }
+  }
+}
+
+// 🎯 思维导图编辑弹窗（双击源预览栏思维导图项触发）
+const mindmapEditDialog = reactive({
+  visible: false,
+  title: '思维导图编辑',
+  source: null,
+  data: null
+})
+const handleEditMindmap = (source) => {
+  if (!source) return
+  let mindmapData = null
+  if (source.content) {
+    try {
+      mindmapData = typeof source.content === 'string' ? JSON.parse(source.content) : source.content
+    } catch (e) {
+      console.warn('[TeacherWindow] 解析思维导图数据失败:', e)
+    }
+  }
+  mindmapEditDialog.title = source.name || '思维导图编辑'
+  mindmapEditDialog.source = source
+  mindmapEditDialog.data = mindmapData
+  mindmapEditDialog.visible = true
+}
+const handleMindmapSave = (data) => {
+  if (mindmapEditDialog.source) {
+    mindmapEditDialog.source.content = JSON.stringify(data)
+    sourceStore.updateSource(mindmapEditDialog.source.id, { content: JSON.stringify(data) })
+    // 🎯 保存后确保思维导图显示在预览区格子（仅映射到当前布局可见格子）
+    const sourceId = mindmapEditDialog.source.id
+    const inCanvas = Object.values(canvasSourceMap.value).some(id => id === sourceId)
+    console.log('[handleMindmapSave] 诊断:', {
+      sourceId,
+      sourceType: mindmapEditDialog.source.type,
+      sourceName: mindmapEditDialog.source.name,
+      inCanvas,
+      canvasSourceMapBefore: { ...canvasSourceMap.value },
+      currentLayout: currentLayout.value,
+      visibleIndices: getVisibleCanvasIndices(currentLayout.value),
+      allSourcesIds: allSources.value.map(s => s.id),
+      sourceInStore: !!sourceStore.sources.find(s => s.id === sourceId)
+    })
+    if (!inCanvas) {
+      const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
+      const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
+      let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
+      if (targetSlot === undefined) targetSlot = candidateIndices[0]
+      canvasSourceMap.value = { ...canvasSourceMap.value, [targetSlot]: sourceId }
+      if (typeof assignSource === 'function') {
+        assignSource(targetSlot, sourceId)
+      }
+      console.log('[handleMindmapSave] 映射后:', {
+        targetSlot,
+        canvasSourceMapAfter: { ...canvasSourceMap.value },
+        mappedCanvasSources: mappedCanvasSources.value.map(s => ({ id: s.id, type: s.type, name: s.name }))
+      })
+      ElMessage.info(`思维导图已映射到格子 ${targetSlot}，当前布局: ${currentLayout.value}，可见格子: ${JSON.stringify(candidateIndices)}`)
+    } else {
+      ElMessage.info(`思维导图已在画布中 (inCanvas=true)，无需重新映射`)
+    }
+    ElMessage.success('思维导图已更新')
+  } else {
+    console.warn('[handleMindmapSave] mindmapEditDialog.source 为空!')
+  }
+  mindmapEditDialog.visible = false
+}
+const onMindmapEditClose = () => {
+  mindmapEditDialog.visible = false
+  mindmapEditDialog.source = null
+  mindmapEditDialog.data = null
+}
+
 // 删除信号源
 const handleRemoveSource = (source) => {
   console.log('[TeacherWindow] 删除信号源:', source.name, source.id)
   try {
-    const sourceIndex = videoPreviews.value.findIndex(s => s.id === source.id)
-    if (sourceIndex !== -1) {
-      // 🎯 先从 canvasSourceMap 中移除映射关系
-      Object.keys(canvasSourceMap.value).forEach(key => {
-        if (canvasSourceMap.value[key] === source.id) {
-          delete canvasSourceMap.value[key]
-          console.log('[TeacherWindow] 已从 canvasSourceMap 移除映射:', key, '->', source.id)
-        }
+    // 🎯 查找所有引用该源的克隆源（画布中的副本）
+    const clonedSources = sourceStore.sources.filter(
+      s => s.isClone && (s.originalStreamId === source.id || s.originalStreamId === source.streamId)
+    )
+    if (clonedSources.length > 0) {
+      console.log('[TeacherWindow] 发现克隆源，需要同步删除:', clonedSources.map(s => s.id))
+
+      // 1. 从 canvasSourceMap 中移除克隆源的映射
+      clonedSources.forEach(clone => {
+        Object.keys(canvasSourceMap.value).forEach(key => {
+          if (canvasSourceMap.value[key] === clone.id) {
+            delete canvasSourceMap.value[key]
+            console.log('[TeacherWindow] 已从 canvasSourceMap 移除克隆源映射:', key, '->', clone.id)
+          }
+        })
       })
 
-      // ✅ 直接使用解构的 removeVideoSource 函数
+      // 2. 从 sourceStore 中移除克隆源
+      clonedSources.forEach(clone => {
+        sourceStore.removeSource(clone.id)
+        console.log('[TeacherWindow] 已从 store 移除克隆源:', clone.id)
+      })
+
+      // 3. 清理 videoPreviews 中的克隆源
+      clonedSources.forEach(clone => {
+        const cloneIndex = videoPreviews.value.findIndex(s => s.id === clone.id)
+        if (cloneIndex !== -1) {
+          if (typeof removeVideoSource === 'function') {
+            removeVideoSource(clone.id)
+          } else {
+            videoPreviews.value.splice(cloneIndex, 1)
+          }
+          console.log('[TeacherWindow] 已从 videoPreviews 移除克隆源:', clone.id)
+        }
+      })
+    }
+
+    // 🎯 从 canvasSourceMap 中移除原始源的映射
+    Object.keys(canvasSourceMap.value).forEach(key => {
+      if (canvasSourceMap.value[key] === source.id) {
+        delete canvasSourceMap.value[key]
+        console.log('[TeacherWindow] 已从 canvasSourceMap 移除映射:', key, '->', source.id)
+      }
+    })
+
+    // 尝试从 videoPreviews 中移除（如果存在）
+    const sourceIndex = videoPreviews.value.findIndex(s => s.id === source.id)
+    if (sourceIndex !== -1) {
       if (typeof removeVideoSource === 'function') {
         removeVideoSource(source.id)
         console.log('[TeacherWindow] 已通过 removeVideoSource 清理源:', source.id)
       } else {
-        // 降级方案：手动移除
         videoPreviews.value.splice(sourceIndex, 1)
       }
-
-      //  同步更新 store，从预览中移除信号源
-      sourceStore.removeSourceFromPreview(source.id)
-      console.log('[TeacherWindow] 已从 store 移除预览信号源:', source.id)
-
-      ElMessage.success(`已删除信号源 "${source.name}"`)
     }
+
+    // 🎯 同步更新 store，从预览中移除信号源
+    sourceStore.removeSourceFromPreview(source.id)
+    console.log('[TeacherWindow] 已从 store 移除预览信号源:', source.id)
+
+    ElMessage.success(`已从预览移除 "${source.name}"${clonedSources.length > 0 ? `，画布中 ${clonedSources.length} 个副本已同步删除` : ''}`)
   } catch (error) {
     console.error('[TeacherWindow] 删除信号源失败:', error)
     ElMessage.error('删除信号源失败')
@@ -5094,11 +5316,6 @@ const handlePreviewPlay = ({ event, source }) => {
 // 预览视频暂停
 const handlePreviewPause = ({ event, source }) => {
   console.log(`[TeacherWindow] 预览视频暂停: ${source.name}`)
-}
-
-// 预览视频跳转
-const handlePreviewSeeked = ({ event, source }) => {
-  console.log(`[TeacherWindow] 预览视频跳转: ${source.name}`, event.target.currentTime)
 }
 
 // ============================================
@@ -5281,7 +5498,21 @@ watch(() => sourceStore.sources, (newSources, oldSources) => {
         addVideoSource(newSource)
         console.log('[TeacherWindow] 已将新源自动添加到预览区域:', newSource)
       }
-      //  不再自动映射到画布格子，需要用户手动拖曳
+      // 🎯 思维导图源自动映射到可见格子（无需手动拖拽）
+      if (newSource.type === 'mindmap') {
+        const inCanvas = Object.values(canvasSourceMap.value).some(id => id === newSource.id)
+        if (!inCanvas) {
+          const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
+          const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
+          let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
+          if (targetSlot === undefined) targetSlot = candidateIndices[0]
+          canvasSourceMap.value = { ...canvasSourceMap.value, [targetSlot]: newSource.id }
+          if (typeof assignSource === 'function') {
+            assignSource(targetSlot, newSource.id)
+          }
+          console.log('[TeacherWindow] 思维导图源自动映射到格子:', targetSlot, newSource.id)
+        }
+      }
     } else {
       console.log('[TeacherWindow] 新信号源未标记为添加到预览:', newSource.name)
     }
@@ -5691,8 +5922,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  min-height: 140px;
-  max-height: 200px;
+  min-height: 160px;
+  max-height: 260px;
   background: #0D1B2A;
   border: 1px solid #2D3A4F;
   border-radius: 8px;
@@ -5895,6 +6126,14 @@ onUnmounted(() => {
   &:hover {
     transform: scale(1.1);
     box-shadow: 0 6px 16px rgba(64, 158, 255, 0.3);
+  }
+}
+
+:deep(.mindmap-edit-dialog) {
+  .el-dialog__body {
+    padding: 0;
+    height: calc(100vh - 55px);
+    overflow: hidden;
   }
 }
 </style>

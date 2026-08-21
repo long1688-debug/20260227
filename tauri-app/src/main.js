@@ -48,6 +48,12 @@ window.addEventListener('error', (event) => {
 
 app.use(pinia);
 app.use(router);
+
+// 暴露 router 实例到全局，供悬浮窗等独立 WebView 通过 eval 脚本导航
+if (typeof window !== 'undefined') {
+  window.__VUE_ROUTER__ = router;
+}
+
 app.use(ElementPlus, { locale: zhCn });
 
 // 🎯 全局注册 Element Plus 图标
@@ -82,6 +88,11 @@ if (import.meta.env.DEV) {
 
   import('@tauri-apps/api/webviewWindow').then(({ getCurrentWindow }) => {
     const currentWindow = getCurrentWindow();
+    // 只在主窗口打开 DevTools，避免 desktop-overlay 等小窗口被 DevTools 覆盖
+    if (currentWindow.label !== 'main') {
+      console.log('[DevTools] 非主窗口(' + currentWindow.label + ')，跳过打开开发者工具');
+      return;
+    }
     setTimeout(() => {
       // 🎯 Tauri v2 兼容性：isDevToolsOpen 方法可能不存在，直接尝试打开
       if (typeof currentWindow.openDevTools === 'function') {

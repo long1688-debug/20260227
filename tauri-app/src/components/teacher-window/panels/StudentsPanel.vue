@@ -159,18 +159,18 @@
 <script setup>
 /**
  * 学生管理面板组件
- * 
+ *
  * @description 提供完整的学生管理功能，包括：
  * - 学生列表展示（在线状态、网络质量、远程桌面状态）
  * - 远程桌面查看和控制
  * - 摄像头实时监控
  * - 学生详情查看
  * - 踢出学生等功能
- * 
+ *
  * @usage
  * 1. 在 SidePanel 中使用（作为快速管理入口）
  * 2. 在 VisionAnalysisWindow 的学生模式中复用（需要提取为子组件）
- * 
+ *
  * @note
  * - 此组件包含完整的远程桌面和摄像头功能
  * - VisionAnalysisWindow 中已有简化的学生管理实现
@@ -179,6 +179,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Loading, FullScreen, SwitchButton, Monitor, VideoCamera } from '@element-plus/icons-vue'
+import { invoke } from '@tauri-apps/api/core'
 import { useStudentStore } from '@/stores/studentStore'
 import NetworkQualityIndicator from '../common/NetworkQualityIndicator.vue'
 
@@ -214,6 +215,10 @@ const cameraVideoRef = ref(null)
  */
 let remoteStream = null
 let cameraStream = null
+
+const webrtcPeerConnections = {}
+const webrtcRoomIds = {}
+const webrtcPeerIds = {}
 
 /**
  * 获取状态标签的类型（用于 Element Plus Tag 组件颜色）
@@ -319,7 +324,7 @@ const handleRemoteDesktop = (student) => {
 
 /**
  * 建立远程桌面连接
- * 当前未实现 WebRTC 信令，仅提示错误
+ * 通过 WebRTC 信令服务与学生端建立连接
  */
 const connectRemote = async () => {
   if (!selectedStudent.value) return
@@ -328,7 +333,48 @@ const connectRemote = async () => {
   remoteConnected.value = false
 
   try {
-    ElMessage.error('远程桌面连接需要 WebRTC 信令服务支持')
+    const studentId = selectedStudent.value.id
+    const roomId = `remote_${studentId}`
+    const peerId = `teacher_${Date.now()}`
+
+    const joinResult = await invoke('webrtc_join_room', { roomId, peerId })
+    if (!joinResult) throw new Error('加入房间失败')
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+    })
+
+    pc.ontrack = (event) => {
+      remoteStream = event.streams[0]
+      remoteConnected.value = true
+      if (remoteVideoRef.value) remoteVideoRef.value.srcObject = remoteStream
+      ElMessage.success('远程桌面连接成功')
+    }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        invoke('webrtc_send_ice_candidate', {
+          roomId, peerId, candidate: JSON.stringify(event.candidate.toJSON())
+        }).catch(() => {})
+      }
+    }
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        remoteConnected.value = false
+        ElMessage.warning('远程桌面连接断开')
+      }
+    }
+
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    await invoke('webrtc_send_offer', { roomId, peerId, sdp: JSON.stringify(offer) })
+
+    webrtcPeerConnections[studentId] = pc
+    webrtcRoomIds[studentId] = roomId
+    webrtcPeerIds[studentId] = peerId
+  } catch (error) {
+    ElMessage.error('远程桌面连接失败: ' + (error?.message || error))
   } finally {
     remoteConnecting.value = false
   }
@@ -342,6 +388,18 @@ const disconnectRemote = () => {
   if (remoteStream) {
     remoteStream.getTracks().forEach(track => track.stop())
     remoteStream = null
+  }
+  if (selectedStudent.value) {
+    const sid = selectedStudent.value.id
+    if (webrtcPeerConnections[sid]) {
+      webrtcPeerConnections[sid].close()
+      delete webrtcPeerConnections[sid]
+    }
+    if (webrtcRoomIds[sid] && webrtcPeerIds[sid]) {
+      invoke('webrtc_leave_room', { roomId: webrtcRoomIds[sid], peerId: webrtcPeerIds[sid] }).catch(() => {})
+      delete webrtcRoomIds[sid]
+      delete webrtcPeerIds[sid]
+    }
   }
   remoteConnected.value = false
   ElMessage.info('已断开远程桌面连接')
@@ -385,7 +443,7 @@ const handleCamera = (student) => {
 
 /**
  * 建立摄像头连接
- * 当前未实现，仅提示错误
+ * 通过 WebRTC 信令服务获取学生摄像头画面
  */
 const connectCamera = async () => {
   if (!selectedStudent.value) return
@@ -394,7 +452,48 @@ const connectCamera = async () => {
   cameraConnected.value = false
 
   try {
-    ElMessage.error('摄像头连接功能未实现')
+    const studentId = selectedStudent.value.id
+    const roomId = `camera_${studentId}`
+    const peerId = `teacher_cam_${Date.now()}`
+
+    const joinResult = await invoke('webrtc_join_room', { roomId, peerId })
+    if (!joinResult) throw new Error('加入房间失败')
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+    })
+
+    pc.ontrack = (event) => {
+      cameraStream = event.streams[0]
+      cameraConnected.value = true
+      if (cameraVideoRef.value) cameraVideoRef.value.srcObject = cameraStream
+      ElMessage.success('摄像头连接成功')
+    }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        invoke('webrtc_send_ice_candidate', {
+          roomId, peerId, candidate: JSON.stringify(event.candidate.toJSON())
+        }).catch(() => {})
+      }
+    }
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        cameraConnected.value = false
+        ElMessage.warning('摄像头连接断开')
+      }
+    }
+
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    await invoke('webrtc_send_offer', { roomId, peerId, sdp: JSON.stringify(offer) })
+
+    webrtcPeerConnections[`cam_${studentId}`] = pc
+    webrtcRoomIds[`cam_${studentId}`] = roomId
+    webrtcPeerIds[`cam_${studentId}`] = peerId
+  } catch (error) {
+    ElMessage.error('摄像头连接失败: ' + (error?.message || error))
   } finally {
     cameraConnecting.value = false
   }
@@ -408,6 +507,18 @@ const disconnectCamera = () => {
   if (cameraStream) {
     cameraStream.getTracks().forEach(track => track.stop())
     cameraStream = null
+  }
+  if (selectedStudent.value) {
+    const key = `cam_${selectedStudent.value.id}`
+    if (webrtcPeerConnections[key]) {
+      webrtcPeerConnections[key].close()
+      delete webrtcPeerConnections[key]
+    }
+    if (webrtcRoomIds[key] && webrtcPeerIds[key]) {
+      invoke('webrtc_leave_room', { roomId: webrtcRoomIds[key], peerId: webrtcPeerIds[key] }).catch(() => {})
+      delete webrtcRoomIds[key]
+      delete webrtcPeerIds[key]
+    }
   }
   cameraConnected.value = false
   ElMessage.info('已断开摄像头连接')

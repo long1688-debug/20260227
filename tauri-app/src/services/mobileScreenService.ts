@@ -346,6 +346,24 @@ function getLocalIPFallback(): string {
   return window.location.hostname || 'localhost'
 }
 
+export interface LanIpCandidate {
+  ip: string
+  name: string
+  is_wireless: boolean
+}
+
+/**
+ * 获取本机所有可用局域网 IP 候选（WLAN 优先），供手机投屏时用户选择
+ */
+export async function getLanIpCandidates(): Promise<LanIpCandidate[]> {
+  try {
+    return await invoke<LanIpCandidate[]>('get_lan_ip_candidates')
+  } catch (e) {
+    console.warn('[手机投屏] 获取局域网IP候选失败', e)
+    return []
+  }
+}
+
 /**
  * 生成二维码投屏连接信息
  * 教师端调用后获取二维码内容，前端渲染二维码供手机扫描
@@ -355,9 +373,9 @@ function getLocalIPFallback(): string {
  *    在移动端浏览器中要求安全上下文（Secure Context）才能使用。
  *    HTTP 页面中 navigator.mediaDevices 为 undefined。
  */
-export async function generateCastQrcode(deviceName?: string): Promise<QrCodeCastInfo> {
+export async function generateCastQrcode(deviceName?: string, preferredIp?: string): Promise<QrCodeCastInfo> {
   const serverStatus = await getServerStatus()
-  const serverIp = serverStatus.server_ip || getLocalIPFallback()
+  const serverIp = preferredIp || serverStatus.server_ip || getLocalIPFallback()
   const httpsEnabled = !!serverStatus.https_enabled
   const httpsPort = serverStatus.https_port || HTTPS_PORT
 
@@ -392,7 +410,7 @@ export async function generateCastQrcode(deviceName?: string): Promise<QrCodeCas
         webrtc_push_url: session.webrtc_push_url,
         server_ip: serverIp,
         server_port: port,
-        cast_page_url: `${protocol}://${serverIp}:${port}/mobile-cast`,
+        cast_page_url: `${protocol}://${serverIp}:${port}/mobile-cast?session=${session.session_id}`,
         timestamp: Date.now()
       }
 
@@ -446,7 +464,15 @@ async function getServerStatus(): Promise<ServerStatus> {
   } catch (e) {
     // 忽略错误
   }
-  return { server_ip: window.location.hostname || 'localhost', https_enabled: false }
+  // 后端不可用：尝试通过 Tauri 命令获取本机局域网 IP，避免降级到 127.0.0.1 导致手机不可达
+  let server_ip = window.location.hostname || 'localhost'
+  try {
+    const localIp = await invoke<string>('get_local_ip')
+    if (localIp) server_ip = localIp
+  } catch (e) {
+    // 忽略，使用 hostname 兜底
+  }
+  return { server_ip, https_enabled: false }
 }
 
 async function getServerIP(): Promise<string> {

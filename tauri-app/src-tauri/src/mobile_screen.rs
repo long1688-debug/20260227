@@ -512,7 +512,7 @@ pub async fn start_mobile_screen_capture(
 
     // 提取参数
     let device_ip = options.device_ip.ok_or("缺少设备 IP")?;
-    let adb_port = options.adb_port.unwrap_or(DEFAULT_ADB_PORT);
+    let adb_port = DEFAULT_ADB_PORT;
     let capture_type_str = options.capture_type.as_str();
     let capture_type = match capture_type_str {
         "screen" => CaptureType::Screen,
@@ -669,12 +669,11 @@ pub async fn start_mobile_screen_wifi_receiver(
     app: AppHandle,
     stream_id: String,
     device_ip: String,
-    port: u16,
+    _port: u16,
 ) -> Result<StreamMeta, String> {
     let options = MobileScreenOptions {
         connection_type: "wifi".to_string(),
         device_ip: Some(device_ip),
-        adb_port: Some(port),
         ..Default::default()
     };
     start_mobile_screen_capture(app, stream_id, options).await

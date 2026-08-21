@@ -23,10 +23,11 @@
         @dragenter.prevent="onDragOver($event, index)"
         @dragleave="onDragLeave($event)"
         @drop.prevent="onDrop($event, index)"
+        @contextmenu.prevent="handleContextMenu($event, index)"
       >
         <!-- 视频源信息覆盖层 -->
         <div class="video-item-overlay">
-          <div class="source-info" v-if="getVideoSource(index)">
+          <div class="source-info" v-if="getVideoSource(index) && getVideoSource(index).showTitle !== false">
             <span class="source-name">{{ getVideoSource(index).name }}</span>
             <span class="source-type">{{ getSourceTypeIcon(getVideoSource(index).type) }}</span>
           </div>
@@ -41,9 +42,14 @@
         <!-- 拖曳覆盖层 -->
         <div class="video-item-drop-overlay" v-if="dragOverIndex === index && !isPipMain(index)"></div>
 
+        <!-- 🎯 思维导图类型直接渲染（不经过 VideoPreview） -->
+        <div v-if="getVideoSource(index)?.type === 'mindmap'" class="mindmap-content-in-grid" style="width: 100%; height: 100%; background: #f7f8fa; position: relative; z-index: 10;">
+          <MindmapContent :source="getVideoSource(index)" @request-edit="$emit('toggle-maximize', index)" />
+        </div>
+
         <!-- 视频预览组件 -->
         <video-preview
-          v-if="!isDocumentType(index) && getVideoSource(index)?.type !== 'image'"
+          v-else-if="!isDocumentType(index) && getVideoSource(index)?.type !== 'image'"
           :key="getSourceId(index)"
           :ref="el => setVideoPreviewRef(el, index)"
           :index="index"
@@ -143,20 +149,36 @@
         </div>
       </div>
     </template>
+
+    <!-- 右键菜单（标准布局） -->
+    <ContextMenu
+      v-if="contextMenu.visible"
+      :x="contextMenu.x"
+      :y="contextMenu.y"
+      :source="contextMenu.source"
+      mode="grid"
+      @close="closeContextMenu"
+      @action="handleContextMenuAction"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, reactive } from 'vue';
 import { Document, Picture } from '@element-plus/icons-vue';
 import VideoPreview from '@/components/VideoPreview.vue';
 import FreeCanvas from '../canvas/FreeCanvas.vue';
+import ContextMenu from '../canvas/CanvasContextMenu.vue';
 import PptContent from '../canvas/contents/PptContent.vue';
 import WordContent from '../canvas/contents/WordContent.vue';
 import ExcelContent from '../canvas/contents/ExcelContent.vue';
+import MindmapContent from '../canvas/contents/MindmapContent.vue';
 import { getGridStyle } from '@/constants/layout';
 import { getSourceTypeIcon } from '@/constants/sourceTypes';
 import { isDocumentType as isDocType } from '@/types/mediaTypes';
+import { useSourceStore } from '@/stores/sourceStore';
+
+const sourceStore = useSourceStore();
 
 const props = defineProps({
   // 布局配置
@@ -229,8 +251,65 @@ const emit = defineEmits([
   'set-video-preview-ref',
   'set-pip-ref',
   'toggle-maximize', // 双击切换最大化
-  'show-network-detail' // 显示网络详情
+  'show-network-detail', // 显示网络详情
+  'clear-cell', // 清空格子中的信号源
+  'show-properties' // 显示信号源属性
 ]);
+
+// 右键菜单状态
+const contextMenu = reactive({
+  visible: false,
+  x: 0,
+  y: 0,
+  source: null,
+  index: -1
+});
+
+const handleContextMenu = (e, index) => {
+  const source = getVideoSource(index);
+  if (!source) return;
+  contextMenu.visible = true;
+  contextMenu.x = e.clientX;
+  contextMenu.y = e.clientY;
+  contextMenu.source = source;
+  contextMenu.index = index;
+};
+
+const closeContextMenu = () => {
+  contextMenu.visible = false;
+  contextMenu.source = null;
+  contextMenu.index = -1;
+};
+
+const handleContextMenuAction = ({ action, source }) => {
+  switch (action) {
+    case 'toggleSegmentation':
+      sourceStore.triggerSegmentationToggle(source.id);
+      break;
+    case 'delete':
+      emit('clear-cell', contextMenu.index);
+      break;
+    case 'clearFilter':
+      sourceStore.updateSource(source.id, {
+        filters: { brightness: 100, contrast: 100, saturate: 100, blur: 0, grayscale: 0, sepia: 0, hueRotate: 0 }
+      });
+      break;
+    case 'fullscreen':
+      emit('toggle-maximize', contextMenu.index);
+      break;
+    case 'toggleShowTitle':
+      sourceStore.updateSource(source.id, { showTitle: !source.showTitle });
+      break;
+    case 'toggleVisibility':
+      sourceStore.updateSource(source.id, { visible: source.visible === false });
+      break;
+    case 'filter':
+    case 'properties':
+      emit('show-properties', source);
+      break;
+  }
+  closeContextMenu();
+};
 
 // 计算属性
 const gridItemCount = computed(() => {
@@ -318,12 +397,14 @@ const getVideoSource = (index) => {
 };
 
 const getItemClasses = (index) => {
+  const source = getVideoSource(index);
   const classes = {
     'drag-over': props.dragOverIndex === index,
-    'has-source': !!getVideoSource(index),
+    'has-source': !!source,
     'pip-main': props.pipVisible && index === 1,
     'maximized': props.isMaximized && index === props.maximizedIndex,
-    'hidden': isHiddenInLayout(index)
+    'hidden': isHiddenInLayout(index),
+    'source-hidden': source && source.visible === false
   };
   return classes;
 };
@@ -615,6 +696,16 @@ const getNetworkQuality = (index) => {
 
   &.hidden {
     display: none;
+  }
+
+  &.source-hidden {
+    .video-item-overlay,
+    .video-preview-wrapper,
+    .image-content-in-grid,
+    .document-content-in-grid,
+    video-preview {
+      visibility: hidden;
+    }
   }
 
   &.maximized {

@@ -1,6 +1,5 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -36,6 +35,7 @@
     .status-badge.waiting { background: #ca8a04; color: #fff; }
     .status-badge.error { background: #dc2626; color: #fff; }
     .status-badge.ended { background: #6b7280; color: #fff; }
+    .status-badge.jpeg { background: #4f46e5; color: #fff; }
     .video-wrap {
       flex: 1;
       display: flex;
@@ -44,13 +44,25 @@
       position: relative;
       background: #000;
       min-height: 300px;
+      overflow: hidden;
     }
+    /* video 用于 WebM/MSE 模式 */
     video {
       max-width: 100%;
       max-height: 80vh;
       width: 100%;
       height: 100%;
       object-fit: contain;
+      display: none;
+    }
+    /* img 用于 JPEG 帧模式 */
+    .cast-img {
+      max-width: 100%;
+      max-height: 80vh;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
     }
     .overlay {
       position: absolute;
@@ -89,21 +101,26 @@
     .btn-secondary { background: #333; }
     .btn-secondary:hover { background: #444; }
     .debug-panel {
-      padding: 8px 16px;
-      background: rgba(0, 0, 0, 0.6);
+      position: fixed;
+      bottom: 48px;
+      right: 16px;
+      width: 400px;
+      max-height: 200px;
+      overflow-y: auto;
+      background: rgba(0, 0, 0, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 10px;
       font-size: 11px;
       color: #aaa;
-      max-height: 100px;
-      overflow-y: auto;
-      display: none;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
       font-family: monospace;
       white-space: pre-wrap;
+      display: none;
+      z-index: 100;
     }
     .debug-panel.visible { display: block; }
   </style>
 </head>
-
 <body>
   <div class="header">
     <div>
@@ -113,8 +130,9 @@
     <div class="status-badge" id="status-badge">连接中...</div>
   </div>
 
-  <div class="video-wrap">
+  <div class="video-wrap" id="video-wrap">
     <video id="player-video" autoplay playsinline></video>
+    <img id="player-img" class="cast-img" alt="投屏画面">
     <div class="overlay" id="overlay">
       <div class="icon">⏳</div>
       <div class="text" id="overlay-text">正在连接...</div>
@@ -132,8 +150,9 @@
   <div class="debug-panel" id="debug-panel"></div>
 
   <script>
-    // 内联精简版 MSE 投屏播放器（避免外部依赖，方便直接在浏览器打开）
-    // 完整版本见 tauri-app/src/utils/mseCastPlayer.js
+    // ============================================================
+    // 教师端拉流播放器：支持 WebM(MSE) 和 JPEG 帧两种模式
+    // ============================================================
     (function () {
       var params = new URLSearchParams(window.location.search);
       var sessionId = params.get('session') || '';
@@ -142,6 +161,7 @@
       var wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 
       var videoEl = document.getElementById('player-video');
+      var imgEl = document.getElementById('player-img');
       var overlay = document.getElementById('overlay');
       var overlayText = document.getElementById('overlay-text');
       var statusBadge = document.getElementById('status-badge');
@@ -160,14 +180,24 @@
       log('WebSocket URL: ' + wsUrl);
 
       var ws = null;
+      var stopped = false;
+      var streamMode = 'unknown'; // 'webm' | 'jpeg'
+
+      // WebM/MSE 相关
       var mediaSource = null;
       var sourceBuffer = null;
       var codec = '';
       var queue = [];
-      var chunkCount = 0;
-      var totalBytes = 0;
+
+      // JPEG 相关
+      var jpegFrameCount = 0;
+      var jpegTotalBytes = 0;
+      var jpegLastFrameTime = 0;
+      var jpegFps = 0;
+      var currentBlobUrl = null;
+
+      // 通用统计
       var lastStatsUpdate = 0;
-      var stopped = false;
 
       function setStatus(cls, text) {
         statusBadge.className = 'status-badge ' + cls;
@@ -204,10 +234,13 @@
       }
       window.reconnect = reconnect;
 
+      // ====== WebSocket 连接 ======
       function start() {
         stopped = false;
+        streamMode = 'unknown';
         setStatus('waiting', '连接中...');
         showOverlay('⏳', '正在连接服务器...');
+
         try {
           ws = new WebSocket(wsUrl);
         } catch (e) {
@@ -225,20 +258,7 @@
 
         ws.onmessage = function (ev) {
           if (typeof ev.data === 'string') {
-            try {
-              var msg = JSON.parse(ev.data);
-              if (msg.type === 'init') {
-                codec = msg.codec || 'video/webm;codecs=vp8';
-                log('收到 init, codec: ' + codec);
-                setupMediaSource();
-              } else if (msg.type === 'waiting') {
-                setStatus('waiting', '等待手机端...');
-                showOverlay('📱', '等待手机端推流...');
-              } else if (msg.type === 'ended') {
-                setStatus('ended', '已断开');
-                showOverlay('🔌', '手机端已断开');
-              }
-            } catch (e) {}
+            handleJsonMessage(ev.data);
           } else if (ev.data instanceof ArrayBuffer) {
             handleBinary(ev.data);
           }
@@ -255,7 +275,6 @@
           if (!stopped) {
             setStatus('ended', '连接断开');
             showOverlay('🔌', '连接已断开 (code=' + ev.code + ')');
-            // 5 秒后自动重连
             setTimeout(function () {
               if (!stopped) {
                 log('自动重连...');
@@ -266,14 +285,86 @@
         };
       }
 
+      // ====== JSON 控制消息处理 ======
+      function handleJsonMessage(data) {
+        try {
+          var msg = JSON.parse(data);
+          if (msg.type === 'init') {
+            if (msg.mode === 'jpeg') {
+              // JPEG 帧模式
+              streamMode = 'jpeg';
+              log('收到 init (JPEG 模式): ' + msg.width + 'x' + msg.height + '@' + msg.fps + 'fps');
+              setupJpegMode();
+            } else {
+              // WebM/MSE 模式
+              streamMode = 'webm';
+              codec = msg.codec || 'video/webm;codecs=vp8';
+              log('收到 init (WebM 模式), codec: ' + codec);
+              setupMediaSource();
+            }
+          } else if (msg.type === 'waiting') {
+            setStatus('waiting', '等待手机端...');
+            showOverlay('📱', '等待手机端推流...');
+          } else if (msg.type === 'ended') {
+            setStatus('ended', '已断开');
+            showOverlay('🔌', '手机端已断开');
+          }
+        } catch (e) {
+          log('JSON 解析错误: ' + e.message);
+        }
+      }
+
+      // ====== JPEG 帧模式 ======
+      function setupJpegMode() {
+        videoEl.style.display = 'none';
+        imgEl.style.display = 'block';
+        setStatus('jpeg', 'JPEG 播放中');
+        hideOverlay();
+        log('JPEG 模式就绪');
+      }
+
+      function handleJpegFrame(data) {
+        jpegFrameCount++;
+        jpegTotalBytes += data.byteLength || 0;
+
+        // 释放上一个 Blob URL
+        if (currentBlobUrl) {
+          URL.revokeObjectURL(currentBlobUrl);
+        }
+
+        // 创建新 Blob URL 并显示
+        var blob = new Blob([data], { type: 'image/jpeg' });
+        currentBlobUrl = URL.createObjectURL(blob);
+        imgEl.src = currentBlobUrl;
+
+        // 计算 FPS
+        var now = Date.now();
+        if (jpegLastFrameTime > 0) {
+          var delta = now - jpegLastFrameTime;
+          jpegFps = Math.round(1000 / delta);
+        }
+        jpegLastFrameTime = now;
+
+        // 更新统计
+        if (now - lastStatsUpdate > 1000) {
+          lastStatsUpdate = now;
+          var mb = (jpegTotalBytes / 1024 / 1024).toFixed(2);
+          statsEl.textContent = 'JPEG 帧: ' + jpegFrameCount + ' | FPS: ' + jpegFps + ' | 数据: ' + mb + ' MB';
+        }
+      }
+
+      // ====== WebM/MSE 模式 ======
       function setupMediaSource() {
+        imgEl.style.display = 'none';
+        videoEl.style.display = 'block';
+
         if (!window.MediaSource) {
           setStatus('error', '不支持 MSE');
           showOverlay('❌', '浏览器不支持 MediaSource');
           return;
         }
 
-        // codec 兼容性检查
+        // codec 兼容性检查与降级
         var finalCodec = codec;
         if (!window.MediaSource.isTypeSupported(finalCodec)) {
           var videoOnly = finalCodec.replace(/,opus/, '').replace(/,opus$/, '');
@@ -340,7 +431,18 @@
         }
       }
 
+      // ====== 二进制数据分发 ======
       function handleBinary(data) {
+        if (streamMode === 'jpeg') {
+          handleJpegFrame(data);
+        } else {
+          handleWebMChunk(data);
+        }
+      }
+
+      function handleWebMChunk(data) {
+        var chunkCount = 0;
+        var totalBytes = 0;
         chunkCount++;
         totalBytes += data.byteLength || 0;
 
@@ -360,7 +462,7 @@
           queue.push(data);
         }
 
-        // 更新统计（每秒一次）
+        // 更新统计
         var now = Date.now();
         if (now - lastStatsUpdate > 1000) {
           lastStatsUpdate = now;
@@ -369,9 +471,18 @@
         }
       }
 
+      // ====== 清理 ======
       function stop() {
         stopped = true;
         if (ws) { try { ws.close(1000, 'normal'); } catch (e) {} ws = null; }
+
+        // JPEG 清理
+        if (currentBlobUrl) {
+          URL.revokeObjectURL(currentBlobUrl);
+          currentBlobUrl = null;
+        }
+
+        // MSE 清理
         if (sourceBuffer) {
           try {
             if (mediaSource && mediaSource.readyState === 'open') {
@@ -386,7 +497,10 @@
           } catch (e) {}
           mediaSource = null;
         }
+
         queue = [];
+        imgEl.style.display = 'none';
+        videoEl.style.display = 'none';
       }
 
       // 页面关闭时清理
@@ -399,5 +513,4 @@
     })();
   </script>
 </body>
-
 </html>

@@ -338,3 +338,467 @@ impl ReceiverState {
         self.is_connected.load(Ordering::SeqCst)
     }
 }
+
+// ==================== 桌面悬浮工具栏 & 批注模式 ====================
+
+const ADDITIONAL_BROWSER_ARGS: &str =
+    "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist";
+
+/// 读取上次保存的工具栏位置（拖动后持久化，需求3）
+fn load_toolbar_position<R: Runtime>(app_handle: &AppHandle<R>) -> Option<(f64, f64)> {
+    let app_data_dir = app_handle.path().app_data_dir().ok()?;
+    let config_path = app_data_dir.join("toolbar_position.json");
+    let content = std::fs::read_to_string(config_path).ok()?;
+
+    #[derive(Deserialize)]
+    struct Pos {
+        x: f64,
+        y: f64,
+    }
+    let pos: Pos = serde_json::from_str(&content).ok()?;
+    Some((pos.x, pos.y))
+}
+
+/// 获取悬浮工具栏窗口：优先复用 tauri.conf.json 预定义的窗口（Tauri 启动时创建，
+/// 避免动态创建窗口的 WebView2 初始化问题），不存在时（旧配置）动态创建兜底
+fn create_toolbar_window<R: Runtime>(
+    app_handle: &AppHandle<R>,
+) -> Result<tauri::WebviewWindow<R>, Box<dyn std::error::Error>> {
+    // 优先复用预定义窗口：窗口已在启动时创建并加载 toolbar.html，直接显示即可
+    if let Some(win) = app_handle.get_webview_window("toolbar") {
+        return Ok(win);
+    }
+
+    // fallback：动态创建（兼容旧版配置文件，未声明预定义窗口时）
+    let (pos_x, pos_y) = load_toolbar_position(app_handle).unwrap_or((100.0, 100.0));
+
+    let win = WebviewWindowBuilder::new(
+        app_handle,
+        "toolbar",
+        WebviewUrl::App("toolbar.html".into()),
+    )
+    .title("悬浮工具栏")
+    // 默认以收缩尺寸创建，前端加载后自动检测宽度进入收缩状态
+    .inner_size(60.0, 56.0)
+    .min_inner_size(60.0, 56.0)
+    .decorations(false)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    // 不使用透明窗口：Windows 上 WebView2 透明渲染失败会白屏，
+    // 工具栏本身是深色 UI，由 HTML 的 body 背景承载即可
+    .transparent(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(true)
+    .focused(true)
+    .position(pos_x, pos_y)
+    .additional_browser_args(ADDITIONAL_BROWSER_ARGS)
+    .build()?;
+
+    println!("[桌面工具栏] 工具栏窗口动态创建完成（fallback）");
+    Ok(win)
+}
+
+/// 获取全屏透明批注窗口：优先复用 tauri.conf.json 预定义的窗口，
+/// 不存在时（旧配置）动态创建兜底
+fn create_annotation_window<R: Runtime>(
+    app_handle: &AppHandle<R>,
+) -> Result<tauri::WebviewWindow<R>, Box<dyn std::error::Error>> {
+    if let Some(win) = app_handle.get_webview_window("annotation") {
+        return Ok(win);
+    }
+
+    let win = WebviewWindowBuilder::new(
+        app_handle,
+        "annotation",
+        WebviewUrl::App("annotation.html".into()),
+    )
+    .title("批注层")
+    .inner_size(1920.0, 1080.0)
+    .decorations(false)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false) // 默认隐藏，点击批注按钮后才显示
+    .position(0.0, 0.0)
+    .additional_browser_args(ADDITIONAL_BROWSER_ARGS)
+    .build()?;
+
+    // 批注层默认鼠标穿透，不拦截桌面操作
+    let _ = win.set_ignore_cursor_events(true);
+
+    println!("[桌面工具栏] 批注窗口创建完成");
+    Ok(win)
+}
+
+// ==================== 桌面录制状态管理 ====================
+
+use std::sync::Mutex;
+
+/// 桌面录制状态 - 用于在 enter/exit 之间保持 session_id
+pub struct DesktopRecordingState {
+    session_id: Mutex<Option<String>>,
+}
+
+impl DesktopRecordingState {
+    pub fn new() -> Self {
+        Self {
+            session_id: Mutex::new(None),
+        }
+    }
+
+    pub fn set_session(&self, id: Option<String>) {
+        if let Ok(mut guard) = self.session_id.lock() {
+            *guard = id;
+        }
+    }
+
+    pub fn get_session(&self) -> Option<String> {
+        self.session_id.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+/// 进入桌面批注模式：隐藏教师端主窗口 → 创建并显示工具栏 → 创建批注层（隐藏状态）
+/// 如果正在进行录制，会自动启动桌面全屏录制
+#[tauri::command]
+pub fn enter_annotation_mode<R: Runtime>(
+    app_handle: AppHandle<R>,
+    is_recording: Option<bool>,
+) -> Result<(), String> {
+    println!(
+        "[桌面工具栏] 进入桌面批注模式, is_recording={:?}",
+        is_recording
+    );
+
+    // 1. 隐藏主窗口
+    if let Some(main_win) = app_handle.get_webview_window("main") {
+        let _ = main_win.hide();
+        println!("[桌面工具栏] 主窗口已隐藏");
+    }
+
+    // 2. 创建批注层（默认隐藏状态，鼠标穿透回桌面）
+    // 注意顺序：先创建/隐藏批注层，最后再显示工具栏，
+    // 这样工具栏最后 set_always_on_top，确保层级始终高于批注层
+    match create_annotation_window(&app_handle) {
+        Ok(annot) => {
+            let _ = annot.set_always_on_top(true);
+            let _ = annot.hide();
+            let _ = annot.set_ignore_cursor_events(true);
+            println!("[桌面工具栏] 批注层已创建并隐藏（鼠标穿透）");
+        }
+        Err(e) => {
+            eprintln!("[桌面工具栏] 创建批注层失败: {}", e);
+            return Err(format!("创建批注层失败: {}", e));
+        }
+    }
+
+    // 3. 创建/显示工具栏
+    match create_toolbar_window(&app_handle) {
+        Ok(toolbar) => {
+            // 恢复上次保存的位置（预定义窗口不带位置信息，统一在这里设置）
+            let (pos_x, pos_y) = load_toolbar_position(&app_handle).unwrap_or((100.0, 100.0));
+            let _ = toolbar.set_position(tauri::Position::Physical(
+                tauri::PhysicalPosition::new(pos_x as i32, pos_y as i32),
+            ));
+            let _ = toolbar.show();
+            // 不主动 set_focus：避免抢占焦点打断用户在桌面其他软件的输入（尤其输入法打字）
+            // 用户点击工具栏时 WebView 会自然获得焦点
+            // 最后设置工具栏置顶，保证它在批注层之上
+            let _ = toolbar.set_always_on_top(true);
+            // Windows 上窗口刚 show 时 TOPMOST 可能未完全生效，延迟重设确保在最上层
+            {
+                let handle = app_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    if let Some(tb) = handle.get_webview_window("toolbar") {
+                        let _ = tb.set_always_on_top(true);
+                    }
+                });
+            }
+            println!("[桌面工具栏] 工具栏窗口已显示并置顶");
+        }
+        Err(e) => {
+            eprintln!("[桌面工具栏] 创建工具栏失败: {}", e);
+            return Err(format!("创建工具栏失败: {}", e));
+        }
+    }
+
+    // 4. 如果正在录制，启动桌面全屏录制
+    if is_recording == Some(true) {
+        let session_id = format!(
+            "desktop_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+        );
+
+        // 使用默认配置（与画布录制保持一致的画质）
+        let config = crate::recording_manager::RecordingConfig {
+            output_format: "mp4".to_string(),
+            resolution: "1920x1080".to_string(),
+            frame_rate: 30,
+            video_bitrate: 5000,
+            audio_enabled: true,
+            audio_channels: vec![],
+            encoder: "h264".to_string(),
+            preset: "fast".to_string(),
+            crf: 23,
+            watermark: None,
+            chromakey: None,
+            rtmp_stream: None,
+            vr_config: None,
+        };
+
+        let manager = app_handle.state::<crate::recording_manager::RecordingManager>();
+        match manager.start_desktop_recording(session_id.clone(), config) {
+            Ok(path) => {
+                println!(
+                    "[桌面录制] 自动启动桌面全屏录制: session={}, path={}",
+                    session_id, path
+                );
+                // 保存 session_id 到状态
+                if let Some(state) = app_handle.try_state::<DesktopRecordingState>() {
+                    state.set_session(Some(session_id));
+                }
+            }
+            Err(e) => {
+                eprintln!("[桌面录制] 启动桌面录制失败: {}", e);
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// 退出桌面批注模式：隐藏工具栏 + 批注层 → 显示主窗口
+/// 如果桌面录制进行中，自动停止
+#[tauri::command]
+pub fn exit_annotation_mode<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
+    println!("[桌面工具栏] 退出桌面批注模式");
+
+    // 1. 检查并停止桌面录制
+    if let Some(state) = app_handle.try_state::<DesktopRecordingState>() {
+        if let Some(session_id) = state.get_session() {
+            let manager = app_handle.state::<crate::recording_manager::RecordingManager>();
+            match manager.stop_recording(&session_id) {
+                Ok(path) => println!("[桌面录制] 桌面录制已停止: {}", path),
+                Err(e) => eprintln!("[桌面录制] 停止桌面录制失败: {}", e),
+            }
+            state.set_session(None);
+        }
+    }
+
+    // 2. 隐藏批注层
+    if let Some(annot) = app_handle.get_webview_window("annotation") {
+        let _ = annot.hide();
+        let _ = annot.set_ignore_cursor_events(true);
+    }
+
+    // 3. 隐藏工具栏
+    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+        let _ = toolbar.hide();
+    }
+
+    // 4. 显示主窗口
+    if let Some(main_win) = app_handle.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+        let _ = main_win.set_always_on_top(true);
+        println!("[桌面工具栏] 主窗口已恢复");
+    }
+
+    Ok(())
+}
+
+/// 显示批注层（打开批注功能）— 显示全屏 Canvas + 拦截鼠标
+#[tauri::command]
+pub fn show_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
+    println!("[桌面工具栏] 显示批注层");
+
+    if let Some(annot) = app_handle.get_webview_window("annotation") {
+        let _ = annot.show();
+        // 拦截鼠标事件（不穿透），用于绘图
+        let _ = annot.set_ignore_cursor_events(false);
+        let _ = annot.set_focus();
+        // 确保批注层在工具栏下方：工具栏始终在最上层
+        if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+            let _ = toolbar.set_focus();
+            let _ = toolbar.set_always_on_top(true);
+        }
+    } else {
+        // 批注层不存在则创建并显示
+        match create_annotation_window(&app_handle) {
+            Ok(annot) => {
+                let _ = annot.show();
+                let _ = annot.set_ignore_cursor_events(false);
+            }
+            Err(e) => return Err(format!("创建批注层失败: {}", e)),
+        }
+    }
+
+    Ok(())
+}
+
+/// 隐藏批注层（关闭批注功能）— 隐藏 Canvas + 鼠标穿透回桌面
+#[tauri::command]
+pub fn hide_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
+    println!("[桌面工具栏] 隐藏批注层");
+
+    if let Some(annot) = app_handle.get_webview_window("annotation") {
+        let _ = annot.hide();
+        let _ = annot.set_ignore_cursor_events(true);
+    }
+
+    Ok(())
+}
+
+/// 切换批注开/关（新增需求1：批注功能打开/关闭按钮）
+#[tauri::command]
+pub fn toggle_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<bool, String> {
+    if let Some(annot) = app_handle.get_webview_window("annotation") {
+        let is_visible = annot.is_visible().unwrap_or(false);
+        if is_visible {
+            // 当前显示 → 关闭
+            let _ = annot.hide();
+            let _ = annot.set_ignore_cursor_events(true);
+            println!("[桌面工具栏] 批注已关闭");
+            Ok(false)
+        } else {
+            // 当前隐藏 → 打开
+            let _ = annot.show();
+            let _ = annot.set_ignore_cursor_events(false);
+            let _ = annot.set_focus();
+            // 工具栏回到最上层
+            if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+                let _ = toolbar.set_focus();
+                let _ = toolbar.set_always_on_top(true);
+            }
+            println!("[桌面工具栏] 批注已打开");
+            Ok(true)
+        }
+    } else {
+        // 批注层不存在，创建并显示
+        match create_annotation_window(&app_handle) {
+            Ok(annot) => {
+                let _ = annot.show();
+                let _ = annot.set_ignore_cursor_events(false);
+                println!("[桌面工具栏] 批注已打开（新建）");
+                Ok(true)
+            }
+            Err(e) => Err(format!("创建批注层失败: {}", e)),
+        }
+    }
+}
+
+/// 切换批注层鼠标拦截/穿透
+/// ignore=true → 鼠标穿透到桌面；ignore=false → 拦截鼠标用于绘图
+#[tauri::command]
+pub fn toggle_annotation_capture<R: Runtime>(
+    app_handle: AppHandle<R>,
+    ignore: bool,
+) -> Result<(), String> {
+    if let Some(annot) = app_handle.get_webview_window("annotation") {
+        let _ = annot.set_ignore_cursor_events(ignore);
+        println!(
+            "[桌面工具栏] 批注层鼠标事件: {}",
+            if ignore { "穿透" } else { "拦截" }
+        );
+    }
+    Ok(())
+}
+
+/// 收缩工具栏（新增需求2：收缩功能）
+/// collapsed=true → 缩小到最小尺寸；collapsed=false → 恢复完整尺寸
+#[tauri::command]
+pub fn collapse_toolbar<R: Runtime>(
+    app_handle: AppHandle<R>,
+    collapsed: bool,
+) -> Result<(), String> {
+    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+        if collapsed {
+            // 收缩：缩小到只显示拖拽柄 + 展开按钮
+            let _ = toolbar.set_size(tauri::LogicalSize::new(80.0, 56.0));
+            println!("[桌面工具栏] 已收缩");
+        } else {
+            // 展开：恢复完整尺寸
+            let _ = toolbar.set_size(tauri::LogicalSize::new(580.0, 56.0));
+            println!("[桌面工具栏] 已展开");
+        }
+    }
+    Ok(())
+}
+
+/// 按实际内容尺寸调整工具栏窗口大小（新增：解决悬浮工具栏显示不完整）
+#[tauri::command]
+pub fn resize_toolbar<R: Runtime>(
+    app_handle: AppHandle<R>,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+        let _ = toolbar.set_size(tauri::LogicalSize::new(width, height));
+        println!("[桌面工具栏] 窗口尺寸调整: {}x{}", width, height);
+    }
+    Ok(())
+}
+
+/// 保存工具栏位置（新增需求3：拖动后持久化位置）
+#[tauri::command]
+pub fn save_toolbar_position<R: Runtime>(
+    app_handle: AppHandle<R>,
+    x: f64,
+    y: f64,
+) -> Result<(), String> {
+    // 保存到应用数据目录
+    let app_data_dir = app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("获取应用数据目录失败: {}", e))?;
+
+    let config_path = app_data_dir.join("toolbar_position.json");
+    let json = format!("{{\"x\":{},\"y\":{}}}", x, y);
+
+    std::fs::write(&config_path, json).map_err(|e| format!("保存工具栏位置失败: {}", e))?;
+
+    println!("[桌面工具栏] 位置已保存: ({}, {})", x, y);
+    Ok(())
+}
+
+/// 显示主窗口
+#[tauri::command]
+pub fn show_main_window<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
+    if let Some(main_win) = app_handle.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+        let _ = main_win.set_always_on_top(true);
+    }
+    Ok(())
+}
+
+/// 隐藏主窗口
+#[tauri::command]
+pub fn hide_main_window<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
+    if let Some(main_win) = app_handle.get_webview_window("main") {
+        let _ = main_win.hide();
+    }
+    Ok(())
+}
+
+/// 创建桌面悬浮层（兼容旧命令名）
+#[tauri::command]
+pub fn create_desktop_overlay<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
+    enter_annotation_mode(app_handle, None)
+}
+
+/// 发送系统按键（预留功能，可用于快捷键操作）
+#[tauri::command]
+pub fn send_key(key: String) -> Result<(), String> {
+    println!("[桌面工具栏] 按键: {}", key);
+    // 预留：可通过 enigo 或 winapi 实现系统级按键模拟
+    Ok(())
+}

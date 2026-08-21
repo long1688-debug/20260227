@@ -67,6 +67,29 @@
           {{ trackingStore.isTracking ? '⏹️ 停止跟踪' : '▶️ 开始跟踪' }}
         </button>
       </div>
+      <div v-if="trackingStore.isTracking" class="lock-controls" style="margin-top: 10px;">
+        <button 
+          v-if="!trackingStore.showLocked"
+          class="btn btn-lock"
+          @click="lockCurrentTarget"
+          :disabled="!trackingStore.trackingStatus || trackingStore.trackingStatus.visible_count === 0"
+        >
+          🎯 锁定当前目标
+        </button>
+        <button 
+          v-else
+          class="btn btn-unlock"
+          @click="unlockTarget"
+        >
+          🔓 解除锁定
+        </button>
+        <div v-if="trackingStore.showLocked" class="lock-active-hint">
+          ✅ 已锁定目标，摄像头只跟随该目标移动
+        </div>
+        <div v-if="trackingStore.lockLostWarning" class="lock-lost-warning">
+          {{ trackingStore.lockLostWarning }}
+        </div>
+      </div>
     </div>
 
     <div v-if="trackingStore.trackingStatus" class="section">
@@ -206,6 +229,14 @@ const toggleTracking = async () => {
     await trackingStore.startTracking(ptzDeviceId.value, localTargetType.value)
   }
   emit('status-change', trackingStore.isTracking)
+}
+
+const lockCurrentTarget = async () => {
+  await trackingStore.lockTarget()
+}
+
+const unlockTarget = async () => {
+  await trackingStore.unlockTarget()
 }
 
 onUnmounted(() => {
@@ -422,5 +453,58 @@ onUnmounted(() => {
   color: #fff;
   font-size: 12px;
   font-weight: bold;
+}
+
+.btn-lock {
+  background: #e6a700;
+  color: #fff;
+  width: 100%;
+}
+
+.btn-lock:hover:not(:disabled) {
+  background: #c99000;
+}
+
+.btn-unlock {
+  background: #dc3545;
+  color: #fff;
+  width: 100%;
+}
+
+.btn-unlock:hover:not(:disabled) {
+  background: #c82333;
+}
+
+.lock-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: rgba(230, 167, 0, 0.15);
+  border: 1px solid #e6a700;
+  border-radius: 6px;
+  color: #ffd700;
+  font-size: 12px;
+  text-align: center;
+}
+
+.lock-active-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: rgba(40, 167, 69, 0.15);
+  border: 1px solid #28a745;
+  border-radius: 6px;
+  color: #4dff66;
+  font-size: 12px;
+  text-align: center;
+}
+
+.lock-lost-warning {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: rgba(220, 53, 69, 0.15);
+  border: 1px solid #dc3545;
+  border-radius: 6px;
+  color: #ff6b7a;
+  font-size: 12px;
+  text-align: center;
 }
 </style>

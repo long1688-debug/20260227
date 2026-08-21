@@ -352,3 +352,124 @@ pub fn read_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, S
     let encoded = base64::engine::general_purpose::STANDARD.encode(&buffer);
     Ok(encoded)
 }
+
+// ==================== ReID（重识别）模型下载 ====================
+
+/// ReID 模型文件名（用于 AI 抠像目标人锁定/重识别）
+/// 采用 OpenCV Zoo 官方托管的 Youtu ReID Baseline（768 维特征，256x128 输入）
+const REID_MODEL_FILE: &str = "person_reid_youtu_2021nov.onnx";
+
+/// ReID 模型下载 URL（OpenCV 官方 HuggingFace 仓库，经 hf-mirror 加速）
+const REID_MODEL_URL: &str =
+    "https://hf-mirror.com/opencv/person_reid_youtureid/resolve/main/person_reid_youtu_2021nov.onnx";
+/// 备用下载 URL（HuggingFace 官方）
+const REID_MODEL_MIRROR_URL: &str =
+    "https://huggingface.co/opencv/person_reid_youtureid/resolve/main/person_reid_youtu_2021nov.onnx";
+
+/// 下载 Youtu ReID 模型（目标人重识别用）
+/// 下载到 app_data_dir/models/ 目录
+#[tauri::command]
+pub async fn download_reid_model(app_handle: tauri::AppHandle) -> Result<String, String> {
+    let models_dir = get_models_dir(&app_handle)?;
+    if !models_dir.exists() {
+        fs::create_dir_all(&models_dir)
+            .map_err(|e| format!("Failed to create models directory: {}", e))?;
+    }
+
+    let model_path = models_dir.join(REID_MODEL_FILE);
+
+    // 如果文件已存在且非空，跳过下载
+    if model_path.exists() {
+        if let Ok(meta) = fs::metadata(&model_path) {
+            if meta.len() > 1_000_000 {
+                let _ = app_handle.emit("reid-download-progress", serde_json::json!({
+                    "progress": 100,
+                    "status": "completed",
+                    "current_file": REID_MODEL_FILE,
+                }));
+                return Ok(model_path.to_string_lossy().to_string());
+            }
+        }
+    }
+
+    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
+        "progress": 0,
+        "status": "downloading",
+        "current_file": REID_MODEL_FILE,
+    }));
+
+    // 尝试各镜像源下载
+    let urls = [REID_MODEL_URL, REID_MODEL_MIRROR_URL];
+    let mut errors = Vec::new();
+
+    for url in &urls {
+        let _ = app_handle.emit("reid-download-progress", serde_json::json!({
+            "progress": 10,
+            "status": "downloading",
+            "current_file": REID_MODEL_FILE,
+            "url": url,
+        }));
+
+        match reqwest::get(*url).await {
+            Ok(response) => {
+                if response.status().is_success() {
+                    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
+                        "progress": 50,
+                        "status": "downloading",
+                        "current_file": REID_MODEL_FILE,
+                    }));
+
+                    match response.bytes().await {
+                        Ok(bytes) => {
+                            match fs::write(&model_path, &bytes) {
+                                Ok(_) => {
+                                    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
+                                        "progress": 100,
+                                        "status": "completed",
+                                        "current_file": REID_MODEL_FILE,
+                                    }));
+                                    return Ok(model_path.to_string_lossy().to_string());
+                                }
+                                Err(e) => {
+                                    errors.push(format!("写入模型文件失败: {}", e));
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            errors.push(format!("读取模型响应失败: {}", e));
+                        }
+                    }
+                } else {
+                    errors.push(format!("下载返回状态 {}", response.status()));
+                }
+            }
+            Err(e) => {
+                errors.push(format!("连接下载失败: {}", e));
+            }
+        }
+    }
+
+    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
+        "progress": 0,
+        "status": "error",
+        "error": format!("下载 {} 失败", REID_MODEL_FILE),
+    }));
+
+    Err(format!("下载 ReID 模型失败: {}", errors.join("; ")))
+}
+
+/// 检查 Youtu ReID 模型是否已下载完成
+#[tauri::command]
+pub fn check_reid_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
+    let models_dir = get_models_dir(&app_handle)?;
+    let model_path = models_dir.join(REID_MODEL_FILE);
+
+    if model_path.exists() {
+        if let Ok(meta) = fs::metadata(&model_path) {
+            if meta.len() > 1_000_000 {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}

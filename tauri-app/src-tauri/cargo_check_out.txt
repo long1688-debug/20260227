@@ -1,0 +1,351 @@
+  * `bin` target `training-teaching-license`
+  * `bin` target `training-teaching-receiver`
+  * `bin` target `training-teaching-server`
+  * `bin` target `training-teaching-student`
+  * `bin` target `training-teaching-system`
+    Blocking waiting for file lock on build directory
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avcodec-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avutil-59.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avformat-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avfilter-10.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swresample-5.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swscale-8.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied FFmpeg dependency DLL: postproc-58.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+    Checking training-teaching-system v2.0.0 (F:\20260227\tauri-app\src-tauri)
+warning: unused import: `std::collections::HashMap`
+ --> src\onvif_discovery.rs:9:5
+  |
+9 | use std::collections::HashMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `futures_util::future::join_all`
+ --> src\rtsp_resolver.rs:1:5
+  |
+1 | use futures_util::future::join_all;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `Ordering`
+ --> src\tts_service.rs:7:48
+  |
+7 | use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+  |                                                ^^^^^^^^
+
+warning: unused import: `State`
+  --> src\mobile_screen.rs:11:33
+   |
+11 | use tauri::{AppHandle, Manager, State};
+   |                                 ^^^^^
+
+warning: unused import: `State`
+ --> src\airplay_service.rs:3:33
+  |
+3 | use tauri::{AppHandle, Manager, State};
+  |                                 ^^^^^
+
+warning: unused import: `Ipv4Addr`
+  --> src\airplay_service.rs:10:16
+   |
+10 | use std::net::{Ipv4Addr, SocketAddr};
+   |                ^^^^^^^^
+
+warning: use of deprecated function `base64::decode`: Use Engine::decode
+   --> src\main.rs:664:51
+    |
+664 |                     let jpeg_data = match base64::decode(base64_data) {
+    |                                                   ^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated function `base64::encode`: Use Engine::encode
+   --> src\low_latency_player.rs:686:53
+    |
+686 | ...                   "data": base64::encode(&frame_data_clone),
+    |                                       ^^^^^^
+
+warning: variable does not need to be mutable
+  --> src\ptz\manager.rs:55:13
+   |
+55 |         let mut detected_ptz_url: Option<String> = None;
+   |             ----^^^^^^^^^^^^^^^^
+   |             |
+   |             help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> src\speech_recognition.rs:102:25
+    |
+102 |                     let mut guard = whisper_recognizer.lock().await;
+    |                         ----^^^^^
+    |                         |
+    |                         help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> src\whisper_wrapper.rs:309:9
+    |
+309 |     let mut guard = state.recognizer.lock().await;
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> src\rtsp_resolver.rs:401:9
+    |
+401 |     let mut candidates = vec![
+    |         ----^^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+error[E0382]: use of moved value: `model_path`
+   --> src\background_segmentation.rs:368:70
+    |
+349 |     let model_path = get_model_path(&app_handle, Some(&model_file)).await?;
+    |         ---------- move occurs because `model_path` has type `std::string::String`, which does not implement the `Copy` trait
+...
+352 |     let session = tokio::task::spawn_blocking(move || {
+    |                                               ------- value moved into closure here
+...
+359 |             .commit_from_file(&model_path)
+    |                                ---------- variable moved due to use in closure
+...
+368 |     *state.reid_model_path.lock().map_err(|e| e.to_string())? = Some(model_path);
+    |                                                                      ^^^^^^^^^^ value used here after move
+    |
+help: consider cloning the value before moving it into the closure
+    |
+352 ~     let value = model_path.clone();
+353 ~     let session = tokio::task::spawn_blocking(move || {
+354 |         let mut builder = Session::builder()
+...
+359 |         let session = builder
+360 ~             .commit_from_file(&value)
+    |
+
+error[E0308]: mismatched types
+    --> src\background_segmentation.rs:488:41
+     |
+ 488 |             let sim = cosine_similarity(&template, &emb);
+     |                       ----------------- ^^^^^^^^^ expected `&[f32]`, found `&Option<Vec<f32>>`
+     |                       |
+     |                       arguments to this function are incorrect
+     |
+     = note: expected reference `&[f32]`
+                found reference `&std::option::Option<Vec<f32>>`
+note: function defined here
+    --> src\background_segmentation.rs:1052:4
+     |
+1052 | fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+     |    ^^^^^^^^^^^^^^^^^ ---------
+
+error[E0308]: mismatched types
+    --> src\background_segmentation.rs:1042:8
+     |
+1042 |     Ok(embedding)
+     |     -- ^^^^^^^^^ expected `Vec<f32>`, found `Result<Vec<f32>, String>`
+     |     |
+     |     arguments to this enum variant are incorrect
+     |
+     = note: expected struct `Vec<_>`
+                  found enum `Result<Vec<_>, std::string::String>`
+help: the type constructed contains `Result<Vec<f32>, std::string::String>` due to the type of the argument passed
+    --> src\background_segmentation.rs:1042:5
+     |
+1042 |     Ok(embedding)
+     |     ^^^---------^
+     |        |
+     |        this argument influences the type of `Ok`
+note: tuple variant defined here
+    --> C:\Users\15719\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\result.rs:561:5
+     |
+ 561 |     Ok(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^
+help: use the `?` operator to extract the `Result<Vec<f32>, std::string::String>` value, propagating a `Result::Err` value to the caller
+     |
+1042 |     Ok(embedding?)
+     |                 +
+
+warning: variable does not need to be mutable
+   --> src\mobile_screen.rs:345:9
+    |
+345 |     let mut gst_stdin = gst_child.stdin.take().ok_or("无法获取 GStreamer stdin")?;
+    |         ----^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: unused variable: `anchors_count`
+   --> src\ai_tracker.rs:763:17
+    |
+763 |             let anchors_count = if dim1 == stride || dim2 == stride {
+    |                 ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_anchors_count`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `pan_full_range`
+    --> src\ptz\onvif.rs:1828:17
+     |
+1828 |             let pan_full_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min;
+     |                 ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_pan_full_range`
+
+warning: unused variable: `tilt_full_range`
+    --> src\ptz\onvif.rs:1829:17
+     |
+1829 |             let tilt_full_range = self.ptz_ranges.tilt_max - self.ptz_ranges.tilt_min;
+     |                 ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_tilt_full_range`
+
+warning: unused variable: `msg_id`
+    --> src\ptz\onvif.rs:5360:13
+     |
+5360 |         let msg_id = format!(
+     |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_msg_id`
+
+warning: value assigned to `detected_media_url` is never read
+    --> src\ptz_commands.rs:3565:50
+     |
+3565 |     let mut detected_media_url: Option<String> = None;
+     |                                                  ^^^^ this value is reassigned later and never used
+...
+3585 |                     detected_media_url = PtzDeviceManager::parse_xaddr_from_xml(&body, "Media");
+     |                     ------------------ `detected_media_url` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `audio_len`
+  --> src\speech_recognition.rs:98:21
+   |
+98 |                 let audio_len = audio_data.len();
+   |                     ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_audio_len`
+
+warning: unused variable: `encoder_string`
+   --> src\stream_proxy.rs:978:9
+    |
+978 |     let encoder_string = crate::gst_utils::build_encoder_string(&encoder_name, "ultrafast", 2500, 23);
+    |         ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_encoder_string`
+
+warning: variable does not need to be mutable
+   --> src\zlmediakit_manager.rs:705:15
+    |
+705 |     if let Ok(mut entries) = std::fs::read_dir(log_dir) {
+    |               ----^^^^^^^
+    |               |
+    |               help: remove this `mut`
+
+warning: unused variable: `host`
+  --> src\rtsp_resolver.rs:44:5
+   |
+44 |     host: String,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_host`
+
+warning: unused variable: `port`
+  --> src\rtsp_resolver.rs:45:5
+   |
+45 |     port: u16,
+   |     ^^^^ help: if this is intentional, prefix it with an underscore: `_port`
+
+warning: unused variable: `preset`
+   --> src\gst_utils.rs:466:25
+    |
+466 | pub fn get_h264_encoder(preset: &str) -> String {
+    |                         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_preset`
+
+warning: value assigned to `process_alive` is never read
+   --> src\python_inference_manager.rs:168:29
+    |
+168 |     let mut process_alive = false;
+    |                             ^^^^^ this value is reassigned later and never used
+...
+175 |                     process_alive = false;
+    |                     --------------------- `process_alive` is overwritten here before the previous value is read
+
+warning: unused variable: `framerate`
+   --> src\mobile_screen.rs:274:5
+    |
+274 |     framerate: u32,
+    |     ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_framerate`
+
+warning: unused variable: `gst_launch_path`
+   --> src\mobile_screen.rs:334:9
+    |
+334 |     let gst_launch_path = gst_utils::find_gst_launch()
+    |         ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_gst_launch_path`
+
+warning: unused variable: `device_name`
+   --> src\mobile_screen.rs:873:5
+    |
+873 |     device_name: Option<String>,
+    |     ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_device_name`
+
+warning: unused variable: `zlm_state`
+   --> src\mobile_screen.rs:923:9
+    |
+923 |     let zlm_state = app.state::<ZLMediaKitState>();
+    |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_zlm_state`
+
+warning: unused variable: `stream_state`
+  --> src\airplay_service.rs:76:9
+   |
+76 |     let stream_state = app.state::<StreamState>();
+   |         ^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stream_state`
+
+warning: unused variable: `zlm_state`
+  --> src\airplay_service.rs:77:9
+   |
+77 |     let zlm_state = app.state::<ZLMediaKitState>();
+   |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_zlm_state`
+
+warning: unused variable: `zlm_state`
+   --> src\airplay_service.rs:154:9
+    |
+154 |     let zlm_state = app.state::<ZLMediaKitState>();
+    |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_zlm_state`
+
+Some errors have detailed explanations: E0308, E0382.
+For more information about an error, try `rustc --explain E0308`.
+warning: `training-teaching-system` (bin "training-teaching-license") generated 32 warnings (29 duplicates)
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avcodec-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avutil-59.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avformat-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avfilter-10.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swresample-5.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swscale-8.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied FFmpeg dependency DLL: postproc-58.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+error: could not compile `training-teaching-system` (bin "training-teaching-license") due to 3 previous errors; 32 warnings emitted
+warning: build failed, waiting for other jobs to finish...
+warning: `training-teaching-system` (bin "training-teaching-system") generated 32 warnings (17 duplicates)
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avcodec-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avutil-59.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avformat-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avfilter-10.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swresample-5.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swscale-8.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied FFmpeg dependency DLL: postproc-58.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+error: could not compile `training-teaching-system` (bin "training-teaching-system") due to 3 previous errors; 32 warnings emitted
+warning: `training-teaching-system` (bin "training-teaching-server") generated 32 warnings (27 duplicates)
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avcodec-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avutil-59.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avformat-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avfilter-10.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swresample-5.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swscale-8.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied FFmpeg dependency DLL: postproc-58.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+error: could not compile `training-teaching-system` (bin "training-teaching-server") due to 3 previous errors; 32 warnings emitted
+warning: `training-teaching-system` (bin "training-teaching-student") generated 32 warnings (27 duplicates)
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avcodec-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avutil-59.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avformat-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avfilter-10.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swresample-5.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swscale-8.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied FFmpeg dependency DLL: postproc-58.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+error: could not compile `training-teaching-system` (bin "training-teaching-student") due to 3 previous errors; 32 warnings emitted
+warning: `training-teaching-system` (bin "training-teaching-receiver") generated 32 warnings (28 duplicates)
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avcodec-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avutil-59.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avformat-61.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: avfilter-10.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swresample-5.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied GStreamer FFmpeg DLL: swscale-8.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+warning: training-teaching-system@2.0.0: Copied FFmpeg dependency DLL: postproc-58.dll -> F:\20260227\tauri-app\src-tauri\target\debug
+error: could not compile `training-teaching-system` (bin "training-teaching-receiver") due to 3 previous errors; 32 warnings emitted
+

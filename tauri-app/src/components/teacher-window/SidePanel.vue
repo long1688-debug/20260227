@@ -51,6 +51,15 @@
         <el-icon><VideoPlay /></el-icon>
         <span>停止录制</span>
       </button>
+      <button
+        class="quick-action-btn"
+        :class="{ 'streaming-active': isPreviewRecording }"
+        @click="handleTogglePreviewRecording"
+        :title="isPreviewRecording ? '停止信号源录制' : '信号源录制'"
+      >
+        <el-icon><VideoCamera /></el-icon>
+        <span>{{ isPreviewRecording ? `🔴 ${previewRecordTime}` : '信号源录制' }}</span>
+      </button>
     </div>
 
     <!-- 功能标签网格（所有功能统一风格） -->
@@ -79,7 +88,7 @@
         <span class="tab-label">{{ tab.label }}</span>
       </button>
 
-      <!-- 第三行：视频会议、云台控制、文档课件、辅助工具 -->
+      <!-- 第三行：视频会议、云台控制、文档课件、辅助工具、切换桌面 -->
       <button
         v-for="tab in advancedTabs.slice(4)"
         :key="tab.name"
@@ -154,6 +163,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
+import { useRouter } from 'vue-router';
 import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search } from '@/components/icons';
 import { useSourceStore } from '@/stores/sourceStore';
 import { useMediaStore } from '@/stores/mediaStore';
@@ -174,6 +184,18 @@ import PtzControlPanel from '@/components/PtzControlPanel.vue';
 // 媒体和信号源 Store
 const sourceStore = useSourceStore();
 const mediaStore = useMediaStore();
+const router = useRouter();
+
+const props = defineProps({
+  isPreviewRecording: {
+    type: Boolean,
+    default: false
+  },
+  previewRecordTime: {
+    type: String,
+    default: '00:00:00'
+  }
+});
 
 const emit = defineEmits([
   'start-stream',
@@ -188,7 +210,8 @@ const emit = defineEmits([
   'speaker-change',
   'layout-change',
   'show-add-source',
-  'record-audio-source-change'
+  'record-audio-source-change',
+  'toggle-preview-recording'
 ]);
 
 const activeTab = ref('mediaFiles');
@@ -294,6 +317,12 @@ const handleStopRecording = () => {
   emit('stop-recording')
 };
 
+// 信号源录制 - 切换预览区域录制状态
+const handleTogglePreviewRecording = () => {
+  console.log('[SidePanel] 切换信号源录制, 当前状态:', props.isPreviewRecording)
+  emit('toggle-preview-recording')
+};
+
 // 处理标签点击
 const handleTabClick = (tab) => {
   console.log('[SidePanel] handleTabClick 被调用, tab:', tab)
@@ -318,10 +347,39 @@ const handleTabClick = (tab) => {
 const handleAdvancedTabClick = (tab) => {
   if (tab.action === 'window') {
     handleTabClick(tab)
+  } else if (tab.action === 'desktop') {
+    switchToDesktop()
   } else {
     activeTab.value = tab.name
   }
 };
+
+// 🎯 切换到桌面模式：隐藏教师端，显示桌面批注窗口 + 悬浮工具栏
+const switchToDesktop = async () => {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+
+    console.log('[SidePanel] 进入桌面批注模式..., isRecording=', isRecording.value)
+
+    // 调用 Rust 命令：隐藏主窗口、显示批注窗口和工具栏
+    // 如果正在录制，Rust 端会自动启动桌面全屏录制
+    await invoke('enter_annotation_mode', {
+      isRecording: isRecording.value
+    })
+    console.log('[SidePanel] 已进入桌面批注模式')
+
+  } catch (error) {
+    console.error('[SidePanel] 切换桌面失败:', error)
+    ElMessage.error('切换桌面失败: ' + (error?.message || error))
+    // 错误时确保主窗口可见
+    try {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('exit_annotation_mode')
+    } catch (e) { /* 忽略 */ }
+  }
+}
+
+
 
 // 监听 activeTab 变化，重置滚动位置
 watch(activeTab, async () => {
@@ -374,7 +432,8 @@ const advancedTabs = [
   { name: 'meeting', label: '视频会议', icon: VideoMeeting, action: 'window' },
   { name: 'ptz', label: '云台控制', icon: Monitor },
   { name: 'documents', label: '文档课件', icon: Document },
-  { name: 'aidTools', label: '辅助工具', icon: Monitor }
+  { name: 'aidTools', label: '辅助工具', icon: Monitor },
+  { name: 'desktopSwitch', label: '切换桌面', icon: Monitor, action: 'desktop' }
 ];
 
 // 所有标签（兼容旧代码）

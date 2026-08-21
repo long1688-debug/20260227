@@ -2,13 +2,13 @@
   <div class="local-video-content">
     <!-- 视频播放器 -->
     <video
-      v-if="source.url || source.file"
+      v-if="hasVideoSource"
       ref="videoRef"
       class="video-element"
       :controls="showControls"
       autoplay
       playsinline
-      muted
+      :muted="isMuted"
       @loadedmetadata="onLoadedMetadata"
       @timeupdate="onTimeUpdate"
       @play="onPlay"
@@ -16,21 +16,16 @@
       @ended="onEnded"
     />
 
-    <!-- 加载状态 -->
-    <div v-else-if="isLoading" class="state-container loading">
-      <el-icon class="is-loading" :size="48"><Loading /></el-icon>
-      <p>正在加载视频...</p>
-    </div>
 
     <!-- 错误状态 -->
-    <div v-else-if="error" class="state-container error">
+    <div v-if="error && !hasVideoSource" class="state-container error">
       <el-icon :size="48"><Warning /></el-icon>
       <p>{{ error }}</p>
       <el-button size="small" @click="loadVideo">重新加载</el-button>
     </div>
 
     <!-- 空状态 -->
-    <div v-else class="state-container empty">
+    <div v-if="!hasVideoSource && !error" class="state-container empty">
       <el-icon :size="48"><VideoPlay /></el-icon>
       <p>本地视频</p>
       <small>请选择视频文件</small>
@@ -38,7 +33,7 @@
   </div>
 </template>
 
-<script setup>import { ref, watch, onMounted, onUnmounted } from 'vue';
+<script setup>import { ref, watch, onMounted, onUnmounted, nextTick, computed } from 'vue';
 import { VideoPlay, Loading, Warning } from '@element-plus/icons-vue';
 import { useVideoSync } from '@/composables/useVideoSync';
 
@@ -53,10 +48,23 @@ const props = defineProps({
   }
 });
 const emit = defineEmits(['loaded', 'timeupdate', 'play', 'pause', 'ended']);
-const videoRef = ref<HTMLVideoElement | null>(null);
+const videoRef = ref(null);
 const isLoading = ref(false);
 const error = ref('');
 const blobUrl = ref('');
+const isMuted = ref(true);
+
+const hasVideoSource = computed(() => {
+  const s = props.source;
+  return Boolean(
+    s.url ||
+    s.file ||
+    s.filePath ||
+    s.properties?.url ||
+    s.properties?.file ||
+    s.properties?.filePath
+  );
+});
 
 // 🎯 视频同步支持
 const { registerSlaveVideo, unregisterSlaveVideo } = useVideoSync();
@@ -64,20 +72,57 @@ let isSyncRegistered = false;
 
 // 加载视频
 const loadVideo = async () => {
-  if (!videoRef.value)
+  const s = props.source;
+  console.log('[LocalVideoContent] loadVideo 开始, source:', {
+    id: s.id,
+    type: s.type,
+    hasUrl: !!s.url,
+    hasFile: !!s.file,
+    fileIsFile: s.file instanceof File,
+    hasFilePath: !!s.filePath,
+    hasPropUrl: !!s.properties?.url,
+    hasPropFile: !!s.properties?.file,
+    propFileIsFile: s.properties?.file instanceof File,
+    hasPropFilePath: !!s.properties?.filePath,
+    hasVideoSource: hasVideoSource.value,
+    videoRefExists: !!videoRef.value
+  });
+
+  if (!videoRef.value) {
+    await nextTick();
+  }
+  if (!videoRef.value) {
+    console.error('[LocalVideoContent] videoRef 为 null，无法加载视频');
     return;
+  }
   isLoading.value = true;
   error.value = '';
   try {
-    // 如果有文件对象，创建Blob URL
-    if (props.source.file) {
-      blobUrl.value = URL.createObjectURL(props.source.file);
+    const fileObj = s.file || s.properties?.file;
+    const filePath = s.filePath || s.properties?.filePath;
+    const url = s.url || s.properties?.url;
+
+    console.log('[LocalVideoContent] 加载源:', { fileObj: !!fileObj, fileObjIsFile: fileObj instanceof File, url, filePath });
+
+    if (fileObj && fileObj instanceof File) {
+      blobUrl.value = URL.createObjectURL(fileObj);
       videoRef.value.src = blobUrl.value;
+      console.log('[LocalVideoContent] 使用 File 对象加载, blobUrl:', blobUrl.value);
     }
-    else if (props.source.url) {
-      videoRef.value.src = props.source.url;
+    else if (url) {
+      videoRef.value.src = url;
+      console.log('[LocalVideoContent] 使用 URL 加载:', url);
+    }
+    else if (filePath) {
+      const isTauri = typeof window !== 'undefined' && window.__TAURI__ !== undefined;
+      videoRef.value.src = isTauri ? `tauri://localhost/${filePath}` : filePath;
+      console.log('[LocalVideoContent] 使用 filePath 加载:', videoRef.value.src);
+    }
+    else {
+      console.warn('[LocalVideoContent] 没有可用的视频源');
     }
     videoRef.value.load();
+    videoRef.value.play().catch(() => {});
     isLoading.value = false;
   }
   catch (err) {
@@ -158,7 +203,14 @@ const onEnded = () => {
 };
 
 // 监听source变化
-watch(() => [props.source.url, props.source.file], () => {
+watch(() => [
+  props.source.url,
+  props.source.file,
+  props.source.filePath,
+  props.source.properties?.file,
+  props.source.properties?.filePath,
+  props.source.properties?.url
+], () => {
   // 🎯 源变化时先注销同步
   unregisterFromSyncSystem();
   cleanupBlobUrl();

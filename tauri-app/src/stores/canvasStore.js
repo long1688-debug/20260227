@@ -249,19 +249,14 @@ export const useCanvasStore = defineStore('canvas', () => {
     const index = sources.value.findIndex(s => s.id === sourceId);
     if (index !== -1) {
       const removed = sources.value.splice(index, 1)[0];
-      
+
       // 如果删除的是选中的信号源,清除选中状态
       if (selectedSourceId.value === sourceId) {
         selectedSourceId.value = null;
       }
-      
-      // 重新调整后续信号源的zIndex
-      sources.value.forEach(s => {
-        if (s.zIndex > removed.zIndex) {
-          s.zIndex--;
-        }
-      });
-      
+
+      normalizeZIndex();
+
       console.log(`[Canvas] 删除信号源: ${removed.name}`);
       return true;
     }
@@ -321,57 +316,107 @@ export const useCanvasStore = defineStore('canvas', () => {
   // ============================================
   // 层级管理
   // ============================================
-  
+
   /**
-   * 上移一层
+   * 归一化所有信号源的 zIndex，使其从 1 开始连续递增
+   * 按当前 zIndex 排序后重新分配，保持相对顺序不变
    */
+  function normalizeZIndex() {
+    const sorted = [...sources.value].sort((a, b) => a.zIndex - b.zIndex);
+    sorted.forEach((s, i) => {
+      s.zIndex = i + 1;
+    });
+  }
+
   function moveUpLayer(sourceId) {
-    const source = sources.value.find(s => s.id === sourceId);
-    if (!source) return false;
-    
-    const maxZIndex = Math.max(...sources.value.map(s => s.zIndex));
-    if (source.zIndex < maxZIndex) {
-      source.zIndex++;
-      return true;
-    }
-    return false;
+    const sorted = [...sources.value].sort((a, b) => a.zIndex - b.zIndex);
+    const index = sorted.findIndex(s => s.id === sourceId);
+    if (index < 0 || index >= sorted.length - 1) return false;
+
+    const current = sorted[index];
+    const next = sorted[index + 1];
+    const tempZ = current.zIndex;
+    current.zIndex = next.zIndex;
+    next.zIndex = tempZ;
+    normalizeZIndex();
+    return true;
   }
-  
-  /**
-   * 下移一层
-   */
+
   function moveDownLayer(sourceId) {
-    const source = sources.value.find(s => s.id === sourceId);
-    if (!source) return false;
-    
-    if (source.zIndex > 1) {
-      source.zIndex--;
-      return true;
-    }
-    return false;
+    const sorted = [...sources.value].sort((a, b) => a.zIndex - b.zIndex);
+    const index = sorted.findIndex(s => s.id === sourceId);
+    if (index <= 0) return false;
+
+    const current = sorted[index];
+    const prev = sorted[index - 1];
+    const tempZ = current.zIndex;
+    current.zIndex = prev.zIndex;
+    prev.zIndex = tempZ;
+    normalizeZIndex();
+    return true;
   }
-  
+
+  /**
+   * 将某个信号源移动到指定目标位置（用于拖拽排序）
+   * @param {string} sourceId - 要移动的信号源 ID
+   * @param {string} targetId - 目标位置信号源 ID（插入到此位置）
+   */
+  function moveToLayer(sourceId, targetId) {
+    if (sourceId === targetId) return false;
+    const sorted = [...sources.value].sort((a, b) => a.zIndex - b.zIndex);
+    const fromIdx = sorted.findIndex(s => s.id === sourceId);
+    const toIdx = sorted.findIndex(s => s.id === targetId);
+    if (fromIdx < 0 || toIdx < 0) return false;
+
+    const [moved] = sorted.splice(fromIdx, 1);
+    sorted.splice(toIdx, 0, moved);
+    sorted.forEach((s, i) => {
+      const src = sources.value.find(x => x.id === s.id);
+      if (src) src.zIndex = i + 1;
+    });
+    return true;
+  }
+
+  function duplicateSource(sourceId) {
+    const source = sources.value.find(s => s.id === sourceId);
+    if (!source) return null;
+
+    const newSource = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: generateSourceId(),
+      x: Math.min(source.x + 5, 100 - source.width),
+      y: Math.min(source.y + 5, 100 - source.height),
+      zIndex: Math.max(...sources.value.map(s => s.zIndex)) + 1
+    };
+    sources.value.push(newSource);
+    selectedSourceId.value = newSource.id;
+    normalizeZIndex();
+    return newSource;
+  }
+
   /**
    * 置顶
    */
   function bringToFront(sourceId) {
     const source = sources.value.find(s => s.id === sourceId);
     if (!source) return false;
-    
+
     const maxZIndex = Math.max(...sources.value.map(s => s.zIndex));
     source.zIndex = maxZIndex + 1;
+    normalizeZIndex();
     return true;
   }
-  
+
   /**
    * 置底
    */
   function sendToBack(sourceId) {
     const source = sources.value.find(s => s.id === sourceId);
     if (!source) return false;
-    
+
     const minZIndex = Math.min(...sources.value.map(s => s.zIndex));
     source.zIndex = minZIndex - 1;
+    normalizeZIndex();
     return true;
   }
 
@@ -540,8 +585,11 @@ export const useCanvasStore = defineStore('canvas', () => {
     // 层级管理
     moveUpLayer,
     moveDownLayer,
+    moveToLayer,
     bringToFront,
     sendToBack,
+    duplicateSource,
+    normalizeZIndex,
     
     // 变换操作
     moveSource,

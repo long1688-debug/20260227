@@ -2065,7 +2065,7 @@ impl OnvifCamera {
         <tt:Zoom x="{}" space="http://www.onvif.org/ver10/tptz/ZoomSpaces/TranslationGenericSpace"/>
       </ptz:Translation>
       <ptz:Speed>
-        <tt:PanTilt x="0.5" y="0.5"/>
+        <tt:PanTilt x="1.0" y="1.0"/>
         <tt:Zoom x="0.5"/>
       </ptz:Speed>
     </ptz:RelativeMove>

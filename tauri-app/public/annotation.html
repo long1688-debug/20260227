@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>桌面批注</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    body { background: transparent; }
+    canvas { display: block; }
+    .annotation-canvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      cursor: crosshair;
+      z-index: 10;
+    }
+    /* 调试信息（可选，发现问题时可删除） */
+    .debug { position: fixed; top: 2px; right: 2px; color: red; font-size: 10px; z-index: 999; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" class="annotation-canvas"></canvas>
+  <div class="debug" id="debug"></div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const debug = document.getElementById('debug');
+    let isDrawing = false;
+    let lastX = 0, lastY = 0;
+    let brushType = 'pen'; // pen | highlighter | eraser | select
+    let brushColor = '#FF0000';
+    let brushWidth = 3;
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    function getTauriAPI() {
+      try { return window.__TAURI__; } catch (e) { return null; }
+    }
+
+    const tauri = getTauriAPI();
+    debug.textContent = tauri ? 'TAURI OK' : 'NO TAURI';
+
+    function startDraw(e) {
+      if (brushType === 'select' || brushType === 'move') return;
+      isDrawing = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+    }
+
+    function draw(e) {
+      if (!isDrawing || brushType === 'select' || brushType === 'move') return;
+      const x = e.clientX;
+      const y = e.clientY;
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+      ctx.lineTo(x, y);
+
+      if (brushType === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.lineWidth = 20;
+        ctx.stroke();
+        ctx.globalCompositeOperation = 'source-over';
+      } else if (brushType === 'highlighter') {
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = brushColor;
+        ctx.lineWidth = 16;
+        ctx.stroke();
+        ctx.globalAlpha = 1.0;
+      } else {
+        ctx.strokeStyle = brushColor;
+        ctx.lineWidth = brushWidth;
+        ctx.stroke();
+      }
+      lastX = x;
+      lastY = y;
+    }
+
+    function stopDraw() {
+      isDrawing = false;
+    }
+
+    function clearCanvas() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', draw);
+    canvas.addEventListener('mouseup', stopDraw);
+    canvas.addEventListener('mouseleave', stopDraw);
+
+    // 监听工具栏事件
+    if (tauri && tauri.event && tauri.event.listen) {
+      tauri.event.listen('annotation-tool', (ev) => {
+        const data = ev.payload || {};
+        if (data.tool) {
+          brushType = data.tool;
+          if (brushType === 'select' || brushType === 'move') {
+            canvas.style.cursor = 'default';
+          } else {
+            canvas.style.cursor = 'crosshair';
+          }
+        }
+        if (data.color) brushColor = data.color;
+        if (data.size) brushWidth = data.size;
+      });
+
+      tauri.event.listen('clear-canvas', clearCanvas);
+    }
+
+    console.log('[Annotation] 批注层已加载');
+  </script>
+</body>
+</html>

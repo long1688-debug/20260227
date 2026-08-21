@@ -2523,7 +2523,34 @@ const startExam = () => {
   examTimer = setInterval(() => {
     examTime.value++
 
-    // TODO: 步骤检测应从 visionStore 真实检测结果判断，当前不自动切换
+    // 🎯 基于真实检测结果自动切换考试步骤
+    if (currentExam.value && currentExamStep.value) {
+      const steps = currentExam.value.steps
+      const currentIdx = steps.findIndex(s => s === currentExamStep.value)
+      if (currentIdx >= 0 && currentIdx < steps.length - 1) {
+        const stepName = (currentExamStep.value.name || '').toLowerCase()
+        const stepTool = (currentExamStep.value.tool || '').toLowerCase()
+
+        // 检查 YOLO 检测对象是否匹配当前步骤
+        const detectedLabels = visionStore.objects.map(o => (o.label || '').toLowerCase())
+        const objectMatched = detectedLabels.some(label =>
+          label.includes(stepName) || label.includes(stepTool) || stepName.includes(label)
+        )
+
+        // 检查姿态规则是否匹配当前步骤
+        const ruleMatched = visionStore.matchedRules.some(r =>
+          (r.name || '').toLowerCase().includes(stepName) || stepName.includes((r.name || '').toLowerCase())
+        )
+
+        // 检查姿态检测是否匹配（如"举手"、"站立"等）
+        const poseMatched = visionStore.poses.length > 0 && stepName.includes('姿态')
+
+        if (objectMatched || ruleMatched || poseMatched) {
+          currentExamStep.value = steps[currentIdx + 1]
+          ElMessage.success(`步骤完成: ${steps[currentIdx].name}，进入: ${currentExamStep.value.name}`)
+        }
+      }
+    }
   }, 1000)
 
   startDetection()

@@ -29,13 +29,54 @@
           v-if="enableSegmentation"
           ref="segmentCanvasRef"
           class="video-element segmentation-canvas"
+          :class="{ 'target-picking': targetPicking }"
+          @click="onCanvasClick"
         ></canvas>
 
-        <!-- 🎯 视频加载状态指示器 -->
-        <div v-if="videoLoading" class="video-loading">
-          <span class="loading-spinner"></span>
-          <span class="loading-text">加载中...</span>
+        <!-- 🎯 目标人锁定交互入口（AI 抠像重识别） -->
+        <div
+          v-if="enableSegmentation && segmentationMode === 'ai' && isCameraType"
+          class="target-lock-bar"
+          @mousedown.stop @mouseup.stop @click.stop
+        >
+          <span
+            v-if="!targetLocked"
+            class="mode-badge target-lock"
+            @click="startTargetPick"
+          >
+            {{ targetPicking ? '点击画面人物' : '🎯 锁定目标' }}
+          </span>
+          <span
+            v-else
+            class="mode-badge target-locked"
+            @click="unlockTarget"
+          >
+            {{ targetLost ? `⚠目标丢失 ${(targetConfidence*100).toFixed(0)}%` : `✅已锁定 (解除)` }}
+          </span>
         </div>
+
+        <!-- 🎯 思维导图渲染（mindmap 源直接在格子内显示，双击打开编辑弹窗） -->
+        <div
+          v-if="videoSource && videoSource.type === 'mindmap'"
+          class="mindmap-preview-wrapper"
+          style="position: absolute; inset: 0; z-index: 6; background: #f7f8fa"
+          @dblclick.stop="onMindmapDblClick"
+        >
+          <MindmapContent :source="videoSource" @upload-mindmap="() => {}" @request-edit="onMindmapDblClick" />
+        </div>
+
+    <!-- 🎯 思维导图编辑弹窗 -->
+    <el-dialog
+      v-model="showMindmapEdit"
+      title="思维导图编辑"
+      width="90%"
+      :close-on-click-modal="false"
+      destroy-on-close
+      append-to-body
+    >
+      <MindMapEditor v-if="showMindmapEdit" :initial-data="mindmapEditData" @save="onMindmapSave" />
+    </el-dialog>
+
 
         <!-- 🎯 视频错误状态指示器 -->
         <div v-if="videoError" class="video-error">
@@ -65,42 +106,7 @@
           <span class="ptz-icon">🎥</span>
         </div>
 
-        <!-- 🎯 AI 抠像切换按钮（仅摄像头类型显示） -->
-        <div
-          v-if="isCameraType && !videoLoading && !videoError"
-          class="segmentation-toggle-btn"
-          @mousedown.stop
-          @mouseup.stop
-        >
-          <el-button
-            size="small"
-            :type="enableSegmentation ? 'primary' : 'default'"
-            @mousedown.stop
-            @mouseup.stop
-            @click.stop="toggleSegmentation()"
-            :loading="segmentLoading"
-          >
-            {{ enableSegmentation ? '关闭抠像' : '开启抠像' }}
-          </el-button>
-          <el-button
-            v-if="enableSegmentation && virtualBackground && segmentationMode === 'ai'"
-            size="small"
-            type="warning"
-            @mousedown.stop
-            @mouseup.stop
-            @click.stop="clearVirtualBackground"
-          >
-            清除背景
-          </el-button>
-          <el-tag
-            v-if="enableSegmentation"
-            size="small"
-            :type="segmentationMode === 'ai' ? 'success' : 'warning'"
-          >
-            {{ segmentationMode === 'ai' ? 'AI' : '绿幕' }}抠像
-            <template v-if="virtualBackground">({{ virtualBackground.type === 'image' ? '图片' : virtualBackground.type === 'video' ? '视频' : virtualBackground.type === 'blur' ? '模糊' : virtualBackground.type === 'color' ? '纯色' : '' }})</template>
-          </el-tag>
-        </div>
+
 
         <!-- PTZ 控制面板 -->
         <PtzControlPanel v-if="showPtzPanel" :visible="showPtzPanel" :device-config="onvifConfig"
@@ -159,6 +165,8 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch, readonly } from
 import { ElMessage } from 'element-plus';
 import PtzControlPanel from './PtzControlPanel.vue';
 import PtzVideoControl from './PtzVideoControl.vue';
+import MindmapContent from './teacher-window/canvas/contents/MindmapContent.vue';
+import MindMapEditor from './teacher-window/canvas/contents/MindMapEditor.vue';
 import { usePtzStore } from '@/composables/usePtzStore';
 import { useVideoSync } from '@/composables/useVideoSync';
 import { useVideoSourceManager } from '@/utils/videoSource';
@@ -174,9 +182,12 @@ import {
 import flvjs from 'flv.js';
 import LowLatencyPlayer from '@/utils/low-latency-player.js';
 import { createMseCastPlayer } from '@/utils/mseCastPlayer.js';
+import { sanitizeSdp as sanitizeSdpUtil } from '@/utils/sdp-sanitizer';
+import { validateSdp as validateSdpUtil } from '@/utils/sdp-validator';
 import {
   createSegmentedStream,
   createSegmentedStreamWithBackground,
+  createSegmentedStreamFromImgWithBackground,
   createChromakeyStream,
   getSegmenterStatus,
   isSegmenterAvailable,
@@ -287,6 +298,24 @@ const props = defineProps({
     default: false
   }
 });
+
+// 思维导图编辑弹窗
+const showMindmapEdit = ref(false);
+const mindmapEditData = ref(null);
+function onMindmapDblClick() {
+  if (!props.videoSource || props.videoSource.type !== 'mindmap') return;
+  let data = null;
+  try { data = props.videoSource.content ? JSON.parse(props.videoSource.content) : null; } catch (e) { console.warn('[VideoPreview] 解析思维导图数据失败', e); }
+  mindmapEditData.value = data;
+  showMindmapEdit.value = true;
+}
+function onMindmapSave(data) {
+  if (props.videoSource) {
+    props.videoSource.content = JSON.stringify(data);
+    ElMessage.success('思维导图已保存');
+  }
+  showMindmapEdit.value = false;
+}
 
 // 组件销毁状态
 const isComponentDestroyed = ref(false);
@@ -610,12 +639,22 @@ const onVideoCanPlay = () => {
 
 // 视频缓冲中
 const onVideoWaiting = () => {
+  // 🎯 MSE投屏模式下忽略 video 元素的 waiting 事件（JPEG 模式下 video 元素隐藏但事件仍会触发）
+  if (_mobileCastReadyFired) {
+    console.log(`[VideoPreview] MSE模式忽略 waiting 事件: ${props.sourceId}`);
+    return;
+  }
   console.log(`[VideoPreview] 视频缓冲中: ${props.sourceId}`);
   videoLoading.value = true;
 };
 
 // 视频流停滞
 const onVideoStalled = () => {
+  // 🎯 MSE投屏模式下忽略 video 元素的 stalled 事件
+  if (_mobileCastReadyFired) {
+    console.log(`[VideoPreview] MSE模式忽略 stalled 事件: ${props.sourceId}`);
+    return;
+  }
   console.warn(`[VideoPreview] 视频流停滞: ${props.sourceId}`);
   videoLoading.value = true;
 };
@@ -792,6 +831,13 @@ const enableSegmentation = ref(false);
 const segmentLoading = ref(false);
 const segmentCanvasRef = ref(null);
 let segmentationController = null;
+// ===== 多维度目标人锁定状态（AI 抠像重识别）=====
+const targetLocked = ref(false);
+const targetLocking = ref(false);
+const targetLost = ref(false);
+const targetConfidence = ref(0);
+const targetPicking = ref(false);
+const targetError = ref('');
 
 // 抠像模式和虚拟背景
 const segmentationMode = ref(null); // 'ai' | 'chroma'
@@ -881,8 +927,8 @@ const buildBackgroundConfig = (options = {}) => {
         ? { type: 'image', src: options.background_image || options.bgImage }
         : null;
     case 'video':
-      return options.background_video || options.bgVideo
-        ? { type: 'video', src: options.background_video || options.bgVideo, loop: true }
+      return options.background_video || options.bgVideo || options.background_image
+        ? { type: 'video', src: options.background_video || options.bgVideo || options.background_image, loop: options.background_loop !== false }
         : null;
     case 'blur':
       return { type: 'blur', blurIntensity: options.blur_intensity || options.blurIntensity || 15 };
@@ -917,6 +963,91 @@ const switchVirtualBackground = async (bgConfig) => {
   console.log('[VideoPreview] 虚拟背景已切换:', bgConfig.type);
 };
 
+// ===== 多维度目标人锁定 / 重识别（AI 抠像）=====
+const startTargetPick = () => {
+  targetError.value = '';
+  if (!segmentationController) {
+    targetError.value = 'AI 抠像未启用';
+    return;
+  }
+  targetPicking.value = true;
+  if (segmentationController.setTrackTarget) {
+    segmentationController.setTrackTarget(true);
+  }
+  console.log('[VideoPreview] 进入目标选择模式，请点击画面中的人物');
+};
+
+const onCanvasClick = async (event) => {
+  if (!targetPicking.value || !segmentCanvasRef.value) return;
+  const canvas = segmentCanvasRef.value;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const x = (event.clientX - rect.left) * scaleX;
+  const y = (event.clientY - rect.top) * scaleY;
+
+  targetPicking.value = false;
+  targetLocking.value = true;
+  try {
+    const result = await segmentationController.lockTarget(x, y);
+    if (result && result.success) {
+      targetLocked.value = true;
+      targetLost.value = false;
+      targetConfidence.value = 1.0;
+      targetError.value = '';
+    } else {
+      targetError.value = result?.message || '锁定目标失败';
+      console.error('[VideoPreview] 锁定目标失败:', result);
+    }
+  } catch (err) {
+    targetError.value = typeof err === 'string' ? err : (err?.message || String(err));
+  } finally {
+    targetLocking.value = false;
+  }
+};
+
+const unlockTarget = async () => {
+  if (!segmentationController) return;
+  try {
+    const result = await segmentationController.unlockTarget();
+    targetLocked.value = false;
+    targetLost.value = false;
+    targetConfidence.value = 0;
+    if (segmentationController.setTrackTarget) {
+      segmentationController.setTrackTarget(false);
+    }
+    if (result && !result.success) targetError.value = result.message || '';
+  } catch (err) {
+    console.error('[VideoPreview] 解除目标失败:', err);
+  }
+};
+
+let targetStatusTimer = null;
+const pollTargetStatus = () => {
+  if (targetStatusTimer) clearInterval(targetStatusTimer);
+  targetStatusTimer = setInterval(async () => {
+    if (!targetLocked.value || !segmentationController?.getTrackStatus) return;
+    try {
+      const s = await segmentationController.getTrackStatus();
+      if (s) {
+        targetLost.value = !!s.lost;
+        if (s.confidence !== undefined) targetConfidence.value = s.confidence;
+        if (!s.locked) {
+          targetLocked.value = false;
+          targetLost.value = false;
+        }
+      }
+    } catch (e) {}
+  }, 800);
+};
+
+const stopTargetStatusPoll = () => {
+  if (targetStatusTimer) {
+    clearInterval(targetStatusTimer);
+    targetStatusTimer = null;
+  }
+};
+
 const toggleSegmentation = async (mode = 'ai', options = {}) => {
   if (segmentLoading.value) return;
 
@@ -926,6 +1057,12 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
       segmentationController.stop();
       segmentationController = null;
     }
+    stopTargetStatusPoll();
+    targetLocked.value = false;
+    targetLost.value = false;
+    targetConfidence.value = 0;
+    targetPicking.value = false;
+    targetLocking.value = false;
     enableSegmentation.value = false;
     segmentationMode.value = null;
     virtualBackground.value = null;
@@ -971,14 +1108,28 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
       const bgConfig = buildBackgroundConfig(options);
 
       if (isMjpegMode && imgElement) {
-        // MJPEG 模式：使用 <img> 元素进行抠像（不支持背景替换）
-        segmentationController = createSegmentedStreamFromImg(imgElement, {
-          fps: options.fps || 15,
-          onProgress: () => {},
-          onError: (err) => {
-            console.error('[VideoPreview] MJPEG 抠像帧处理错误:', err);
-          }
-        });
+        // MJPEG 模式：使用 <img> 元素进行抠像
+        if (mode === 'ai' && bgConfig && bgConfig.type !== 'none') {
+          // MJPEG + AI + 虚拟背景
+          segmentationController = createSegmentedStreamFromImgWithBackground(imgElement, {
+            fps: options.fps || 15,
+            background: bgConfig,
+            onProgress: () => {},
+            onError: (err) => {
+              console.error('[VideoPreview] MJPEG AI抠像+背景错误:', err);
+            }
+          });
+          virtualBackground.value = bgConfig;
+        } else {
+          // MJPEG + 透明抠像
+          segmentationController = createSegmentedStreamFromImg(imgElement, {
+            fps: options.fps || 15,
+            onProgress: () => {},
+            onError: (err) => {
+              console.error('[VideoPreview] MJPEG 抠像帧处理错误:', err);
+            }
+          });
+        }
       } else if (mode === 'ai' && bgConfig && bgConfig.type !== 'none') {
         // AI + 虚拟背景模式
         if (!videoRef.value) {
@@ -1056,6 +1207,7 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
           if (srcCanvas.width > 0 && srcCanvas.height > 0) {
             if (templateCanvas.width !== srcCanvas.width) templateCanvas.width = srcCanvas.width;
             if (templateCanvas.height !== srcCanvas.height) templateCanvas.height = srcCanvas.height;
+            drawCtx.clearRect(0, 0, templateCanvas.width, templateCanvas.height);
             drawCtx.drawImage(srcCanvas, 0, 0);
           }
           requestAnimationFrame(drawFrame);
@@ -1066,6 +1218,11 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
       }
 
       console.log(`[VideoPreview] ${mode === 'ai' ? 'AI' : '绿幕'}抠像已启用${virtualBackground.value ? ' (含虚拟背景)' : ''}`);
+
+      // 启动目标跟踪状态轮询（仅 AI 模式）
+      if (mode === 'ai') {
+        pollTargetStatus();
+      }
     } catch (err) {
       console.error('[VideoPreview] 启用抠像失败:', err);
       ElMessage.error('启用抠像失败: ' + (err instanceof Error ? err.message : '未知错误'));
@@ -1075,14 +1232,22 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
   }
 };
 
-// 监听来自 ChromakeyDialog 的 AI 抠像切换事件
+// 监听来自 ChromakeyDialog / VirtualBackgroundDialog 的 AI 抠像切换事件
 watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
   if (!newEvent || !newEvent.timestamp) return;
   // 只对摄像头类型的源响应
   if (!isCameraType.value) return;
   console.log('[VideoPreview] 收到 AI 抠像切换事件:', newEvent);
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'ai')) {
-    toggleSegmentation('ai', { fps: newEvent.fps });
+    toggleSegmentation('ai', {
+      fps: newEvent.fps,
+      background_type: newEvent.background_type,
+      background_image: newEvent.background_image,
+      background_video: newEvent.background_video,
+      background_loop: newEvent.background_loop,
+      blur_intensity: newEvent.blur_intensity,
+      background_color: newEvent.background_color,
+    });
   } else if (!newEvent.enabled && enableSegmentation.value) {
     toggleSegmentation();
   }
@@ -1120,6 +1285,24 @@ watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
     switchVirtualBackground(bgConfig);
   }
 }, { deep: true });
+
+// 监听右键菜单触发的抠像切换
+watch(() => sourceStore.segmentationToggleEvent, (newEvent) => {
+  if (!newEvent || !newEvent.timestamp) return;
+  if (!isCameraType.value) return;
+  const srcId = props.videoSource?.id || props.sourceId;
+  if (newEvent.sourceId !== srcId) return;
+  console.log('[VideoPreview] 收到右键菜单抠像切换事件:', newEvent);
+  toggleSegmentation();
+});
+
+// 同步抠像状态到 sourceStore
+watch(enableSegmentation, (enabled) => {
+  const srcId = props.videoSource?.id || props.sourceId;
+  if (srcId) {
+    sourceStore.setSegmentationEnabled(srcId, enabled);
+  }
+});
 
 // 切换 PTZ 面板
 const togglePtzPanel = () => {
@@ -1419,11 +1602,23 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  stopTargetStatusPoll();
   // 清理 AI 抠像
   if (segmentationController) {
     segmentationController.stop();
     segmentationController = null;
   }
+
+  // 🎯 清理手机投屏 MSE 播放器
+  if (_mobileCastPlayer) {
+    try { _mobileCastPlayer.stop(); } catch (e) {}
+    _mobileCastPlayer = null;
+  }
+  if (_mobileCastLoadingTimer) {
+    clearTimeout(_mobileCastLoadingTimer);
+    _mobileCastLoadingTimer = null;
+  }
+  _mobileCastReadyFired = false;
 
   cleanup();
 
@@ -2999,8 +3194,13 @@ async function startNetworkCamera(sourceData) {
             }
           } catch (error) {
             console.error('[VideoPreview] WebRTC 播放失败，回退到 FLV:', error);
-            // 回退到 FLV 播放
-            await initializeFlvPlayer(httpFlvUrl || wsFlvUrl);
+            // 6.3 统一降级目标为 FLV，并在 FLV 失败时展示统一提示
+            try {
+              await initializeFlvPlayer(httpFlvUrl || wsFlvUrl);
+            } catch (flvError) {
+              console.error('[VideoPreview] FLV 降级也失败:', flvError);
+              ElMessage.error('投屏失败：媒体服务异常，请联系管理员');
+            }
           }
         } else {
           // 使用 FLV 播放器
@@ -3391,10 +3591,13 @@ function cleanup() {
   console.log('[VideoPreview] 清理完成');
 }
 
-// 🎯 手机 WiFi 投屏 MSE 播放器 — 使用 captureStream 镜像，不创建独立连接
+// 🎯 手机 WiFi 投屏 MSE 播放器 — 独立 WebSocket 连接（支持 JPEG 和 WebM 模式）
+let _mobileCastPlayer = null;
+let _mobileCastLoadingTimer = null;
+let _mobileCastReadyFired = false;
 let _mobileCastStreamListener = null;
 
-// 初始化手机 WiFi 投屏 MSE 流（通过 captureStream 从预览栏镜像）
+// 初始化手机 WiFi 投屏 MSE 流（独立 WebSocket 连接，自动识别 JPEG/WebM 模式）
 async function initMobileCastMsePlayer(source) {
   if (!source) return;
   const sourceId = source.id;
@@ -3405,45 +3608,88 @@ async function initMobileCastMsePlayer(source) {
     return;
   }
 
-  console.log('[VideoPreview] 订阅 mobileCast MediaStream 广播:', sourceId);
+  // 🎯 关键修复：从 source.properties 中获取 wsPlayUrl
+  const wsPlayUrl = source.properties?.wsPlayUrl || source.properties?.ws_play_url || source.url || '';
+  if (!wsPlayUrl) {
+    console.warn('[VideoPreview] mobileCast 源缺少 wsPlayUrl:', source);
+    videoLoading.value = false;
+    return;
+  }
 
-  // 监听 SourcePreviewBar 广播的 captureStream
-  const onStreamReady = (event) => {
-    if (event.detail?.sourceId !== sourceId) return;
-    const mediaStream = event.detail.stream;
-    if (!mediaStream) return;
+  console.log('[VideoPreview] 初始化独立 MSE 播放器:', sourceId, 'mode:', source.type);
 
-    console.log('[VideoPreview] 收到 mobileCast MediaStream, tracks:', mediaStream.getVideoTracks().length);
+  // 🎯 重置 MSE 就绪标志
+  _mobileCastReadyFired = false;
 
-    // 之前的旧 srcObject
-    const oldStream = videoEl.srcObject;
-    videoEl.srcObject = mediaStream;
+  // 🎯 显示加载状态
+  videoLoading.value = true;
+  videoError.value = null;
 
-    // 播放
-    videoEl.play().catch(err => {
-      console.warn('[VideoPreview] mobileCast 播放失败:', err?.message);
+  // 清理旧的 MSE 播放器
+  if (_mobileCastPlayer) {
+    try { _mobileCastPlayer.stop(); } catch (e) {
+      console.warn('[VideoPreview] 清理旧 MSE 播放器失败:', e?.message);
+    }
+    _mobileCastPlayer = null;
+  }
+
+  try {
+    const player = createMseCastPlayer(videoEl, wsPlayUrl);
+
+    player.on('ready', (info) => {
+      console.log('[VideoPreview] MSE 播放器就绪, mode:', info?.mode || 'webm', 'sourceId:', sourceId);
+      // 🎯 关键修复：就绪后清除加载状态，设置标志防止 video 元素事件覆盖
+      _mobileCastReadyFired = true;
+      videoLoading.value = false;
+      // 清除超时定时器
+      if (_mobileCastLoadingTimer) {
+        clearTimeout(_mobileCastLoadingTimer);
+        _mobileCastLoadingTimer = null;
+      }
     });
 
-    // 清理旧流（如果不是自己创建的）
-    if (oldStream && oldStream !== mediaStream) {
-      // 不 stop 轨道，因为其他 video 元素可能还在使用
-    }
-  };
+    player.on('waiting', (data) => {
+      console.log('[VideoPreview] 等待手机端推流:', data?.message || data);
+      // waiting 状态保持 loading
+      videoLoading.value = true;
+    });
 
-  window.addEventListener('mobileCast-stream-ready', onStreamReady);
-  _mobileCastStreamListener = onStreamReady;
+    player.on('error', (err) => {
+      console.error('[VideoPreview] MSE 播放失败:', err?.message || err);
+      videoLoading.value = false;
+      videoError.value = '手机投屏连接失败';
+      if (_mobileCastLoadingTimer) {
+        clearTimeout(_mobileCastLoadingTimer);
+        _mobileCastLoadingTimer = null;
+      }
+    });
 
-  // 如果预览栏已经就绪，尝试主动触发
-  // SourcePreviewBar 广播可能先于 VideoPreview 订阅
-  // 这里延迟 500ms 检查是否有已就绪的流
-  setTimeout(() => {
-    // 通过全局注册表查找已就绪的 mobileCast 流
-    const readyStreams = window.__mobileCastStreams || {};
-    if (readyStreams[sourceId]) {
-      console.log('[VideoPreview] 直接使用已就绪的 mobileCast 流');
-      onStreamReady({ detail: { sourceId, stream: readyStreams[sourceId] } });
-    }
-  }, 500);
+    player.on('ended', () => {
+      console.log('[VideoPreview] 流已结束:', sourceId);
+      videoLoading.value = false;
+      if (_mobileCastLoadingTimer) {
+        clearTimeout(_mobileCastLoadingTimer);
+        _mobileCastLoadingTimer = null;
+      }
+    });
+
+    _mobileCastPlayer = player;
+    await player.start();
+    console.log('[VideoPreview] MSE 播放器已启动:', sourceId);
+
+    // 🎯 兜底：8秒后如果还在加载，强制清除（防止 ready 事件丢失）
+    if (_mobileCastLoadingTimer) clearTimeout(_mobileCastLoadingTimer);
+    _mobileCastLoadingTimer = setTimeout(() => {
+      if (videoLoading.value) {
+        console.warn('[VideoPreview] MSE 加载超时，强制清除 loading:', sourceId);
+        videoLoading.value = false;
+      }
+    }, 8000);
+  } catch (err) {
+    console.error('[VideoPreview] 初始化 MSE 播放器失败:', err?.message || err);
+    videoLoading.value = false;
+    videoError.value = '手机投屏初始化失败';
+  }
 }
 
 // 监听 annotationEnabled 变化，初始化画布
@@ -3535,6 +3781,9 @@ watch(() => props.videoSource, async (newSource, oldSource) => {
   } else if (newSource.type === 'networkCamera') {
     console.log('[VideoPreview] 加载网络摄像头:', newSource.name);
     await startNetworkCamera(newSource);
+  } else if (newSource.type === 'mobileCast') {
+    console.log('[VideoPreview] 初始化手机 WiFi 投屏:', newSource.name);
+    await initMobileCastMsePlayer(newSource);
   } else if (newSource.type === 'pdf' || newSource.type === 'ppt' || newSource.type === 'word') {
     console.log('[VideoPreview] 加载文档:', newSource.name);
     // 文档类型，暂时不处理，可以后续添加文档预览功能
@@ -4320,6 +4569,14 @@ onUnmounted(() => {
     object-fit: contain;
     z-index: 5;
     pointer-events: none;
+
+    // 目标人锁定选择模式：准星光标 + 高亮边框
+    &.target-picking {
+      cursor: crosshair;
+      outline: 2px solid #ffd04b;
+      outline-offset: -2px;
+      pointer-events: auto;
+    }
   }
 
   .segmentation-hidden {
@@ -4331,6 +4588,49 @@ onUnmounted(() => {
     visibility: hidden;
     pointer-events: none;
     opacity: 0;
+  }
+
+  // 🎯 目标人锁定交互入口（AI 抠像重识别）
+  .target-lock-bar {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 7;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    .mode-badge.target-lock {
+      background: rgba(64, 158, 255, 0.9);
+      color: #fff;
+      padding: 4px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      cursor: pointer;
+      user-select: none;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      transition: background 0.2s;
+
+      &:hover {
+        background: rgba(64, 158, 255, 1);
+      }
+    }
+
+    .mode-badge.target-locked {
+      background: rgba(103, 194, 58, 0.9);
+      color: #fff;
+      padding: 4px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      cursor: pointer;
+      user-select: none;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      transition: background 0.2s;
+
+      &:hover {
+        background: rgba(103, 194, 58, 1);
+      }
+    }
   }
 
   // AI 抠像切换按钮

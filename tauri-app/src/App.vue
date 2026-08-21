@@ -27,6 +27,7 @@ const backendLoading = ref(false);
 onMounted(async () => {
   console.log('App mounted');
 
+
   // 初始化设备检测（必须在应用挂载前完成）
   initDeviceDetection();
   setupBreakpointListener();
@@ -124,6 +125,31 @@ async function initTauriFeatures() {
       window.__APP_INFO__ = { name, version };
       console.log(`[App] 应用: ${name} v${version}`);
     } catch (e) { console.warn('[App] 应用信息获取失败（可忽略）:', e) }
+
+    // 检测是否为 desktop-overlay 窗口并自动导航到桌面批注路由
+    try {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      const win = getCurrentWindow();
+      const label = win.label;
+      console.log(`[App] 当前窗口标签: ${label}`);
+      if (label === 'desktop-overlay') {
+        console.log('[App] 检测到桌面悬浮窗，自动导航到 /desktop-overlay');
+        // 延迟导航确保 Vue Router 已挂载
+        setTimeout(() => {
+          const router = window.__VUE_ROUTER__;
+          if (router && typeof router.push === 'function') {
+            router.push('/desktop-overlay').catch(err => {
+              console.warn('[App] Vue Router 导航失败:', err);
+              window.location.hash = '#/desktop-overlay';
+            });
+          } else {
+            window.location.hash = '#/desktop-overlay';
+          }
+        }, 100);
+      }
+    } catch (e) {
+      console.warn('[App] 窗口标签检测失败:', e);
+    }
 
     // 🎯 获取显示器信息用于 CSS 变量（窗口最大化由后端 main.rs 处理）
     try {

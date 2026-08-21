@@ -58,15 +58,15 @@ class SyncStateReplicator {
     // 🎯 Slave 按 sourceId 分组：sourceId -> Map<canvasId, { video, syncEnabled, lastSyncedTime, registeredAt }>
     this.slaveGroups = new Map();
 
-    this.syncThreshold = 0.02; // 🎯 提高精度：时间偏差阈值从50ms降至20ms(秒),超过此值才同步
+    this.syncThreshold = 0.3; // 🎯 本地视频容错：时间偏差阈值从20ms提升至300ms，避免频繁currentTime打断播放
     this.isReplicating = false; // 防止循环同步标记
     this.enableStrictMode = true; // 启用严格模式：Slave 禁止自主播放/暂停
 
     // 🎯 新增：Slave 横向同步 - 当同一 sourceId 有多个 Slave 时，任意一个 Slave 的操作会同步到其他 Slave
     this.enableSlaveCrossSync = true;
 
-    // 🎯 新增：同步间隔配置 - 缩短同步周期提高响应速度
-    this.syncInterval = 50; // 定时同步间隔从100ms降至50ms(ms)
+    // 🎯 新增：同步间隔配置 - 本地视频不需要高频同步，避免currentTime频繁赋值打断播放
+    this.syncInterval = 200; // 定时同步间隔从50ms提升至200ms，兼顾实时流响应与本地视频流畅
     this.maxSyncAttempts = 5; // 最大同步尝试次数
 
     // 🎯 新增：错误统计
@@ -257,6 +257,9 @@ class SyncStateReplicator {
           // 场景：用户直接从信号源列表拖拽摄像头到画布，预览区(index=0)未加载同一信号源
           // 此时画布需要独立管理播放，而非等待永远不会到来的 Master
           console.log(`[严格同步器] 🔄 Master不存在，画布自动提升为主控: ${canvasId} -> ${sourceId}`);
+
+          // 🎯 关键修复：画布视频提升为 Master 时取消静音，使其能发声
+          videoElement.muted = false;
 
           // 将该视频元素注册为 Master（如后续预览区加载同一源，会自然覆盖此 Master）
           this.registerMaster(videoElement, sourceId);
@@ -530,17 +533,22 @@ class SyncStateReplicator {
         }
 
         if (!slave.video._lowLatencyPlayer) {
-          const timeDiff = Math.abs(master.video.currentTime - slave.video.currentTime);
-          const currentThreshold = isRealTimeSource ? 0.1 : this.syncThreshold;
+          // 🎯 本地视频优化：跳过周期性 currentTime 同步，依赖 seeked 事件同步
+          // 周期性设置 currentTime 会打断浏览器解码流水线，导致卡顿
+          const isLocalVideo = !isRealTimeSource;
+          if (!isLocalVideo) {
+            const timeDiff = Math.abs(master.video.currentTime - slave.video.currentTime);
+            const currentThreshold = this.syncThreshold;
 
-          if (timeDiff > currentThreshold) {
-            if (timeDiff > 1.0) {
-              slave.video.currentTime = master.video.currentTime;
-            } else {
-              const adjustment = timeDiff > 0 ? 0.05 : -0.05;
-              slave.video.currentTime = Math.max(0, slave.video.currentTime + adjustment);
+            if (timeDiff > currentThreshold) {
+              if (timeDiff > 1.0) {
+                slave.video.currentTime = master.video.currentTime;
+              } else {
+                const adjustment = timeDiff > 0 ? 0.05 : -0.05;
+                slave.video.currentTime = Math.max(0, slave.video.currentTime + adjustment);
+              }
+              slave.lastSyncedTime = Date.now();
             }
-            slave.lastSyncedTime = Date.now();
           }
         }
       }
@@ -860,9 +868,14 @@ class SyncStateReplicator {
         slaveVideo.playbackRate = masterVideo.playbackRate;
       }
 
-      // 4. 严格模式：Slave 永远静音
-      if (!slaveVideo.muted && this.enableStrictMode) {
-        slaveVideo.muted = true;
+      // 4. 严格模式：Slave 永远静音（仅对实时流生效，本地视频由音频路由系统控制）
+      if (!slaveVideo._lowLatencyPlayer && this.enableStrictMode) {
+        // 🎯 修复：不强制本地视频静音，避免与音频路由系统冲突导致卡顿
+        // 本地视频的音频状态由 AudioRouter 和 TeacherWindow.updateSourceAudioState 管理
+        const isLocalVideo = !this.realTimeSources.has(sourceId);
+        if (!isLocalVideo && !slaveVideo.muted) {
+          slaveVideo.muted = true;
+        }
       }
     } catch (error) {
       console.error(`[严格同步器] ❌ 同步失败: ${canvasId} -> ${sourceId}`, error);
@@ -1780,6 +1793,14 @@ export function useVideoSync() {
   const registerMasterVideo = (videoElement, source) => {
     // 🎯 兼容两种调用方式：传入 source 对象或 sourceId 字符串
     let sourceId = typeof source === 'string' ? source : (source?.id || source);
+
+    // 🎯 关键修复：使用 streamId（如果存在），确保 Master 和 Slave 使用一致的 sourceId
+    // Slave 通过 normalizeSyncSourceId 使用 originalStreamId = streamId || id
+    // Master 也必须使用相同的 ID，否则同步链路断裂
+    if (typeof source === 'object' && source !== null && source.streamId) {
+      sourceId = source.streamId;
+    }
+
     // 🎯 如果传入的是对象且有 audioEnabled 属性，使用它；否则默认 true（主控默认发声）
     const audioEnabled = typeof source === 'object' && source !== null
       ? (source.audioEnabled !== undefined ? source.audioEnabled : true)

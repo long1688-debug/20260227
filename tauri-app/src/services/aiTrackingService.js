@@ -35,6 +35,14 @@ export const aiTrackingService = {
 
   async updateAiTarget(deviceId, targetType) {
     return await invoke('ptz_update_ai_target', { deviceId, targetType })
+  },
+
+  async lockTarget() {
+    return await invoke('ai_lock_target')
+  },
+
+  async unlockTarget() {
+    return await invoke('ai_unlock_target')
   }
 }
 

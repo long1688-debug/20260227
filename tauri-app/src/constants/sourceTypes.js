@@ -85,6 +85,18 @@ export const SOURCE_TYPE_OPTIONS = [
     label: '思维导图',
     icon: '🧠',
     description: '思维导图或脑图'
+  },
+  {
+    value: 'mobileCast',
+    label: '手机投屏',
+    icon: '📱',
+    description: '手机WiFi投屏画面'
+  },
+  {
+    value: 'airplay',
+    label: 'AirPlay镜像',
+    icon: '🍎',
+    description: 'AirPlay镜像投屏画面'
   }
 ];
 
@@ -107,7 +119,9 @@ export const SOURCE_TYPES = {
   WORD: 'word',
   PDF: 'pdf',
   MINDMAP: 'mindmap',
-  MR_CAMERA: 'mrCamera'
+  MR_CAMERA: 'mrCamera',
+  MOBILE_CAST: 'mobileCast',
+  AIRPLAY: 'airplay'
 };
 
 /**

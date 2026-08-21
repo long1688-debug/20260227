@@ -597,7 +597,9 @@ const handleApply = () => {
       model: config.keying.model,
       fps: config.keying.fps,
       background_type: config.background.type,
-      background_image: config.background.src,
+      background_image: config.background.type === 'image' ? config.background.src : '',
+      background_video: config.background.type === 'video' ? config.background.src : '',
+      background_loop: config.background.loop !== false,
       blur_intensity: config.background.blurIntensity,
       background_color: config.background.color,
     })
@@ -608,7 +610,9 @@ const handleApply = () => {
       similarity: config.keying.similarity,
       blend: config.keying.blend,
       background_type: config.background.type,
-      background_image: config.background.src,
+      background_image: config.background.type === 'image' ? config.background.src : '',
+      background_video: config.background.type === 'video' ? config.background.src : '',
+      background_loop: config.background.loop !== false,
       blur_intensity: config.background.blurIntensity,
       background_color: config.background.color,
     })

@@ -12,7 +12,12 @@ export const useAiTrackingStore = defineStore('aiTracking', {
     trackingStatus: null,
     trackingRegion: { x: 0, y: 0, width: 100, height: 100 },
     statusMessage: '',
-    isError: false
+    isError: false,
+    isLocked: false,
+    /// 锁定目标连续丢失帧数（后端同步）
+    lockedLostCount: 0,
+    /// 状态轮询定时器
+    _statusPollTimer: null
   }),
 
   getters: {
@@ -27,10 +32,54 @@ export const useAiTrackingStore = defineStore('aiTracking', {
 
     isReady: (state) => {
       return state.modelLoaded && state.targetDeviceId !== ''
+    },
+
+    /// 是否显示"已锁定目标"（要求后端确实在跟踪且锁定了目标）
+    showLocked: (state) => {
+      return state.isTracking && state.isLocked
+    },
+
+    /// 目标丢失警告文本
+    lockLostWarning: (state) => {
+      if (!state.isLocked || state.lockedLostCount === 0) return ''
+      if (state.lockedLostCount >= 10) return '⚠️ 目标已丢失，建议重新锁定'
+      if (state.lockedLostCount >= 5) return '⚠️ 目标可能已离开画面'
+      return ''
     }
   },
 
   actions: {
+    /// 🎯 启动状态轮询：每 2 秒同步一次后端跟踪状态
+    startStatusPolling() {
+      this.stopStatusPolling()
+      this._statusPollTimer = setInterval(async () => {
+        if (!this.isTracking) return
+        try {
+          const status = await this.getStatus()
+          if (status) {
+            // 同步后端锁定状态和丢失计数
+            this.isLocked = status.is_locked || false
+            this.lockedLostCount = status.locked_lost_count || 0
+            // 🎯 自动解锁：连续丢失超过 15 帧（约 2 秒@120ms间隔）
+            if (this.isLocked && this.lockedLostCount > 15) {
+              console.warn('[aiTrackingStore] 目标连续丢失超过阈值，自动解除锁定')
+              await this.unlockTarget()
+              this.setStatus('目标已丢失，锁定已自动解除', true)
+            }
+          }
+        } catch (e) {
+          // 轮询失败不报错
+        }
+      }, 2000)
+    },
+
+    stopStatusPolling() {
+      if (this._statusPollTimer) {
+        clearInterval(this._statusPollTimer)
+        this._statusPollTimer = null
+      }
+    },
+
     async loadModel(modelPath) {
       try {
         await aiTrackingService.loadModel(modelPath)
@@ -70,6 +119,7 @@ export const useAiTrackingStore = defineStore('aiTracking', {
         console.log('[aiTrackingStore] startDeviceAiTracking 返回:', result)
         this.isTracking = true
         this.setStatus(`已启用${this.targetTypeText}跟踪`, false)
+        this.startStatusPolling() // 🎯 启动状态轮询
         return true
       } catch (error) {
         console.error('[aiTrackingStore] startTracking 失败:', error)
@@ -82,8 +132,11 @@ export const useAiTrackingStore = defineStore('aiTracking', {
 
     async stopTracking(deviceId) {
       try {
+        this.stopStatusPolling() // 🎯 停止轮询
         await aiTrackingService.stopDeviceAiTracking(deviceId)
         this.isTracking = false
+        this.isLocked = false
+        this.lockedLostCount = 0
         this.setStatus('已停止AI跟踪', false)
         return true
       } catch (error) {
@@ -120,6 +173,34 @@ export const useAiTrackingStore = defineStore('aiTracking', {
       }
     },
 
+    async lockTarget() {
+      try {
+        await aiTrackingService.lockTarget()
+        this.isLocked = true
+        this.lockedLostCount = 0
+        this.setStatus('已锁定当前目标，摄像头将只跟随该目标', false)
+        return true
+      } catch (error) {
+        const msg = error?.message || error?.toString?.() || String(error)
+        this.setStatus('锁定目标失败: ' + msg, true)
+        return false
+      }
+    },
+
+    async unlockTarget() {
+      try {
+        await aiTrackingService.unlockTarget()
+        this.isLocked = false
+        this.lockedLostCount = 0
+        this.setStatus('锁定已解除', false)
+        return true
+      } catch (error) {
+        const msg = error?.message || error?.toString?.() || String(error)
+        this.setStatus('解除锁定失败: ' + msg, true)
+        return false
+      }
+    },
+
     async getStatus() {
       try {
         this.trackingStatus = await aiTrackingService.getTrackingStatus()
@@ -141,6 +222,7 @@ export const useAiTrackingStore = defineStore('aiTracking', {
     },
 
     resetState() {
+      this.stopStatusPolling()
       this.isTracking = false
       this.modelLoaded = false
       this.modelLoading = false
@@ -150,6 +232,8 @@ export const useAiTrackingStore = defineStore('aiTracking', {
       this.trackingStatus = null
       this.statusMessage = ''
       this.isError = false
+      this.isLocked = false
+      this.lockedLostCount = 0
     }
   }
 })

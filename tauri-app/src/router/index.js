@@ -12,6 +12,7 @@ import AdvancedRecordingTest from '../views/AdvancedRecordingTest.vue';
 import MediaMixerPage from '../views/MediaMixerPage.vue';
 import MediaCodecTest from '../views/MediaCodecTest.vue';
 import MindMap from '../views/MindMap.vue';
+import DesktopOverlay from '../views/DesktopOverlay.vue';
 import ReceiverView from '../views/ReceiverView.vue';
 import ReceiverSettings from '../views/ReceiverSettings.vue';
 
@@ -30,7 +31,10 @@ const routes = [
   { path: '/test-recording', name: 'AdvancedRecordingTest', component: AdvancedRecordingTest, meta: { title: '高级录制测试' } },
   { path: '/media-mixer', name: 'MediaMixer', component: MediaMixerPage, meta: { title: '音视频混流演示' } },
   { path: '/media-codec', name: 'MediaCodecTest', component: MediaCodecTest, meta: { title: '多路音视频编解码测试' } },
-  { path: '/mindmap', name: 'MindMap', component: MindMap, meta: { title: '思维导图' } }
+  { path: '/mindmap', name: 'MindMap', component: MindMap, meta: { title: '思维导图' } },
+  { path: '/desktop-overlay', name: 'DesktopOverlay', component: DesktopOverlay, meta: { title: '桌面批注' } },
+  { path: '/annotation', name: 'AnnotationOverlay', component: () => import('../views/AnnotationOverlay.vue'), meta: { title: '桌面批注' } },
+  { path: '/toolbar', name: 'FloatingToolbar', component: () => import('../views/FloatingToolbar.vue'), meta: { title: '工具栏' } }
 ];
 
 const router = createRouter({

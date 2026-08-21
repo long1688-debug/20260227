@@ -18,6 +18,9 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   let setupInProgress = false
   let fallbackPending = false
   let isFallingBack = false
+  let displayMode = 'unknown'
+  let jpegImgEl = null
+  let jpegBlobUrl = null
   const listeners = { error: [], waiting: [], ready: [], ended: [], stats: [] }
 
   function emit(event, data) {
@@ -129,6 +132,54 @@ export function createMseCastPlayer(videoEl, wsUrl) {
     } catch (e) {
       console.warn('[MSE投屏] play() 异常:', e.message)
     }
+  }
+
+  function setupJpegMode() {
+    displayMode = 'jpeg'
+    console.log('[MSE投屏] 切换到 JPEG 帧模式')
+
+    const parent = videoEl.parentElement
+    if (parent) {
+      const parentPos = getComputedStyle(parent).position
+      if (parentPos === 'static') {
+        parent.style.position = 'relative'
+      }
+
+      jpegImgEl = document.createElement('img')
+      jpegImgEl.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;z-index:2;background:#000;pointer-events:none;'
+      jpegImgEl.alt = '投屏画面'
+      jpegImgEl.draggable = false
+
+      videoEl.style.display = 'none'
+
+      if (videoEl.nextSibling) {
+        parent.insertBefore(jpegImgEl, videoEl.nextSibling)
+      } else {
+        parent.appendChild(jpegImgEl)
+      }
+    }
+
+    emit('ready', { mode: 'jpeg' })
+  }
+
+  function handleJpegFrame(data) {
+    if (!jpegImgEl) return
+
+    if (jpegBlobUrl) {
+      URL.revokeObjectURL(jpegBlobUrl)
+    }
+
+    const blob = new Blob([data], { type: 'image/jpeg' })
+    jpegBlobUrl = URL.createObjectURL(blob)
+    jpegImgEl.src = jpegBlobUrl
+
+    if (!firstChunkReceived) {
+      firstChunkReceived = true
+      console.log('[MSE投屏] JPEG 首帧渲染成功')
+      tryPlayVideo()
+    }
+
+    emit('stats', { queued: 0, mode: 'jpeg', frameSize: data.byteLength })
   }
 
   function createSourceBufferWithCodec() {
@@ -279,6 +330,11 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function handleBinary(data) {
+    if (displayMode === 'jpeg') {
+      handleJpegFrame(data)
+      return
+    }
+
     if (isFallingBack) {
       queue.push(data)
       return
@@ -572,19 +628,24 @@ export function createMseCastPlayer(videoEl, wsUrl) {
           try {
             const msg = JSON.parse(ev.data)
             if (msg.type === 'init') {
-              const rawCodec = msg.codec || 'video/webm;codecs=vp8'
-              console.log('[MSE投屏] 收到 init, codec:', rawCodec)
-              codecCandidates = generateCodecCandidates(rawCodec)
-              console.log('[MSE投屏] 生成 codec 候选:', codecCandidates)
-              codecCandidates = codecCandidates.filter(c => {
-                try { return window.MediaSource.isTypeSupported(c) } catch (e) { return false }
-              })
-              console.log('[MSE投屏] 过滤后可用 codec 候选:', codecCandidates)
-              if (codecCandidates.length === 0) {
-                emit('error', new Error('桌面端 MSE 不支持手机端编码: ' + rawCodec + '。请检查编码兼容性。'))
-                return
+              if (msg.mode === 'jpeg') {
+                console.log('[MSE投屏] 收到 init (JPEG 模式):', msg.width + 'x' + msg.height, '@' + msg.fps + 'fps')
+                setupJpegMode()
+              } else {
+                const rawCodec = msg.codec || 'video/webm;codecs=vp8'
+                console.log('[MSE投屏] 收到 init, codec:', rawCodec)
+                codecCandidates = generateCodecCandidates(rawCodec)
+                console.log('[MSE投屏] 生成 codec 候选:', codecCandidates)
+                codecCandidates = codecCandidates.filter(c => {
+                  try { return window.MediaSource.isTypeSupported(c) } catch (e) { return false }
+                })
+                console.log('[MSE投屏] 过滤后可用 codec 候选:', codecCandidates)
+                if (codecCandidates.length === 0) {
+                  emit('error', new Error('桌面端 MSE 不支持手机端编码: ' + rawCodec + '。请检查编码兼容性。'))
+                  return
+                }
+                setupMediaSource()
               }
-              setupMediaSource()
             } else if (msg.type === 'waiting') {
               emit('waiting', { message: '等待手机端推流...' })
             } else if (msg.type === 'ended') {
@@ -627,8 +688,11 @@ export function createMseCastPlayer(videoEl, wsUrl) {
     chunkCount = 0
     initSegmentFound = false
     recordedChunks = []
-    if (!window.MediaSource) {
-      throw new Error('浏览器不支持 MediaSource API')
+    displayMode = 'unknown'
+    jpegImgEl = null
+    jpegBlobUrl = null
+    if (videoEl) {
+      videoEl.style.display = ''
     }
     if (typeof WebSocket === 'undefined') {
       throw new Error('浏览器不支持 WebSocket')
@@ -640,6 +704,19 @@ export function createMseCastPlayer(videoEl, wsUrl) {
     stopped = true
     fallbackPending = false
     isFallingBack = false
+
+    if (jpegBlobUrl) {
+      URL.revokeObjectURL(jpegBlobUrl)
+      jpegBlobUrl = null
+    }
+    if (jpegImgEl && jpegImgEl.parentNode) {
+      jpegImgEl.parentNode.removeChild(jpegImgEl)
+      jpegImgEl = null
+    }
+    if (videoEl) {
+      videoEl.style.display = ''
+    }
+
     if (ws) {
       try { ws.close(1000, 'normal') } catch (e) {}
       ws = null

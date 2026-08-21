@@ -169,11 +169,31 @@ export async function getMachineCode() {
 }
 
 export async function activateRegistration(data) {
-  return invoke('activate_registration', data);
+  return invoke('activate_registration', { request: data });
 }
 
 export async function deactivateRegistration() {
   return invoke('deactivate_registration');
+}
+
+export async function generateRegistrationCodes(request) {
+  return invoke('generate_registration_codes', { request });
+}
+
+export async function listRegistrationCodes() {
+  return invoke('list_registration_codes');
+}
+
+export async function revokeRegistrationCode(code) {
+  return invoke('revoke_registration_code', { code });
+}
+
+export async function importRegistrationCodes(codes) {
+  return invoke('import_registration_codes', { codes });
+}
+
+export async function exportRegistrationCodes() {
+  return invoke('export_registration_codes');
 }
 
 export async function exitApplication() {

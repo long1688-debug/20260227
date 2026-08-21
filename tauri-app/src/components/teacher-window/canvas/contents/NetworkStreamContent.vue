@@ -40,8 +40,8 @@ const props = defineProps({
  required: true
  }
 });
-const videoRef = ref<HTMLVideoElement | null>(null);
-const status = ref<'idle' | 'loading' | 'playing' | 'error'>('idle');
+const videoRef = ref(null);
+const status = ref('idle');
 const errorMessage = ref('');
 const flvPlayer = ref<flvjs.Player | null>(null);
 // 连接视频流

@@ -75,6 +75,8 @@
           v-if="enableSegmentation"
           ref="segmentCanvas"
           class="camera-canvas"
+          :class="{ 'target-picking': targetPicking }"
+          @click="onCanvasClick"
         />
 
         <!-- 播放信息覆盖层 -->
@@ -84,6 +86,23 @@
           <span class="play-mode">{{ playMode }}</span>
           <span v-if="useLowLatencyMode" class="mode-badge low-latency">⚡低延迟</span>
           <span v-if="enableSegmentation" class="mode-badge ai-keying">🤖AI抠像</span>
+          <!-- 🎯 目标人锁定（多维度重识别）-->
+          <template v-if="enableSegmentation && segmentationMode === 'ai'">
+            <span
+              v-if="!targetLocked"
+              class="mode-badge target-lock"
+              @click="startTargetPick"
+            >
+              {{ targetPicking ? '点击画面人物' : '🎯 锁定目标' }}
+            </span>
+            <span
+              v-else
+              class="mode-badge target-locked"
+              @click="unlockTarget"
+            >
+              {{ targetLost ? `⚠目标丢失 ${(targetConfidence*100).toFixed(0)}%` : `✅已锁定 (解除)` }}
+            </span>
+          </template>
         </div>
       </div>
 
@@ -110,11 +129,17 @@ import { normalizeStoreSource } from '@/types/camera.js';
 import { useSourceStore } from '@/stores/sourceStore';
 import {
   createSegmentedStream,
+  createSegmentedStreamWithBackground,
+  createSegmentedStreamFromImgWithBackground,
   createChromakeyStream,
   getSegmenterStatus,
   isSegmenterAvailable,
   getSegmenter,
-  segmentPerson
+  segmentPerson,
+  segmentTargetPerson,
+  lockSegmentationTarget,
+  unlockSegmentationTarget,
+  getSegmentationTrackingStatus
 } from '@/utils/backgroundSegmentation';
 
 const props = defineProps({
@@ -526,7 +551,59 @@ const enableSegmentation = ref(false);
 const segmentLoading = ref(false);
 const segmentCanvas = ref(null);
 const segmentationMode = ref(null);
+const virtualBackground = ref(null);
 let segmentationController = null;
+// ===== 多维度目标人锁定状态（AI 抠像重识别）=====
+const targetLocked = ref(false);
+const targetLocking = ref(false);
+const targetLost = ref(false);
+const targetConfidence = ref(0);
+const targetPicking = ref(false);
+const targetError = ref('');
+
+/**
+ * 从抠像选项构建虚拟背景配置
+ */
+const buildBackgroundConfig = (options) => {
+  const bgType = options.background_type || 'none';
+  if (bgType === 'none') return null;
+  switch (bgType) {
+    case 'image':
+      return options.background_image ? { type: 'image', src: options.background_image } : null;
+    case 'video':
+      return options.background_video ? { type: 'video', src: options.background_video, loop: options.background_loop !== false } : null;
+    case 'blur':
+      return { type: 'blur', blurIntensity: options.blur_intensity || 15 };
+    case 'color':
+      return { type: 'color', color: options.background_color || '#000000' };
+    default:
+      return null;
+  }
+};
+
+/**
+ * 清除虚拟背景
+ */
+const clearBackground = async () => {
+  virtualBackground.value = null;
+  if (segmentationController && segmentationController.setBackground) {
+    await segmentationController.setBackground({ type: 'none' });
+  }
+  console.log('[NetworkCameraContent] 虚拟背景已清除');
+};
+
+/**
+ * 动态切换虚拟背景（抠像已开启时）
+ */
+const switchBackground = async (bgConfig) => {
+  if (!segmentationController || !segmentationController.setBackground) {
+    console.warn('[NetworkCameraContent] 当前抠像模式不支持动态切换背景');
+    return;
+  }
+  await segmentationController.setBackground(bgConfig);
+  virtualBackground.value = bgConfig;
+  console.log('[NetworkCameraContent] 虚拟背景已切换:', bgConfig.type);
+};
 
 const toggleSegmentation = async (mode = 'ai', options = {}) => {
   if (segmentLoading.value) return;
@@ -534,10 +611,17 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
   if (enableSegmentation.value) {
     if (segmentationController) {
       segmentationController.stop();
+      stopTargetStatusPoll();
+      targetLocked.value = false;
+      targetLost.value = false;
+      targetConfidence.value = 0;
+      targetPicking.value = false;
+      targetLocking.value = false;
       segmentationController = null;
     }
     enableSegmentation.value = false;
     segmentationMode.value = null;
+    virtualBackground.value = null;
     console.log('[NetworkCameraContent] 抠像功能已关闭');
   } else {
     segmentLoading.value = true;
@@ -554,6 +638,8 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
       await nextTick();
 
       let mediaEl = null;
+      // 构建虚拟背景配置（AI 模式使用）
+      const bgConfig = mode === 'ai' ? buildBackgroundConfig(options) : null;
 
       if (useLowLatencyMode.value) {
         mediaEl = lowLatencyPlayerRef.value?.getImgElement?.();
@@ -561,13 +647,26 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
           throw new Error('低延迟模式图像元素未就绪');
         }
         if (mode === 'ai') {
-          segmentationController = createSegmentedStreamFromImg(mediaEl, {
-            fps: options.fps || 15,
-            onProgress: () => {},
-            onError: (err) => {
-              console.error('[NetworkCameraContent] AI抠像错误:', err);
-            }
-          });
+          // MJPEG 模式：根据是否需要背景选择不同实现
+          if (bgConfig && bgConfig.type !== 'none') {
+            segmentationController = createSegmentedStreamFromImgWithBackground(mediaEl, {
+              fps: options.fps || 15,
+              background: bgConfig,
+              onProgress: () => {},
+              onError: (err) => {
+                console.error('[NetworkCameraContent] MJPEG AI抠像+背景错误:', err);
+              }
+            });
+            virtualBackground.value = bgConfig;
+          } else {
+            segmentationController = createSegmentedStreamFromImg(mediaEl, {
+              fps: options.fps || 15,
+              onProgress: () => {},
+              onError: (err) => {
+                console.error('[NetworkCameraContent] AI抠像错误:', err);
+              }
+            });
+          }
         } else {
           segmentationController = createChromakeyStream(mediaEl, {
             fps: 15,
@@ -587,13 +686,26 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
           throw new Error('视频元素未就绪');
         }
         if (mode === 'ai') {
-          segmentationController = createSegmentedStream(mediaEl, {
-            fps: options.fps || 15,
-            onProgress: () => {},
-            onError: (err) => {
-              console.error('[NetworkCameraContent] AI抠像错误:', err);
-            }
-          });
+          // 标准 video 模式：根据是否需要背景选择不同实现
+          if (bgConfig && bgConfig.type !== 'none') {
+            segmentationController = createSegmentedStreamWithBackground(mediaEl, {
+              fps: options.fps || 15,
+              background: bgConfig,
+              onProgress: () => {},
+              onError: (err) => {
+                console.error('[NetworkCameraContent] AI抠像+背景错误:', err);
+              }
+            });
+            virtualBackground.value = bgConfig;
+          } else {
+            segmentationController = createSegmentedStream(mediaEl, {
+              fps: options.fps || 15,
+              onProgress: () => {},
+              onError: (err) => {
+                console.error('[NetworkCameraContent] AI抠像错误:', err);
+              }
+            });
+          }
         } else {
           segmentationController = createChromakeyStream(mediaEl, {
             fps: 15,
@@ -637,7 +749,12 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
         console.warn('[NetworkCameraContent] segmentCanvas 未就绪，画布无法显示');
       }
 
-      console.log(`[NetworkCameraContent] ${mode === 'ai' ? 'AI' : '绿幕'}抠像功能已启用`);
+      console.log(`[NetworkCameraContent] ${mode === 'ai' ? 'AI' : '绿幕'}抠像功能已启用${virtualBackground.value ? ' (含虚拟背景: ' + virtualBackground.value.type + ')' : ''}`);
+
+      // 启动目标跟踪状态轮询（仅 AI 模式）
+      if (mode === 'ai') {
+        pollTargetStatus();
+      }
     } catch (err) {
       console.error('[NetworkCameraContent] 启用抠像失败:', err);
       ElMessage.error(`启用${mode === 'ai' ? 'AI' : '绿幕'}抠像失败: ` + (err instanceof Error ? err.message : '未知错误'));
@@ -651,8 +768,94 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
  * 从 <img> 元素创建抠像流（用于低延迟 MJPEG 模式）
  * 因为 createSegmentedStream 只支持 <video>，所以需要自定义实现
  */
+// ===== 多维度目标人锁定 / 重识别（AI 抠像）=====
+const startTargetPick = () => {
+  targetError.value = '';
+  if (!segmentationController) {
+    targetError.value = 'AI 抠像未启用';
+    return;
+  }
+  targetPicking.value = true;
+  if (segmentationController.setTrackTarget) {
+    segmentationController.setTrackTarget(true);
+  }
+  console.log('[NetworkCameraContent] 进入目标选择模式，请点击画面中的人物');
+};
+
+const onCanvasClick = async (event) => {
+  if (!targetPicking.value || !segmentCanvas.value) return;
+  const canvas = segmentCanvas.value;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const x = (event.clientX - rect.left) * scaleX;
+  const y = (event.clientY - rect.top) * scaleY;
+
+  targetPicking.value = false;
+  targetLocking.value = true;
+  try {
+    const result = await segmentationController.lockTarget(x, y);
+    if (result && result.success) {
+      targetLocked.value = true;
+      targetLost.value = false;
+      targetConfidence.value = 1.0;
+      targetError.value = '';
+    } else {
+      targetError.value = result?.message || '锁定目标失败';
+      console.error('[NetworkCameraContent] 锁定目标失败:', result);
+    }
+  } catch (err) {
+    targetError.value = typeof err === 'string' ? err : (err?.message || String(err));
+  } finally {
+    targetLocking.value = false;
+  }
+};
+
+const unlockTarget = async () => {
+  if (!segmentationController) return;
+  try {
+    const result = await segmentationController.unlockTarget();
+    targetLocked.value = false;
+    targetLost.value = false;
+    targetConfidence.value = 0;
+    if (segmentationController.setTrackTarget) {
+      segmentationController.setTrackTarget(false);
+    }
+    if (result && !result.success) targetError.value = result.message || '';
+  } catch (err) {
+    console.error('[NetworkCameraContent] 解除目标失败:', err);
+  }
+};
+
+let targetStatusTimer = null;
+const pollTargetStatus = () => {
+  if (targetStatusTimer) clearInterval(targetStatusTimer);
+  targetStatusTimer = setInterval(async () => {
+    if (!targetLocked.value || !segmentationController?.getTrackStatus) return;
+    try {
+      const s = await segmentationController.getTrackStatus();
+      if (s) {
+        targetLost.value = !!s.lost;
+        if (s.confidence !== undefined) targetConfidence.value = s.confidence;
+        if (!s.locked) {
+          targetLocked.value = false;
+          targetLost.value = false;
+        }
+      }
+    } catch (e) {}
+  }, 800);
+};
+
+const stopTargetStatusPoll = () => {
+  if (targetStatusTimer) {
+    clearInterval(targetStatusTimer);
+    targetStatusTimer = null;
+  }
+};
+
 function createSegmentedStreamFromImg(imgElement, options = {}) {
-  const { fps = 15, onProgress, onError } = options;
+  const { fps = 15, onProgress, onError, trackTarget = false } = options;
+  let useTargetTracking = trackTarget;
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -692,7 +895,8 @@ function createSegmentedStreamFromImg(imgElement, options = {}) {
         ctx.drawImage(imgElement, 0, 0, canvas.width, canvas.height);
 
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const maskImageData = await segmentPerson(imageData);
+        const inferFn = useTargetTracking ? segmentTargetPerson : segmentPerson;
+        const maskImageData = await inferFn(imageData);
 
         if (maskImageData) {
           const outputData = ctx.createImageData(canvas.width, canvas.height);
@@ -734,17 +938,54 @@ function createSegmentedStreamFromImg(imgElement, options = {}) {
     return canvas.captureStream(fps);
   };
 
-  return { start, stop, getStream, canvas };
+  // ===== 多维度目标人锁定 / 重识别 =====
+  const lockTarget = async (x, y) => {
+    return lockSegmentationTarget(x, y);
+  };
+
+  const unlockTarget = async () => {
+    return unlockSegmentationTarget();
+  };
+
+  const setTrackTarget = (enabled) => {
+    useTargetTracking = enabled;
+  };
+
+  const getTrackStatus = async () => {
+    return getSegmentationTrackingStatus();
+  };
+
+  return { start, stop, getStream, canvas, lockTarget, unlockTarget, setTrackTarget, getTrackStatus };
 }
 
-// 监听 AI 抠像切换事件（来自 ChromakeyDialog）
+// 监听 AI 抠像切换事件（来自 ChromakeyDialog / VirtualBackgroundDialog）
 watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
   if (!newEvent || !newEvent.timestamp) return;
   console.log('[NetworkCameraContent] 收到 AI 抠像切换事件:', newEvent);
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'ai')) {
-    toggleSegmentation('ai', { fps: newEvent.fps });
+    toggleSegmentation('ai', {
+      fps: newEvent.fps,
+      background_type: newEvent.background_type,
+      background_image: newEvent.background_image,
+      background_video: newEvent.background_video,
+      background_loop: newEvent.background_loop,
+      blur_intensity: newEvent.blur_intensity,
+      background_color: newEvent.background_color,
+    });
   } else if (!newEvent.enabled && segmentationMode.value === 'ai') {
     toggleSegmentation();
+  }
+}, { deep: true });
+
+// 监听虚拟背景动态切换事件（抠像已开启时切换背景类型）
+watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
+  if (!newEvent || !newEvent.timestamp) return;
+  console.log('[NetworkCameraContent] 收到虚拟背景切换事件:', newEvent);
+  const bgConfig = buildBackgroundConfig(newEvent);
+  if (bgConfig && enableSegmentation.value) {
+    switchBackground(bgConfig);
+  } else if (!bgConfig && enableSegmentation.value) {
+    clearBackground();
   }
 }, { deep: true });
 
@@ -772,7 +1013,11 @@ defineExpose({
   ptzCapability,
   detectPtzCapability,
   enableSegmentation,
-  toggleSegmentation
+  segmentationMode,
+  virtualBackground,
+  toggleSegmentation,
+  switchBackground,
+  clearBackground
 });
 
 // 检查低延迟支持
@@ -1066,6 +1311,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  stopTargetStatusPoll();
   stopLatencyDetection();
   if (sourceInstance) {
     sourceInstance.dispose();
@@ -1146,6 +1392,30 @@ onBeforeUnmount(() => {
   visibility: hidden;
   pointer-events: none;
   opacity: 0;
+}
+
+.camera-canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.camera-canvas.target-picking {
+  cursor: crosshair;
+  outline: 2px solid #ffd04b;
+  outline-offset: -2px;
+}
+
+.mode-badge.target-lock {
+  background: rgba(255, 208, 75, 0.9);
+  color: #333;
+  cursor: pointer;
+}
+
+.mode-badge.target-locked {
+  background: rgba(103, 194, 58, 0.9);
+  color: #fff;
+  cursor: pointer;
 }
 
 .camera-canvas {

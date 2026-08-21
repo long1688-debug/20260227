@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useSourceStore } from '../stores/sourceStore';
+import { useCanvasStore } from '../stores/canvasStore';
 import streamRegistry from '../utils/streamRegistry.js';
 import { extractFromDragData, normalizeStoreSource } from '../types/camera.js';
 
@@ -391,6 +392,103 @@ export function useSourceDrag(options = {}) {
     return null;
   };
 
+  const TYPE_MAP = {
+    'localCamera': 'localCamera',
+    'networkCamera': 'networkCamera',
+    'captureCard': 'captureCard',
+    'localVideo': 'localVideo',
+    'networkStream': 'networkStream',
+    'image': 'image',
+    'pdf': 'pdf',
+    'ppt': 'ppt',
+    'word': 'word',
+    'excel': 'excel',
+    'webpage': 'webpage',
+    'remoteDesktop': 'remoteDesktop',
+    'screen': 'localVideo',
+    'camera': 'localCamera',
+    'usb': 'localCamera',
+    'localDevice': 'localCamera',
+    'mobileScreen': 'localCamera',
+    'airplay': 'airplay',
+    'mobileCast': 'mobileCast',
+    'mindmap': 'mindmap',
+    'text': 'text',
+  };
+
+  const dropToFreeCanvas = (clientX, clientY, source) => {
+    console.log('[dropToFreeCanvas] 拖拽到自由画布:', {
+      name: source?.name,
+      type: source?.type,
+      hasStream: !!source?.stream,
+      streamIsMediaStream: source?.stream instanceof MediaStream,
+      streamUsable: source?.stream ? isUsableStream(source.stream) : false,
+      hasFile: !!source?.file,
+      fileIsFile: source?.file instanceof File,
+      hasFilePath: !!source?.filePath,
+      hasUrl: !!source?.url,
+      hasDeviceId: !!source?.deviceId,
+      streamId: source?.streamId
+    });
+
+    const freeCanvasEl = document.querySelector('.free-canvas');
+    if (!freeCanvasEl) return false;
+
+    const rect = freeCanvasEl.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return false;
+    }
+
+    const canvasStore = useCanvasStore();
+    const canvasType = TYPE_MAP[source.type] || source.type;
+    const x = ((clientX - rect.left) / rect.width) * 100;
+    const y = ((clientY - rect.top) / rect.height) * 100;
+
+    // 克隆 MediaStream，与网格画布的 cloneSourceForCanvas 逻辑一致
+    let clonedStream = null;
+    if (source.stream && isUsableStream(source.stream)) {
+      clonedStream = cloneMediaStream(source.stream, `${source.name}_freeCanvas`);
+    } else if (source.streamId) {
+      const cached = streamRegistry.get(source.streamId);
+      if (cached && isUsableStream(cached)) {
+        clonedStream = cloneMediaStream(cached, `${source.name}_freeCanvas`);
+      }
+    }
+
+    canvasStore.addSource(canvasType, {
+      name: source.name,
+      x: Math.max(0, Math.min(100 - 20, x - 10)),
+      y: Math.max(0, Math.min(100 - 15, y - 7.5)),
+      width: 40,
+      height: 30,
+      url: source.url || source.streamUrl,
+      streamUrl: source.streamUrl,
+      rtspUrl: source.rtspUrl,
+      stream: clonedStream,
+      streamId: source.streamId,
+      deviceId: source.deviceId || source.device?.deviceId || source.properties?.deviceId,
+      filePath: source.filePath,
+      file: source.file,
+      properties: {
+        sourceId: source.id,
+        originalType: source.type,
+        url: source.url,
+        streamUrl: source.streamUrl,
+        rtspUrl: source.rtspUrl,
+        stream: clonedStream,
+        streamId: source.streamId,
+        deviceId: source.deviceId || source.device?.deviceId || source.properties?.deviceId,
+        file: source.file,
+        filePath: source.filePath,
+        videoState: source.videoState || {},
+        ...source.properties
+      }
+    });
+
+    ElMessage.success(`已添加 ${source.name} 到自由画布`);
+    return true;
+  };
+
   // 🎯 处理鼠标拖拽开始
   const handleMouseDown = (source, event, isFromPreview = false) => {
     // 🎯 阻止 HTML5 原生拖拽事件，避免同时触发两条拖拽路径
@@ -566,12 +664,26 @@ export function useSourceDrag(options = {}) {
     // 性能优化：恢复视频渲染
     resumeVideoRendering();
 
+    // 🎯 自由布局优先：检测是否拖拽到 FreeCanvas
+    const layout = getCurrentLayoutValue();
+    const lastMouseEvent = mouseDragState.lastMouseEvent;
+    const draggedSource = resolveDraggedSource(null, mouseDragState.source);
+
+    if ((layout === 18 || layout === 'free') && draggedSource && lastMouseEvent) {
+      if (dropToFreeCanvas(lastMouseEvent.clientX, lastMouseEvent.clientY, draggedSource)) {
+        console.log('[鼠标拖拽] ✅ 已放置到自由画布');
+        mouseDragState.isDragging = false;
+        mouseDragState.source = null;
+        isDraggingSource.value = null;
+        dragOverIndex.value = null;
+        currentSelectedSource.value = null;
+        return;
+      }
+    }
+
     // 🎯 关键修复：在 mouseup 时重新检测放置目标
-    // 不依赖可能过期的 dragOverIndex（最后一次 mousemove 可能恰好在网格间隙，清除了索引）
     let dropIndex = dragOverIndex.value;
 
-    // 如果 dragOverIndex 已失效，使用最后已知的鼠标位置重新检测
-    const lastMouseEvent = mouseDragState.lastMouseEvent;
     if (dropIndex === null && lastMouseEvent) {
       console.log('[鼠标拖拽] dragOverIndex 为 null，使用最后鼠标位置重新检测');
       dropIndex = detectDropTarget(lastMouseEvent.clientX, lastMouseEvent.clientY);
@@ -583,8 +695,6 @@ export function useSourceDrag(options = {}) {
     console.log('[鼠标拖拽] 放置，目标索引:', dropIndex);
     console.log('[鼠标拖拽] mouseDragState.source:', mouseDragState.source);
 
-    // 🎯 关键修复：处理鼠标拖拽放置（与触摸拖拽保持一致）
-    const draggedSource = resolveDraggedSource(null, mouseDragState.source);
     if (draggedSource && dropIndex !== null) {
       console.log(`[鼠标拖拽] 放置到索引 ${dropIndex}，源:`, draggedSource.name);
 
@@ -745,6 +855,21 @@ export function useSourceDrag(options = {}) {
       console.warn('[触摸拖拽] 未找到有效的信号源数据');
       ElMessage.warning('拖拽数据无效，请重试');
       return;
+    }
+
+    // 🎯 自由布局优先：检测是否拖拽到 FreeCanvas
+    const layout = getCurrentLayoutValue();
+    if (layout === 18 || layout === 'free') {
+      const touch = event.changedTouches?.[0];
+      if (touch && dropToFreeCanvas(touch.clientX, touch.clientY, draggedSource)) {
+        console.log('[触摸拖拽] ✅ 已放置到自由画布');
+        mouseDragState.isDragging = false;
+        mouseDragState.source = null;
+        isDraggingSource.value = null;
+        dragOverIndex.value = null;
+        currentSelectedSource.value = null;
+        return;
+      }
     }
 
     // 处理放置逻辑

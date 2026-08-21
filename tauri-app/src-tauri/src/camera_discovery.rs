@@ -1466,6 +1466,13 @@ fn is_common_router_ip(ip: &str) -> bool {
 
 /// 获取本地 IP 地址（使用 if_addrs 库）
 pub fn get_local_ip() -> Option<String> {
+    // Windows: 优先选择 WLAN（无线网卡）IP，if_addrs 在 Windows 返回 GUID 无法按名字识别无线网卡
+    #[cfg(target_os = "windows")]
+    if let Some(ip) = get_wlan_ip_windows() {
+        log::info!("[get_local_ip] 选择WLAN IP: {}", ip);
+        return Some(ip);
+    }
+
     use if_addrs::get_if_addrs;
 
     // 获取所有网络接口
@@ -1477,20 +1484,49 @@ pub fn get_local_ip() -> Option<String> {
         }
     };
 
-    // 优先选择非回环、IPv4 地址
+    // 虚拟网卡关键字（与后端 server.js getLocalIP 保持一致）
+    const VIRTUAL_KEYWORDS: &[&str] = &[
+        "vmware", "virtual", "docker", "hyper-v", "vbox", "loopback",
+        "tun", "tap", "vethernet", "default switch", "hyperv", "nat",
+    ];
+    // 无线网卡关键字（优先选择）
+    const WIRELESS_KEYWORDS: &[&str] = &["wi-fi", "wifi", "wireless", "wlan", "802.11"];
+
+    // 跳过的子网：169.254.（link-local）、172.17-31.（docker/内部虚拟网段）
+    fn is_skip_subnet(ip: std::net::Ipv4Addr) -> bool {
+        let o = ip.octets();
+        (o[0] == 169 && o[1] == 254) || (o[0] == 172 && o[1] >= 17 && o[1] <= 31)
+    }
+
+    // 收集候选：(网卡名, IPv4, 是否无线)
+    let mut candidates: Vec<(String, std::net::Ipv4Addr, bool)> = Vec::new();
+
     for iface in &interfaces {
-        if !iface.is_loopback() {
-            if let IpAddr::V4(ip) = iface.ip() {
-                // 排除私有地址中的特殊范围
-                if !ip.is_private() || is_common_private_range(ip) {
-                    log::info!("找到本地 IP: {} ({})", ip, iface.name);
-                    return Some(ip.to_string());
-                }
+        if iface.is_loopback() {
+            continue;
+        }
+        let name_lower = iface.name.to_lowercase();
+        // 过滤虚拟网卡
+        if VIRTUAL_KEYWORDS.iter().any(|k| name_lower.contains(k)) {
+            continue;
+        }
+        if let IpAddr::V4(ip) = iface.ip() {
+            if ip.octets()[0] == 127 || is_skip_subnet(ip) {
+                continue;
             }
+            let is_wireless = WIRELESS_KEYWORDS.iter().any(|k| name_lower.contains(k));
+            candidates.push((iface.name.clone(), ip, is_wireless));
         }
     }
 
-    // 如果没有找到合适的地址，返回第一个非回环地址
+    // 优先无线网卡（is_wireless=true 排前）
+    candidates.sort_by(|a, b| b.2.cmp(&a.2));
+    if let Some((name, ip, _)) = candidates.first() {
+        log::info!("[get_local_ip] 选择局域网IP: {} (网卡: {})", ip, name);
+        return Some(ip.to_string());
+    }
+
+    // 兜底：返回任意非回环 IPv4 地址
     for iface in &interfaces {
         if !iface.is_loopback() {
             if let IpAddr::V4(ip) = iface.ip() {
@@ -1500,6 +1536,22 @@ pub fn get_local_ip() -> Option<String> {
     }
 
     None
+}
+
+/// Windows: 通过 PowerShell 查询 WLAN（无线）网卡的 IPv4 地址
+#[cfg(target_os = "windows")]
+fn get_wlan_ip_windows() -> Option<String> {
+    let ps = "Get-NetAdapter | Where-Object {$_.Status -eq 'Up' -and ($_.InterfaceType -eq 71 -or $_.PhysicalMediaType -eq 'Native 802.11' -or $_.Name -match 'WLAN|Wi-Fi|无线')} | ForEach-Object { (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress } | Select-Object -First 1";
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .output()
+        .ok()?;
+    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if s.is_empty() || !s.contains('.') {
+        None
+    } else {
+        Some(s)
+    }
 }
 
 /// 获取所有有效的网络接口信息（用于多网卡扫描）

@@ -1,19 +1,6 @@
 <template>
   <div class="source-preview-bar">
-    <!-- 预览录制统一控制栏 -->
-    <div class="preview-record-bar">
-      <span class="preview-record-label">预览区域</span>
-      <button
-        class="preview-record-btn"
-        :class="{ recording: isPreviewRecording }"
-        @click="togglePreviewRecording"
-        :title="isPreviewRecording ? '停止预览录制' : '开始预览录制'"
-      >
-        <span class="record-dot" v-if="isPreviewRecording"></span>
-        <span>{{ isPreviewRecording ? '停止录制' : '开始录制' }}</span>
-      </button>
-      <span v-if="isPreviewRecording" class="record-timer">{{ previewRecordTime }}</span>
-    </div>
+
     <div class="preview-container">
       <!-- 预览网格 -->
       <div class="preview-grid">
@@ -29,6 +16,7 @@
           @mousedown="onMouseDown($event, source)"
           @touchstart="onTouchStart($event, source)"
           @click="selectSource(source)"
+          @dblclick="onDoubleClick(source)"
           @dragstart="onDragStart($event, source)"
           @dragend="onDragEnd($event, source)"
         >
@@ -56,10 +44,11 @@
                 :ref="el => setVideoRef(source.id, el)"
                 :key="`${source.id}-localVideo`"
                 :src="source.url || source.filePath"
+                :data-source-id="source.id"
                 autoplay
-                muted
+                :muted="source.audioEnabled !== true"
                 playsinline
-                controls
+                preload="metadata"
                 class="video-element"
                 @loadedmetadata="emitVideoEvent('loadedmetadata', $event, source)"
                 @timeupdate="emitVideoEvent('timeupdate', $event, source)"
@@ -174,6 +163,13 @@
               </div>
             </template>
 
+            <!-- 思维导图预览 -->
+            <template v-else-if="source.type === 'mindmap'">
+              <div class="mindmap-preview-wrapper" style="width: 100%; height: 100%; background: #f7f8fa; overflow: hidden;">
+                <MindmapContent :source="source" @request-edit="onDoubleClick(source)" />
+              </div>
+            </template>
+
             <!-- 文档预览 -->
             <template v-else-if="['pdf', 'ppt', 'word', 'excel', 'txt', 'image'].includes(source.type)">
               <div class="document-preview-wrapper">
@@ -271,13 +267,22 @@ import { useSourceStore } from '@/stores/sourceStore'
 import PptContent from '@/components/teacher-window/canvas/contents/PptContent.vue'
 import WordContent from '@/components/teacher-window/canvas/contents/WordContent.vue'
 import ExcelContent from '@/components/teacher-window/canvas/contents/ExcelContent.vue'
+import MindmapContent from '@/components/teacher-window/canvas/contents/MindmapContent.vue'
 import { useRtspPlayer } from '@/composables/useRtspPlayer'
 import { createMseCastPlayer } from '@/utils/mseCastPlayer'
+import { useVideoSync } from '@/composables/useVideoSync'
+import {
+  acquireSharedCameraStream,
+  releaseSharedCameraStream
+} from '@/utils/sharedCameraStream'
 
 const sourceStore = useSourceStore()
 
 // 🎯 初始化 RTSP 播放器 Composable
 const rtspPlayer = useRtspPlayer()
+
+// 🎯 视频同步 - 预览区域本地视频作为 Master
+const { registerMasterVideo, clearMasterVideo, seekAll } = useVideoSync()
 
 // ==================== 预览区域统一录制 ====================
 const isPreviewRecording = ref(false)
@@ -501,7 +506,8 @@ const emit = defineEmits([
   'play',
   'pause',
   'seeked',
-  'preview-recording-change'  // 预览录制状态变化通知父组件
+  'preview-recording-change',  // 预览录制状态变化通知父组件
+  'edit-mindmap'
 ])
 
 /**
@@ -658,6 +664,13 @@ const onMouseDown = (event, source) => {
   emit('mouse-down', event, source, true)
 }
 
+// 🎯 双击思维导图源项 - 打开编辑弹窗
+const onDoubleClick = (source) => {
+  if (source.type === 'mindmap') {
+    emit('edit-mindmap', source)
+  }
+}
+
 // 🎯 触摸开始（用于移动端/触摸屏拖拽）
 const onTouchStart = (event, source) => {
   // 阻止默认行为（防止页面滚动）
@@ -733,6 +746,19 @@ const onVideoLoadedMetadata = (source) => {
 
 // 🎯 统一处理视频事件并发出给父组件
 const emitVideoEvent = (eventName, event, source) => {
+  // 🎯 关键修复：本地视频seeked事件 - 直接触发全局同步
+  // 预览区域作为主控，快进/跳转时必须立即同步到画布
+  if (eventName === 'seeked' && source.type === 'localVideo') {
+    const video = event.target;
+    if (video && video.currentTime !== undefined) {
+      try {
+        seekAll(video.currentTime, source.id);
+        console.log(`[SourcePreviewBar] seeked 全局同步: sourceId=${source.id}, time=${video.currentTime.toFixed(2)}s`);
+      } catch (e) {
+        console.warn('[SourcePreviewBar] seekAll 调用失败:', e);
+      }
+    }
+  }
   // 发出事件给父组件
   emit(eventName, { event, source })
 }
@@ -798,7 +824,10 @@ const initCameraStream = async (source, videoEl) => {
       }
     }
 
-    const stream = await navigator.mediaDevices.getUserMedia(constraints)
+    const stream = await acquireSharedCameraStream(
+      detectedDeviceId || 'default-camera',
+      constraints.video
+    )
 
     videoEl.srcObject = stream
     cameraStreams.value[source.id] = stream
@@ -960,26 +989,30 @@ const initMobileCastMseStream = async (source, videoEl) => {
   try {
     const player = createMseCastPlayer(videoEl, wsUrl)
 
-    player.on('ready', () => {
-      console.log('[SourcePreviewBar] 手机 WiFi 投屏 MSE 就绪')
+    player.on('ready', (info) => {
+      console.log('[SourcePreviewBar] 手机 WiFi 投屏 MSE 就绪, mode:', info?.mode || 'webm')
       isPlaying.value[sourceId] = true
       // 就绪后广播 MediaStream，供其他 video 元素（如主画布）通过 captureStream 获取
-      try {
-        const stream = videoEl.captureStream() || videoEl.mozCaptureStream?.()
-        if (stream) {
-          // 注册到全局注册表（用于时序问题：VideoPreview 可能晚于 ready 事件订阅）
-          if (typeof window !== 'undefined') {
-            if (!window.__mobileCastStreams) window.__mobileCastStreams = {}
-            window.__mobileCastStreams[sourceId] = stream
+      if (info?.mode !== 'jpeg') {
+        try {
+          const stream = videoEl.captureStream() || videoEl.mozCaptureStream?.()
+          if (stream) {
+            // 注册到全局注册表（用于时序问题：VideoPreview 可能晚于 ready 事件订阅）
+            if (typeof window !== 'undefined') {
+              if (!window.__mobileCastStreams) window.__mobileCastStreams = {}
+              window.__mobileCastStreams[sourceId] = stream
+            }
+            // 通过全局事件总线广播
+            window.dispatchEvent(new CustomEvent('mobileCast-stream-ready', {
+              detail: { sourceId, stream }
+            }))
+            console.log('[SourcePreviewBar] 已广播 mobileCast MediaStream, tracks:', stream.getVideoTracks().length)
           }
-          // 通过全局事件总线广播
-          window.dispatchEvent(new CustomEvent('mobileCast-stream-ready', {
-            detail: { sourceId, stream }
-          }))
-          console.log('[SourcePreviewBar] 已广播 mobileCast MediaStream, tracks:', stream.getVideoTracks().length)
+        } catch (e) {
+          console.warn('[SourcePreviewBar] captureStream 失败:', e.message)
         }
-      } catch (e) {
-        console.warn('[SourcePreviewBar] captureStream 失败:', e.message)
+      } else {
+        console.log('[SourcePreviewBar] JPEG 模式，跳过 captureStream')
       }
     })
 
@@ -1024,6 +1057,9 @@ const setVideoRef = (sourceId, el) => {
 const cleanupSourceResources = (sourceId) => {
   console.log(`[SourcePreviewBar] cleanupSourceResources: ${sourceId}`)
 
+  // 🎯 关键修复：注销本地视频的同步 Master
+  clearMasterVideo(sourceId)
+
   // 1. 使用 Composable 销毁 FLV 播放器
   rtspPlayer.destroyPlayerBySourceId(sourceId)
 
@@ -1048,6 +1084,10 @@ const cleanupSourceResources = (sourceId) => {
     console.log(`[SourcePreviewBar] 停止摄像头流: ${sourceId}`)
     cameraStreams.value[sourceId].getTracks().forEach(track => track.stop())
     delete cameraStreams.value[sourceId]
+
+    const src = sourceStore.sources.find(s => s.id === sourceId)
+    const sharedKey = src?.deviceId || 'default-camera'
+    releaseSharedCameraStream(sharedKey)
   }
 
   // 4. 从 videoRefMap 中移除引用
@@ -1124,6 +1164,25 @@ const handlePreviewSourcesChange = async (newSources) => {
       // 🎯 新增：处理网络摄像头RTSP流
       console.log('[SourcePreviewBar] 检测到网络摄像头，加载RTSP流:', source.name)
       initNetworkCameraStream(source, videoEl)
+    } else if (source.type === 'localVideo' && videoEl) {
+      // 🎯 关键修复：本地视频注册为 Master，实现预览到画布的同步
+      // 预览区域作为主控，画布作为从属，播放/暂停/seek 操作会同步到画布
+      // 🎯 本地视频默认关闭音频，只有在音频选项里勾选才开启声音
+        const registerLocalVideoMaster = () => {
+        registerMasterVideo(videoEl, source)
+        // 🎯 注册后根据用户音频设置决定是否静音（默认静音）
+        const shouldMute = source.audioEnabled !== true
+        videoEl.muted = shouldMute
+        if (source.audioEnabled === undefined) {
+          sourceStore.updateSource(source.id, { audioEnabled: false })
+        }
+        console.log(`[SourcePreviewBar] 本地视频已注册为主控: ${source.name}, muted=${shouldMute}`)
+      }
+      if (videoEl.readyState >= 1) {
+        registerLocalVideoMaster()
+      } else {
+        videoEl.addEventListener('loadedmetadata', registerLocalVideoMaster, { once: true })
+      }
     } else if (source.type === 'mobileScreen' && source.stream && videoEl) {
       // 🎯 处理手机投屏流（二维码投屏使用 FLV URL）
       console.log('[SourcePreviewBar] 检测到手机投屏，加载流:', source.name, 'stream:', source.stream)
@@ -1206,7 +1265,8 @@ onUnmounted(() => {
 defineExpose({
   isPreviewRecording,
   previewRecordTime,
-  stopPreviewRecording
+  stopPreviewRecording,
+  togglePreviewRecording
 })
 
 
@@ -1226,71 +1286,6 @@ defineExpose({
   border-radius: 8px;
 }
 
-// 预览录制统一控制栏
-.preview-record-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  background: #141f2e;
-  border-bottom: 1px solid #2d3a4f;
-  flex-shrink: 0;
-
-  .preview-record-label {
-    font-size: 12px;
-    color: #778DA9;
-    font-weight: 500;
-  }
-
-  .preview-record-btn {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 12px;
-    border: 1px solid #4CC9F0;
-    background: transparent;
-    color: #4CC9F0;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 12px;
-    font-family: inherit;
-    transition: all 0.2s;
-
-    &:hover {
-      background: rgba(76, 201, 240, 0.1);
-    }
-
-    &.recording {
-      background: rgba(239, 68, 68, 0.15);
-      border-color: #ef4444;
-      color: #ef4444;
-
-      &:hover {
-        background: rgba(239, 68, 68, 0.25);
-      }
-    }
-
-    .record-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #ef4444;
-      animation: pulse-dot 1s infinite;
-    }
-  }
-
-  .record-timer {
-    font-size: 12px;
-    color: #ef4444;
-    font-family: 'Courier New', monospace;
-    font-weight: 600;
-  }
-}
-
-@keyframes pulse-dot {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
-}
 
 .preview-container {
   flex: 1;
@@ -1307,9 +1302,9 @@ defineExpose({
   align-items: stretch;
 
   .preview-item {
-    width: 180px;
+    width: 220px;
     height: 100%;
-    flex: 0 0 180px;
+    flex: 0 0 220px;
     background: var(--bg-primary, #0D1B2A);
     border: 2px solid var(--border-color, #415A77);
     border-radius: 8px;
@@ -1488,19 +1483,20 @@ defineExpose({
     top: 0;
     left: 0;
     right: 0;
-    bottom: 0;
-    background: linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, transparent 40%, transparent 60%, rgba(0,0,0,0.8) 100%);
+    bottom: 40px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, transparent 60%, transparent 100%);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     padding: 8px;
     opacity: 0;
     transition: opacity 0.2s ease;
     z-index: 10;
+    pointer-events: none;
 
     .preview-item:hover & {
       opacity: 1;
-      pointer-events: auto; // ✅ hover时允许交互（包括删除按钮）
+      pointer-events: auto;
     }
   }
 

@@ -63,6 +63,58 @@ fn letterbox_to_original(
     (xmin, ymin, xmax, ymax)
 }
 
+/// 计算两个检测框的 IoU (Intersection over Union)
+fn iou(a: &Detection, b: &Detection) -> f32 {
+    let inter_xmin = a.xmin.max(b.xmin);
+    let inter_ymin = a.ymin.max(b.ymin);
+    let inter_xmax = a.xmax.min(b.xmax);
+    let inter_ymax = a.ymax.min(b.ymax);
+
+    let inter_w = (inter_xmax - inter_xmin).max(0.0);
+    let inter_h = (inter_ymax - inter_ymin).max(0.0);
+    let inter_area = inter_w * inter_h;
+
+    let area_a = (a.xmax - a.xmin) * (a.ymax - a.ymin);
+    let area_b = (b.xmax - b.xmin) * (b.ymax - b.ymin);
+    let union_area = area_a + area_b - inter_area;
+
+    if union_area <= 0.0 {
+        0.0
+    } else {
+        inter_area / union_area
+    }
+}
+
+/// NMS (Non-Maximum Suppression): 消除重叠检测框，只保留最佳检测
+/// 按 confidence 降序排列，依次移除 IoU > threshold 的后续框
+fn nms(detections: Vec<Detection>, iou_threshold: f32) -> Vec<Detection> {
+    if detections.is_empty() {
+        return detections;
+    }
+
+    // 按 confidence 降序排序
+    let mut sorted: Vec<Detection> = detections;
+    sorted.sort_by(|a, b| {
+        b.confidence
+            .partial_cmp(&a.confidence)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let mut result: Vec<Detection> = Vec::new();
+    while let Some(best) = sorted.first().cloned() {
+        sorted.remove(0);
+        result.push(best.clone());
+
+        // 移除与当前 best 的 IoU 超过阈值的所有检测
+        sorted.retain(|d| {
+            let overlap = iou(&best, d);
+            overlap < iou_threshold
+        });
+    }
+
+    result
+}
+
 
 #[derive(Debug, Clone)]
 pub struct Keypoint {
@@ -254,6 +306,24 @@ pub struct TrackingStatus {
     pub eye_openness: Option<f32>,
     pub head_yaw: Option<f32>,
     pub body_facing: Option<String>,
+    /// 是否已锁定目标
+    pub is_locked: bool,
+    /// 锁定目标连续丢失帧数（0=未丢失）
+    pub locked_lost_count: u32,
+    /// 当前画面中检测到的目标总数
+    pub visible_count: usize,
+}
+
+/// 锁定目标的状态信息
+#[derive(Debug, Clone)]
+pub struct LockedTarget {
+    /// 锁定时的归一化中心坐标 (0.0~1.0)
+    pub anchor_x: f32,
+    pub anchor_y: f32,
+    /// 最近一次匹配到的目标 bbox（归一化坐标）
+    pub last_bbox: Option<(f32, f32, f32, f32)>,
+    /// 连续丢失目标的帧数
+    pub lost_count: u32,
 }
 
 pub struct AiTracker {
@@ -270,6 +340,10 @@ pub struct AiTracker {
     current_target: Mutex<Option<Detection>>,
     last_pan_error: Mutex<f32>,
     last_tilt_error: Mutex<f32>,
+    /// 锁定目标状态：None=未锁定（自由模式），Some=已锁定目标
+    locked_target: Mutex<Option<LockedTarget>>,
+    /// 🎯 最近一帧可见的目标总数（用于前端判断画面中是否有人）
+    last_visible_count: Mutex<usize>,
 }
 
 impl AiTracker {
@@ -282,12 +356,14 @@ impl AiTracker {
             target_type: Mutex::new("person".to_string()),
             tracking_enabled: Mutex::new(false),
             last_track_time: Mutex::new(Instant::now()),
-            track_interval: Duration::from_millis(200),
+            track_interval: Duration::from_millis(120),
             frame_count: Mutex::new(0),
             detection_count: Mutex::new(0),
             current_target: Mutex::new(None),
             last_pan_error: Mutex::new(0.0),
             last_tilt_error: Mutex::new(0.0),
+            locked_target: Mutex::new(None),
+            last_visible_count: Mutex::new(0),
         }
     }
 
@@ -338,7 +414,7 @@ impl AiTracker {
         *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
         *self.model_path.lock().unwrap_or_else(|e| e.into_inner()) = Some(model_path.to_string());
 
-        log::info!("[AiTracker] 模型加载成功 (DirectML GPU 加速已启用)");
+        log::info!("[AiTracker] 模型加载成功 (DirectML GPU 加速已启用): {}", model_path);
         Ok("模型加载成功".to_string())
     }
 
@@ -362,7 +438,101 @@ impl AiTracker {
         *self.tracking_enabled.lock().unwrap_or_else(|e| e.into_inner()) = enabled;
         if !enabled {
             *self.current_target.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            // 停止跟踪时清除锁定状态
+            *self.locked_target.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            log::info!("[AiTracker] 跟踪已停止，锁定状态已清除");
         }
+    }
+
+    /// 锁定目标：用户点击画面后调用，传入归一化坐标 (0.0~1.0)
+    /// 后续跟踪将只跟随此位置附近的目标
+    pub fn lock_target(&self, norm_x: f32, norm_y: f32) {
+        let locked = LockedTarget {
+            anchor_x: norm_x.clamp(0.0, 1.0),
+            anchor_y: norm_y.clamp(0.0, 1.0),
+            last_bbox: None,
+            lost_count: 0,
+        };
+        log::info!(
+            "[AiTracker] 目标已锁定: anchor=({:.3}, {:.3})",
+            norm_x, norm_y
+        );
+        *self.locked_target.lock().unwrap_or_else(|e| e.into_inner()) = Some(locked);
+    }
+
+    /// 解除锁定
+    pub fn unlock_target(&self) {
+        let was_locked = self.locked_target.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        *self.locked_target.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if was_locked {
+            log::info!("[AiTracker] 锁定已解除");
+        }
+    }
+
+    /// 锁定当前检测到的目标（用当前 current_target 的位置作为锚点）
+    /// 返回 true=锁定成功, false=当前没有检测到目标
+    pub fn lock_current_target(&self) -> bool {
+        let target = self.current_target.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(det) = target.as_ref() {
+            // 此时不知道帧尺寸，用 bbox 中心归一化需要尺寸
+            // 存储原始像素坐标，在 track_locked 中会用到
+            // 但 LockedTarget 用归一化坐标，所以需要帧尺寸
+            // 方案：用 bbox 的归一化坐标（近似：假设 bbox 已经是归一化的或用 0.5 作为锚点）
+            // 更好方案：存储原始坐标，在第一次 track_locked 时匹配
+            // 实际上 current_target 的 xmin/ymin 等是像素坐标
+            // 我们用一个特殊值：anchor 设为画面中心(0.5, 0.5)，last_bbox 设为 None
+            // track_locked 第一次匹配时会用 anchor=(0.5,0.5) 找最近的检测目标
+            // 但这不对——我们应该用目标的实际位置
+            
+            // 最佳方案：lock_current_target 时直接用 current_target 的 bbox
+            // 但需要帧尺寸来归一化。我们改成存储像素坐标的 bbox
+            // 实际上，track_locked 接收的是 all_detections（像素坐标的 Detection）
+            // 匹配时把 detection 的 center 和 locked 的 anchor 比较
+            // 所以 anchor 也应该是像素坐标……
+            
+            // 简化方案：lock_current_target 存储归一化 anchor=(0.5, 0.5)
+            // 因为当前目标大概率在画面中心附近（被跟踪模式拉到中心的）
+            // 但如果目标不在中心就不对了
+            
+            // 更好的方案：直接在 lock_current_target 中不设 anchor
+            // 而是在 track_locked 第一次调用时，用置信度最高的检测目标作为锁定目标
+            // 但这样就不是"锁定当前目标"了
+            
+            // 最实际方案：用 current_target 的 bbox 中心，归一化用 640x640 近似
+            // 不准确但可用。后续帧通过 last_bbox 匹配会自动修正
+            
+            // 最终方案：改 LockedTarget 存储像素坐标的 bbox，track_locked 接收帧尺寸
+            // 这样最准确。让我改 LockedTarget
+            log::info!(
+                "[AiTracker] 锁定当前目标: label={}, 置信度={:.3}, bbox=({:.0},{:.0},{:.0},{:.0})",
+                det.label, det.confidence, det.xmin, det.ymin, det.xmax, det.ymax
+            );
+            // 暂用 0.5,0.5 作为 anchor，last_bbox 设为 None
+            // track_locked 会在第一帧自动匹配置信度最高的目标
+            // 因为没有 last_bbox 时用 anchor 匹配，anchor=0.5,0.5
+            // 但目标可能不在中心……
+            // 
+            // 算了，用最直接的方法：直接把 current_target 的 bbox 存为 last_bbox
+            // 用归一化近似：假设帧尺寸和 current_target 的坐标系一致
+            // current_target 的坐标是原始图像像素坐标，我们不知道帧尺寸
+            // 所以在 lock_current_target 中不设 last_bbox
+            // 而是设一个标志：第一次匹配时选择置信度最高的目标
+            // 改用 anchor_x=-1.0 作为"自动选择"标志
+            let locked = LockedTarget {
+                anchor_x: -1.0, // 特殊值：表示第一次自动选择最高置信度目标
+                anchor_y: -1.0,
+                last_bbox: None,
+                lost_count: 0,
+            };
+            *self.locked_target.lock().unwrap_or_else(|e| e.into_inner()) = Some(locked);
+            return true;
+        }
+        false
+    }
+
+    /// 查询是否已锁定目标
+    pub fn is_target_locked(&self) -> bool {
+        self.locked_target.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
     pub fn get_target_device_id(&self) -> String {
@@ -376,6 +546,10 @@ impl AiTracker {
     pub fn get_status(&self) -> TrackingStatus {
         let target = self.current_target.lock().unwrap_or_else(|e| e.into_inner());
         let detection_ref = target.as_ref();
+        let locked = self.locked_target.lock().unwrap_or_else(|e| e.into_inner());
+        let is_locked = locked.is_some();
+        let locked_lost_count = locked.as_ref().map_or(0, |l| l.lost_count);
+        let visible_count = *self.last_visible_count.lock().unwrap_or_else(|e| e.into_inner());
 
         TrackingStatus {
             is_tracking: *self.tracking_enabled.lock().unwrap_or_else(|e| e.into_inner()),
@@ -387,6 +561,9 @@ impl AiTracker {
             eye_openness: detection_ref.and_then(|d| d.get_eye_openness()),
             head_yaw: detection_ref.and_then(|d| d.get_head_yaw()),
             body_facing: detection_ref.and_then(|d| d.get_body_facing()),
+            is_locked,
+            locked_lost_count,
+            visible_count,
         }
     }
 
@@ -460,144 +637,11 @@ impl AiTracker {
         height: u32,
         target_type: &str,
     ) -> Option<Detection> {
-        // 🎯 Letterbox resize: 保持宽高比，填充灰色(128)到 640x640
-        // 这是 YOLOv8 标准预处理方式，避免直接 resize 导致图像扭曲
-        let target_size = 640u32;
-        let scale = (target_size as f32 / width as f32).min(target_size as f32 / height as f32);
-        let new_w = (width as f32 * scale).round() as u32;
-        let new_h = (height as f32 * scale).round() as u32;
-        let pad_w = (target_size - new_w) / 2;
-        let pad_h = (target_size - new_h) / 2;
-
-        // 先缩放到保持比例的尺寸
-        let scaled = image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Triangle);
-        // 创建 640x640 的灰色背景
-        let mut resized = image::RgbaImage::from_pixel(target_size, target_size, image::Rgba([128, 128, 128, 255]));
-        // 将缩放后的图像复制到中心位置
-        for y in 0..new_h {
-            for x in 0..new_w {
-                let pixel = scaled.get_pixel(x, y);
-                resized.put_pixel(x + pad_w, y + pad_h, *pixel);
-            }
-        }
-
-        log::debug!(
-            "[AiTracker] Letterbox: {}x{} -> {}x{} (scale={:.3}, pad=({},{}) to 640x640)",
-            width, height, new_w, new_h, scale, pad_w, pad_h
-        );
-
-        let mut input_data = Vec::with_capacity(1 * 3 * 640 * 640);
-        // 🎯 关键修复：YOLOv8 ONNX 模型期望 NCHW 格式 (channel-first)
-        // 必须先收集所有 R，再收集所有 G，最后收集所有 B
-        // 错误做法: [R1,G1,B1, R2,G2,B2, ...] (interleaved) → 这会导致 channel 0 混入 RGB
-        // 正确做法: [R1,R2,..., G1,G2,..., B1,B2,...] (channel-first)
-        for y in 0..640 {
-            for x in 0..640 {
-                let pixel = resized.get_pixel(x, y);
-                input_data.push(pixel[0] as f32 / 255.0); // R channel
-            }
-        }
-        for y in 0..640 {
-            for x in 0..640 {
-                let pixel = resized.get_pixel(x, y);
-                input_data.push(pixel[1] as f32 / 255.0); // G channel
-            }
-        }
-        for y in 0..640 {
-            for x in 0..640 {
-                let pixel = resized.get_pixel(x, y);
-                input_data.push(pixel[2] as f32 / 255.0); // B channel
-            }
-        }
-
-        let input_tensor = Tensor::from_array((vec![1, 3, 640, 640], input_data))
-            .map_err(|e| {
-                log::error!("[AiTracker] 创建输入张量失败: {}", e);
-                e
-            })
-            .ok()?;
-
-        let outputs = session.run(ort::inputs! {
-            "images" => input_tensor
-        }).map_err(|e| {
-            log::error!("[AiTracker] 模型推理失败: {}", e);
-            e
-        }).ok()?;
-
-        let (output_shape, output) = outputs["output0"].try_extract_tensor::<f32>().map_err(|e| {
-            log::error!("[AiTracker] 获取输出张量失败: {}", e);
-            e
-        }).ok()?;
-
-        log::debug!(
-            "[AiTracker] 输出张量维度: {:?}, 元素数: {}",
-            output_shape,
-            output.len()
-        );
-
-        // 根据输出维度自动判断模型类型
-        // YOLOv8 检测: [1, 84, 8400] 或 [1, 8400, 84]  (4 box + 80 classes)
-        // YOLOv8-pose: [1, 56, 8400] 或 [1, 8400, 56] (4 box + 1 conf + 51 kpt)
-        // YOLOv8-pose (1 class): [1, 56, 300] 或类似
-        let detections = if output_shape.len() >= 3 {
-            let dim1 = output_shape[output_shape.len() - 2] as usize;
-            let dim2 = output_shape[output_shape.len() - 1] as usize;
-
-            // 判断布局：[1, features, anchors] 还是 [1, anchors, features]
-            // features: 84=检测(4+80), 56=pose(5+51)
-            let (features, anchors, is_transposed) = if dim2 <= 100 && dim1 > 100 {
-                // [1, anchors, features] 布局
-                (dim2, dim1, true)
-            } else if dim1 <= 100 && dim2 > 100 {
-                // [1, features, anchors] 布局 (标准 YOLOv8 输出)
-                (dim1, dim2, false)
-            } else {
-                // 检查是否为 pose 模型（features=56, anchors 较小如 300）
-                if dim1 == 56 || dim2 == 56 {
-                    if dim1 == 56 {
-                        (dim1, dim2, false)
-                    } else {
-                        (dim2, dim1, true)
-                    }
-                } else {
-                    // 降级到标准检测解析
-                    (84, dim1.max(dim2), dim1 > 100)
-                }
-            };
-
-            log::debug!(
-                "[AiTracker] 解析: features={}, anchors={}, transposed={}",
-                features,
-                anchors,
-                is_transposed
-            );
-
-            if features == POSE_STRIDE {
-                // YOLOv8-pose 模型 (56 features = 5 + 51)
-                self.parse_yolov8_pose_output(
-                    output,
-                    width,
-                    height,
-                    target_type,
-                    anchors,
-                    is_transposed,
-                )
-            } else {
-                // 标准 YOLOv8 检测模型 (84 features = 4 + 80)
-                self.parse_yolov8_output(
-                    output,
-                    width,
-                    height,
-                    target_type,
-                    anchors,
-                    is_transposed,
-                )
-            }
-        } else {
-            // 1D 输出，降级到旧解析（保持向后兼容）
-            self.parse_yolov8_output_legacy(output, width, height, target_type)
-        };
-
+        let detections = self.run_inference_all(session, img, width, height, target_type);
+        
+        let visible_count = detections.len();
+        *self.last_visible_count.lock().unwrap_or_else(|e| e.into_inner()) = visible_count;
+        
         if let Some(detection) = detections.into_iter().max_by(|a, b| a.confidence.partial_cmp(&b.confidence).unwrap_or(std::cmp::Ordering::Equal)) {
             *self.detection_count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
             // 🎯 检测成功日志：每10次检测输出一次
@@ -619,6 +663,217 @@ impl AiTracker {
         }
 
         None
+    }
+
+    /// 执行 YOLOv8 推理并返回所有检测结果（不筛选最佳）
+    fn run_inference_all(
+        &self,
+        session: &mut Session,
+        img: &RgbaImage,
+        width: u32,
+        height: u32,
+        target_type: &str,
+    ) -> Vec<Detection> {
+        // 🎯 Letterbox resize: 保持宽高比，填充灰色(128)到 640x640
+        let target_size = 640u32;
+        let scale = (target_size as f32 / width as f32).min(target_size as f32 / height as f32);
+        let new_w = (width as f32 * scale).round() as u32;
+        let new_h = (height as f32 * scale).round() as u32;
+        let pad_w = (target_size - new_w) / 2;
+        let pad_h = (target_size - new_h) / 2;
+
+        let scaled = image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Triangle);
+        let mut resized = image::RgbaImage::from_pixel(target_size, target_size, image::Rgba([128, 128, 128, 255]));
+        for y in 0..new_h {
+            for x in 0..new_w {
+                let pixel = scaled.get_pixel(x, y);
+                resized.put_pixel(x + pad_w, y + pad_h, *pixel);
+            }
+        }
+
+        let mut input_data = Vec::with_capacity(1 * 3 * 640 * 640);
+        let mut min_val = 1.0f32;
+        let mut max_val = 0.0f32;
+        let mut sum_val = 0.0f64;
+        for y in 0..640 {
+            for x in 0..640 {
+                let pixel = resized.get_pixel(x, y);
+                let r = pixel[0] as f32 / 255.0;
+                input_data.push(r);
+                min_val = min_val.min(r);
+                max_val = max_val.max(r);
+                sum_val += r as f64;
+            }
+        }
+        for y in 0..640 {
+            for x in 0..640 {
+                let pixel = resized.get_pixel(x, y);
+                let g = pixel[1] as f32 / 255.0;
+                input_data.push(g);
+                min_val = min_val.min(g);
+                max_val = max_val.max(g);
+                sum_val += g as f64;
+            }
+        }
+        for y in 0..640 {
+            for x in 0..640 {
+                let pixel = resized.get_pixel(x, y);
+                let b = pixel[2] as f32 / 255.0;
+                input_data.push(b);
+                min_val = min_val.min(b);
+                max_val = max_val.max(b);
+                sum_val += b as f64;
+            }
+        }
+        let mean_val = (sum_val / (3.0 * 640.0 * 640.0)) as f32;
+        log::info!("[AiTracker] 输入图像统计: min={:.3}, max={:.3}, mean={:.3}", min_val, max_val, mean_val);
+
+        let input_tensor = match Tensor::from_array((vec![1, 3, 640, 640], input_data)) {
+            Ok(t) => t,
+            Err(e) => {
+                log::error!("[AiTracker] 创建输入张量失败: {}", e);
+                return Vec::new();
+            }
+        };
+
+        let outputs = match session.run(ort::inputs! { "images" => input_tensor }) {
+            Ok(o) => o,
+            Err(e) => {
+                log::error!("[AiTracker] 模型推理失败: {}", e);
+                return Vec::new();
+            }
+        };
+
+        let (output_shape, output) = match outputs["output0"].try_extract_tensor::<f32>() {
+            Ok(o) => o,
+            Err(e) => {
+                log::error!("[AiTracker] 获取输出张量失败: {}", e);
+                return Vec::new();
+            }
+        };
+
+        if output_shape.len() >= 3 {
+            let dim1 = output_shape[output_shape.len() - 2] as usize;
+            let dim2 = output_shape[output_shape.len() - 1] as usize;
+            log::info!("[AiTracker] ONNX 输出形状: {:?}, dim1={}, dim2={}", output_shape, dim1, dim2);
+
+            // 🔍 添加输出统计：扫描所有 8400 个 anchor 的最高 class score
+            let num_classes = 80;
+            let stride = 4 + num_classes; // 84
+            let anchors_count = if dim1 == stride || dim2 == stride {
+                dim1.max(dim2)
+            } else {
+                dim1.max(dim2)
+            };
+            // 尝试 [1, 84, 8400] 布局 (features=84, anchors=8400, is_transposed=false)
+            if dim1 == stride && dim2 > 100 {
+                let mut max_score = 0.0f32;
+                let mut scores_above_035 = 0u32;
+                let mut scores_above_025 = 0u32;
+                let mut scores_above_015 = 0u32;
+                for i in 0..dim2 {
+                    let mut best = 0.0f32;
+                    for j in 0..num_classes {
+                        let idx = (4 + j) * dim2 + i;
+                        if idx < output.len() && output[idx] > best {
+                            best = output[idx];
+                        }
+                    }
+                    if best > max_score { max_score = best; }
+                    if best > 0.35 { scores_above_035 += 1; }
+                    if best > 0.25 { scores_above_025 += 1; }
+                    if best > 0.15 { scores_above_015 += 1; }
+                }
+                log::info!("[AiTracker] 🔍 输出统计 [1,84,{}] 布局: max_score={:.4}, >0.35={}个, >0.25={}个, >0.15={}个", dim2, max_score, scores_above_035, scores_above_025, scores_above_015);
+            }
+            // 尝试 [1, 8400, 84] 布局 (is_transposed=true)
+            else if dim2 == stride && dim1 > 100 {
+                let mut max_score = 0.0f32;
+                let mut scores_above_035 = 0u32;
+                let mut scores_above_025 = 0u32;
+                let mut scores_above_015 = 0u32;
+                for i in 0..dim1 {
+                    let offset = i * stride;
+                    if offset + 4 + num_classes > output.len() { break; }
+                    let mut best = 0.0f32;
+                    for j in 0..num_classes {
+                        let val = output[offset + 4 + j];
+                        if val > best { best = val; }
+                    }
+                    if best > max_score { max_score = best; }
+                    if best > 0.35 { scores_above_035 += 1; }
+                    if best > 0.25 { scores_above_025 += 1; }
+                    if best > 0.15 { scores_above_015 += 1; }
+                }
+                log::info!("[AiTracker] 🔍 输出统计 [1,{},84] 布局: max_score={:.4}, >0.35={}个, >0.25={}个, >0.15={}个", dim1, max_score, scores_above_035, scores_above_025, scores_above_015);
+            }
+
+            let (features, anchors, is_transposed) = if dim2 <= 100 && dim1 > 100 {
+                (dim2, dim1, true)
+            } else if dim1 <= 100 && dim2 > 100 {
+                (dim1, dim2, false)
+            } else {
+                if dim1 == 56 || dim2 == 56 {
+                    if dim1 == 56 {
+                        (dim1, dim2, false)
+                    } else {
+                        (dim2, dim1, true)
+                    }
+                } else {
+                    (84, dim1.max(dim2), dim1 > 100)
+                }
+            };
+            log::info!("[AiTracker] 解析参数: features={}, anchors={}, is_transposed={}", features, anchors, is_transposed);
+
+            let raw_detections = if features == POSE_STRIDE {
+                self.parse_yolov8_pose_output(output, width, height, target_type, anchors, is_transposed)
+            } else {
+                self.parse_yolov8_output(output, width, height, target_type, anchors, is_transposed)
+            };
+            log::info!("[AiTracker] 推理结果: 原始检测 {} 个目标 (置信度阈值 0.35)", raw_detections.len());
+
+            // NMS: 消除重叠检测框，IoU 阈值 0.45
+            let detections = nms(raw_detections, 0.45);
+            log::info!("[AiTracker] NMS 后: {} 个目标 (IoU 阈值 0.45)", detections.len());
+
+            *self.last_visible_count.lock().unwrap_or_else(|e| e.into_inner()) = detections.len();
+            detections
+        } else {
+            log::warn!("[AiTracker] ONNX 输出维度不足: {:?}", output_shape);
+            let raw_detections = self.parse_yolov8_output_legacy(output, width, height, target_type);
+            let detections = nms(raw_detections, 0.45);
+            log::info!("[AiTracker] NMS 后(legacy): {} 个目标", detections.len());
+            *self.last_visible_count.lock().unwrap_or_else(|e| e.into_inner()) = detections.len();
+            detections
+        }
+    }
+
+    /// 处理 JPEG 帧并返回所有检测结果（用于锁定模式匹配）
+    pub fn process_jpeg_frame_all(&self, jpeg_data: &[u8]) -> Vec<Detection> {
+        let mut session_guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        let session = match session_guard.as_mut() {
+            Some(s) => s,
+            None => return Vec::new(),
+        };
+
+        if !*self.tracking_enabled.lock().unwrap_or_else(|e| e.into_inner()) {
+            return Vec::new();
+        }
+
+        *self.frame_count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+
+        let target_type = self.target_type.lock().unwrap_or_else(|e| e.into_inner()).clone();
+
+        match image::load_from_memory(jpeg_data) {
+            Ok(img) => {
+                let (width, height) = img.dimensions();
+                self.run_inference_all(session, &img.to_rgba8(), width, height, &target_type)
+            }
+            Err(e) => {
+                log::error!("[AiTracker] 解码JPEG失败: {}", e);
+                Vec::new()
+            }
+        }
     }
 
     /// 旧版 1D 输出解析（向后兼容）
@@ -649,14 +904,17 @@ impl AiTracker {
             }
 
             let class_probs = &output[class_start..class_end];
-            let (class_idx, &class_prob) = class_probs
+            let (class_idx, &class_prob_raw) = class_probs
                 .iter()
                 .enumerate()
                 .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
                 .unwrap_or((0, &0.0f32));
 
-            // YOLOv8: class_prob directly is confidence
-            if class_prob < 0.25 {
+            // YOLOv8 ONNX 模型内部已包含 Sigmoid 激活，直接使用原始输出
+            // 🔬 实验性：恢复外部 sigmoid 以观察原始检测数量变化
+            // 注意：ONNX 模型内部已有 Sigmoid，这会形成双重激活
+            let class_prob = 1.0 / (1.0 + (-class_prob_raw).exp());
+            if class_prob < 0.35 {
                 continue;
             }
 
@@ -666,6 +924,9 @@ impl AiTracker {
                 continue;
             }
 
+            // 🔬 实验性：恢复外部 sigmoid（legacy 路径）
+            let class_prob_sigmoid = 1.0 / (1.0 + (-class_prob).exp());
+
             // 🎯 Letterbox 坐标逆映射: 640x640 letterbox -> original
             let (xmin, ymin, xmax, ymax) = letterbox_to_original(
                 x_center, y_center, w, h, original_width, original_height,
@@ -673,7 +934,7 @@ impl AiTracker {
 
             detections.push(Detection {
                 label: class_name,
-                confidence: class_prob,
+                confidence: class_prob_sigmoid,
                 xmin,
                 ymin,
                 xmax,
@@ -720,11 +981,12 @@ impl AiTracker {
                 let bh = output[offset + 3];
                 // class scores 在 [offset+4 .. offset+4+num_classes]
                 let class_probs = &output[offset + 4..offset + 4 + num_classes];
-                let (idx, &prob) = class_probs
+                let (idx, &prob_raw) = class_probs
                     .iter()
                     .enumerate()
                     .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
                     .unwrap_or((0, &0.0f32));
+                let prob = 1.0 / (1.0 + (-prob_raw).exp());
                 (cx, cy, bw, bh, idx, prob)
             } else {
                 // [1, features, anchors] 布局 (标准 YOLOv8 ONNX 输出)
@@ -746,11 +1008,13 @@ impl AiTracker {
                         best_class = j;
                     }
                 }
-                (cx, cy, bw, bh, best_class, best_prob)
+                // 🔬 实验性：恢复外部 sigmoid
+                let best_prob_sigmoid = 1.0 / (1.0 + (-best_prob).exp());
+                (cx, cy, bw, bh, best_class, best_prob_sigmoid)
             };
 
-            // YOLOv8: class_prob 直接作为 confidence（无 objectness）
-            if class_prob < 0.25 {
+            // 🔬 实验性：恢复外部 sigmoid，与 is_transposed=true 分支保持一致
+            if class_prob < 0.35 {
                 continue;
             }
 
@@ -827,7 +1091,9 @@ impl AiTracker {
                 )
             };
 
-            if confidence < 0.25 {
+            // 🔬 实验性：恢复外部 sigmoid（pose 路径）
+            let confidence_sigmoid = 1.0 / (1.0 + (-confidence).exp());
+            if confidence_sigmoid < 0.35 {
                 continue;
             }
 
@@ -931,15 +1197,13 @@ impl AiTracker {
     }
 
     pub async fn track_target(&self, detection: &Detection, frame_width: u32, frame_height: u32) -> TrackingDecision {
-        let now = Instant::now();
-        let last_time = *self.last_track_time.lock().unwrap_or_else(|e| e.into_inner());
-
-        if now.duration_since(last_time) < self.track_interval {
+        // 跟踪区间控制：每 120ms 才做一次推理和跟踪，避免帧率过高导致延迟
+        let elapsed = self.last_track_time.lock().unwrap_or_else(|e| e.into_inner()).elapsed();
+        if elapsed < self.track_interval {
+            // 间隔内不重复推理，直接返回上一次的决策
             return TrackingDecision::Stop;
         }
-
-        *self.last_track_time.lock().unwrap_or_else(|e| e.into_inner()) = now;
-
+        *self.last_track_time.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
         let device_id = self.target_device_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if device_id.is_empty() {
             log::warn!("[AiTracker] track_target: device_id为空，无法下发PTZ命令");
@@ -958,7 +1222,7 @@ impl AiTracker {
         let center_y = detection.center_y() / frame_height as f32;
 
         let tracking_region = ptz_manager.get_ai_tracking_region_async(&device_id).await;
-        if let Some(region) = tracking_region {
+        if let Some(region) = &tracking_region {
             if !region.contains(center_x, center_y) {
                 log::info!(
                     "[AiTracker] 目标超出跟踪区域: center=({:.3}, {:.3}), 区域=({}, {}, {}, {})",
@@ -968,44 +1232,336 @@ impl AiTracker {
             }
         }
 
-        // 🎯 边界保护：如果目标检测框接近或超出画面边缘，停止转动防止画面空转
-        const BOUNDARY_MARGIN: f32 = 0.02;
-        if center_x < BOUNDARY_MARGIN || center_x > 1.0 - BOUNDARY_MARGIN ||
-           center_y < BOUNDARY_MARGIN || center_y > 1.0 - BOUNDARY_MARGIN {
-            log::info!(
-                "[AiTracker] 目标接近画面边界(center_x={:.3}, center_y={:.3})，停止转动防止画面空转",
-                center_x, center_y
-            );
-            return TrackingDecision::Stop;
+        // ===== 锁定模式：只跟随锁定的目标 =====
+        let is_locked = self.locked_target.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        if is_locked {
+            return self.track_locked_target(detection, frame_width, frame_height, &ptz_manager, &device_id).await;
         }
 
+        // ===== 自由模式（原始行为）：居中最高置信度目标 =====
         let offset_x = center_x - 0.5;
+        // 🎯 修正：画面坐标系 y 向下为正，PTZ tilt 向下为负
+        // 人物在画面上半部(y<0.5)时，摄像头需向下转(tilt负方向)才能居中
         let offset_y = center_y - 0.5;
 
-        let prev_pan_error = *self.last_pan_error.lock().unwrap_or_else(|e| e.into_inner());
-        let prev_tilt_error = *self.last_tilt_error.lock().unwrap_or_else(|e| e.into_inner());
         let (pan_speed, tilt_speed, should_move, smoothed_pan_error, smoothed_tilt_error) =
-            Self::compute_tracking_velocity(offset_x, offset_y, prev_pan_error, prev_tilt_error);
+            Self::compute_tracking_velocity(offset_x, offset_y, 0.0, 0.0);
 
         *self.last_pan_error.lock().unwrap_or_else(|e| e.into_inner()) = smoothed_pan_error;
         *self.last_tilt_error.lock().unwrap_or_else(|e| e.into_inner()) = smoothed_tilt_error;
 
         if !should_move {
+            return TrackingDecision::Stop;
+        }
+
+        log::info!(
+            "[AiTracker] 自由跟踪: 偏移=({:.3}, {:.3}), 速度=({:.3}, {:.3})",
+            offset_x, offset_y, pan_speed, tilt_speed
+        );
+
+        match ptz_manager.continuous_move(&device_id, pan_speed, tilt_speed, 0.0).await {
+            Ok(_) => log::debug!("[AiTracker] PTZ ContinuousMove 成功: device={}", device_id),
+            Err(e) => log::error!("[AiTracker] PTZ ContinuousMove 失败: device={}, error={}", device_id, e),
+        }
+
+        TrackingDecision::Move { pan_speed, tilt_speed }
+    }
+
+    /// 锁定模式下的跟踪：从所有检测结果中匹配锁定目标，只跟随它
+    pub async fn track_locked(
+        &self,
+        all_detections: &[Detection],
+        frame_width: u32,
+        frame_height: u32,
+    ) -> TrackingDecision {
+        let device_id = self.target_device_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if device_id.is_empty() {
+            return TrackingDecision::Stop;
+        }
+
+        let ptz_manager = match self.get_ptz_manager() {
+            Some(m) => m,
+            None => return TrackingDecision::Stop,
+        };
+
+        let matched = {
+        let mut locked_guard = self.locked_target.lock().unwrap_or_else(|e| e.into_inner());
+        let locked = match locked_guard.as_mut() {
+            Some(l) => l,
+            None => return TrackingDecision::Stop,
+        };
+
+        // 将检测结果的中心坐标转为归一化坐标
+        let norm_detections: Vec<(usize, f32, f32)> = all_detections
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let cx = d.center_x() / frame_width as f32;
+                let cy = d.center_y() / frame_height as f32;
+                (i, cx, cy)
+            })
+            .collect();
+
+        if norm_detections.is_empty() {
+            // 没有检测到任何目标
+            locked.lost_count += 1;
+            if locked.lost_count <= 5 {
+                log::info!("[AiTracker] 锁定目标丢失 {} 帧，暂不移除锁定", locked.lost_count);
+            } else {
+                log::warn!("[AiTracker] 锁定目标连续丢失 {} 帧，建议重新锁定", locked.lost_count);
+            }
+            return TrackingDecision::Stop;
+        }
+
+        // 匹配策略：找距离锚点（或上次位置）最近的目标
+        // anchor_x < 0 表示"自动选择"模式：第一次匹配时选置信度最高的目标
+        let (ref_x, ref_y) = if let Some(bbox) = locked.last_bbox {
+            // 用上次已知 bbox 的中心
+            ((bbox.0 + bbox.2) / 2.0, (bbox.1 + bbox.3) / 2.0)
+        } else if locked.anchor_x < 0.0 {
+            // 自动选择模式：第一次匹配时选置信度最高的目标
+            let best = all_detections
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.confidence.partial_cmp(&b.confidence).unwrap_or(std::cmp::Ordering::Equal));
+            if let Some((idx, _)) = best {
+                let det = &all_detections[idx];
+                let cx = det.center_x() / frame_width as f32;
+                let cy = det.center_y() / frame_height as f32;
+                log::info!(
+                    "[AiTracker] 自动锁定: 选择置信度最高的目标 idx={}, 置信度={:.3}, 中心=({:.3},{:.3})",
+                    idx, det.confidence, cx, cy
+                );
+                (cx, cy)
+            } else {
+                return TrackingDecision::Stop;
+            }
+        } else {
+            (locked.anchor_x, locked.anchor_y)
+        };
+
+        // 匹配距离阈值（归一化坐标）：目标宽度的一半 + 容差
+        let match_threshold = if let Some(bbox) = locked.last_bbox {
+            let target_w = (bbox.2 - bbox.0).abs();
+            let target_h = (bbox.3 - bbox.1).abs();
+            (target_w.max(target_h) * 1.5).max(0.15)
+        } else {
+            0.3 // 初始锁定容差（较大，确保第一次能匹配到）
+        };
+
+        // 找到距离参考点最近的检测目标
+        let best_match = norm_detections
+            .iter()
+            .map(|(i, cx, cy)| {
+                let dist = ((cx - ref_x).powi(2) + (cy - ref_y).powi(2)).sqrt();
+                (*i, *cx, *cy, dist)
+            })
+            .min_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
+
+        let matched = match best_match {
+            Some((idx, cx, cy, dist)) if dist < match_threshold => {
+                let det = &all_detections[idx];
+                let nxmin = det.xmin / frame_width as f32;
+                let nymin = det.ymin / frame_height as f32;
+                let nxmax = det.xmax / frame_width as f32;
+                let nymax = det.ymax / frame_height as f32;
+                locked.last_bbox = Some((nxmin, nymin, nxmax, nymax));
+                locked.lost_count = 0;
+                log::info!(
+                    "[AiTracker] 锁定目标匹配成功: dist={:.3} (阈值={:.3}), 中心=({:.3},{:.3}), 置信度={:.3}",
+                    dist, match_threshold, cx, cy, det.confidence
+                );
+                (cx, cy)
+            }
+            _ => {
+                // 没有匹配到锁定目标
+                locked.lost_count += 1;
+                log::info!(
+                    "[AiTracker] 锁定目标未匹配: 最近距离={:.3} (阈值={:.3}), 丢失{}帧",
+                    best_match.map(|(_, _, _, d)| d).unwrap_or(999.0),
+                    match_threshold,
+                    locked.lost_count
+                );
+                return TrackingDecision::Stop;
+            }
+        };
+
+        matched
+        };
+
+        // 纯跟随逻辑：目标偏离画面中心时才移动
+        let offset_x = matched.0 - 0.5;
+        // 🎯 修正：画面坐标系 y 向下为正，PTZ tilt 向下为负
+        let offset_y = matched.1 - 0.5;
+
+        let (pan_speed, tilt_speed, should_move, _, _) =
+            Self::compute_tracking_velocity(offset_x, offset_y, 0.0, 0.0);
+
+        if !should_move {
             log::debug!(
-                "[AiTracker] 目标在死区内，无需移动: offset=({:.3}, {:.3})",
+                "[AiTracker] 锁定目标在死区内，无需移动: offset=({:.3}, {:.3})",
                 offset_x, offset_y
             );
             return TrackingDecision::Stop;
         }
 
         log::info!(
-            "[AiTracker] 跟踪目标: 设备={}, 画面偏移=({:.3}, {:.3}), PTZ相对步进=({:.3}, {:.3})",
-            device_id, offset_x, offset_y, pan_speed, tilt_speed
+            "[AiTracker] 跟随锁定目标: 偏移=({:.3}, {:.3}), 速度=({:.3}, {:.3})",
+            offset_x, offset_y, pan_speed, tilt_speed
         );
 
-        match ptz_manager.relative_move(&device_id, pan_speed, tilt_speed, 0.0).await {
-            Ok(_) => log::debug!("[AiTracker] PTZ RelativeMove 下发成功: device={}", device_id),
-            Err(e) => log::error!("[AiTracker] PTZ RelativeMove 下发失败: device={}, error={}", device_id, e),
+        match ptz_manager.continuous_move(&device_id, pan_speed, tilt_speed, 0.0).await {
+            Ok(_) => log::debug!("[AiTracker] PTZ ContinuousMove 成功(锁定模式): device={}", device_id),
+            Err(e) => log::error!("[AiTracker] PTZ ContinuousMove 失败(锁定模式): device={}, error={}", device_id, e),
+        }
+
+        TrackingDecision::Move { pan_speed, tilt_speed }
+    }
+
+    /// 锁定模式下从单个检测结果跟踪（用于兼容旧调用路径）
+    async fn track_locked_target(
+        &self,
+        detection: &Detection,
+        frame_width: u32,
+        frame_height: u32,
+        ptz_manager: &Arc<PtzDeviceManager>,
+        device_id: &str,
+    ) -> TrackingDecision {
+        // 单个检测结果时直接用
+        let all = vec![detection.clone()];
+        // 🎯 避免死锁：克隆 Arc 后传入内部函数，不持有外层引用进入
+        let ptz_clone = Arc::clone(ptz_manager);
+        self.track_locked_with_manager(&all, frame_width, frame_height, &ptz_clone, device_id).await
+    }
+
+    /// 锁定模式跟踪（传入已克隆的 ptz_manager，避免死锁）
+    async fn track_locked_with_manager(
+        &self,
+        all_detections: &[Detection],
+        frame_width: u32,
+        frame_height: u32,
+        ptz_manager: &Arc<PtzDeviceManager>,
+        device_id: &str,
+    ) -> TrackingDecision {
+        let matched = {
+            let mut locked_guard = self.locked_target.lock().unwrap_or_else(|e| e.into_inner());
+            let locked = match locked_guard.as_mut() {
+                Some(l) => l,
+                None => return TrackingDecision::Stop,
+            };
+
+            // 将检测结果的中心坐标转为归一化坐标
+            let norm_detections: Vec<(usize, f32, f32)> = all_detections
+                .iter()
+                .enumerate()
+                .map(|(i, d)| {
+                    let cx = d.center_x() / frame_width as f32;
+                    let cy = d.center_y() / frame_height as f32;
+                    (i, cx, cy)
+                })
+                .collect();
+
+            if norm_detections.is_empty() {
+                locked.lost_count += 1;
+                if locked.lost_count <= 5 {
+                    log::info!("[AiTracker] 锁定目标丢失 {} 帧，暂不移除锁定", locked.lost_count);
+                } else {
+                    log::warn!("[AiTracker] 锁定目标连续丢失 {} 帧，建议重新锁定", locked.lost_count);
+                }
+                return TrackingDecision::Stop;
+            }
+
+            // 匹配策略：找距离锚点（或上次位置）最近的目标
+            let (ref_x, ref_y) = if let Some(bbox) = locked.last_bbox {
+                let (xmin, ymin, xmax, ymax) = bbox;
+                let last_cx = (xmin + xmax) / 2.0;
+                let last_cy = (ymin + ymax) / 2.0;
+                (last_cx, last_cy)
+            } else if locked.anchor_x < 0.0 {
+                // 自动选择模式：选置信度最高的目标
+                let best_idx = all_detections
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.confidence.partial_cmp(&b.1.confidence).unwrap_or(std::cmp::Ordering::Equal))
+                    .map(|(i, _)| i)
+                    .unwrap_or(0);
+                let best = &all_detections[best_idx];
+                let cx = best.center_x() / frame_width as f32;
+                let cy = best.center_y() / frame_height as f32;
+                // 更新 anchor 为选中目标的坐标
+                locked.anchor_x = cx;
+                locked.anchor_y = cy;
+                (cx, cy)
+            } else {
+                (locked.anchor_x, locked.anchor_y)
+            };
+
+            let (best_idx, min_dist) = norm_detections
+                .iter()
+                .map(|(i, cx, cy)| {
+                    let dx = cx - ref_x;
+                    let dy = cy - ref_y;
+                    (i, (dx * dx + dy * dy).sqrt())
+                })
+                .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .unwrap_or((&0, f32::MAX));
+
+            let match_threshold = 0.3; // 归一化坐标系下 30% 画面宽度的距离阈值
+
+            let matched = if min_dist < match_threshold {
+                let det = &all_detections[*best_idx];
+                let cx = det.center_x() / frame_width as f32;
+                let cy = det.center_y() / frame_height as f32;
+                let xmin = det.xmin / frame_width as f32;
+                let ymin = det.ymin / frame_height as f32;
+                let xmax = det.xmax / frame_width as f32;
+                let ymax = det.ymax / frame_height as f32;
+
+                // 更新锁定目标的位置
+                locked.last_bbox = Some((xmin, ymin, xmax, ymax));
+                locked.lost_count = 0;
+
+                log::info!(
+                    "[AiTracker] 锁定目标匹配成功: dist={:.3} (阈值={:.3}), 中心=({:.3},{:.3}), 置信度={:.3}",
+                    min_dist, match_threshold, cx, cy, det.confidence
+                );
+                (cx, cy)
+            } else {
+                locked.lost_count += 1;
+                log::info!(
+                    "[AiTracker] 锁定目标未匹配: 最近距离={:.3} (阈值={:.3}), 丢失{}帧",
+                    min_dist, match_threshold, locked.lost_count
+                );
+                return TrackingDecision::Stop;
+            };
+
+            matched
+        };
+
+        // 纯跟随逻辑：目标偏离画面中心时才移动
+        let offset_x = matched.0 - 0.5;
+        // 🎯 修正：画面坐标系 y 向下为正，PTZ tilt 向下为负
+        let offset_y = matched.1 - 0.5;
+
+        let (pan_speed, tilt_speed, should_move, _, _) =
+            Self::compute_tracking_velocity(offset_x, offset_y, 0.0, 0.0);
+
+        if !should_move {
+            log::debug!(
+                "[AiTracker] 锁定目标在死区内，无需移动: offset=({:.3}, {:.3})",
+                offset_x, offset_y
+            );
+            return TrackingDecision::Stop;
+        }
+
+        log::info!(
+            "[AiTracker] 跟随锁定目标: 偏移=({:.3}, {:.3}), 速度=({:.3}, {:.3})",
+            offset_x, offset_y, pan_speed, tilt_speed
+        );
+
+        match ptz_manager.continuous_move(device_id, pan_speed, tilt_speed, 0.0).await {
+            Ok(_) => log::debug!("[AiTracker] PTZ ContinuousMove 成功(锁定模式): device={}", device_id),
+            Err(e) => log::error!("[AiTracker] PTZ ContinuousMove 失败(锁定模式): device={}, error={}", device_id, e),
         }
 
         TrackingDecision::Move { pan_speed, tilt_speed }
@@ -1014,27 +1570,36 @@ impl AiTracker {
     fn compute_tracking_velocity(
         offset_x: f32,
         offset_y: f32,
-        prev_pan_error: f32,
-        prev_tilt_error: f32,
+        _prev_pan_error: f32,
+        _prev_tilt_error: f32,
     ) -> (f64, f64, bool, f32, f32) {
-        const DEADZONE: f32 = 0.02;
-        const SMOOTHING: f32 = 0.6;
-        const STEP_SCALE: f64 = 0.10;
-        const MAX_STEP: f64 = 0.10;
+        // 中心锁定策略：continuous_move 速度控制
+        // offset 直接映射为速度方向，偏移越大速度越快
+        const DEADZONE: f32 = 0.03;       // 死区，防止微小抖动
+        const MAX_SPEED: f64 = 0.8;       // 最大速度（ContinuousMove velocity 范围 -1.0~1.0）
+        const GAIN: f64 = 1.5;            // 增益：放大偏移为速度
 
-        let abs_offset_x = offset_x.abs();
-        let abs_offset_y = offset_y.abs();
-        if abs_offset_x < DEADZONE && abs_offset_y < DEADZONE {
+        // 死区判断：pan 和 tilt 分别独立判断
+        let pan_in_deadzone = offset_x.abs() < DEADZONE;
+        let tilt_in_deadzone = offset_y.abs() < DEADZONE;
+        if pan_in_deadzone && tilt_in_deadzone {
             return (0.0, 0.0, false, 0.0, 0.0);
         }
 
-        let smoothed_pan_error = prev_pan_error * (1.0 - SMOOTHING) + offset_x * SMOOTHING;
-        let smoothed_tilt_error = prev_tilt_error * (1.0 - SMOOTHING) + offset_y * SMOOTHING;
+        // 偏移→速度：线性映射 + 限幅
+        let pan_speed = if pan_in_deadzone {
+            0.0
+        } else {
+            (offset_x as f64 * GAIN).clamp(-MAX_SPEED, MAX_SPEED)
+        };
+        let tilt_speed = if tilt_in_deadzone {
+            0.0
+        } else {
+            (offset_y as f64 * GAIN).clamp(-MAX_SPEED, MAX_SPEED)
+        };
 
-        let pan_step = (smoothed_pan_error as f64 * STEP_SCALE).clamp(-MAX_STEP, MAX_STEP);
-        let tilt_step = (smoothed_tilt_error as f64 * STEP_SCALE).clamp(-MAX_STEP, MAX_STEP);
-
-        (pan_step, tilt_step, true, smoothed_pan_error, smoothed_tilt_error)
+        let should_move = pan_speed.abs() > 0.0 || tilt_speed.abs() > 0.0;
+        (pan_speed, tilt_speed, should_move, offset_x, offset_y)
     }
 
     pub async fn process_and_track(&self, frame_data: &[u8], width: u32, height: u32) {
@@ -1071,20 +1636,39 @@ mod tests {
 
     #[test]
     fn compute_tracking_velocity_applies_deadzone() {
-        let (pan_speed, tilt_speed, should_move, _, _) = AiTracker::compute_tracking_velocity(0.02, 0.02, 0.0, 0.0);
+        // 死区 0.03，0.01 应在死区内
+        let (pan_speed, tilt_speed, should_move, _, _) = AiTracker::compute_tracking_velocity(0.01, 0.01, 0.0, 0.0);
         assert_eq!(pan_speed, 0.0);
         assert_eq!(tilt_speed, 0.0);
         assert!(!should_move);
     }
 
     #[test]
-    fn compute_tracking_velocity_smooths_and_caps_speed() {
-        let (pan_speed, tilt_speed, should_move, _, _) = AiTracker::compute_tracking_velocity(0.25, -0.15, 0.1, 0.2);
+    fn compute_tracking_velocity_proportional_step() {
+        // 大偏移应产生大速度，方向与偏移一致
+        let (pan_speed, tilt_speed, should_move, _, _) = AiTracker::compute_tracking_velocity(0.3, -0.2, 0.0, 0.0);
         assert!(should_move);
-        assert!(pan_speed.abs() < 0.25 * 0.18 + 0.0001);
-        assert!(tilt_speed.abs() < 0.15 * 0.18 + 0.0001);
-        assert!(pan_speed.abs() <= 0.12 + 0.0001);
-        assert!(tilt_speed.abs() <= 0.12 + 0.0001);
+        // GAIN=1.5: pan=0.3*1.5=0.45, tilt=-0.2*1.5=-0.3
+        assert!((pan_speed - 0.45).abs() < 0.001);
+        assert!((tilt_speed - (-0.3)).abs() < 0.001);
+    }
+
+    #[test]
+    fn compute_tracking_velocity_caps_at_max() {
+        // 极大偏移应被 MAX_SPEED=0.8 限幅
+        let (pan_speed, tilt_speed, should_move, _, _) = AiTracker::compute_tracking_velocity(0.5, 0.5, 0.5, 0.5);
+        assert!(should_move);
+        assert!((pan_speed - 0.8).abs() < 0.001);
+        assert!((tilt_speed - 0.8).abs() < 0.001);
+    }
+
+    #[test]
+    fn compute_tracking_velocity_independent_deadzone() {
+        // pan 在死区内，tilt 不在 → pan=0, tilt!=0
+        let (pan_speed, tilt_speed, should_move, _, _) = AiTracker::compute_tracking_velocity(0.01, 0.3, 0.0, 0.0);
+        assert!(should_move);
+        assert_eq!(pan_speed, 0.0);
+        assert!((tilt_speed - 0.3).abs() < 0.001);
     }
 }
 

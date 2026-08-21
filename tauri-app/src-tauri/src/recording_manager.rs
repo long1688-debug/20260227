@@ -155,7 +155,10 @@ impl RecordingManager {
 
     /// 获取指定会话的最新预览帧
     pub fn get_latest_preview_frame(&self, session_id: &str) -> Option<PreviewFrame> {
-        let frames = self.preview_frames.lock().unwrap_or_else(|e| e.into_inner());
+        let frames = self
+            .preview_frames
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         frames
             .iter()
             .filter(|f| f.session_id == session_id)
@@ -165,7 +168,10 @@ impl RecordingManager {
 
     /// 清除已停止会话的预览帧
     pub fn cleanup_preview_frames(&self, session_id: &str) {
-        let mut frames = self.preview_frames.lock().unwrap_or_else(|e| e.into_inner());
+        let mut frames = self
+            .preview_frames
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         frames.retain(|f| f.session_id != session_id);
     }
 
@@ -326,7 +332,10 @@ impl RecordingManager {
             multi_camera_config: Some(config),
         };
 
-        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -351,7 +360,11 @@ impl RecordingManager {
                 break;
             }
 
-            if let Some(app) = app_handle.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            if let Some(app) = app_handle
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+            {
                 let sessions_guard = sessions.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(session) = sessions_guard.iter().find(|s| s.session_id == session_id) {
                     if let Some(start_time) = session.start_time {
@@ -469,7 +482,10 @@ impl RecordingManager {
             multi_camera_config: None,
         };
 
-        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -501,7 +517,9 @@ impl RecordingManager {
                 "souphttpsrc location=\"{}\" is-live=true ! multipartdemux ! jpegdec",
                 video_stream_url
             )
-        } else if video_stream_url.starts_with("http://") || video_stream_url.starts_with("https://") {
+        } else if video_stream_url.starts_with("http://")
+            || video_stream_url.starts_with("https://")
+        {
             // 通用 HTTP 源
             format!(
                 "souphttpsrc location=\"{}\" is-live=true ! decodebin",
@@ -553,7 +571,10 @@ impl RecordingManager {
             multi_camera_config: None,
         };
 
-        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -655,7 +676,10 @@ impl RecordingManager {
             multi_camera_config: None,
         };
 
-        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(session);
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
@@ -745,13 +769,117 @@ impl RecordingManager {
                 multi_camera_config: None,
             };
 
-            self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
+            self.sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(session);
 
             println!("[录制] RTMP推流已启动: {}", rtmp_url);
             Ok(rtmp_url)
         } else {
             Err("未配置RTMP推流参数".to_string())
         }
+    }
+
+    /// 开始桌面全屏录制（捕获整个主显示器，包含悬浮工具栏和批注层）
+    pub fn start_desktop_recording(
+        &self,
+        session_id: String,
+        config: RecordingConfig,
+    ) -> Result<String, String> {
+        println!("[录制] 开始桌面全屏录制: {:?}", session_id);
+        println!(
+            "[录制] 编码器: {}, 预设: {}, CRF: {}",
+            config.encoder, config.preset, config.crf
+        );
+
+        let output_path = self.generate_output_path(&config.output_format, "desktop");
+        let escaped_path = output_path.replace("\\", "/");
+
+        // 使用 d3d11screencapturesrc 捕获主显示器全屏（不裁剪，包含悬浮工具栏和批注层）
+        let source = if crate::gst_utils::element_exists("d3d11screencapturesrc") {
+            format!(
+                "d3d11screencapturesrc show-cursor=true ! video/x-raw,framerate={}/1 ! videoconvert",
+                config.frame_rate
+            )
+        } else {
+            // 回退到 gdiscreencapsrc（仅支持主屏幕）
+            format!(
+                "gdiscreencapsrc ! video/x-raw,framerate={}/1 ! videoconvert",
+                config.frame_rate
+            )
+        };
+
+        let encoder = self.build_encoder_args(&config);
+
+        // 构建视频处理链
+        let mut video_chain = format!("{} ! queue ! {}", source, encoder);
+
+        // 水印处理
+        if let Some(ref watermark) = config.watermark {
+            let position = match watermark.position.as_str() {
+                "top-left" => "valign=top halign=left",
+                "top-right" => "valign=top halign=right",
+                "bottom-left" => "valign=bottom halign=left",
+                "bottom-right" => "valign=bottom halign=right",
+                _ => "valign=top halign=left",
+            };
+            video_chain = format!(
+                "{} ! videoconvert ! textoverlay text=\"{}\" {} ! videoconvert ! queue ! {}",
+                source,
+                watermark.text.replace('"', "'"),
+                position,
+                encoder
+            );
+        }
+
+        let pipeline_str = if config.audio_enabled && !config.audio_channels.is_empty() {
+            format!(
+                "{} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                 autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
+                video_chain, escaped_path
+            )
+        } else {
+            format!(
+                "{} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                video_chain, escaped_path
+            )
+        };
+
+        let pipeline_args: Vec<String> = pipeline_str
+            .split_whitespace()
+            .map(|s| s.to_string())
+            .collect();
+
+        self.spawn_gst_pipeline(&session_id, &pipeline_args)?;
+
+        let session = RecordingSession {
+            session_id: session_id.clone(),
+            recording_type: "desktop".to_string(),
+            source_index: None,
+            source_name: "Desktop".to_string(),
+            output_path: output_path.clone(),
+            format: config.output_format.clone(),
+            is_recording: true,
+            is_paused: false,
+            start_time: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+            ),
+            duration: 0,
+            multi_camera_config: None,
+        };
+
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(session);
+        self.start_progress_monitor(session_id);
+
+        println!("[录制] 桌面全屏录制已启动，输出: {}", output_path);
+        Ok(output_path)
     }
 
     /// 开始VR/360°视频录制
@@ -840,7 +968,10 @@ impl RecordingManager {
                 multi_camera_config: None,
             };
 
-            self.sessions.lock().unwrap_or_else(|e| e.into_inner()).push(session);
+            self.sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(session);
             self.start_progress_monitor(session_id);
 
             Ok(output_path)
@@ -1221,6 +1352,22 @@ pub fn load_recording_templates(app_handle: AppHandle) -> Result<Vec<RecordingTe
 pub fn delete_recording_template(app_handle: AppHandle, template_id: String) -> Result<(), String> {
     let state = app_handle.state::<RecordingManager>();
     state.delete_template(&template_id)
+}
+
+#[tauri::command]
+pub fn start_desktop_recording(
+    app_handle: AppHandle,
+    session_id: String,
+    config: RecordingConfig,
+) -> Result<String, String> {
+    let state = app_handle.state::<RecordingManager>();
+    state.start_desktop_recording(session_id, config)
+}
+
+#[tauri::command]
+pub fn stop_desktop_recording(app_handle: AppHandle, session_id: String) -> Result<String, String> {
+    let state = app_handle.state::<RecordingManager>();
+    state.stop_recording(&session_id)
 }
 
 #[tauri::command]

@@ -11,6 +11,17 @@ let isModelReady = false
 let segmentFrameCount = 0
 let lastMaskCache = null
 
+// ==================== ReID 目标跟踪状态（多维度视角信息处理） ====================
+let reidReady = false
+let trackStatus = {
+  locked: false,
+  bbox: null,
+  confidence: 0,
+  lost: false,
+  candidateCount: 0,
+  reidReady: false,
+}
+
 // 模型加载 Promise：用于并发调用复用同一个加载过程，避免重复触发并错误返回成功
 let modelLoadPromise = null
 
@@ -188,38 +199,97 @@ export async function segmentPerson(imageData) {
   }
 
   try {
-    // 获取GPU信号量
-    await acquireGPUSemaphore()
+    const diag = segmentFrameCount < 5 // 前5帧打印完整诊断
+    const t0 = performance.now()
 
-    const startTime = performance.now()
+    // 获取GPU信号量
+    const tSem0 = performance.now()
+    await acquireGPUSemaphore()
+    const tSem1 = performance.now()
+
     const { width: origWidth, height: origHeight, data } = imageData
 
-    // 前端降采样到1024x1024（IS-Net 模型输入尺寸）
-    // 使用 letterbox 方式保持宽高比，避免画面变形影响分割精度
-    const downscaledData = await downscaleImage(imageData, 1024, 1024)
-    const { width, height, data: downscaledPixels } = downscaledData
+    // 检查输入帧有效性
+    if (!origWidth || !origHeight || origWidth === 0 || origHeight === 0) {
+      console.error('[Diag:segmentPerson] ❌ 输入帧尺寸为0 - 摄像头流可能未真正播放 (videoWidth=0 bug)')
+      return null
+    }
+    // 检查输入像素有效性（前100字节不全为0）
+    if (diag) {
+      let sum = 0; for (let i = 0; i < Math.min(400, data.length); i++) sum += data[i]
+      console.log(`[Diag:segmentPerson] #${segmentFrameCount} 输入帧: ${origWidth}x${origHeight}, 前100像素和=${sum} (${sum === 0 ? '❌全黑=帧抓取失败' : '✅正常'})`)
+    }
+
+    // 直接传摄像机原始分辨率给 Rust 端
+    // Rust 端 preprocess_image 内部做 letterbox resize 到 1024x1024（保持宽高比）
+    const tDs0 = performance.now()
+    const width = origWidth
+    const height = origHeight
+    const downscaledPixels = new Uint8Array(imageData.data)
+    const tDs1 = performance.now()
 
     // 直传原始 RGBA 字节给 Rust
-    // 关键修复：ImageData.data 是 Uint8ClampedArray，Tauri 会将其序列化为 map 而非 sequence
-    // 转换为 Uint8Array 后，Tauri 才能正确序列化为 Rust 的 Vec<u8>
+    const tInvoke0 = performance.now()
     const result = await invoke('segment_image', {
-      imageData: new Uint8Array(downscaledPixels),
+      imageData: downscaledPixels,
       width,
       height,
       originalWidth: origWidth,
       originalHeight: origHeight,
     })
+    const tInvoke1 = performance.now()
 
-    const endTime = performance.now()
-    console.log(`[BackgroundSegmentationNative] 推理耗时: ${result.inference_time_ms.toFixed(1)}ms (Rust端) / ${(endTime - startTime).toFixed(1)}ms (总)`)
-    console.log(`[BackgroundSegmentationNative] 执行提供者: ${result.execution_provider}`)
+    const totalMs = tInvoke1 - t0
+    const rustMs = result.inference_time_ms
+    const ipcMs = (tInvoke1 - tInvoke0) - rustMs
+    const downscaleMs = tDs1 - tDs0
+    const semMs = tSem1 - tSem0
 
-    // 将原始灰度 mask 转换为 RGBA ImageData（兼容调用方）
+    // ===== 分层耗时诊断（前5帧打印，之后每30帧打印一次）=====
+    if (diag || segmentFrameCount % 30 === 0) {
+      console.log(
+        `[Diag:Timing] #${segmentFrameCount} | 总=${totalMs.toFixed(0)}ms | ` +
+        `降采样=${downscaleMs.toFixed(0)}ms | IPC=${ipcMs.toFixed(0)}ms | ` +
+        `Rust推理=${rustMs.toFixed(0)}ms | 信号量等待=${semMs.toFixed(0)}ms | ` +
+        `EP=${result.execution_provider}`
+      )
+    }
+
+    // 将原始灰度 mask 转换为 RGBA ImageData
     const rawMask = result.mask_data
     const maskWidth = result.width || origWidth
     const maskHeight = result.height || origHeight
 
-    // Rust 后端已将 mask 放大到原始尺寸，若尺寸一致则直接构造 ImageData
+    // ===== Mask 质量诊断（计算统计值，前5帧打印）=====
+    let maskSum = 0, maskMin = 255, maskMax = 0, nonZero = 0
+    const step = Math.max(1, Math.floor(rawMask.length / 1024))
+    for (let i = 0; i < rawMask.length; i += step) {
+      const v = rawMask[i]
+      maskSum += v
+      if (v < maskMin) maskMin = v
+      if (v > maskMax) maskMax = v
+      if (v > 0) nonZero++
+    }
+    const sampledCount = Math.ceil(rawMask.length / step)
+    const maskMean = maskSum / sampledCount
+    const nonZeroRatio = nonZero / sampledCount
+
+    if (diag) {
+      let verdict = '✅ 正常'
+      if (maskMean < 5) verdict = '⚠️ mask几乎全黑 - 通道取错或没检测到人'
+      else if (maskMean > 245) verdict = '⚠️ mask几乎全白 - 取到了背景通道需要反转'
+      else if (nonZeroRatio < 0.01) verdict = '⚠️ 人物像素<1% - 画面中无人或预处理有误'
+      else if (nonZeroRatio > 0.95) verdict = '⚠️ 人物像素>95% - 全图误判为人物'
+      console.log(
+        `[Diag:Mask] #${segmentFrameCount} | 画布=${origWidth}x${origHeight} | mask=${maskWidth}x${maskHeight} | ` +
+        `均值=${maskMean.toFixed(1)} 范围=[${maskMin},${maskMax}] | ` +
+        `非零占比=${(nonZeroRatio * 100).toFixed(1)}% → ${verdict}`
+      )
+      if (maskWidth !== origWidth || maskHeight !== origHeight) {
+        console.warn(`[Diag:Mask] ⚠️ 尺寸不匹配: canvas=${origWidth}x${origHeight} vs mask=${maskWidth}x${maskHeight} - 合成时会走缩放分支`)
+      }
+    }
+
     let maskImageData
     if (maskWidth === origWidth && maskHeight === origHeight) {
       maskImageData = createMaskImageData(rawMask, maskWidth, maskHeight)
@@ -227,30 +297,323 @@ export async function segmentPerson(imageData) {
       maskImageData = upscaleMask(rawMask, maskWidth, maskHeight, origWidth, origHeight)
     }
 
-    // 缓存 mask 用于跳帧
-    lastMaskCache = maskImageData
+    // 缓存：同时保存 mask 与对应原始帧（保证同步，避免2.8秒推理延迟导致错位）
+    // 复制一份 imageData，防止上游 canvas 被复用导致数据失效
+    const frameCopy = new ImageData(
+      new Uint8ClampedArray(imageData.data),
+      imageData.width,
+      imageData.height
+    )
+    lastMaskCache = { mask: maskImageData, frame: frameCopy }
 
-    // 诊断日志：仅前3帧
-    if (segmentFrameCount < 3) {
-      let nonTransparentPixels = 0
-      for (let i = 0; i < rawMask.length; i++) {
-        if (rawMask[i] > 0) nonTransparentPixels++
+    // ===== 可视化调试：保存第2帧原始+mask组合canvas到全局 window.__segDebug（控制台可查看）=====
+    if (segmentFrameCount === 2 && typeof window !== 'undefined') {
+      try {
+        const debW = Math.min(origWidth, 640)
+        const debH = Math.min(origHeight, 360)
+        const dbgCanvas = document.createElement('canvas')
+        dbgCanvas.width = debW * 2; dbgCanvas.height = debH * 2
+        // willReadFrequently: true 避免 getImageData 频繁读回的警告与性能损失
+        const dctx = dbgCanvas.getContext('2d', { willReadFrequently: true })
+        // ① 左上：原始输入帧
+        const tmpCanvas = document.createElement('canvas')
+        tmpCanvas.width = origWidth; tmpCanvas.height = origHeight
+        const tctx = tmpCanvas.getContext('2d', { willReadFrequently: true })
+        tctx.putImageData(imageData, 0, 0)
+        dctx.drawImage(tmpCanvas, 0, 0, debW, debH)
+        dctx.fillStyle = 'rgba(0,0,0,0.6)'; dctx.fillRect(4, 4, 120, 22); dctx.fillStyle = '#fff'
+        dctx.font = '14px sans-serif'; dctx.fillText('①原始输入', 8, 20)
+        // ② 右上：Mask
+        const maskCanvas = document.createElement('canvas')
+        maskCanvas.width = maskImageData.width; maskCanvas.height = maskImageData.height
+        const mctx = maskCanvas.getContext('2d', { willReadFrequently: true })
+        mctx.putImageData(maskImageData, 0, 0)
+        dctx.drawImage(maskCanvas, debW, 0, debW, debH)
+        dctx.fillStyle = 'rgba(0,0,0,0.6)'; dctx.fillRect(debW + 4, 4, 100, 22); dctx.fillStyle = '#fff'
+        dctx.fillText('②Mask', debW + 8, 20)
+        // ③ 左下：Mask 阈值 60 二值化（模拟合成效果）
+        dctx.fillStyle = '#000'; dctx.fillRect(0, debH, debW, debH)
+        const binImg = dctx.getImageData(0, debH, debW, debH)
+        const bin32 = new Uint32Array(binImg.data.buffer)
+        const binMask = mctx.getImageData(0, 0, maskImageData.width, maskImageData.height)
+        const binMask32 = new Uint32Array(binMask.data.buffer)
+        const sx = maskImageData.width / debW, sy = maskImageData.height / debH
+        for (let y = 0; y < debH; y++) {
+          for (let x = 0; x < debW; x++) {
+            const mx = Math.floor(x * sx), my = Math.floor(y * sy)
+            const a = (binMask32[my * maskImageData.width + mx] >>> 24) & 0xFF
+            if (a > 60) bin32[y * debW + x] = 0xFFFFFFFF // 白=人物
+          }
+        }
+        dctx.putImageData(binImg, 0, debH)
+        dctx.fillStyle = 'rgba(0,0,0,0.6)'; dctx.fillRect(4, debH + 4, 160, 22); dctx.fillStyle = '#fff'
+        dctx.fillText('③二值化(阈值60)', 8, debH + 20)
+        // ④ 右下：合成预览（人物像素用原始帧）
+        const comp = dctx.getImageData(debW, debH, debW, debH)
+        const comp32 = new Uint32Array(comp.data.buffer)
+        const origTmp = tctx.getImageData(0, 0, origWidth, origHeight)
+        const orig32 = new Uint32Array(origTmp.data.buffer)
+        const osx = origWidth / debW, osy = origHeight / debH
+        for (let y = 0; y < debH; y++) {
+          for (let x = 0; x < debW; x++) {
+            const mx = Math.floor(x * sx), my = Math.floor(y * sy)
+            const ox = Math.floor(x * osx), oy = Math.floor(y * osy)
+            const alpha = (binMask32[my * maskImageData.width + mx] >>> 24) & 0xFF
+            if (alpha > 60) comp32[y * debW + x] = orig32[oy * origWidth + ox] | 0xFF000000
+            else comp32[y * debW + x] = 0xFF0000FF // 蓝=背景
+          }
+        }
+        dctx.putImageData(comp, debW, debH)
+        dctx.fillStyle = 'rgba(0,0,0,0.6)'; dctx.fillRect(debW + 4, debH + 4, 140, 22); dctx.fillStyle = '#fff'
+        dctx.fillText('④合成预览', debW + 8, debH + 20)
+        // 分隔线
+        dctx.strokeStyle = '#fff'; dctx.lineWidth = 1
+        dctx.beginPath(); dctx.moveTo(debW, 0); dctx.lineTo(debW, debH * 2); dctx.stroke()
+        dctx.beginPath(); dctx.moveTo(0, debH); dctx.lineTo(debW * 2, debH); dctx.stroke()
+
+        window.__segDebug = {
+          canvas: dbgCanvas,
+          dataUrl: dbgCanvas.toDataURL('image/png'),
+          origWidth, origHeight,
+          maskWidth: maskImageData.width, maskHeight: maskImageData.height,
+          maskMean, maskMin, maskMax, nonZeroRatio,
+        }
+        console.log(
+          `[Diag:可视化] 调试面板已保存到 window.__segDebug，打开新标签访问下列URL查看：\n` +
+          `%c${window.__segDebug.dataUrl.substring(0, 100)}...`,
+          'color: blue; text-decoration: underline;'
+        )
+        console.log('[Diag:可视化] 4象限含义: ①原始 ②Mask灰度 ③二值化 ④合成。②如果是黑→通道错/没人；④如果全蓝→mask阈值不对；④如果蓝到人物身上→推理失败')
+      } catch (e) {
+        console.warn('[Diag:可视化] 保存调试图失败:', e)
       }
-      console.log(`[BackgroundSegmentationNative] 帧#${segmentFrameCount}: 画布=${origWidth}x${origHeight}, mask=${maskWidth}x${maskHeight}, 非透明像素=${nonTransparentPixels}/${rawMask.length}`)
     }
+
     segmentFrameCount++
 
     return maskImageData
   } catch (error) {
     console.error('[BackgroundSegmentationNative] 分割失败:', error)
     // 失败时返回缓存的 mask（如果有）
-    return lastMaskCache
+    return lastMaskCache ? lastMaskCache.mask : null
   } finally {
     // 释放GPU信号量
     setTimeout(() => {
       releaseGPUSemaphore()
     }, 100)
   }
+}
+
+// ==================== ReID 目标人锁定 / 重识别 API ====================
+
+/**
+ * 将后端返回的原始灰度 mask 字节转换为 ImageData（与 segmentPerson 相同的转换逻辑）
+ * @param {Array} rawMask - 原始灰度 mask
+ * @param {number} maskWidth
+ * @param {number} maskHeight
+ * @param {number} targetW - 目标宽度（原始帧宽）
+ * @param {number} targetH - 目标高度
+ * @returns {ImageData}
+ */
+function maskBytesToImageData(rawMask, maskWidth, maskHeight, targetW, targetH) {
+  if (maskWidth === targetW && maskHeight === targetH) {
+    return createMaskImageData(rawMask, maskWidth, maskHeight)
+  }
+  return upscaleMask(rawMask, maskWidth, maskHeight, targetW, targetH)
+}
+
+/**
+ * 初始化 ReID（OSNet）模型 - 用于目标人锁定与重识别
+ */
+export async function initReidModel() {
+  try {
+    const result = await invoke('init_reid_model', {})
+    reidReady = true
+    trackStatus.reidReady = true
+    return { success: true, message: result }
+  } catch (error) {
+    console.error('[ReID] 模型初始化失败:', error)
+    return { success: false, message: typeof error === 'string' ? error : (error.message || String(error)) }
+  }
+}
+
+/**
+ * 检查 ReID 模型是否就绪
+ */
+export async function isReidReady() {
+  try {
+    return await invoke('is_reid_ready')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 下载 ReID 模型（OSNet）
+ */
+export async function downloadReidModel() {
+  try {
+    const path = await invoke('download_reid_model')
+    return { success: true, path }
+  } catch (error) {
+    return { success: false, message: typeof error === 'string' ? error : (error.message || String(error)) }
+  }
+}
+
+/**
+ * 检查 ReID 模型文件是否已下载
+ */
+export async function checkReidModel() {
+  try {
+    return await invoke('check_reid_model')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 锁定目标人物
+ * 基于最近缓存的原始帧，提取点击坐标 (x, y) 处人物的 ReID embedding 作为外观模板
+ * @param {number} x - 原始帧像素坐标
+ * @param {number} y - 原始帧像素坐标
+ * @param {ImageData} frameData - 可选：指定帧（默认用 lastMaskCache.frame）
+ * @returns {Promise<Object>} - { success, bbox, candidate_count }
+ */
+export async function lockSegmentationTarget(x, y, frameData) {
+  // ReID 模型不可用时后端会自动降级为空间跟踪，因此不因模型缺失而阻塞锁定
+  if (!reidReady) {
+    const init = await initReidModel()
+    if (!init.success) {
+      console.warn('[ReID] 模型未就绪，将以空间跟踪模式锁定目标:', init.message)
+    }
+  }
+
+  const frame = frameData || (lastMaskCache && lastMaskCache.frame)
+  if (!frame) {
+    return { success: false, message: '无可用帧数据，请先启动抠像' }
+  }
+
+  try {
+    const result = await invoke('lock_segmentation_target', {
+      imageData: new Uint8Array(frame.data),
+      width: frame.width,
+      height: frame.height,
+      x,
+      y,
+    })
+    trackStatus.locked = true
+    trackStatus.bbox = result.bbox
+    trackStatus.lost = false
+    trackStatus.confidence = 1.0
+    console.log('[ReID] 目标已锁定:', result)
+    return { success: true, bbox: result.bbox, candidateCount: result.candidate_count }
+  } catch (error) {
+    console.error('[ReID] 锁定目标失败:', error)
+    return { success: false, message: typeof error === 'string' ? error : (error.message || String(error)) }
+  }
+}
+
+/**
+ * 目标人物分割（多维度视角信息处理 + 重识别）
+ * 每帧调用 Rust segment_target_person：
+ *   分割 → 人物候选 → 隔帧ReID外观匹配/空间IoU跟踪 → 仅输出目标人物mask → 时域EMA平滑 → 丢失延续
+ * @param {ImageData} imageData - 输入图像 (RGBA)
+ * @returns {Promise<ImageData|null>} - 仅目标人物的掩码
+ */
+export async function segmentTargetPerson(imageData) {
+  if (!isModelReady) {
+    const initResult = await initSegmentationModel()
+    if (!initResult.success) return null
+  }
+  if (!reidReady) {
+    // 模型缺失时后端会自动降级为空间 IoU 跟踪（target_embedding=None），
+    // 因此不阻塞目标分割，继续走 segment_target_person
+    const init = await initReidModel()
+    if (!init.success) {
+      console.warn('[ReID] 模型未就绪，目标跟踪将降级为空间IoU模式:', init.message)
+    }
+  }
+
+  try {
+    await acquireGPUSemaphore()
+
+    const { width: origWidth, height: origHeight, data } = imageData
+    if (!origWidth || !origHeight) return null
+
+    const result = await invoke('segment_target_person', {
+      imageData: new Uint8Array(data),
+      width: origWidth,
+      height: origHeight,
+      originalWidth: origWidth,
+      originalHeight: origHeight,
+    })
+
+    const rawMask = result.mask_data
+    const maskWidth = result.width || origWidth
+    const maskHeight = result.height || origHeight
+
+    const maskImageData = maskBytesToImageData(rawMask, maskWidth, maskHeight, origWidth, origHeight)
+
+    // 缓存：同时保存 mask 与对应原始帧
+    const frameCopy = new ImageData(
+      new Uint8ClampedArray(imageData.data),
+      imageData.width,
+      imageData.height
+    )
+    lastMaskCache = { mask: maskImageData, frame: frameCopy }
+
+    // 更新跟踪状态
+    trackStatus = {
+      locked: result.locked,
+      bbox: result.bbox,
+      confidence: result.confidence,
+      lost: result.lost,
+      candidateCount: result.candidate_count,
+      reidReady: true,
+    }
+
+    return maskImageData
+  } catch (error) {
+    console.error('[ReID] 目标分割失败:', error)
+    return lastMaskCache ? lastMaskCache.mask : null
+  } finally {
+    setTimeout(() => {
+      releaseGPUSemaphore()
+    }, 100)
+  }
+}
+
+/**
+ * 解除目标锁定
+ */
+export async function unlockSegmentationTarget() {
+  try {
+    await invoke('unlock_segmentation_target')
+    trackStatus = { locked: false, bbox: null, confidence: 0, lost: false, candidateCount: 0, reidReady: reidReady }
+    return { success: true }
+  } catch (error) {
+    return { success: false, message: typeof error === 'string' ? error : (error.message || String(error)) }
+  }
+}
+
+/**
+ * 获取目标跟踪状态（供 UI 轮询显示锁定框/置信度/丢失指示）
+ */
+export async function getSegmentationTrackingStatus() {
+  try {
+    const status = await invoke('get_segmentation_tracking_status')
+    trackStatus = { ...trackStatus, ...status }
+    return trackStatus
+  } catch {
+    return trackStatus
+  }
+}
+
+/**
+ * 同步获取当前跟踪状态（不经过 IPC，用于渲染循环）
+ */
+export function getTrackStatusSync() {
+  return { ...trackStatus }
 }
 
 /**
@@ -266,7 +629,7 @@ async function downscaleImage(imageData, targetWidth, targetHeight) {
   const canvas = document.createElement('canvas')
   canvas.width = targetWidth
   canvas.height = targetHeight
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
   // 先填充黑色背景（letterbox 的黑边）
   ctx.fillStyle = '#000000'
@@ -308,7 +671,7 @@ function upscaleMask(maskData, maskWidth, maskHeight, targetWidth, targetHeight)
   const maskCanvas = document.createElement('canvas')
   maskCanvas.width = maskWidth
   maskCanvas.height = maskHeight
-  const maskCtx = maskCanvas.getContext('2d')
+  const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true })
 
   // 创建原始尺寸的Mask图像
   const maskImageData = maskCtx.createImageData(maskWidth, maskHeight)
@@ -326,7 +689,7 @@ function upscaleMask(maskData, maskWidth, maskHeight, targetWidth, targetHeight)
   const targetCanvas = document.createElement('canvas')
   targetCanvas.width = targetWidth
   targetCanvas.height = targetHeight
-  const targetCtx = targetCanvas.getContext('2d')
+  const targetCtx = targetCanvas.getContext('2d', { willReadFrequently: true })
 
   // 使用双线性插值优化放大质量
   targetCtx.imageSmoothingEnabled = true
@@ -372,12 +735,19 @@ export async function applyBackgroundRemoval(videoElement, targetCanvas) {
       return false
     }
 
+    // targetCanvas 可能是页面可见 canvas，不用 willReadFrequently
     const ctx = targetCanvas.getContext('2d')
     targetCanvas.width = videoElement.videoWidth || videoElement.clientWidth || 640
     targetCanvas.height = videoElement.videoHeight || videoElement.clientHeight || 480
 
     ctx.drawImage(videoElement, 0, 0, targetCanvas.width, targetCanvas.height)
-    const imageData = ctx.getImageData(0, 0, targetCanvas.width, targetCanvas.height)
+    // GPU canvas → readCanvas 中转取帧
+    const tmpRead = document.createElement('canvas')
+    tmpRead.width = targetCanvas.width
+    tmpRead.height = targetCanvas.height
+    const tmpRctx = tmpRead.getContext('2d', { willReadFrequently: true })
+    tmpRctx.drawImage(targetCanvas, 0, 0)
+    const imageData = tmpRctx.getImageData(0, 0, targetCanvas.width, targetCanvas.height)
 
     const maskImageData = await segmentPerson(imageData)
     if (!maskImageData) {
@@ -385,7 +755,7 @@ export async function applyBackgroundRemoval(videoElement, targetCanvas) {
     }
 
     // 用掩码生成抠像结果
-    const outputData = ctx.createImageData(targetCanvas.width, targetCanvas.height)
+    const outputData = tmpRctx.createImageData(targetCanvas.width, targetCanvas.height)
     for (let i = 0; i < imageData.data.length; i += 4) {
       const maskAlpha = maskImageData.data[i + 3]
       outputData.data[i] = imageData.data[i]         // R
@@ -394,7 +764,14 @@ export async function applyBackgroundRemoval(videoElement, targetCanvas) {
       outputData.data[i + 3] = maskAlpha              // A
     }
 
-    ctx.putImageData(outputData, 0, 0)
+    // 通过离屏 canvas + drawImage 输出（确保 alpha 正确）
+    const off = document.createElement('canvas')
+    off.width = targetCanvas.width
+    off.height = targetCanvas.height
+    const offC = off.getContext('2d', { willReadFrequently: true })
+    offC.putImageData(outputData, 0, 0)
+    ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height)
+    ctx.drawImage(off, 0, 0)
     return true
   } catch (error) {
     console.error('[BackgroundSegmentationNative] 背景移除失败:', error)
@@ -410,10 +787,25 @@ export async function applyBackgroundRemoval(videoElement, targetCanvas) {
  */
 export function createSegmentedStream(videoElement, options = {}) {
   // 修复：定义 skipFrames 变量，默认值为2
-  const { fps = 15, onProgress, onError, skipFrames = 2 } = options
+  const { fps = 15, onProgress, onError, skipFrames = 2, trackTarget = false } = options
 
+  // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
+  let useTargetTracking = trackTarget
+
+  // 主 canvas：用于显示 + captureStream。不能用 willReadFrequently！
+  // WebView2 bug：willReadFrequently=true 的 canvas（CPU 光栅化）在 drawImage 到其他 canvas 时
+  // 会丢失 alpha 通道，导致背景完全不透明
   const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const ctx = canvas.getContext('2d')
+
+  // 离屏 canvas：仅用于 putImageData 中转，willReadFrequently 加速 CPU 读回
+  const offCanvas = document.createElement('canvas')
+  const offCtx = offCanvas.getContext('2d', { willReadFrequently: true })
+
+  // 帧取临时 canvas：用于从 ctx（GPU 模式）取 getImageData
+  // willReadFrequently 在纯读回 canvas 上使用是安全的
+  const readCanvas = document.createElement('canvas')
+  const readCtx = readCanvas.getContext('2d', { willReadFrequently: true })
 
   let timerId = null
   let isRunning = false
@@ -451,9 +843,13 @@ export function createSegmentedStream(videoElement, options = {}) {
       if (vw !== cachedWidth || vh !== cachedHeight) {
         canvas.width = vw
         canvas.height = vh
+        offCanvas.width = vw
+        offCanvas.height = vh
+        readCanvas.width = vw
+        readCanvas.height = vh
         cachedWidth = vw
         cachedHeight = vh
-        cachedOutputData = ctx.createImageData(vw, vh)
+        cachedOutputData = offCtx.createImageData(vw, vh)
       }
 
       try {
@@ -466,66 +862,81 @@ export function createSegmentedStream(videoElement, options = {}) {
         return
       }
 
-      let rawFrameData = null
-      let srcData = null
-
-      // 只获取一次图像数据
-      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
-        rawFrameData = ctx.getImageData(0, 0, cachedWidth, cachedHeight)
-        srcData = rawFrameData // 复用已获取的数据
-      } else if (lastMaskCache) {
-        srcData = ctx.getImageData(0, 0, cachedWidth, cachedHeight)
+      // 从 GPU 主 canvas 取像素：通过 readCanvas 中转（GPU 模式 canvas 不直接 getImageData）
+      const readFrameFromCanvas = () => {
+        readCtx.drawImage(canvas, 0, 0, cachedWidth, cachedHeight)
+        return readCtx.getImageData(0, 0, cachedWidth, cachedHeight)
       }
 
-      if (lastMaskCache && srcData) {
-        const maskW = lastMaskCache.width
-        const maskH = lastMaskCache.height
-        const src32 = new Uint32Array(srcData.data.buffer)
-        const mask32 = new Uint32Array(lastMaskCache.data.buffer)
-        const dst32 = new Uint32Array(cachedOutputData.data.buffer)
+      let rawFrameData = null
 
-        const threshold = 60
+      // 只在需要推理时才从主canvas取最新帧（用于传给segmentPerson）
+      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
+        rawFrameData = readFrameFromCanvas()
+      }
 
-        // mask 尺寸与 canvas 相同时，直接逐像素处理
-        if (maskW === cachedWidth && maskH === cachedHeight) {
-          const pixelCount = cachedWidth * cachedHeight
-          for (let i = 0; i < pixelCount; i++) {
-            const alpha = mask32[i] >>> 24
-            if (alpha > threshold) {
-              const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-              dst32[i] = (adjustedAlpha << 24) | (src32[i] & 0x00FFFFFF)
-            } else {
-              dst32[i] = 0
-            }
-          }
-        } else {
-          // mask 尺寸不同时，进行双线性插值采样
-          const scaleX = maskW / cachedWidth
-          const scaleY = maskH / cachedHeight
-          for (let y = 0; y < cachedHeight; y++) {
-            for (let x = 0; x < cachedWidth; x++) {
-              const srcIdx = y * cachedWidth + x
-              const maskX = Math.floor(x * scaleX)
-              const maskY = Math.floor(y * scaleY)
-              const maskIdx = maskY * maskW + maskX
-              const alpha = mask32[maskIdx] >>> 24
+      // === 合成：使用 lastMaskCache.frame（与 mask 同步的原始帧）作为人物像素源 ===
+      // 关键修复：推理耗时2.8s，mask返回时已过40帧，若用最新帧的像素会导致人物与mask严重错位
+      if (lastMaskCache && lastMaskCache.mask && lastMaskCache.frame) {
+        const cachedMask = lastMaskCache.mask
+        const cachedFrame = lastMaskCache.frame
+        const maskW = cachedMask.width
+        const maskH = cachedMask.height
+        // 尺寸校验：确保同步帧和mask与当前画布尺寸兼容（不兼容则跳过，等下一帧推理结果）
+        if (cachedFrame.width === cachedWidth && cachedFrame.height === cachedHeight) {
+          const person32 = new Uint32Array(cachedFrame.data.buffer)  // 与mask同步的人物帧
+          const mask32 = new Uint32Array(cachedMask.data.buffer)
+          const dst32 = new Uint32Array(cachedOutputData.data.buffer)
+
+          const threshold = 60
+
+          // mask 尺寸与 canvas 相同时，直接逐像素处理
+          if (maskW === cachedWidth && maskH === cachedHeight) {
+            const pixelCount = cachedWidth * cachedHeight
+            for (let i = 0; i < pixelCount; i++) {
+              const alpha = mask32[i] >>> 24
               if (alpha > threshold) {
                 const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                dst32[srcIdx] = (adjustedAlpha << 24) | (src32[srcIdx] & 0x00FFFFFF)
+                dst32[i] = (adjustedAlpha << 24) | (person32[i] & 0x00FFFFFF)
               } else {
-                dst32[srcIdx] = 0
+                dst32[i] = 0  // 背景：全透明
+              }
+            }
+          } else {
+            // mask 尺寸不同时，进行双线性插值采样
+            const scaleX = maskW / cachedWidth
+            const scaleY = maskH / cachedHeight
+            for (let y = 0; y < cachedHeight; y++) {
+              for (let x = 0; x < cachedWidth; x++) {
+                const srcIdx = y * cachedWidth + x
+                const maskX = Math.floor(x * scaleX)
+                const maskY = Math.floor(y * scaleY)
+                const maskIdx = maskY * maskW + maskX
+                const alpha = mask32[maskIdx] >>> 24
+                if (alpha > threshold) {
+                  const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
+                  dst32[srcIdx] = (adjustedAlpha << 24) | (person32[srcIdx] & 0x00FFFFFF)
+                } else {
+                  dst32[srcIdx] = 0
+                }
               }
             }
           }
-        }
 
-        ctx.putImageData(cachedOutputData, 0, 0)
+          // 先写入离屏 canvas，再清除主 canvas 后 drawImage（触发 captureStream 帧更新）
+          // 必须清除主 canvas：主 canvas 上已有 drawImage(videoElement) 的原始帧，
+          // 若不清除，offCanvas 中 alpha=0 的背景区域不会覆盖原始帧，导致背景仍显示原始画面
+          offCtx.putImageData(cachedOutputData, 0, 0)
+          ctx.clearRect(0, 0, cachedWidth, cachedHeight)
+          ctx.drawImage(offCanvas, 0, 0)
+        }
       }
 
       if (rawFrameData && !isInferring) {
         isInferring = true
 
-        segmentPerson(rawFrameData)
+        const inferFn = (useTargetTracking && getTrackStatusSync().locked) ? segmentTargetPerson : segmentPerson
+        inferFn(rawFrameData)
           .then(() => {
             if (onProgress) onProgress()
           })
@@ -561,11 +972,36 @@ export function createSegmentedStream(videoElement, options = {}) {
     return canvas.captureStream(fps)
   }
 
+  /**
+   * 锁定目标人物（需要 target 模式下使用）
+   * @param {number} x - 原始帧像素坐标
+   * @param {number} y - 原始帧像素坐标
+   */
+  const lockTarget = async (x, y) => {
+    return lockSegmentationTarget(x, y)
+  }
+
+  const unlockTarget = async () => {
+    return unlockSegmentationTarget()
+  }
+
+  const setTrackTarget = (enabled) => {
+    useTargetTracking = enabled
+  }
+
+  const getTrackStatus = async () => {
+    return getSegmentationTrackingStatus()
+  }
+
   return {
     start,
     stop,
     getStream,
-    canvas
+    canvas,
+    lockTarget,
+    unlockTarget,
+    setTrackTarget,
+    getTrackStatus,
   }
 }
 
@@ -583,14 +1019,26 @@ export function createSegmentedStream(videoElement, options = {}) {
  * @returns {Object} - { start, stop, getStream, canvas, setBackground }
  */
 export function createSegmentedStreamWithBackground(videoElement, options = {}) {
-  const { fps = 15, skipFrames = 2, onProgress, onError } = options
+  const { fps = 15, skipFrames = 2, onProgress, onError, trackTarget = false } = options
 
+  // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
+  let useTargetTracking = trackTarget
+
+  // 主 canvas：用于显示 + captureStream。不能用 willReadFrequently（WebView2 alpha丢失 bug）
   const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const ctx = canvas.getContext('2d')
 
-  // 临时画布用于绘制背景
+  // 离屏 canvas：仅用于 putImageData 中转，CPU读回
+  const offCanvas = document.createElement('canvas')
+  const offCtx = offCanvas.getContext('2d', { willReadFrequently: true })
+
+  // 临时画布用于绘制背景（只做读回，安全）
   const bgCanvas = document.createElement('canvas')
-  const bgCtx = bgCanvas.getContext('2d')
+  const bgCtx = bgCanvas.getContext('2d', { willReadFrequently: true })
+
+  // 帧取临时 canvas：GPU canvas 读回中转
+  const readCanvas = document.createElement('canvas')
+  const readCtx = readCanvas.getContext('2d', { willReadFrequently: true })
 
   let timerId = null
   let isRunning = false
@@ -687,7 +1135,7 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
         blurIntensity = config.blurIntensity || 15
         if (!blurTempCanvas) {
           blurTempCanvas = document.createElement('canvas')
-          blurTempCtx = blurTempCanvas.getContext('2d')
+          blurTempCtx = blurTempCanvas.getContext('2d', { willReadFrequently: true })
         }
         break
 
@@ -789,11 +1237,15 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
       if (vw !== cachedWidth || vh !== cachedHeight) {
         canvas.width = vw
         canvas.height = vh
+        offCanvas.width = vw
+        offCanvas.height = vh
         bgCanvas.width = vw
         bgCanvas.height = vh
+        readCanvas.width = vw
+        readCanvas.height = vh
         cachedWidth = vw
         cachedHeight = vh
-        cachedOutputData = ctx.createImageData(vw, vh)
+        cachedOutputData = offCtx.createImageData(vw, vh)
       }
 
       try {
@@ -806,73 +1258,86 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
         return
       }
 
-      let rawFrameData = null
-      let srcData = null
-
-      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
-        rawFrameData = ctx.getImageData(0, 0, cachedWidth, cachedHeight)
-        srcData = rawFrameData
-      } else if (lastMaskCache) {
-        srcData = ctx.getImageData(0, 0, cachedWidth, cachedHeight)
+      // GPU canvas → readCanvas 中转再 getImageData
+      const readFrameFromCanvas = () => {
+        readCtx.drawImage(canvas, 0, 0, cachedWidth, cachedHeight)
+        return readCtx.getImageData(0, 0, cachedWidth, cachedHeight)
       }
 
-      if (lastMaskCache && srcData) {
-        const maskW = lastMaskCache.width
-        const maskH = lastMaskCache.height
-        const src32 = new Uint32Array(srcData.data.buffer)
-        const mask32 = new Uint32Array(lastMaskCache.data.buffer)
-        const dst32 = new Uint32Array(cachedOutputData.data.buffer)
+      let rawFrameData = null
 
-        const threshold = 60
+      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
+        rawFrameData = readFrameFromCanvas()
+      }
 
-        // 先绘制背景到 bgCanvas
-        bgCtx.clearRect(0, 0, cachedWidth, cachedHeight)
-        drawBackground(bgCtx, cachedWidth, cachedHeight, videoElement)
+      // === 合成：人物像素使用 lastMaskCache.frame（与mask同步的帧），背景使用最新画面 ===
+      if (lastMaskCache && lastMaskCache.mask && lastMaskCache.frame) {
+        const cachedMask = lastMaskCache.mask
+        const cachedFrame = lastMaskCache.frame
+        const maskW = cachedMask.width
+        const maskH = cachedMask.height
 
-        // 获取背景像素数据
-        const bgData = bgCtx.getImageData(0, 0, cachedWidth, cachedHeight)
-        const bg32 = new Uint32Array(bgData.data.buffer)
+        if (cachedFrame.width === cachedWidth && cachedFrame.height === cachedHeight) {
+          const person32 = new Uint32Array(cachedFrame.data.buffer)  // 与mask同步的人物像素
+          const mask32 = new Uint32Array(cachedMask.data.buffer)
+          const dst32 = new Uint32Array(cachedOutputData.data.buffer)
 
-        // 合成：人物像素使用原始帧，背景像素使用虚拟背景
-        if (maskW === cachedWidth && maskH === cachedHeight) {
-          const pixelCount = cachedWidth * cachedHeight
-          for (let i = 0; i < pixelCount; i++) {
-            const alpha = mask32[i] >>> 24
-            if (alpha > threshold) {
-              // 人物区域：使用原始帧
-              const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-              dst32[i] = (adjustedAlpha << 24) | (src32[i] & 0x00FFFFFF)
-            } else {
-              // 背景区域：使用虚拟背景
-              dst32[i] = bg32[i]
-            }
-          }
-        } else {
-          const scaleX = maskW / cachedWidth
-          const scaleY = maskH / cachedHeight
-          for (let y = 0; y < cachedHeight; y++) {
-            for (let x = 0; x < cachedWidth; x++) {
-              const srcIdx = y * cachedWidth + x
-              const maskX = Math.floor(x * scaleX)
-              const maskY = Math.floor(y * scaleY)
-              const maskIdx = maskY * maskW + maskX
-              const alpha = mask32[maskIdx] >>> 24
+          const threshold = 60
+
+          // 先绘制背景到 bgCanvas（使用最新画面：虚拟背景/视频不延迟，体验更好）
+          bgCtx.clearRect(0, 0, cachedWidth, cachedHeight)
+          drawBackground(bgCtx, cachedWidth, cachedHeight, videoElement)
+
+          // 获取背景像素数据
+          const bgData = bgCtx.getImageData(0, 0, cachedWidth, cachedHeight)
+          const bg32 = new Uint32Array(bgData.data.buffer)
+
+          // 合成：人物像素使用同步帧（person32），背景像素使用最新虚拟背景（bg32）
+          if (maskW === cachedWidth && maskH === cachedHeight) {
+            const pixelCount = cachedWidth * cachedHeight
+            for (let i = 0; i < pixelCount; i++) {
+              const alpha = mask32[i] >>> 24
               if (alpha > threshold) {
+                // 人物区域：使用与 mask 同步的原始帧像素（避免2.8s延迟导致错位）
                 const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                dst32[srcIdx] = (adjustedAlpha << 24) | (src32[srcIdx] & 0x00FFFFFF)
+                dst32[i] = (adjustedAlpha << 24) | (person32[i] & 0x00FFFFFF)
               } else {
-                dst32[srcIdx] = bg32[srcIdx]
+                // 背景区域：使用最新虚拟背景
+                dst32[i] = bg32[i]
+              }
+            }
+          } else {
+            const scaleX = maskW / cachedWidth
+            const scaleY = maskH / cachedHeight
+            for (let y = 0; y < cachedHeight; y++) {
+              for (let x = 0; x < cachedWidth; x++) {
+                const srcIdx = y * cachedWidth + x
+                const maskX = Math.floor(x * scaleX)
+                const maskY = Math.floor(y * scaleY)
+                const maskIdx = maskY * maskW + maskX
+                const alpha = mask32[maskIdx] >>> 24
+                if (alpha > threshold) {
+                  const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
+                  dst32[srcIdx] = (adjustedAlpha << 24) | (person32[srcIdx] & 0x00FFFFFF)
+                } else {
+                  dst32[srcIdx] = bg32[srcIdx]
+                }
               }
             }
           }
-        }
 
-        ctx.putImageData(cachedOutputData, 0, 0)
+          // 先写入离屏 canvas，再清除主 canvas 后 drawImage（触发 captureStream 帧更新）
+          // 必须清除主 canvas：否则 offCanvas 中 alpha=0 的背景区域不会覆盖原始帧
+          offCtx.putImageData(cachedOutputData, 0, 0)
+          ctx.clearRect(0, 0, cachedWidth, cachedHeight)
+          ctx.drawImage(offCanvas, 0, 0)
+        }
       }
 
       if (rawFrameData && !isInferring) {
         isInferring = true
-        segmentPerson(rawFrameData)
+        const inferFn = (useTargetTracking && getTrackStatusSync().locked) ? segmentTargetPerson : segmentPerson
+        inferFn(rawFrameData)
           .then(() => { if (onProgress) onProgress() })
           .catch((error) => {
             console.error('[SegmentedStream+BG] 推理失败:', error)
@@ -913,19 +1378,454 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
     return canvas.captureStream(fps)
   }
 
+  /**
+   * 锁定目标人物（需 target 模式）
+   */
+  const lockTarget = async (x, y) => {
+    return lockSegmentationTarget(x, y)
+  }
+
+  const unlockTarget = async () => {
+    return unlockSegmentationTarget()
+  }
+
+  const setTrackTarget = (enabled) => {
+    useTargetTracking = enabled
+  }
+
+  const getTrackStatus = async () => {
+    return getSegmentationTrackingStatus()
+  }
+
   return {
     start,
     stop,
     getStream,
     canvas,
     setBackground,
+    lockTarget,
+    unlockTarget,
+    setTrackTarget,
+    getTrackStatus,
     get bgType() { return bgType },
   }
 }
 
-// ==================== 绿幕抠像实现 ====================
-// 直接从Web版本导入绿幕抠像实现
-export { applyChromakey, createChromakeyStream } from './backgroundSegmentation.js'
+/**
+ * 从 <img> 元素创建带虚拟背景的AI抠像流（用于 MJPEG 低延迟模式）
+ * 与 createSegmentedStreamWithBackground 结构一致，但输入源为 <img> 元素
+ * @param {HTMLImageElement} imgElement - 图像元素（MJPEG 流的当前帧）
+ * @param {Object} options - { fps, skipFrames, background, onProgress, onError }
+ * @returns {Object} - { start, stop, getStream, canvas, setBackground }
+ */
+export function createSegmentedStreamFromImgWithBackground(imgElement, options = {}) {
+  const { fps = 15, skipFrames = 2, onProgress, onError, trackTarget = false } = options
+
+  // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
+  let useTargetTracking = trackTarget
+
+  // 主 canvas：用于显示 + captureStream。不能用 willReadFrequently（WebView2 alpha丢失 bug）
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+
+  // 离屏 canvas：仅用于 putImageData 中转，CPU读回
+  const offCanvas = document.createElement('canvas')
+  const offCtx = offCanvas.getContext('2d', { willReadFrequently: true })
+
+  // 临时画布用于绘制背景（只做读回，安全）
+  const bgCanvas = document.createElement('canvas')
+  const bgCtx = bgCanvas.getContext('2d', { willReadFrequently: true })
+
+  // 帧取临时 canvas：GPU canvas 读回中转
+  const readCanvas = document.createElement('canvas')
+  const readCtx = readCanvas.getContext('2d', { willReadFrequently: true })
+
+  let animationId = null
+  let isRunning = false
+  let isInferring = false
+  let frameCount = 0
+  let cachedWidth = 0
+  let cachedHeight = 0
+  let cachedOutputData = null
+  let skipCounter = 0
+  let lastFrameTime = 0
+  const frameInterval = 1000 / fps
+
+  // 虚拟背景状态
+  let bgType = 'none' // 'none' | 'image' | 'video' | 'blur' | 'color'
+  let bgImage = null
+  let bgVideo = null
+  let bgColor = '#000000'
+  let blurIntensity = 15
+  let blurTempCanvas = null
+  let blurTempCtx = null
+
+  /**
+   * 设置/切换虚拟背景
+   * @param {Object} config - 背景配置
+   */
+  async function setBackground(config) {
+    // 清理旧背景
+    if (bgVideo) {
+      bgVideo.pause()
+      bgVideo.src = ''
+      bgVideo = null
+    }
+    bgImage = null
+
+    bgType = config.type || 'none'
+
+    switch (bgType) {
+      case 'image':
+        if (config.src) {
+          try {
+            let imgUrl = config.src
+            if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+              try {
+                const { convertFileSrc } = await import('@tauri-apps/api/core')
+                imgUrl = convertFileSrc(config.src)
+              } catch { /* 回退 */ }
+            }
+            bgImage = await new Promise((resolve, reject) => {
+              const img = new Image()
+              img.crossOrigin = 'anonymous'
+              img.onload = () => resolve(img)
+              img.onerror = () => reject(new Error(`背景图片加载失败: ${config.src}`))
+              img.src = imgUrl
+            })
+            console.log('[ImgSegmentedStream+BG] 图片背景已加载')
+          } catch (e) {
+            console.error('[ImgSegmentedStream+BG] 图片背景加载失败:', e)
+            bgType = 'none'
+          }
+        }
+        break
+
+      case 'video':
+        if (config.src) {
+          try {
+            let videoUrl = config.src
+            if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+              try {
+                const { convertFileSrc } = await import('@tauri-apps/api/core')
+                videoUrl = convertFileSrc(config.src)
+              } catch { /* 回退 */ }
+            }
+            bgVideo = await new Promise((resolve, reject) => {
+              const video = document.createElement('video')
+              video.crossOrigin = 'anonymous'
+              video.loop = config.loop !== false
+              video.muted = true
+              video.playsInline = true
+              video.oncanplay = () => {
+                video.play().catch(() => { })
+                resolve(video)
+              }
+              video.onerror = () => reject(new Error(`背景视频加载失败: ${config.src}`))
+              video.src = videoUrl
+              video.load()
+            })
+            console.log('[ImgSegmentedStream+BG] 视频背景已加载')
+          } catch (e) {
+            console.error('[ImgSegmentedStream+BG] 视频背景加载失败:', e)
+            bgType = 'none'
+          }
+        }
+        break
+
+      case 'blur':
+        blurIntensity = config.blurIntensity || 15
+        if (!blurTempCanvas) {
+          blurTempCanvas = document.createElement('canvas')
+          blurTempCtx = blurTempCanvas.getContext('2d', { willReadFrequently: true })
+        }
+        break
+
+      case 'color':
+        bgColor = config.color || '#000000'
+        break
+
+      case 'none':
+      default:
+        break
+    }
+  }
+
+  // 初始化背景（如果 options 中提供了）
+  if (options.background) {
+    setBackground(options.background)
+  }
+
+  /**
+   * 绘制背景到画布
+   * @param {CanvasRenderingContext2D} targetCtx - 目标上下文
+   * @param {number} w - 宽度
+   * @param {number} h - 高度
+   * @param {HTMLImageElement} sourceImg - 源图像元素（用于 blur 模式）
+   */
+  function drawBackground(targetCtx, w, h, sourceImg) {
+    switch (bgType) {
+      case 'image':
+        if (bgImage && bgImage.complete && bgImage.naturalWidth > 0) {
+          const imgRatio = bgImage.naturalWidth / bgImage.naturalHeight
+          const canvasRatio = w / h
+          let drawW, drawH, drawX, drawY
+          if (imgRatio > canvasRatio) {
+            drawH = h; drawW = drawH * imgRatio; drawX = (w - drawW) / 2; drawY = 0
+          } else {
+            drawW = w; drawH = drawW / imgRatio; drawX = 0; drawY = (h - drawH) / 2
+          }
+          targetCtx.drawImage(bgImage, drawX, drawY, drawW, drawH)
+        }
+        break
+
+      case 'video':
+        if (bgVideo && bgVideo.readyState >= 2) {
+          const videoRatio = bgVideo.videoWidth / bgVideo.videoHeight
+          const canvasRatio = w / h
+          let drawW, drawH, drawX, drawY
+          if (videoRatio > canvasRatio) {
+            drawH = h; drawW = drawH * videoRatio; drawX = (w - drawW) / 2; drawY = 0
+          } else {
+            drawW = w; drawH = drawW / videoRatio; drawX = 0; drawY = (h - drawH) / 2
+          }
+          targetCtx.drawImage(bgVideo, drawX, drawY, drawW, drawH)
+        }
+        break
+
+      case 'blur':
+        if (sourceImg && sourceImg.complete && sourceImg.naturalWidth > 0 && blurTempCanvas) {
+          if (blurTempCanvas.width !== w || blurTempCanvas.height !== h) {
+            blurTempCanvas.width = w
+            blurTempCanvas.height = h
+          }
+          blurTempCtx.drawImage(sourceImg, 0, 0, w, h)
+          targetCtx.save()
+          targetCtx.filter = `blur(${blurIntensity}px)`
+          targetCtx.drawImage(blurTempCanvas, 0, 0, w, h)
+          targetCtx.restore()
+        }
+        break
+
+      case 'color':
+        targetCtx.fillStyle = bgColor
+        targetCtx.fillRect(0, 0, w, h)
+        break
+
+      case 'none':
+      default:
+        // 透明背景 - 不绘制任何东西
+        break
+    }
+  }
+
+  const start = async () => {
+    if (isRunning) return
+    isRunning = true
+
+    console.log('[ImgSegmentedStream+BG] 开始MJPEG模式AI抠像+虚拟背景 (Rust GPU 后端)')
+
+    await initSegmentationModel()
+
+    const processFrame = async (timestamp) => {
+      if (!isRunning) return
+
+      // img 元素就绪检查
+      if (!imgElement || !imgElement.complete || imgElement.naturalWidth === 0) {
+        if (isRunning) {
+          animationId = requestAnimationFrame(processFrame)
+        }
+        return
+      }
+
+      // 帧率节流
+      if (timestamp - lastFrameTime < frameInterval) {
+        if (isRunning) {
+          animationId = requestAnimationFrame(processFrame)
+        }
+        return
+      }
+      lastFrameTime = timestamp
+
+      const vw = imgElement.naturalWidth || imgElement.clientWidth || 640
+      const vh = imgElement.naturalHeight || imgElement.clientHeight || 480
+
+      if (vw !== cachedWidth || vh !== cachedHeight) {
+        canvas.width = vw
+        canvas.height = vh
+        offCanvas.width = vw
+        offCanvas.height = vh
+        bgCanvas.width = vw
+        bgCanvas.height = vh
+        readCanvas.width = vw
+        readCanvas.height = vh
+        cachedWidth = vw
+        cachedHeight = vh
+        cachedOutputData = offCtx.createImageData(vw, vh)
+      }
+
+      try {
+        ctx.drawImage(imgElement, 0, 0, cachedWidth, cachedHeight)
+      } catch (e) {
+        console.warn('[ImgSegmentedStream+BG] drawImage 失败:', e)
+        if (isRunning) {
+          animationId = requestAnimationFrame(processFrame)
+        }
+        return
+      }
+
+      // GPU canvas → readCanvas 中转再 getImageData
+      const readFrameFromCanvas = () => {
+        readCtx.drawImage(canvas, 0, 0, cachedWidth, cachedHeight)
+        return readCtx.getImageData(0, 0, cachedWidth, cachedHeight)
+      }
+
+      let rawFrameData = null
+
+      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
+        rawFrameData = readFrameFromCanvas()
+      }
+
+      // === 合成：人物像素使用 lastMaskCache.frame（与mask同步的帧），背景使用最新画面 ===
+      if (lastMaskCache && lastMaskCache.mask && lastMaskCache.frame) {
+        const cachedMask = lastMaskCache.mask
+        const cachedFrame = lastMaskCache.frame
+        const maskW = cachedMask.width
+        const maskH = cachedMask.height
+
+        if (cachedFrame.width === cachedWidth && cachedFrame.height === cachedHeight) {
+          const person32 = new Uint32Array(cachedFrame.data.buffer)  // 与mask同步的人物像素
+          const mask32 = new Uint32Array(cachedMask.data.buffer)
+          const dst32 = new Uint32Array(cachedOutputData.data.buffer)
+
+          const threshold = 60
+
+          // 先绘制背景到 bgCanvas（使用最新画面）
+          bgCtx.clearRect(0, 0, cachedWidth, cachedHeight)
+          drawBackground(bgCtx, cachedWidth, cachedHeight, imgElement)
+
+          // 获取背景像素数据
+          const bgData = bgCtx.getImageData(0, 0, cachedWidth, cachedHeight)
+          const bg32 = new Uint32Array(bgData.data.buffer)
+
+          // 合成：人物像素使用同步帧（person32），背景像素使用最新虚拟背景（bg32）
+          if (maskW === cachedWidth && maskH === cachedHeight) {
+            const pixelCount = cachedWidth * cachedHeight
+            for (let i = 0; i < pixelCount; i++) {
+              const alpha = mask32[i] >>> 24
+              if (alpha > threshold) {
+                // 人物区域：使用与 mask 同步的原始帧像素（避免2.8s延迟导致错位）
+                const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
+                dst32[i] = (adjustedAlpha << 24) | (person32[i] & 0x00FFFFFF)
+              } else {
+                // 背景区域：使用最新虚拟背景
+                dst32[i] = bg32[i]
+              }
+            }
+          } else {
+            const scaleX = maskW / cachedWidth
+            const scaleY = maskH / cachedHeight
+            for (let y = 0; y < cachedHeight; y++) {
+              for (let x = 0; x < cachedWidth; x++) {
+                const srcIdx = y * cachedWidth + x
+                const maskX = Math.floor(x * scaleX)
+                const maskY = Math.floor(y * scaleY)
+                const maskIdx = maskY * maskW + maskX
+                const alpha = mask32[maskIdx] >>> 24
+                if (alpha > threshold) {
+                  const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
+                  dst32[srcIdx] = (adjustedAlpha << 24) | (person32[srcIdx] & 0x00FFFFFF)
+                } else {
+                  dst32[srcIdx] = bg32[srcIdx]
+                }
+              }
+            }
+          }
+
+          // 先写入离屏 canvas，再清除主 canvas 后 drawImage（触发 captureStream 帧更新）
+          // 必须清除主 canvas：否则 offCanvas 中 alpha=0 的背景区域不会覆盖原始帧
+          offCtx.putImageData(cachedOutputData, 0, 0)
+          ctx.clearRect(0, 0, cachedWidth, cachedHeight)
+          ctx.drawImage(offCanvas, 0, 0)
+        }
+      }
+
+      if (rawFrameData && !isInferring) {
+        isInferring = true
+        const inferFn = (useTargetTracking && getTrackStatusSync().locked) ? segmentTargetPerson : segmentPerson
+        inferFn(rawFrameData)
+          .then(() => { if (onProgress) onProgress() })
+          .catch((error) => {
+            console.error('[ImgSegmentedStream+BG] 推理失败:', error)
+            if (onError) onError(error)
+          })
+          .finally(() => { isInferring = false })
+      }
+
+      skipCounter++
+      frameCount++
+
+      if (isRunning) {
+        animationId = requestAnimationFrame(processFrame)
+      }
+    }
+
+    animationId = requestAnimationFrame(processFrame)
+  }
+
+  const stop = () => {
+    isRunning = false
+    if (animationId) {
+      cancelAnimationFrame(animationId)
+      animationId = null
+    }
+    // 清理视频背景
+    if (bgVideo) {
+      bgVideo.pause()
+      bgVideo.src = ''
+      bgVideo = null
+    }
+    bgImage = null
+    bgType = 'none'
+    console.log('[ImgSegmentedStream+BG] 停止MJPEG模式AI抠像+虚拟背景')
+  }
+
+  const getStream = () => {
+    return canvas.captureStream(fps)
+  }
+
+  /**
+   * 锁定目标人物（需 target 模式）
+   */
+  const lockTarget = async (x, y) => {
+    return lockSegmentationTarget(x, y)
+  }
+
+  const unlockTarget = async () => {
+    return unlockSegmentationTarget()
+  }
+
+  const setTrackTarget = (enabled) => {
+    useTargetTracking = enabled
+  }
+
+  const getTrackStatus = async () => {
+    return getSegmentationTrackingStatus()
+  }
+
+  return {
+    start,
+    stop,
+    getStream,
+    canvas,
+    setBackground,
+    lockTarget,
+    unlockTarget,
+    setTrackTarget,
+    getTrackStatus,
+    get bgType() { return bgType },
+  }
+}
 
 // ==================== 内部辅助函数 ====================
 
