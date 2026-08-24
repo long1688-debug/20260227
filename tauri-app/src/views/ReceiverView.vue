@@ -67,6 +67,36 @@
         <div class="float-btn-group">
           <button
             class="float-btn float-btn--secondary"
+            :class="{ active: remoteDesktopActive }"
+            @click="toggleRemoteDesktop"
+            title="远程桌面"
+          >
+            <span class="float-btn-icon">🖥️</span>
+            <span class="float-btn-label">桌面</span>
+          </button>
+
+          <button
+            class="float-btn float-btn--secondary"
+            :class="{ active: cameraActive }"
+            @click="toggleCamera"
+            title="摄像头"
+          >
+            <span class="float-btn-icon">📷</span>
+            <span class="float-btn-label">摄像头</span>
+          </button>
+
+          <button
+            class="float-btn float-btn--secondary"
+            :class="{ active: audioActive }"
+            @click="toggleAudio"
+            title="音频"
+          >
+            <span class="float-btn-icon">🔊</span>
+            <span class="float-btn-label">音频</span>
+          </button>
+
+          <button
+            class="float-btn float-btn--secondary"
             @click="toggleFullscreen"
             title="全屏 (F11)"
           >
@@ -422,6 +452,19 @@ const requestReconnect = () => {
 
 // ==================== 信令服务器 ====================
 let signalingWs = null;
+let heartbeatTimer = null;
+
+// 能力状态
+const remoteDesktopActive = ref(false);
+const cameraActive = ref(false);
+const audioActive = ref(false);
+
+const capabilities = computed(() => ({
+  camera: true,
+  remoteDesktop: config.allow_remote_desktop !== false,
+  audio: true,
+  handRaise: true
+}));
 
 const connectSignaling = () => {
   if (signalingWs) return;
@@ -432,6 +475,21 @@ const connectSignaling = () => {
 
     signalingWs.onopen = () => {
       console.log('[ReceiverView] 信令已连接');
+
+      // 发送注册消息
+      signalingWs.send(JSON.stringify({
+        type: 'register',
+        receiverId: config.receiver_id,
+        name: `接收端-${config.receiver_id}`,
+        capabilities: capabilities.value,
+        timestamp: Date.now()
+      }));
+
+      // 上报当前能力状态
+      reportCapability();
+
+      // 启动心跳
+      startHeartbeat();
     };
 
     signalingWs.onmessage = (event) => {
@@ -458,13 +516,25 @@ const connectSignaling = () => {
           showForcedLive.value = false;
           isConnected.value = false;
           disconnectReason.value = '直播已停止';
-          // 无直播画面时隐藏窗口到托盘（不使用 await，避免在非 async 回调中报错）
           hideWindow();
           scheduleReconnect();
         } else if (data.type === 'live_stream_updated' && data.streamInfo) {
           liveFlvUrl.value = data.streamInfo.flv_url || liveFlvUrl.value;
           liveWsFlvUrl.value = data.streamInfo.ws_flv_url || liveWsFlvUrl.value;
           showStatusBriefly('直播更新');
+        } else if (data.type === 'capability-change') {
+          // 教师端要求开启/关闭某个能力
+          handleCapabilityChange(data.capability, data.enabled);
+        } else if (data.type === 'pong') {
+          // 心跳响应，无需处理
+        } else if (data.type === 'network-quality-request') {
+          // 教师端请求网络质量报告
+          signalingWs.send(JSON.stringify({
+            type: 'network-quality',
+            quality: getNetworkQuality(),
+            receiverId: config.receiver_id,
+            timestamp: Date.now()
+          }));
         }
       } catch (e) {
         // ignore
@@ -477,6 +547,9 @@ const connectSignaling = () => {
 
     signalingWs.onclose = () => {
       signalingWs = null;
+      stopHeartbeat();
+      // 停止所有推流
+      stopAllPushStreams();
     };
   } catch (err) {
     console.warn('[ReceiverView] 信令连接异常:', err);
@@ -484,10 +557,337 @@ const connectSignaling = () => {
 };
 
 const disconnectSignaling = () => {
+  stopHeartbeat();
+  stopAllPushStreams();
   if (signalingWs) {
-    signalingWs.close();
+    try {
+      signalingWs.close();
+    } catch {}
     signalingWs = null;
   }
+};
+
+// ==================== 心跳 ====================
+const startHeartbeat = () => {
+  stopHeartbeat();
+  heartbeatTimer = setInterval(() => {
+    if (signalingWs && signalingWs.readyState === WebSocket.OPEN) {
+      signalingWs.send(JSON.stringify({
+        type: 'ping',
+        receiverId: config.receiver_id,
+        timestamp: Date.now()
+      }));
+    }
+  }, 30000);
+};
+
+const stopHeartbeat = () => {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+};
+
+// ==================== 能力控制 ====================
+const reportCapability = () => {
+  if (signalingWs && signalingWs.readyState === WebSocket.OPEN) {
+    signalingWs.send(JSON.stringify({
+      type: 'capability-report',
+      receiverId: config.receiver_id,
+      cameraEnabled: cameraActive.value,
+      remoteDesktopEnabled: remoteDesktopActive.value,
+      audioEnabled: audioActive.value,
+      handRaised: handRaised.value,
+      timestamp: Date.now()
+    }));
+  }
+};
+
+const handleCapabilityChange = (capability, enabled) => {
+  switch (capability) {
+    case 'remoteDesktop':
+      if (enabled && !remoteDesktopActive.value) {
+        startRemoteDesktop();
+      } else if (!enabled && remoteDesktopActive.value) {
+        stopRemoteDesktop();
+      }
+      break;
+    case 'camera':
+      if (enabled && !cameraActive.value) {
+        startCamera();
+      } else if (!enabled && cameraActive.value) {
+        stopCamera();
+      }
+      break;
+    case 'audio':
+      if (enabled && !audioActive.value) {
+        startAudio();
+      } else if (!enabled && audioActive.value) {
+        stopAudio();
+      }
+      break;
+  }
+  reportCapability();
+  showStatusBriefly(`${capability === 'remoteDesktop' ? '远程桌面' : capability === 'camera' ? '摄像头' : '音频'} ${enabled ? '已开启' : '已关闭'}`);
+};
+
+const getNetworkQuality = () => {
+  // 简单判断：信令连接存活即为 good
+  if (signalingWs && signalingWs.readyState === WebSocket.OPEN) return 'good';
+  return 'offline';
+};
+
+// ==================== 推流管理 ====================
+// 远程桌面推流
+let desktopStream = null;
+let desktopWs = null;
+let desktopCanvas = null;
+let desktopCtx = null;
+let desktopTimer = null;
+
+const startRemoteDesktop = async () => {
+  if (remoteDesktopActive.value) return;
+  try {
+    // 获取屏幕画面流
+    if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+      desktopStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 15, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+    } else if (window.__TAURI__) {
+      // Tauri 环境下使用 canvas 截屏（降级方案）
+      desktopCanvas = document.createElement('canvas');
+      desktopCanvas.width = 1280;
+      desktopCanvas.height = 720;
+      desktopCtx = desktopCanvas.getContext('2d');
+    } else {
+      showStatusBriefly('当前环境不支持远程桌面');
+      return;
+    }
+
+    // 连接推流 WebSocket
+    const pushUrl = `ws://${config.server_ip}:8080/remote/${config.receiver_id}`;
+    desktopWs = new WebSocket(pushUrl);
+    desktopWs.binaryType = 'arraybuffer';
+
+    desktopWs.onopen = () => {
+      remoteDesktopActive.value = true;
+      reportCapability();
+      startDesktopCapture();
+      console.log('[ReceiverView] 远程桌面推流已启动');
+    };
+
+    desktopWs.onclose = () => {
+      stopRemoteDesktop();
+    };
+
+    desktopWs.onerror = () => {
+      console.warn('[ReceiverView] 远程桌面推流连接失败');
+      stopRemoteDesktop();
+    };
+  } catch (e) {
+    console.warn('[ReceiverView] 启动远程桌面失败:', e);
+    showStatusBriefly('远程桌面启动失败');
+  }
+};
+
+const startDesktopCapture = () => {
+  if (desktopTimer) clearInterval(desktopTimer);
+  const video = document.createElement('video');
+  if (desktopStream) {
+    video.srcObject = desktopStream;
+    video.play();
+  }
+
+  desktopCanvas = desktopCanvas || document.createElement('canvas');
+  desktopCanvas.width = 1280;
+  desktopCanvas.height = 720;
+  desktopCtx = desktopCanvas.getContext('2d');
+
+  desktopTimer = setInterval(async () => {
+    if (!desktopWs || desktopWs.readyState !== WebSocket.OPEN) return;
+    try {
+      if (desktopStream && video.readyState >= 2) {
+        desktopCtx.drawImage(video, 0, 0, 1280, 720);
+      } else {
+        // 降级：填充黑色
+        desktopCtx.fillStyle = '#1a1a2e';
+        desktopCtx.fillRect(0, 0, 1280, 720);
+        desktopCtx.fillStyle = '#666';
+        desktopCtx.font = '24px sans-serif';
+        desktopCtx.textAlign = 'center';
+        desktopCtx.fillText('远程桌面', 640, 360);
+      }
+      const blob = await new Promise(r => desktopCanvas.toBlob(r, 'image/jpeg', 0.7));
+      if (blob && desktopWs.readyState === WebSocket.OPEN) {
+        desktopWs.send(blob);
+      }
+    } catch {}
+  }, 67); // ~15fps
+};
+
+const stopRemoteDesktop = () => {
+  if (desktopTimer) { clearInterval(desktopTimer); desktopTimer = null; }
+  if (desktopStream) {
+    desktopStream.getTracks().forEach(t => t.stop());
+    desktopStream = null;
+  }
+  if (desktopWs) { try { desktopWs.close() } catch {}; desktopWs = null; }
+  desktopCanvas = null;
+  desktopCtx = null;
+  if (remoteDesktopActive.value) {
+    remoteDesktopActive.value = false;
+    reportCapability();
+  }
+};
+
+// 摄像头推流
+let cameraStream = null;
+let cameraWs = null;
+let cameraCanvas = null;
+let cameraCtx = null;
+let cameraTimer = null;
+
+const startCamera = async () => {
+  if (cameraActive.value) return;
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: 15 },
+      audio: false
+    });
+
+    const pushUrl = `ws://${config.server_ip}:8080/remote/${config.receiver_id}-camera`;
+    cameraWs = new WebSocket(pushUrl);
+    cameraWs.binaryType = 'arraybuffer';
+
+    cameraWs.onopen = () => {
+      cameraActive.value = true;
+      reportCapability();
+      startCameraCapture();
+      console.log('[ReceiverView] 摄像头推流已启动');
+    };
+
+    cameraWs.onclose = () => stopCamera();
+    cameraWs.onerror = () => stopCamera();
+  } catch (e) {
+    console.warn('[ReceiverView] 启动摄像头失败:', e);
+    showStatusBriefly('摄像头启动失败');
+  }
+};
+
+const startCameraCapture = () => {
+  if (cameraTimer) clearInterval(cameraTimer);
+  const video = document.createElement('video');
+  video.srcObject = cameraStream;
+  video.play();
+
+  cameraCanvas = document.createElement('canvas');
+  cameraCanvas.width = 640;
+  cameraCanvas.height = 480;
+  cameraCtx = cameraCanvas.getContext('2d');
+
+  cameraTimer = setInterval(async () => {
+    if (!cameraWs || cameraWs.readyState !== WebSocket.OPEN) return;
+    try {
+      if (video.readyState >= 2) {
+        cameraCtx.drawImage(video, 0, 0, 640, 480);
+        const blob = await new Promise(r => cameraCanvas.toBlob(r, 'image/jpeg', 0.7));
+        if (blob && cameraWs.readyState === WebSocket.OPEN) {
+          cameraWs.send(blob);
+        }
+      }
+    } catch {}
+  }, 67);
+};
+
+const stopCamera = () => {
+  if (cameraTimer) { clearInterval(cameraTimer); cameraTimer = null; }
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(t => t.stop());
+    cameraStream = null;
+  }
+  if (cameraWs) { try { cameraWs.close() } catch {}; cameraWs = null; }
+  cameraCanvas = null;
+  cameraCtx = null;
+  if (cameraActive.value) {
+    cameraActive.value = false;
+    reportCapability();
+  }
+};
+
+// 音频推流
+let audioStream = null;
+let audioWs = null;
+let audioContext = null;
+let audioProcessor = null;
+
+const startAudio = async () => {
+  if (audioActive.value) return;
+  try {
+    audioStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: false
+    });
+
+    const pushUrl = `ws://${config.server_ip}:8080/remote/${config.receiver_id}-audio`;
+    audioWs = new WebSocket(pushUrl);
+    audioWs.binaryType = 'arraybuffer';
+
+    audioWs.onopen = () => {
+      audioActive.value = true;
+      reportCapability();
+      startAudioProcessing();
+      console.log('[ReceiverView] 音频推流已启动');
+    };
+
+    audioWs.onclose = () => stopAudio();
+    audioWs.onerror = () => stopAudio();
+  } catch (e) {
+    console.warn('[ReceiverView] 启动音频失败:', e);
+    showStatusBriefly('音频启动失败');
+  }
+};
+
+const startAudioProcessing = () => {
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  const source = audioContext.createMediaStreamSource(audioStream);
+  // 使用低采样率减少带宽
+  const processor = audioContext.createScriptProcessor(4096, 1, 1);
+
+  processor.onaudioprocess = (e) => {
+    if (!audioWs || audioWs.readyState !== WebSocket.OPEN) return;
+    const data = e.inputBuffer.getChannelData(0);
+    // 转为 16bit PCM
+    const pcm = new Int16Array(data.length);
+    for (let i = 0; i < data.length; i++) {
+      pcm[i] = Math.max(-32768, Math.min(32767, data[i] * 32767));
+    }
+    audioWs.send(pcm.buffer);
+  };
+
+  source.connect(processor);
+  processor.connect(audioContext.destination);
+  audioProcessor = processor;
+};
+
+const stopAudio = () => {
+  if (audioProcessor) { try { audioProcessor.disconnect() } catch {}; audioProcessor = null; }
+  if (audioContext) { try { audioContext.close() } catch {}; audioContext = null; }
+  if (audioStream) {
+    audioStream.getTracks().forEach(t => t.stop());
+    audioStream = null;
+  }
+  if (audioWs) { try { audioWs.close() } catch {}; audioWs = null; }
+  if (audioActive.value) {
+    audioActive.value = false;
+    reportCapability();
+  }
+};
+
+const stopAllPushStreams = () => {
+  stopRemoteDesktop();
+  stopCamera();
+  stopAudio();
 };
 
 // ==================== 状态显示 ====================
@@ -573,6 +973,34 @@ const toggleHand = () => {
   if (showFloatBar.value) {
     startFloatBarTimer();
   }
+};
+
+// ==================== 远程桌面/摄像头/音频切换 ====================
+const toggleRemoteDesktop = () => {
+  if (remoteDesktopActive.value) {
+    stopRemoteDesktop();
+  } else {
+    startRemoteDesktop();
+  }
+  if (showFloatBar.value) startFloatBarTimer();
+};
+
+const toggleCamera = () => {
+  if (cameraActive.value) {
+    stopCamera();
+  } else {
+    startCamera();
+  }
+  if (showFloatBar.value) startFloatBarTimer();
+};
+
+const toggleAudio = () => {
+  if (audioActive.value) {
+    stopAudio();
+  } else {
+    startAudio();
+  }
+  if (showFloatBar.value) startFloatBarTimer();
 };
 
 // ==================== 全屏功能 ====================
@@ -681,6 +1109,7 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeyDown);
   disconnect();
+  stopAllPushStreams();
   if (statusTimer) clearTimeout(statusTimer);
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (handTimer) clearTimeout(handTimer);

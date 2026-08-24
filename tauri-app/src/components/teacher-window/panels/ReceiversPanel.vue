@@ -8,12 +8,12 @@
           <span class="stat-label">接收端</span>
         </div>
         <div class="stat-item">
-          <span class="stat-value streaming">{{ streamingCount }}</span>
-          <span class="stat-label">推流中</span>
+          <span class="stat-value online">{{ onlineCount }}</span>
+          <span class="stat-label">在线</span>
         </div>
         <div class="stat-item">
-          <span class="stat-value student">{{ studentCount }}</span>
-          <span class="stat-label">学生</span>
+          <span class="stat-value streaming">{{ streamingCount }}</span>
+          <span class="stat-label">推流中</span>
         </div>
       </div>
       <el-button link type="primary" size="small" @click="showAddDialog = true">
@@ -35,7 +35,7 @@
       </button>
     </div>
 
-    <!-- 接收端列表（扁平） -->
+    <!-- 接收端列表 -->
     <div class="receiver-list">
       <div
         v-for="receiver in filteredReceivers"
@@ -43,16 +43,18 @@
         class="receiver-item"
         :class="{
           active: receiver.isStreaming,
-          offline: receiver.status === 'offline',
+          offline: !receiver.connected && !receiver.isStudent,
+          connecting: receiver.connecting,
           student: receiver.isStudent
         }"
       >
-        <!-- 左侧标识区 -->
+        <!-- 左侧标识 -->
         <div class="receiver-badge">
           <span class="badge-icon">{{ receiver.isStudent ? '👤' : '📡' }}</span>
-          <div v-if="receiver.isStudent" class="student-caps">
-            <span v-if="receiver.capabilities?.camera" title="摄像头" class="cap">📷</span>
-            <span v-if="receiver.capabilities?.remoteDesktop" title="远程桌面" class="cap">🖥️</span>
+          <div class="capability-icons">
+            <span v-if="receiver.capabilities?.camera || receiver.cameraEnabled" title="摄像头" class="cap" :class="{ active: receiver.cameraEnabled }">📷</span>
+            <span v-if="receiver.capabilities?.remoteDesktop || receiver.remoteDesktopEnabled" title="远程桌面" class="cap" :class="{ active: receiver.remoteDesktopEnabled }">🖥️</span>
+            <span v-if="receiver.capabilities?.audio || receiver.audioEnabled" title="音频" class="cap" :class="{ active: receiver.audioEnabled }">🔊</span>
             <span v-if="receiver.handRaised" title="举手" class="cap raised">✋</span>
           </div>
         </div>
@@ -61,25 +63,35 @@
         <div class="receiver-main">
           <div class="receiver-name-row">
             <span class="name">{{ receiver.name }}</span>
-            <el-tag size="small" :type="receiver.isStreaming ? 'success' : 'info'">
-              {{ receiver.isStreaming ? '推流中' : '空闲' }}
-            </el-tag>
+            <div class="status-tags">
+              <el-tag v-if="receiver.isStreaming" size="small" type="success">推流中</el-tag>
+              <el-tag v-else-if="receiver.isStudent && receiver.online" size="small" type="info">在线</el-tag>
+              <el-tag v-else-if="!receiver.isStudent" :type="connectionTagType(receiver)" size="small">
+                {{ connectionLabel(receiver) }}
+              </el-tag>
+            </div>
           </div>
 
-          <!-- 学生特有信息 -->
-          <div v-if="receiver.isStudent" class="student-info">
-            <el-tag size="small" :type="getNetworkType(receiver.networkQuality)">
-              {{ receiver.networkQuality || '未知' }}
-            </el-tag>
-            <span v-if="receiver.joinTime" class="join-time">
-              {{ formatJoinTime(receiver.joinTime) }}
-            </span>
-          </div>
-
-          <!-- 通用接收端信息 -->
-          <div v-else class="generic-info">
-            <span class="type">{{ receiver.type }}</span>
-            <span v-if="receiver.url" class="url">{{ receiver.url }}</span>
+          <!-- 连接信息 -->
+          <div class="connection-info">
+            <template v-if="receiver.isStudent">
+              <el-tag size="small" :type="getNetworkType(receiver.networkQuality)">
+                {{ receiver.networkQuality || '未知' }}
+              </el-tag>
+              <span v-if="receiver.joinTime" class="join-time">
+                {{ formatJoinTime(receiver.joinTime) }} 加入
+              </span>
+            </template>
+            <template v-else>
+              <span class="teacher-ip">
+                <template v-if="receiver.teacherIP">
+                  📶 {{ receiver.teacherIP }}:8082
+                </template>
+                <template v-else>
+                  ⚠️ 未配置教师IP
+                </template>
+              </span>
+            </template>
           </div>
 
           <!-- 推流统计 -->
@@ -110,6 +122,7 @@
           </el-select>
 
           <div class="action-btns">
+            <!-- 推流按钮 -->
             <el-button
               :type="receiver.isStreaming ? 'danger' : 'primary'"
               size="small"
@@ -119,42 +132,103 @@
               {{ receiver.isStreaming ? '停止' : '推流' }}
             </el-button>
 
-            <!-- 学生特有高级操作 -->
-            <template v-if="receiver.isStudent">
+            <!-- 连接按钮（仅通用接收端） -->
+            <template v-if="!receiver.isStudent">
               <el-button
-                v-if="receiver.capabilities?.remoteDesktop"
+                v-if="!receiver.connected && !receiver.connecting"
                 link
                 size="small"
-                :disabled="!receiver.online"
-                @click="openRemoteDesktop(receiver)"
-                title="远程桌面"
+                type="success"
+                :disabled="!receiver.teacherIP"
+                @click="connectReceiver(receiver.id)"
+                title="连接到教师端"
               >
-                <el-icon><Monitor /></el-icon>
+                <el-icon><Connection /></el-icon>
               </el-button>
               <el-button
-                v-if="receiver.capabilities?.camera"
+                v-else-if="receiver.connected"
                 link
                 size="small"
-                :disabled="!receiver.online"
-                @click="viewCamera(receiver)"
-                title="查看摄像头"
+                type="danger"
+                @click="disconnectReceiver(receiver.id)"
+                title="断开连接"
               >
-                <el-icon><VideoCamera /></el-icon>
+                <el-icon><CircleClose /></el-icon>
+              </el-button>
+              <el-button
+                v-else-if="receiver.connecting"
+                link
+                size="small"
+                loading
+                title="连接中..."
+              >
+                <el-icon><Loading /></el-icon>
               </el-button>
             </template>
 
-            <!-- 通用接收端删除 -->
+            <!-- 高级功能按钮 -->
             <el-button
-              v-if="!receiver.isStudent"
+              v-if="(receiver.capabilities?.remoteDesktop || receiver.remoteDesktopEnabled) && receiver.connected"
               link
-              type="danger"
               size="small"
-              :disabled="receiver.isStreaming"
-              @click="removeGeneric(receiver.id)"
-              title="删除"
+              :type="receiver.remoteDesktopEnabled ? 'success' : ''"
+              @click="toggleCapability(receiver, 'remoteDesktop')"
+              title="远程桌面"
             >
-              <el-icon><Delete /></el-icon>
+              <el-icon><Monitor /></el-icon>
             </el-button>
+            <el-button
+              v-if="(receiver.capabilities?.camera || receiver.cameraEnabled) && receiver.connected"
+              link
+              size="small"
+              :type="receiver.cameraEnabled ? 'success' : ''"
+              @click="toggleCapability(receiver, 'camera')"
+              title="摄像头"
+            >
+              <el-icon><VideoCamera /></el-icon>
+            </el-button>
+            <el-button
+              v-if="(receiver.capabilities?.audio || receiver.audioEnabled) && receiver.connected"
+              link
+              size="small"
+              :type="receiver.audioEnabled ? 'success' : ''"
+              @click="toggleCapability(receiver, 'audio')"
+              title="音频"
+            >
+              <el-icon><Microphone /></el-icon>
+            </el-button>
+            <el-button
+              v-if="receiver.connected"
+              link
+              size="small"
+              :type="receiver.handRaised ? 'warning' : ''"
+              @click="toggleHandRaise(receiver)"
+              title="举手"
+            >
+              ✋
+            </el-button>
+
+            <!-- 通用接收端配置/删除 -->
+            <template v-if="!receiver.isStudent">
+              <el-button
+                link
+                size="small"
+                @click="editReceiver(receiver)"
+                title="编辑"
+              >
+                <el-icon><Edit /></el-icon>
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                size="small"
+                :disabled="receiver.isStreaming || receiver.connected"
+                @click="removeGeneric(receiver.id)"
+                title="删除"
+              >
+                <el-icon><Delete /></el-icon>
+              </el-button>
+            </template>
           </div>
         </div>
       </div>
@@ -168,6 +242,12 @@
 
     <!-- 底部批量操作 -->
     <div v-if="allReceivers.length > 0" class="batch-bar">
+      <el-button size="small" type="primary" @click="connectAll">
+        全部连接
+      </el-button>
+      <el-button size="small" type="warning" @click="disconnectAll">
+        全部断开
+      </el-button>
       <el-button size="small" type="primary" @click="startAll">
         全部推流
       </el-button>
@@ -179,36 +259,60 @@
       </el-button>
     </div>
 
-    <!-- 添加弹窗 -->
-    <el-dialog v-model="showAddDialog" title="添加接收端" width="380px" class="receiver-dialog">
+    <!-- 添加/编辑接收端弹窗 -->
+    <el-dialog
+      v-model="showAddDialog"
+      :title="editingId ? '编辑接收端' : '添加接收端'"
+      width="420px"
+      class="receiver-dialog"
+    >
       <div class="form-body">
         <div class="form-row">
-          <label>名称</label>
-          <el-input v-model="newReceiver.name" placeholder="如：会议室大屏" />
+          <label>名称 *</label>
+          <el-input v-model="form.name" placeholder="如：会议室大屏" />
         </div>
         <div class="form-row">
-          <label>推流地址</label>
-          <el-input v-model="newReceiver.url" placeholder="ws://192.168.1.100:8080" />
+          <label>教师端IP地址 *</label>
+          <el-input v-model="form.teacherIP" placeholder="192.168.1.100">
+            <template #append>:8082</template>
+          </el-input>
+          <span class="form-hint">接收端通过此IP连接到教师端</span>
+        </div>
+        <div class="form-row">
+          <label>接收端ID</label>
+          <el-input v-model="form.receiverId" placeholder="自动生成" />
+          <span class="form-hint">留空则自动生成</span>
+        </div>
+        <div class="form-row">
+          <label>通信能力</label>
+          <div class="capability-checks">
+            <el-checkbox v-model="form.capabilities.camera">摄像头</el-checkbox>
+            <el-checkbox v-model="form.capabilities.remoteDesktop">远程桌面</el-checkbox>
+            <el-checkbox v-model="form.capabilities.audio">音频</el-checkbox>
+            <el-checkbox v-model="form.capabilities.handRaise">举手</el-checkbox>
+          </div>
         </div>
         <div class="form-row">
           <label>传输方式</label>
-          <el-select v-model="newReceiver.type">
-            <el-option label="WebSocket" value="websocket" />
-            <el-option label="MJPEG HTTP" value="mjpeg" />
+          <el-select v-model="form.type">
+            <el-option label="WebSocket (低延迟)" value="websocket" />
+            <el-option label="MJPEG HTTP (兼容性好)" value="mjpeg" />
           </el-select>
         </div>
         <div class="form-row">
           <label>画质</label>
-          <el-select v-model="newReceiver.quality">
-            <el-option label="高清 (1280x720)" value="high" />
-            <el-option label="标清 (640x480)" value="medium" />
-            <el-option label="流畅 (480x360)" value="low" />
+          <el-select v-model="form.quality">
+            <el-option label="高清 (1280x720, 30fps)" value="high" />
+            <el-option label="标清 (640x480, 20fps)" value="medium" />
+            <el-option label="流畅 (480x360, 15fps)" value="low" />
           </el-select>
         </div>
       </div>
       <template #footer>
-        <el-button @click="showAddDialog = false">取消</el-button>
-        <el-button type="primary" @click="addReceiver">确定</el-button>
+        <el-button @click="closeDialog">取消</el-button>
+        <el-button type="primary" @click="saveReceiver">
+          {{ editingId ? '保存' : '添加' }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -216,7 +320,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Monitor, VideoCamera, Delete } from '@element-plus/icons-vue'
+import { Monitor, VideoCamera, Microphone, Connection, CircleClose, Edit, Delete, Loading } from '@element-plus/icons-vue'
 import { useReceiverStore } from '@/stores/receiverStore'
 import { useSourceStore } from '@/stores'
 import { ElMessage } from 'element-plus'
@@ -227,14 +331,17 @@ const sourceStore = useSourceStore()
 // ==================== 数据 ====================
 
 const allReceivers = computed(() => receiverStore.allReceivers)
+const onlineCount = computed(() => receiverStore.onlineCount)
 const streamingCount = computed(() => receiverStore.streamingCount)
 const studentCount = computed(() => receiverStore.studentCount)
 const genericCount = computed(() => receiverStore.genericCount)
+const connectedGenericCount = computed(() => receiverStore.connectedGenericCount)
 
 // 筛选
 const currentFilter = ref('all')
 const filterTabs = computed(() => [
   { key: 'all', label: '全部', count: allReceivers.value.length },
+  { key: 'online', label: '在线', count: onlineCount.value },
   { key: 'student', label: '学生', count: studentCount.value },
   { key: 'generic', label: '通用', count: genericCount.value },
   { key: 'streaming', label: '推流中', count: streamingCount.value }
@@ -242,6 +349,7 @@ const filterTabs = computed(() => [
 
 const filteredReceivers = computed(() => {
   switch (currentFilter.value) {
+    case 'online': return allReceivers.value.filter(r => r.status === 'online' || r.connected)
     case 'student': return allReceivers.value.filter(r => r.isStudent)
     case 'generic': return allReceivers.value.filter(r => r.isGeneric)
     case 'streaming': return allReceivers.value.filter(r => r.isStreaming)
@@ -250,7 +358,7 @@ const filteredReceivers = computed(() => {
 })
 
 const emptyText = computed(() => {
-  const map = { all: '暂无接收端', student: '暂无学生', generic: '暂无通用接收端', streaming: '暂无推流' }
+  const map = { all: '暂无接收端', online: '暂无在线接收端', student: '暂无学生', generic: '暂无通用接收端', streaming: '暂无推流' }
   return map[currentFilter.value] || '暂无'
 })
 
@@ -298,7 +406,9 @@ class StreamMgr {
     if (!video) throw new Error('无法获取信号源')
     this.video = video; this.cfg = cfg; this.run = true
     const streamId = `matrix_${this.rcv.id}`
-    const url = this.rcv.url?.startsWith('ws://') ? `${this.rcv.url}/matrix/${streamId}` : `ws://127.0.0.1:8080/matrix/${streamId}`
+    // 推流目标：通用接收端连接的教师端IP:8080，学生端默认本地教师端
+    const pushHost = this.rcv.teacherIP || '127.0.0.1'
+    const url = `ws://${pushHost}:8080/matrix/${streamId}`
     try {
       this.ws = new WebSocket(url)
       this.ws.binaryType = 'arraybuffer'
@@ -306,12 +416,12 @@ class StreamMgr {
         this.ws.send(JSON.stringify({ type:'init', streamId, width:cfg.w, height:cfg.h, fps:cfg.fps, sourceId:sid, receiverName:this.rcv.name }))
         this.loop()
       }
-      this.ws.onerror = () => this.httpPush(streamId)
+      this.ws.onerror = () => this.httpPush(streamId, pushHost)
       this.ws.onclose = () => this.stop()
-    } catch { this.httpPush(streamId) }
+    } catch { this.httpPush(streamId, pushHost) }
   }
-  httpPush(streamId) {
-    this.http = `http://127.0.0.1:8080/api/matrix/push/${streamId}`
+  httpPush(streamId, host) {
+    this.http = `http://${host}:8080/api/matrix/push/${streamId}`
     this.sid = streamId
     this.loop()
   }
@@ -361,8 +471,8 @@ class StreamMgr {
   }
   getUrl() {
     const streamId = `matrix_${this.rcv.id}`
-    const base = this.rcv.url?.startsWith('http') ? this.rcv.url : 'http://127.0.0.1:8080'
-    return `${base}/api/matrix/stream/${streamId}`
+    const host = this.rcv.teacherIP || '127.0.0.1'
+    return `http://${host}:8080/api/matrix/stream/${streamId}`
   }
 }
 
@@ -425,7 +535,8 @@ const stopAll = () => {
 const copyUrls = async () => {
   const lines = allReceivers.value.map(r => {
     const m = streamManagers.get(r.id)
-    return `${r.name}: ${m ? m.getUrl() : `http://127.0.0.1:8080/api/matrix/stream/matrix_${r.id}`}`
+    const host = r.teacherIP || '127.0.0.1'
+    return `${r.name}: ${m ? m.getUrl() : `http://${host}:8080/api/matrix/stream/matrix_${r.id}`}`
   })
   try { await navigator.clipboard.writeText(lines.join('\n')); ElMessage.success('已复制') }
   catch { ElMessage.warning('复制失败') }
@@ -433,16 +544,135 @@ const copyUrls = async () => {
 
 const onSourceChange = (id, val) => receiverStore.setReceiverSource(id, val)
 
-// ==================== 学生高级操作 ====================
+// ==================== 连接管理 ====================
 
-const openRemoteDesktop = (receiver) => {
-  window.dispatchEvent(new CustomEvent('open-remote-desktop', { detail: { studentId: receiver.studentId } }))
+const connectReceiver = (id) => {
+  const ok = receiverStore.connectReceiver(id)
+  if (ok) {
+    ElMessage.success('连接中...')
+  } else {
+    ElMessage.error('连接失败：请检查教师IP配置')
+  }
 }
-const viewCamera = (receiver) => {
-  window.dispatchEvent(new CustomEvent('view-student-camera', { detail: { studentId: receiver.studentId } }))
+
+const disconnectReceiver = (id) => {
+  receiverStore.disconnectReceiver(id)
+  ElMessage.info('已断开连接')
+}
+
+const connectAll = () => {
+  const count = receiverStore.connectAll()
+  if (count > 0) ElMessage.success(`开始连接 ${count} 个接收端`)
+  else ElMessage.warning('没有可连接的接收端（请确保已配置教师IP）')
+}
+
+const disconnectAll = () => {
+  const count = receiverStore.disconnectAll()
+  ElMessage.info(`已断开 ${count} 个连接`)
+}
+
+// ==================== 能力控制 ====================
+
+const toggleCapability = (receiver, capability) => {
+  const current = capability === 'remoteDesktop' ? receiver.remoteDesktopEnabled :
+                  capability === 'camera' ? receiver.cameraEnabled :
+                  capability === 'audio' ? receiver.audioEnabled : false
+  receiverStore.setCapability(receiver.id, capability, !current)
+  ElMessage.success(`${capability === 'remoteDesktop' ? '远程桌面' : capability === 'camera' ? '摄像头' : '音频'} 已${!current ? '开启' : '关闭'}`)
+}
+
+const toggleHandRaise = (receiver) => {
+  receiverStore.setHandRaised(receiver.id, !receiver.handRaised)
+  ElMessage.info(receiver.handRaised ? '已举手' : '已取消举手')
+}
+
+// ==================== 添加/编辑接收端 ====================
+
+const showAddDialog = ref(false)
+const editingId = ref(null)
+const form = ref({
+  name: '',
+  teacherIP: '',
+  receiverId: '',
+  type: 'websocket',
+  quality: 'medium',
+  capabilities: { camera: true, remoteDesktop: true, audio: true, handRaise: true }
+})
+
+const closeDialog = () => {
+  showAddDialog.value = false
+  editingId.value = null
+  form.value = { name: '', teacherIP: '', receiverId: '', type: 'websocket', quality: 'medium', capabilities: { camera: true, remoteDesktop: true, audio: true, handRaise: true } }
+}
+
+const saveReceiver = () => {
+  const name = form.value.name.trim()
+  const ip = form.value.teacherIP.trim()
+  if (!name) { ElMessage.warning('请输入名称'); return }
+  if (!ip) { ElMessage.warning('请输入教师端IP地址'); return }
+  
+  if (editingId.value) {
+    receiverStore.updateGenericReceiver(editingId.value, {
+      name,
+      teacherIP: ip,
+      receiverId: form.value.receiverId || form.value.name,
+      type: form.value.type,
+      quality: form.value.quality,
+      capabilities: { ...form.value.capabilities }
+    })
+    ElMessage.success('已保存')
+  } else {
+    receiverStore.addGenericReceiver({
+      name,
+      teacherIP: ip,
+      receiverId: form.value.receiverId || name,
+      type: form.value.type,
+      quality: form.value.quality,
+      capabilities: { ...form.value.capabilities }
+    })
+    ElMessage.success('已添加')
+  }
+  closeDialog()
+}
+
+const editReceiver = (receiver) => {
+  editingId.value = receiver.id
+  form.value = {
+    name: receiver.name,
+    teacherIP: receiver.teacherIP || '',
+    receiverId: receiver.receiverId || '',
+    type: receiver.type || 'websocket',
+    quality: receiver.quality || 'medium',
+    capabilities: {
+      camera: receiver.capabilities?.camera ?? true,
+      remoteDesktop: receiver.capabilities?.remoteDesktop ?? true,
+      audio: receiver.capabilities?.audio ?? true,
+      handRaise: receiver.capabilities?.handRaise ?? true
+    }
+  }
+  showAddDialog.value = true
+}
+
+const removeGeneric = (id) => {
+  receiverStore.removeGenericReceiver(id)
+  ElMessage.success('已删除')
 }
 
 // ==================== 辅助 ====================
+
+const connectionTagType = (r) => {
+  if (r.connected) return 'success'
+  if (r.connecting) return 'warning'
+  if (r.connectionError) return 'danger'
+  return 'info'
+}
+
+const connectionLabel = (r) => {
+  if (r.connected) return '已连接'
+  if (r.connecting) return '连接中'
+  if (r.connectionError) return '错误'
+  return '未连接'
+}
 
 const getNetworkType = (q) => ({ excellent:'success', good:'success', poor:'warning', offline:'danger' }[q] || 'info')
 const formatBitrate = (kbps) => kbps < 1000 ? `${kbps} kbps` : `${(kbps/1000).toFixed(1)} Mbps`
@@ -452,23 +682,6 @@ const formatJoinTime = (t) => {
   return `${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}`
 }
 
-// ==================== 添加接收端 ====================
-
-const showAddDialog = ref(false)
-const newReceiver = ref({ name:'', url:'', type:'websocket', quality:'medium' })
-const addReceiver = () => {
-  const name = newReceiver.value.name.trim()
-  if (!name) { ElMessage.warning('请输入名称'); return }
-  receiverStore.addGenericReceiver({ ...newReceiver.value, name })
-  showAddDialog.value = false
-  newReceiver.value = { name:'', url:'', type:'websocket', quality:'medium' }
-  ElMessage.success('已添加')
-}
-const removeGeneric = (id) => {
-  receiverStore.removeGenericReceiver(id)
-  ElMessage.success('已删除')
-}
-
 // ==================== 生命周期 ====================
 
 onMounted(() => {
@@ -476,6 +689,7 @@ onMounted(() => {
     const saved = localStorage.getItem('receiver-source-map')
     if (saved) sourceBindings.value = JSON.parse(saved)
   } catch {}
+  receiverStore.startHeartbeat()
 })
 
 onUnmounted(() => {
@@ -483,6 +697,7 @@ onUnmounted(() => {
   streamManagers.clear()
   if (statsTimer) { clearInterval(statsTimer); statsTimer = null }
   localStorage.setItem('receiver-source-map', JSON.stringify(sourceBindings.value))
+  receiverStore.stopHeartbeat()
 })
 </script>
 
@@ -497,6 +712,7 @@ $text3: #64748B;
 $accent: #3B82F6;
 $green: #10B981;
 $red: #EF4444;
+$yellow: #F59E0B;
 
 .receivers-panel {
   height: 100%;
@@ -529,8 +745,8 @@ $red: #EF4444;
         font-weight: 600;
         color: $text;
 
+        &.online { color: $accent; }
         &.streaming { color: $green; }
-        &.student { color: $accent; }
       }
       .stat-label {
         font-size: 10px;
@@ -592,7 +808,8 @@ $red: #EF4444;
 
   &:hover { background: $bg-hover; }
   &.active { border-color: $green; background: rgba($green,0.04); }
-  &.offline { opacity: 0.4; }
+  &.offline { opacity: 0.5; }
+  &.connecting { border-color: $yellow; }
   &.student { border-left: 3px solid $accent; }
 
   .receiver-badge {
@@ -603,11 +820,24 @@ $red: #EF4444;
     flex-shrink: 0;
 
     .badge-icon { font-size: 18px; }
-    .student-caps {
+    .capability-icons {
       display: flex;
       gap: 2px;
-      .cap { font-size: 10px; }
-      .raised { animation: pulse 1s infinite; }
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 60px;
+
+      .cap {
+        font-size: 10px;
+        opacity: 0.3;
+        transition: opacity 0.2s;
+
+        &.active { opacity: 1; }
+        &.raised {
+          opacity: 1;
+          animation: pulse 1s infinite;
+        }
+      }
     }
   }
 
@@ -632,18 +862,27 @@ $red: #EF4444;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+
+      .status-tags {
+        display: flex;
+        gap: 4px;
+        flex-shrink: 0;
+      }
     }
 
-    .student-info, .generic-info {
+    .connection-info {
       display: flex;
       align-items: center;
       gap: 8px;
       font-size: 10px;
       color: $text3;
 
-      .join-time { color: $text2; }
-      .type { text-transform: uppercase; }
-      .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+      .teacher-ip {
+        font-family: monospace;
+      }
+      .join-time {
+        color: $text2;
+      }
     }
 
     .stats-row {
@@ -665,6 +904,7 @@ $red: #EF4444;
       display: flex;
       gap: 4px;
       justify-content: flex-end;
+      flex-wrap: wrap;
     }
   }
 }
@@ -682,25 +922,53 @@ $red: #EF4444;
   padding: 10px 12px;
   border-top: 1px solid $border;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .form-body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+
   .form-row {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    label { font-size: 12px; color: $text2; }
+
+    label {
+      font-size: 12px;
+      color: $text2;
+      font-weight: 500;
+    }
+
+    .form-hint {
+      font-size: 10px;
+      color: $text3;
+      margin-top: 2px;
+    }
+  }
+
+  .capability-checks {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
   }
 }
 
 :deep(.receiver-dialog) {
-  .el-dialog__header { background: $bg; border-bottom: 1px solid $border; .el-dialog__title { color: $text; font-size: 14px; } }
-  .el-dialog__body { background: $bg; }
-  .el-dialog__footer { background: $bg; border-top: 1px solid $border; }
-  .el-input__wrapper, .el-select .el-input__wrapper { background: $bg-row; box-shadow: 0 0 0 1px $border inset; .el-input__inner { color: $text; } }
+  .el-dialog__header {
+    background: $bg;
+    border-bottom: 1px solid $border;
+    .el-dialog__title { color: $text; font-size: 14px; }
+  }
+  .el-dialog__body { background: $bg; padding: 16px 20px; }
+  .el-dialog__footer { background: $bg; border-top: 1px solid $border; padding: 10px 20px; }
+  .el-input__wrapper, .el-select .el-input__wrapper {
+    background: $bg-row;
+    box-shadow: 0 0 0 1px $border inset;
+    .el-input__inner { color: $text; }
+  }
+  .el-checkbox__label { color: $text2; }
 }
 
 @keyframes pulse {
