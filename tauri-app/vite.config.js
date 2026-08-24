@@ -112,6 +112,14 @@ export default defineConfig({
     outDir: 'dist',
     assetsDir: 'assets',
     emptyOutDir: true,
+    // 多页面入口：主界面 + 桌面批注层
+    // toolbar 已改为独立 exe（toolbar-tool），不再由主程序 vite 打包
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        annotation: path.resolve(__dirname, 'annotation.html'),
+      }
+    },
     // 预构建依赖
     commonjsOptions: {
       include: [/node_modules/]

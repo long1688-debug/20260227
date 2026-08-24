@@ -153,19 +153,10 @@ gstreamer-rtsp = { version = "0.22", optional = true }
 
 [patch.crates-io]
 
+
 [features]
 default = ["custom-protocol", "gstreamer-decoder", "whisper-feature"]
 custom-protocol = ["tauri/custom-protocol"]
 gstreamer-decoder = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:gstreamer-rtsp"]
 whisper-feature = ["dep:whisper-rs", "dep:hound"]
 
-[profile.release]
-panic = "abort"
-codegen-units = 1
-lto = true
-opt-level = "s"
-strip = true
-
-[profile.dev]
-opt-level = 0
-debug = false

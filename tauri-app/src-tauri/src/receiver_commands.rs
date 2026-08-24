@@ -345,7 +345,7 @@ const ADDITIONAL_BROWSER_ARGS: &str =
     "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist";
 
 /// 读取上次保存的工具栏位置（拖动后持久化，需求3）
-fn load_toolbar_position<R: Runtime>(app_handle: &AppHandle<R>) -> Option<(f64, f64)> {
+pub fn load_toolbar_position<R: Runtime>(app_handle: &AppHandle<R>) -> Option<(f64, f64)> {
     let app_data_dir = app_handle.path().app_data_dir().ok()?;
     let config_path = app_data_dir.join("toolbar_position.json");
     let content = std::fs::read_to_string(config_path).ok()?;
@@ -364,39 +364,38 @@ fn load_toolbar_position<R: Runtime>(app_handle: &AppHandle<R>) -> Option<(f64, 
 fn create_toolbar_window<R: Runtime>(
     app_handle: &AppHandle<R>,
 ) -> Result<tauri::WebviewWindow<R>, Box<dyn std::error::Error>> {
-    // 优先复用预定义窗口：窗口已在启动时创建并加载 toolbar.html，直接显示即可
+    // 优先复用预定义窗口
     if let Some(win) = app_handle.get_webview_window("toolbar") {
         return Ok(win);
     }
 
-    // fallback：动态创建（兼容旧版配置文件，未声明预定义窗口时）
+    // fallback：动态创建
     let (pos_x, pos_y) = load_toolbar_position(app_handle).unwrap_or((100.0, 100.0));
 
     let win = WebviewWindowBuilder::new(
         app_handle,
         "toolbar",
-        WebviewUrl::App("toolbar.html".into()),
+        WebviewUrl::App("index.html#/toolbar".into()),
     )
     .title("悬浮工具栏")
-    // 默认以收缩尺寸创建，前端加载后自动检测宽度进入收缩状态
-    .inner_size(60.0, 56.0)
-    .min_inner_size(60.0, 56.0)
+    .inner_size(56.0, 56.0)
+    .min_inner_size(56.0, 56.0)
+    .max_inner_size(680.0, 72.0)
+    .position(pos_x, pos_y)
     .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
     .resizable(false)
     .maximizable(false)
     .minimizable(false)
-    // 不使用透明窗口：Windows 上 WebView2 透明渲染失败会白屏，
-    // 工具栏本身是深色 UI，由 HTML 的 body 背景承载即可
-    .transparent(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .visible(true)
-    .focused(true)
-    .position(pos_x, pos_y)
-    .additional_browser_args(ADDITIONAL_BROWSER_ARGS)
+    .shadow(false)
+    .visible(false)
+    .additional_browser_args(
+        "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist",
+    )
     .build()?;
 
-    println!("[桌面工具栏] 工具栏窗口动态创建完成（fallback）");
     Ok(win)
 }
 
@@ -462,7 +461,7 @@ impl DesktopRecordingState {
     }
 }
 
-/// 进入桌面批注模式：隐藏教师端主窗口 → 创建并显示工具栏 → 创建批注层（隐藏状态）
+/// 进入桌面批注模式：隐藏教师端主窗口 → 创建批注层（隐藏状态）→ 通知独立工具栏显示
 /// 如果正在进行录制，会自动启动桌面全屏录制
 #[tauri::command]
 pub fn enter_annotation_mode<R: Runtime>(
@@ -496,34 +495,24 @@ pub fn enter_annotation_mode<R: Runtime>(
         }
     }
 
-    // 3. 创建/显示工具栏
-    match create_toolbar_window(&app_handle) {
-        Ok(toolbar) => {
-            // 恢复上次保存的位置（预定义窗口不带位置信息，统一在这里设置）
-            let (pos_x, pos_y) = load_toolbar_position(&app_handle).unwrap_or((100.0, 100.0));
-            let _ = toolbar.set_position(tauri::Position::Physical(
-                tauri::PhysicalPosition::new(pos_x as i32, pos_y as i32),
-            ));
-            let _ = toolbar.show();
-            // 不主动 set_focus：避免抢占焦点打断用户在桌面其他软件的输入（尤其输入法打字）
-            // 用户点击工具栏时 WebView 会自然获得焦点
-            // 最后设置工具栏置顶，保证它在批注层之上
-            let _ = toolbar.set_always_on_top(true);
-            // Windows 上窗口刚 show 时 TOPMOST 可能未完全生效，延迟重设确保在最上层
-            {
-                let handle = app_handle.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(300));
-                    if let Some(tb) = handle.get_webview_window("toolbar") {
-                        let _ = tb.set_always_on_top(true);
-                    }
-                });
+    // 3. 显示工具栏窗口（直接使用 WebviewWindow，不再依赖独立进程）
+    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+        let _ = toolbar.show();
+        let _ = toolbar.set_always_on_top(true);
+        let _ = toolbar.set_focus();
+        println!("[桌面工具栏] 工具栏窗口已显示并置顶");
+    } else {
+        // fallback：动态创建窗口
+        match create_toolbar_window(&app_handle) {
+            Ok(win) => {
+                let _ = win.show();
+                let _ = win.set_always_on_top(true);
+                let _ = win.set_focus();
+                println!("[桌面工具栏] 工具栏窗口已动态创建并显示");
             }
-            println!("[桌面工具栏] 工具栏窗口已显示并置顶");
-        }
-        Err(e) => {
-            eprintln!("[桌面工具栏] 创建工具栏失败: {}", e);
-            return Err(format!("创建工具栏失败: {}", e));
+            Err(e) => {
+                eprintln!("[桌面工具栏] 创建工具栏窗口失败: {}", e);
+            }
         }
     }
 
@@ -599,9 +588,10 @@ pub fn exit_annotation_mode<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), 
         let _ = annot.set_ignore_cursor_events(true);
     }
 
-    // 3. 隐藏工具栏
+    // 3. 隐藏工具栏窗口
     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
         let _ = toolbar.hide();
+        println!("[桌面工具栏] 工具栏窗口已隐藏");
     }
 
     // 4. 显示主窗口
@@ -624,18 +614,31 @@ pub fn show_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), Strin
         let _ = annot.show();
         // 拦截鼠标事件（不穿透），用于绘图
         let _ = annot.set_ignore_cursor_events(false);
-        let _ = annot.set_focus();
-        // 确保批注层在工具栏下方：工具栏始终在最上层
-        if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
-            let _ = toolbar.set_focus();
-            let _ = toolbar.set_always_on_top(true);
-        }
+        // 注意：不再 set_focus 到批注层；
+        // 通过设置工具栏 always_on_top 保持置顶，确保工具栏始终浮在批注层之上
+        let handle = app_handle.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if let Some(toolbar) = handle.get_webview_window("toolbar") {
+                let _ = toolbar.set_always_on_top(false);
+                let _ = toolbar.set_always_on_top(true);
+            }
+        });
     } else {
         // 批注层不存在则创建并显示
         match create_annotation_window(&app_handle) {
             Ok(annot) => {
                 let _ = annot.show();
                 let _ = annot.set_ignore_cursor_events(false);
+                // 同样延迟确保工具栏置顶
+                let handle = app_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if let Some(toolbar) = handle.get_webview_window("toolbar") {
+                        let _ = toolbar.set_always_on_top(false);
+                        let _ = toolbar.set_always_on_top(true);
+                    }
+                });
             }
             Err(e) => return Err(format!("创建批注层失败: {}", e)),
         }
@@ -672,12 +675,16 @@ pub fn toggle_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<bool, S
             // 当前隐藏 → 打开
             let _ = annot.show();
             let _ = annot.set_ignore_cursor_events(false);
-            let _ = annot.set_focus();
-            // 工具栏回到最上层
-            if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
-                let _ = toolbar.set_focus();
-                let _ = toolbar.set_always_on_top(true);
-            }
+            // 不再 set_focus 到批注层，避免批注层抢到工具栏上方
+            // 延迟确保工具栏置顶
+            let handle = app_handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if let Some(toolbar) = handle.get_webview_window("toolbar") {
+                    let _ = toolbar.set_always_on_top(false);
+                    let _ = toolbar.set_always_on_top(true);
+                }
+            });
             println!("[桌面工具栏] 批注已打开");
             Ok(true)
         }
@@ -687,6 +694,15 @@ pub fn toggle_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<bool, S
             Ok(annot) => {
                 let _ = annot.show();
                 let _ = annot.set_ignore_cursor_events(false);
+                // 新建批注层也不抢焦点，延迟确保工具栏置顶
+                let handle = app_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if let Some(toolbar) = handle.get_webview_window("toolbar") {
+                        let _ = toolbar.set_always_on_top(false);
+                        let _ = toolbar.set_always_on_top(true);
+                    }
+                });
                 println!("[桌面工具栏] 批注已打开（新建）");
                 Ok(true)
             }
@@ -704,6 +720,18 @@ pub fn toggle_annotation_capture<R: Runtime>(
 ) -> Result<(), String> {
     if let Some(annot) = app_handle.get_webview_window("annotation") {
         let _ = annot.set_ignore_cursor_events(ignore);
+        // 切换到鼠标拦截（绘图模式）时，批注层会挡住工具栏，延迟确保工具栏置顶
+        if !ignore {
+            let handle = app_handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if let Some(toolbar) = handle.get_webview_window("toolbar") {
+                    let _ = toolbar.set_always_on_top(false);
+                    let _ = toolbar.set_always_on_top(true);
+                }
+            });
+        }
+        // 切换到鼠标拦截时也不把焦点交给批注层，保持工具栏焦点才能确保它位于最上层
         println!(
             "[桌面工具栏] 批注层鼠标事件: {}",
             if ignore { "穿透" } else { "拦截" }
@@ -712,22 +740,35 @@ pub fn toggle_annotation_capture<R: Runtime>(
     Ok(())
 }
 
+/// 将工具栏重新置顶并聚焦（批注层绘图时调用，防止批注层遮住工具栏）
+/// 直接操作窗口，不再依赖独立进程
+#[tauri::command]
+pub fn raise_toolbar<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
+    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+        let _ = toolbar.set_always_on_top(false);
+        let _ = toolbar.set_always_on_top(true);
+        println!("[桌面工具栏] 工具栏已置顶");
+    }
+    Ok(())
+}
+
 /// 收缩工具栏（新增需求2：收缩功能）
 /// collapsed=true → 缩小到最小尺寸；collapsed=false → 恢复完整尺寸
 #[tauri::command]
+/// 硬编码窗口尺寸，彻底避免前端 scrollWidth 测量不可靠的问题
+/// 收缩态: 只保留展开按钮（56×56 胶囊/圆形）
+/// 展开态: 800×64，足够容纳所有工具按钮 + 充足余量，避免边缘裁切
 pub fn collapse_toolbar<R: Runtime>(
     app_handle: AppHandle<R>,
     collapsed: bool,
 ) -> Result<(), String> {
     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
         if collapsed {
-            // 收缩：缩小到只显示拖拽柄 + 展开按钮
-            let _ = toolbar.set_size(tauri::LogicalSize::new(80.0, 56.0));
-            println!("[桌面工具栏] 已收缩");
+            let _ = toolbar.set_size(tauri::LogicalSize::new(56.0, 56.0));
+            println!("[桌面工具栏] 已收缩 => 56×56");
         } else {
-            // 展开：恢复完整尺寸
-            let _ = toolbar.set_size(tauri::LogicalSize::new(580.0, 56.0));
-            println!("[桌面工具栏] 已展开");
+            let _ = toolbar.set_size(tauri::LogicalSize::new(800.0, 64.0));
+            println!("[桌面工具栏] 已展开 => 800×64");
         }
     }
     Ok(())
@@ -741,8 +782,11 @@ pub fn resize_toolbar<R: Runtime>(
     height: f64,
 ) -> Result<(), String> {
     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
-        let _ = toolbar.set_size(tauri::LogicalSize::new(width, height));
-        println!("[桌面工具栏] 窗口尺寸调整: {}x{}", width, height);
+        // Windows 上 resizable(false) 时 set_size 会被忽略，必须先临时允许 resize
+        let _ = toolbar.set_resizable(true);
+        let r = toolbar.set_size(tauri::LogicalSize::new(width, height));
+        let _ = toolbar.set_resizable(false);
+        println!("[桌面工具栏] 窗口尺寸调整: {}x{} => {:?}", width, height, r);
     }
     Ok(())
 }

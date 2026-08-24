@@ -1,0 +1,17 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "2"
+
+# 共享依赖缓存优化（可选的公共依赖项，避免重复编译）
+[workspace.dependencies]
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+[profile.dev]
+opt-level = 0
+debug = false

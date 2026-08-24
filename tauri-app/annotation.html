@@ -53,6 +53,10 @@
 
     function startDraw(e) {
       if (brushType === 'select' || brushType === 'move') return;
+      // 每次开始绘图时，立即把工具栏重新置顶，防止批注层因获得焦点而遮住工具栏
+      if (tauri && tauri.core && tauri.core.invoke) {
+        tauri.core.invoke('raise_toolbar').catch(() => {});
+      }
       isDrawing = true;
       lastX = e.clientX;
       lastY = e.clientY;

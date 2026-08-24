@@ -12,7 +12,8 @@ mod fire_detection;
 mod license;
 mod media_codec;
 mod models;
-mod receiver_commands; // 接收端专用命令
+mod receiver_commands; // 接收端专用命令 + 桌面批注/工具栏
+mod pipe_server;      // 桌面工具栏命名管道服务端（与独立 toolbar-tool.exe 通信）
 mod udp_discovery;     // UDP 自动发现模块
 mod ai_tracker;
 mod platform_detector;
@@ -622,12 +623,18 @@ fn main() {
             collapse_toolbar,
             resize_toolbar,
             save_toolbar_position,
+
+            raise_toolbar,
             send_key,
         ])
         .setup(move |app| {
             // 初始化 PTZ 设备管理器
             let _manager = app.state::<PtzDeviceManager>();
             let app_handle = app.handle().clone();
+
+            // 初始化桌面工具栏状态（内嵌模式）
+            app.manage(pipe_server::ToolbarPipeState::default());
+            println!("[Main] 桌面工具栏状态已初始化（内嵌模式）");
             tauri::async_runtime::spawn(async move {
                 let manager = app_handle.state::<PtzDeviceManager>();
                 manager.register_vendor_defaults().await;
@@ -798,6 +805,9 @@ fn main() {
                             eprintln!("[Main] UDP 广播启动失败: {}", e);
                         }
                     });
+
+                    // 教师端启动时：工具栏窗口已预定义，在点击"切换桌面"时自动显示
+                    println!("[Main] 桌面工具栏已就绪（内嵌模式）");
                 }
             } else {
                 println!("[Main] ⚠️ 未找到主窗口，跳过窗口配置");
@@ -831,6 +841,10 @@ fn main() {
                 println!("[Main] 窗口关闭，清理资源...");
                 let app_handle = window.app_handle();
                 python_inference_manager::cleanup_on_exit(app_handle);
+                // 隐藏工具栏窗口
+                if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+                    let _ = toolbar.hide();
+                }
             }
         })
         .run(tauri::generate_context!())
