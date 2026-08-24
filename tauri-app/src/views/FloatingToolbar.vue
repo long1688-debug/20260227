@@ -250,19 +250,24 @@ html, body, #app {
   overflow: visible;
 }
 
-/* === 收缩态：正圆形，尺寸严格匹配窗口 85×85 === */
+/* === 收缩态：正圆形，强制占满整个 85×85 窗口 === */
 .toolbar.collapsed {
-  border-radius: 50%;
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 85px;
   height: 85px;
   min-width: 85px;
   max-width: 85px;
+  min-height: 85px;
+  max-height: 85px;
+  border-radius: 50%;
   padding: 0;
   gap: 0;
   justify-content: center;
-  position: relative;
-  /* 强制溢出隐藏，保持正圆 */
+  align-items: center;
   overflow: hidden;
+  margin: 0;
 }
 .toolbar.collapsed .annotate-toggle,
 .toolbar.collapsed .group,
@@ -306,10 +311,10 @@ html, body, #app {
 /* 收缩态：迷你拖拽柄 */
 .drag-handle.mini {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  width: 20px;
-  height: 20px;
+  top: 12px;
+  left: 12px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   z-index: 10;
   padding: 0;
