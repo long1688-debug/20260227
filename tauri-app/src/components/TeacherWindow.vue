@@ -203,7 +203,11 @@
           @system-audio-change="handleSystemAudioChange"
           @microphone-change="handleMicrophoneChange"
           @speaker-change="handleSpeakerChange"
-          @layout-change="handleLayoutChange"
+          @scene-change="handleSceneChange"
+          @add-scene="handleAddScene"
+          @remove-scene="handleRemoveScene"
+          @rename-scene="handleRenameScene"
+          @duplicate-scene="handleDuplicateScene"
           @record-audio-source-change="handleRecordAudioSourceChange"
           @show-add-source="handleShowAddSourceDialog"
         >
@@ -211,12 +215,14 @@
             <div class="panel-header">
               <h3>场景布局</h3>
             </div>
-            <!-- 🆕 使用独立的布局管理面板组件 -->
-            <LayoutManagementPanel
-              :current-layout="currentLayout"
-              :custom-grid-count="customGridCount"
-              @layout-change="handleLayoutChange"
-              @custom-count-change="handleCustomCountChange"
+            <LayoutPanel
+              :scenes="scenes"
+              :current-scene-id="currentSceneId"
+              @scene-change="handleSceneChange"
+              @add-scene="handleAddScene"
+              @remove-scene="handleRemoveScene"
+              @rename-scene="handleRenameScene"
+              @duplicate-scene="handleDuplicateScene"
             />
           </template>
 
@@ -419,7 +425,7 @@ import { audioMixer } from '@/utils/audioMixer'
 import { resolveRtsp } from '@/utils/rtsp-resolver'
 // 🆕 重构新增组件
 import VideoOperationToolbar from './teacher-window/toolbar/VideoOperationToolbar.vue'
-import LayoutManagementPanel from './teacher-window/panels/LayoutManagementPanel.vue'
+import LayoutPanel from './teacher-window/panels/LayoutPanel.vue'
 import SubtitleEditDialog from './teacher-window/dialogs/SubtitleEditDialog.vue'
 import SubtitleImportDialog from './teacher-window/dialogs/SubtitleImportDialog.vue'
 // 🆕 重构新增组件（第二阶段）
@@ -602,8 +608,20 @@ const {
   addSource: addSourceToVideoSync  // 获取useVideoSync的addSource函数
 } = useVideoSync()
 
-// 🎯 初始化布局状态管理 - 确保 window.__layoutStates 被正确设置
-const { layoutStates, assignSource, saveToStorage } = useLayoutStates()
+// 🎯 初始化场景布局状态管理 - 支持多场景独立存储
+const {
+  scenes,
+  currentSceneId,
+  layoutStates,
+  assignSource,
+  saveToStorage,
+  addScene,
+  removeScene,
+  renameScene,
+  duplicateScene,
+  switchScene,
+  getCurrentTemplateId
+} = useLayoutStates()
 
 // 🎯 确保 window.__layoutStates 已初始化
 if (typeof window !== 'undefined' && !window.__layoutStates) {
@@ -2398,228 +2416,210 @@ const getVisibleCanvasIndices = (layout) => {
 // 布局切换处理
 // ============================================
 
-// 处理布局变化
-// 统一使用 window.__layoutStates 进行布局状态管理，避免状态不一致
+// ==================== 场景布局切换 ====================
+// 处理场景切换：保存旧场景状态，加载新场景状态，同步 currentLayout
 
-const handleLayoutChange = async (newLayout) => {
+const handleSceneChange = async (newSceneId) => {
   try {
-    console.log(`[布局切换] handleLayoutChange 被调用: newLayout=${newLayout}, typeof=${typeof newLayout}`)
+    console.log(`[场景切换] handleSceneChange 被调用: newSceneId=${newSceneId}`)
 
-    //  参数验证
-    if (newLayout === undefined || newLayout === null) {
-      console.error('[布局切换] ❌ 无效的布局参数: newLayout=', newLayout)
-      ElMessage.error('布局参数无效')
+    if (!newSceneId) {
+      console.error('[场景切换] ❌ 无效的场景ID')
       return
     }
 
-    // 标记正在处理布局变化，避免 watch 重复处理
+    const oldSceneId = currentSceneId.value
+    if (oldSceneId === newSceneId) {
+      console.log('[场景切换] 同一个场景，无需切换')
+      return
+    }
+
     isHandlingLayoutChange = true
 
-    const oldLayout = currentLayout.value
-    console.log(`[布局切换] oldLayout=${oldLayout}, currentLayout.value=${currentLayout?.value}`)
-
-    //  统一状态管理：区分标准布局和自由布局（必须在if块外声明）
-    const isOldFreeLayout = oldLayout === 18
-    const isNewFreeLayout = newLayout === 18
-
-    // 🎯 统一状态管理：使用 window.__layoutStates 保存旧布局状态
-    if (oldLayout !== newLayout) {
-      console.log(`[布局切换] 保存旧布局 ${oldLayout} 的状态`)
-
-      // 确保 window.__layoutStates 存在
-      if (!window.__layoutStates) {
-        window.__layoutStates = {}
-      }
-
-      // 为旧布局创建槽位对象（如果不存在）
-      if (!window.__layoutStates[oldLayout]) {
-        window.__layoutStates[oldLayout] = { slots: {}, maximizedIndex: null, freeSources: [] }
-      }
-
-      if (isOldFreeLayout) {
-        // 🎯 自由布局：保存 canvasStore 的 sources 到 window.__layoutStates
-        // 保留 stream/streamId 等不可序列化字段，避免切回时画面丢失
-        window.__layoutStates[oldLayout].freeSources = canvasStore.sources.map(s => {
-          const cloned = JSON.parse(JSON.stringify(s))
-          if (s.stream) cloned.stream = s.stream
-          if (s.streamId) cloned.streamId = s.streamId
-          if (s.properties) {
-            if (s.properties.stream) cloned.properties.stream = s.properties.stream
-            if (s.properties.streamId) cloned.properties.streamId = s.properties.streamId
-          }
-          return cloned
-        })
-        window.__layoutStates[oldLayout].maximizedIndex = maximizedIndex.value
-        console.log(`[布局切换] 已保存自由布局 ${oldLayout} 的信号源:`, canvasStore.sources.length, '个')
-      } else {
-        // 🎯 标准布局：保存完整的信号源对象（不仅仅是ID）
-        const oldSlots = {}
-        Object.keys(canvasSourceMap.value).forEach(key => {
-          const sourceId = canvasSourceMap.value[key]
-          if (sourceId) {
-            // 从 allSources 中获取完整的信号源对象
-            const source = allSources.value.find(s => s.id === sourceId)
-            if (source) {
-              // 保存完整的信号源对象，包含所有状态
-              oldSlots[key] = JSON.parse(JSON.stringify(source))
-              console.log(`[布局切换] 保存信号源: 索引${key} -> ${source.name} (${source.id})`)
-            } else {
-              // 如果找不到信号源对象，只保存ID
-              oldSlots[key] = sourceId
-              console.warn(`[布局切换] 找不到信号源 ${sourceId}，只保存ID`)
-            }
-          }
-        })
-        window.__layoutStates[oldLayout].slots = oldSlots
-        window.__layoutStates[oldLayout].maximizedIndex = maximizedIndex.value
-      }
-
-      console.log(`[布局切换] 已保存布局 ${oldLayout} 的状态:`, window.__layoutStates[oldLayout])
+    const oldScene = scenes.find(s => s.id === oldSceneId)
+    const newScene = scenes.find(s => s.id === newSceneId)
+    if (!newScene) {
+      console.error(`[场景切换] ❌ 场景不存在: ${newSceneId}`)
+      return
     }
 
-    // 🎯 先清空 canvasSourceMap，避免旧布局的信号源残留
-    if (!isNewFreeLayout) {
+    const oldTemplateId = oldScene?.templateId || currentLayout.value
+    const newTemplateId = newScene.templateId
+    const isOldFree = oldTemplateId === 18
+    const isNewFree = newTemplateId === 18
+
+    console.log(`[场景切换] ${oldSceneId}(模板=${oldTemplateId}) -> ${newSceneId}(模板=${newTemplateId})`)
+
+    // 1. 保存旧场景状态
+    if (!layoutStates[oldSceneId]) {
+      layoutStates[oldSceneId] = { slots: {}, maximizedIndex: null, freeSources: [] }
+    }
+
+    if (isOldFree) {
+      layoutStates[oldSceneId].freeSources = canvasStore.sources.map(s => {
+        const cloned = JSON.parse(JSON.stringify(s))
+        if (s.stream) cloned.stream = s.stream
+        if (s.streamId) cloned.streamId = s.streamId
+        if (s.properties?.stream) cloned.properties.stream = s.properties.stream
+        if (s.properties?.streamId) cloned.properties.streamId = s.properties.streamId
+        return cloned
+      })
+      layoutStates[oldSceneId].maximizedIndex = maximizedIndex.value
+      console.log(`[场景切换] 已保存自由布局场景 ${oldSceneId}`)
+    } else {
+      const oldSlots = {}
+      Object.keys(canvasSourceMap.value).forEach(key => {
+        const sourceId = canvasSourceMap.value[key]
+        if (sourceId) {
+          const source = allSources.value.find(s => s.id === sourceId)
+          oldSlots[key] = source ? JSON.parse(JSON.stringify(source)) : sourceId
+        }
+      })
+      layoutStates[oldSceneId].slots = oldSlots
+      layoutStates[oldSceneId].maximizedIndex = maximizedIndex.value
+      console.log(`[场景切换] 已保存标准布局场景 ${oldSceneId}`)
+    }
+
+    // 2. 清空当前画布（非自由布局）
+    if (!isNewFree) {
       canvasSourceMap.value = {}
-      console.log('[布局切换] 已清空旧分屏布局状态')
+      console.log('[场景切换] 已清空 canvasSourceMap')
     }
 
-    // 更新布局
-    currentLayout.value = newLayout
+    // 3. 更新场景和布局
+    currentSceneId.value = newSceneId
+    currentLayout.value = newTemplateId
 
-    // 🎯 从 window.__layoutStates 加载新布局的状态
-    // 注意：isNewFreeLayout 已在前面声明（函数开头）
+    // 4. 加载新场景状态
+    if (layoutStates[newSceneId]) {
+      const state = layoutStates[newSceneId]
 
-    if (window.__layoutStates && window.__layoutStates[newLayout]) {
-      const layoutConfig = window.__layoutStates[newLayout]
-      console.log(`[布局切换] 从 layoutStates 加载新布局 ${newLayout} 的配置:`, layoutConfig)
-
-      if (isNewFreeLayout) {
-        // 🎯 自由布局：从 window.__layoutStates 恢复 canvasStore 的 sources
-        if (layoutConfig.freeSources && Array.isArray(layoutConfig.freeSources)) {
-          canvasStore.sources = layoutConfig.freeSources
-          console.log(`[布局切换] 已恢复自由布局 ${newLayout} 的信号源:`, canvasStore.sources.length, '个')
+      if (isNewFree) {
+        if (state.freeSources?.length > 0) {
+          canvasStore.sources = state.freeSources
+          console.log(`[场景切换] 已恢复自由布局场景 ${newSceneId}: ${state.freeSources.length} 个信号源`)
         } else {
           canvasStore.clearCanvas()
         }
-        // 恢复最大化状态
-        maximizedIndex.value = layoutConfig.maximizedIndex || null
+        maximizedIndex.value = state.maximizedIndex || null
         isMaximized.value = maximizedIndex.value !== null
       } else {
-        // 🎯 标准分屏布局：优先恢复之前保存的配置
-        const savedSlots = layoutConfig?.slots
-        const validIndices = getVisibleCanvasIndices(newLayout)
-        console.log(`[布局切换] 新布局有效索引:`, validIndices)
+        const savedSlots = state.slots || {}
+        const validIndices = getVisibleCanvasIndices(newTemplateId)
+        const newMap = {}
+        const sourcesToRestore = []
 
-        // 检查是否有保存的 slots 配置
-        const hasSavedConfig = savedSlots && Object.keys(savedSlots).length > 0
-        console.log(`[布局切换] 新布局 ${newLayout} 是否已有保存配置:`, hasSavedConfig)
-
-        if (hasSavedConfig) {
-          // 🎯 恢复之前保存的分屏信号源配置
-          const newCanvasSourceMap = {}
-          const sourcesToRestore = []
-
-          validIndices.forEach(index => {
-            const key = String(index)
-            const slotData = savedSlots[key] || savedSlots[Number(index)] || savedSlots[index]
-
-            if (slotData) {
-              let sourceId = null
-              let sourceObj = null
-
-              if (typeof slotData === 'string') {
-                sourceId = slotData
-              } else if (typeof slotData === 'object') {
-                sourceId = slotData.id
-                sourceObj = slotData
-              }
-
-              if (sourceId) {
-                newCanvasSourceMap[key] = sourceId
-                console.log(`[布局切换] 恢复信号源: 格子${key} -> ${sourceId}`)
-
-                if (sourceObj) {
-                  sourcesToRestore.push(sourceObj)
-                }
-              }
+        validIndices.forEach(idx => {
+          const key = String(idx)
+          const slotData = savedSlots[key] || savedSlots[idx]
+          if (slotData) {
+            const sid = typeof slotData === 'string' ? slotData : slotData?.id
+            if (sid) {
+              newMap[key] = sid
+              if (typeof slotData === 'object') sourcesToRestore.push(slotData)
             }
-          })
-
-          // 🎯 确保信号源存在于 sourceStore
-          sourcesToRestore.forEach(sourceObj => {
-            const existsInStore = sourceStore.sources.some(s => s.id === sourceObj.id)
-            if (!existsInStore) {
-              sourceStore.addSource(sourceObj, { forceAdd: true })
-              console.log(`[布局切换] 已恢复信号源到 sourceStore: ${sourceObj.name}`)
-            }
-          })
-
-          canvasSourceMap.value = newCanvasSourceMap
-          console.log(`[布局切换] 已恢复 ${Object.keys(newCanvasSourceMap).length} 个信号源到新布局`)
-        } else {
-          // 🎯 首次切换到该布局：初始化为空布局，不从预览区域克隆信号源
-          // 这样用户必须明确地拖拽信号源到分屏格子，而不是自动填充
-          const newCanvasSourceMap = {}
-
-          // 初始化并保存到 layoutStates
-          const sourcesToSave = {}
-
-          // 初始化 layoutStates
-          window.__layoutStates[newLayout] = {
-            slots: sourcesToSave,
-            maximizedIndex: null
           }
+        })
 
-          canvasSourceMap.value = newCanvasSourceMap
-          console.log(`[布局切换] 初始化空布局 ${newLayout}，未从预览区域克隆任何信号源`)
-        }
+        sourcesToRestore.forEach(obj => {
+          if (!sourceStore.sources.some(s => s.id === obj.id)) {
+            sourceStore.addSource(obj, { forceAdd: true })
+          }
+        })
 
-        // 恢复最大化状态
-        maximizedIndex.value = layoutConfig.maximizedIndex || null
+        canvasSourceMap.value = newMap
+        console.log(`[场景切换] 已恢复标准布局场景 ${newSceneId}: ${Object.keys(newMap).length} 个信号源`)
+
+        maximizedIndex.value = state.maximizedIndex || null
         isMaximized.value = maximizedIndex.value !== null
       }
     } else {
-      // 🎯 如果没有保存的配置，初始化新布局，保持空状态
-      console.log(`[布局切换] 新布局 ${newLayout} 没有保存的配置，初始化为空布局`)
-
-      if (isNewFreeLayout) {
-        canvasStore.clearCanvas()
-      } else {
-        // 初始化为空布局，不从预览区域克隆任何信号源
-        const newCanvasSourceMap = {}
-
-        // 初始化并保存到 layoutStates
-        const sourcesToSave = {}
-
-        // 初始化 layoutStates
-        window.__layoutStates[newLayout] = {
-          slots: sourcesToSave,
-          maximizedIndex: null
-        }
-
-        canvasSourceMap.value = newCanvasSourceMap
-        console.log(`[布局切换] 初始化空布局 ${newLayout}，未放置任何信号源`)
-      }
+      // 新场景无状态，初始化为空
+      if (isNewFree) canvasStore.clearCanvas()
+      else canvasSourceMap.value = {}
       maximizedIndex.value = null
       isMaximized.value = false
+      console.log(`[场景切换] 场景 ${newSceneId} 无保存状态，已初始化空布局`)
     }
 
-    console.log(`[布局切换] 最终 canvasSourceMap:`, canvasSourceMap.value)
-    ElMessage.success(`已切换到 ${newLayout} 分屏布局`)
+    saveToStorage()
+    ElMessage.success(`已切换到 ${newScene.name}`)
   } catch (error) {
-    console.error('[布局切换] 切换布局失败:', error)
-    console.error('[布局切换] 错误堆栈:', error.stack)
-    try {
-      console.error('[布局切换] 当前状态:', {
-        newLayout,
-        currentLayout: currentLayout?.value,
-        canvasSourceMap: canvasSourceMap?.value || {},
-        videoPreviewsCount: videoPreviews?.value?.length || 0
-      })
-    } catch (logError) {
-      console.error('[布局切换] 记录状态时出错:', logError)
+    console.error('[场景切换] 失败:', error)
+    ElMessage.error('切换场景失败')
+  } finally {
+    setTimeout(() => { isHandlingLayoutChange = false }, 100)
+  }
+}
+
+// 添加场景
+const handleAddScene = ({ templateId, name }) => {
+  const id = addScene(templateId, name)
+  handleSceneChange(id)
+  ElMessage.success(`已创建场景: ${name}`)
+}
+
+// 删除场景
+const handleRemoveScene = async (sceneId) => {
+  const wasCurrent = currentSceneId.value === sceneId
+
+  // 如果删除的是当前场景，先切换到其他场景
+  if (wasCurrent && scenes.length > 1) {
+    const currentIndex = scenes.findIndex(s => s.id === sceneId)
+    // 优先选择前一个场景，否则选第一个
+    const nextScene = currentIndex > 0
+      ? scenes[currentIndex - 1]
+      : scenes[currentIndex + 1] || scenes[0]
+    if (nextScene && nextScene.id !== sceneId) {
+      await handleSceneChange(nextScene.id)
     }
-    ElMessage.error('切换布局失败: ' + (error.message || '未知错误'))
+  }
+
+  // 执行删除
+  if (removeScene(sceneId)) {
+    ElMessage.success('场景已删除')
+    saveToStorage()
+  }
+}
+
+// 重命名场景
+const handleRenameScene = ({ sceneId, name }) => {
+  // renameScene 已在 LayoutPanel 中直接调用，此处仅做持久化
+  console.log('[TeacherWindow] 场景重命名:', sceneId, name)
+  saveToStorage()
+}
+
+// 复制场景
+const handleDuplicateScene = async (sceneId) => {
+  const newId = duplicateScene(sceneId)
+  if (newId) {
+    const scene = scenes.find(s => s.id === sceneId)
+    ElMessage.success(`已复制场景: ${scene?.name} 副本`)
+    // 切换到新复制的场景
+    await handleSceneChange(newId)
+    saveToStorage()
+  } else {
+    ElMessage.error('复制场景失败')
+  }
+}
+
+// ==================== 旧版 handleLayoutChange（保留兼容）====================
+const handleLayoutChange = async (newLayout) => {
+  console.log(`[兼容] handleLayoutChange 被调用，转发到场景系统: newLayout=${newLayout}`)
+  // 查找或创建对应模板的场景
+  const scene = scenes.find(s => s.templateId === newLayout && s.id === currentSceneId.value)
+  if (scene) {
+    // 当前场景已经是这个模板，不做切换
+    return
+  }
+  // 切换到第一个匹配该模板的场景，如果没有则创建
+  const targetScene = scenes.find(s => s.templateId === newLayout)
+  if (targetScene) {
+    handleSceneChange(targetScene.id)
+  } else {
+    const name = getTemplateName(newLayout)
+    const id = addScene(newLayout, name)
+    handleSceneChange(id)
   }
 }
 
@@ -5478,6 +5478,42 @@ onMounted(() => {
       handleStartAllCanvasRecording()
     }
   })
+
+  // 🎯 监听AI自动切换信号源事件（从AiSourceSwitchPanel触发）
+  window.addEventListener('ai-auto-switch-source', (event) => {
+    const { sourceId, activity, sourceName } = event.detail
+    console.log('[TeacherWindow] 🤖 AI自动切换信号源:', sourceName, '活跃度:', activity)
+
+    // 将信号源切换到主画面（canvas slot 1）
+    if (sourceId) {
+      // 检查该源是否已在画面中
+      const isInCanvas = Object.values(canvasSourceMap.value).some(id => id === sourceId)
+      if (!isInCanvas) {
+        // 源不在画面中，放到第一个空闲格子
+        const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
+        const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
+        let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
+        if (targetSlot === undefined) targetSlot = 1 // 没有空闲格子则替换主画面
+        canvasSourceMap.value = { ...canvasSourceMap.value, [targetSlot]: sourceId }
+        console.log('[TeacherWindow] AI切换信号源到格子:', targetSlot, sourceId)
+      } else {
+        console.log('[TeacherWindow] 信号源已在画面中，无需切换')
+      }
+    }
+  })
+
+  // 🎯 监听AI手势场景切换事件（从AiGesturePanel触发）
+  window.addEventListener('ai-gesture-scene-switch', (event) => {
+    const { gesture, sceneId, timestamp } = event.detail
+    console.log('[TeacherWindow] 👋 AI手势场景切换:', gesture, '场景:', sceneId)
+    // AiGesturePanel内部已调用switchScene，此处仅做日志记录和联动
+  })
+
+  // 🎯 监听虚拟输出镜像翻转事件（从VirtualOutputPanel触发）
+  window.addEventListener('virtual-output-flip-changed', (event) => {
+    const { isFlipped } = event.detail
+    console.log('[TeacherWindow] 🔄 虚拟输出镜像翻转:', isFlipped)
+  })
 })
 
 // 🎯 监听sourceStore的变化，同步到videoPreviews
@@ -5595,6 +5631,9 @@ onUnmounted(() => {
   window.removeEventListener('open-analysis-window', () => {})
   window.removeEventListener('open-web-window', () => {})
   window.removeEventListener('video-meeting-audio-state', () => {})
+  window.removeEventListener('ai-auto-switch-source', () => {})
+  window.removeEventListener('ai-gesture-scene-switch', () => {})
+  window.removeEventListener('virtual-output-flip-changed', () => {})
 })
 
 // ==================== 🎤 Whisper 语音识别处理 ====================

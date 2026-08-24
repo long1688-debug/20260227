@@ -107,7 +107,13 @@
     <div class="sidepanel-content-wrapper">
       <SubtitlePanel v-if="activeTab === 'ai-voice'" />
       <WebPanel v-if="activeTab === 'web'" />
-      <LayoutPanel v-if="activeTab === 'layout'" @layout-change="$emit('layout-change', $event)" />
+      <LayoutPanel v-if="activeTab === 'layout'"
+        @scene-change="$emit('scene-change', $event)"
+        @add-scene="$emit('add-scene', $event)"
+        @remove-scene="$emit('remove-scene', $event)"
+        @rename-scene="$emit('rename-scene', $event)"
+        @duplicate-scene="$emit('duplicate-scene', $event)"
+      />
       <AudioPanel
         v-if="activeTab === 'audio'"
         @local-video-audio-change="$emit('local-video-audio-change', $event)"
@@ -117,7 +123,11 @@
         @record-audio-source-change="$emit('record-audio-source-change', $event)"
       />
       <ScreenSharePanel v-if="activeTab === 'screenShare'" />
+      <AiSourceSwitchPanel v-if="activeTab === 'ai-source-switch'" />
+      <AiGesturePanel v-if="activeTab === 'ai-gesture'" />
+      <VirtualOutputPanel v-if="activeTab === 'virtual-output'" />
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
+      <VideoMatrixPanel v-if="activeTab === 'video-matrix'" />
       <DocumentsPanel v-if="activeTab === 'documents'" />
       <VideoMeetingWindow v-if="activeTab === 'meeting'" />
       <PtzControlPanel v-if="activeTab === 'ptz'" />
@@ -164,7 +174,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRouter } from 'vue-router';
-import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search } from '@/components/icons';
+import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis } from '@/components/icons';
 import { useSourceStore } from '@/stores/sourceStore';
 import { useMediaStore } from '@/stores/mediaStore';
 import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
@@ -180,6 +190,10 @@ import VisionAnalysisWindow from '@/components/VisionAnalysisWindow.vue';
 import AidToolsPanel from './panels/AidToolsPanel.vue';
 import VideoMeetingWindow from '@/components/VideoMeetingWindow.vue';
 import PtzControlPanel from '@/components/PtzControlPanel.vue';
+import AiSourceSwitchPanel from './panels/AiSourceSwitchPanel.vue';
+import AiGesturePanel from './panels/AiGesturePanel.vue';
+import VideoMatrixPanel from './panels/VideoMatrixPanel.vue';
+import VirtualOutputPanel from './panels/VirtualOutputPanel.vue';
 
 // 媒体和信号源 Store
 const sourceStore = useSourceStore();
@@ -211,7 +225,12 @@ const emit = defineEmits([
   'layout-change',
   'show-add-source',
   'record-audio-source-change',
-  'toggle-preview-recording'
+  'toggle-preview-recording',
+  'scene-change',
+  'add-scene',
+  'remove-scene',
+  'rename-scene',
+  'duplicate-scene'
 ]);
 
 const activeTab = ref('mediaFiles');
@@ -427,8 +446,12 @@ const basicTabs = [
 const advancedTabs = [
   { name: 'audio', label: '音频', icon: Microphone },
   { name: 'ai-voice', label: 'AI语音', icon: Microphone },
+  { name: 'ai-source-switch', label: 'AI信号源', icon: Connection },
+  { name: 'ai-gesture', label: 'AI手势', icon: DataAnalysis },
+  { name: 'virtual-output', label: '虚拟输出', icon: VideoCamera },
   { name: 'screenShare', label: '屏幕共享', icon: Monitor },
   { name: 'mediaFiles', label: '媒体文件', icon: Film },
+  { name: 'video-matrix', label: '视频矩阵', icon: Monitor },
   { name: 'meeting', label: '视频会议', icon: VideoMeeting, action: 'window' },
   { name: 'ptz', label: '云台控制', icon: Monitor },
   { name: 'documents', label: '文档课件', icon: Document },
