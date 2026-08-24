@@ -128,6 +128,7 @@
       <VirtualOutputPanel v-if="activeTab === 'virtual-output'" />
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
       <VideoMatrixPanel v-if="activeTab === 'video-matrix'" />
+      <ReceiversPanel v-if="activeTab === 'receivers'" />
       <DocumentsPanel v-if="activeTab === 'documents'" />
       <VideoMeetingWindow v-if="activeTab === 'meeting'" />
       <PtzControlPanel v-if="activeTab === 'ptz'" />
@@ -193,6 +194,7 @@ import PtzControlPanel from '@/components/PtzControlPanel.vue';
 import AiSourceSwitchPanel from './panels/AiSourceSwitchPanel.vue';
 import AiGesturePanel from './panels/AiGesturePanel.vue';
 import VideoMatrixPanel from './panels/VideoMatrixPanel.vue';
+import ReceiversPanel from './panels/ReceiversPanel.vue';
 import VirtualOutputPanel from './panels/VirtualOutputPanel.vue';
 
 // 媒体和信号源 Store
@@ -452,6 +454,7 @@ const advancedTabs = [
   { name: 'screenShare', label: '屏幕共享', icon: Monitor },
   { name: 'mediaFiles', label: '媒体文件', icon: Film },
   { name: 'video-matrix', label: '视频矩阵', icon: Monitor },
+  { name: 'receivers', label: '接收端', icon: VideoCamera },
   { name: 'meeting', label: '视频会议', icon: VideoMeeting, action: 'window' },
   { name: 'ptz', label: '云台控制', icon: Monitor },
   { name: 'documents', label: '文档课件', icon: Document },

@@ -5,6 +5,7 @@
 
 // 导出所有可用的 stores (命名导出)
 export { useStudentStore } from './studentStore';
+export { useReceiverStore } from './receiverStore';
 export { useTaskStore } from './taskStore';
 export { useVisionStore } from './visionStore';
 export { useSubtitleStore } from './subtitleStore';
