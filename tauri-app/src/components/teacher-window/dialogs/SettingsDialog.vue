@@ -108,322 +108,93 @@
           </div>
         </el-tab-pane>
 
-        <!-- RTMP 推流设置 -->
-        <el-tab-pane label="RTMP 推流" name="rtmp">
+        <!-- RTMP 推流服务器 -->
+        <el-tab-pane label="RTMP推流" name="rtmp">
           <div class="settings-section">
-            <el-alert
-              title="RTMP 推流设置"
-              type="info"
-              :closable="false"
-              show-icon
-              style="margin-bottom: 20px"
-            >
-              配置 RTMP 推流地址，供其他平台拉取直播画面使用。推流开关控制是否启用 RTMP 推流功能。
-            </el-alert>
-            
-            <el-form label-width="140px">
-              <el-form-item label="推流开关">
-                <el-switch v-model="settings.enableRtmp" />
-                <span class="form-tip" style="margin-left: 10px">
-                  {{ settings.enableRtmp ? '已启用' : '已禁用' }}
-                </span>
-              </el-form-item>
-              
-              <el-form-item label="流媒体地址">
-                <el-input 
-                  v-model="settings.rtmpUrl" 
-                  placeholder="rtmp://your-server.com/live"
-                  :disabled="!settings.enableRtmp"
-                  style="width: 350px"
-                />
-                <span class="form-hint" style="margin-left: 10px">
-                  其他平台可使用此地址拉取直播画面
-                </span>
-              </el-form-item>
-              
-              <el-form-item label="推流密钥">
-                <el-input 
-                  v-model="settings.rtmpStreamKey" 
-                  type="password" 
-                  placeholder="请输入推流密钥（可选）"
-                  show-password
-                  :disabled="!settings.enableRtmp"
-                  style="width: 250px"
-                />
-              </el-form-item>
-              
-              <el-divider content-position="left">推流状态</el-divider>
-              
-              <div class="rtmp-status">
-                <div class="status-item">
-                  <span class="status-label">推流状态:</span>
-                  <el-tag :type="rtmpIsStreaming ? 'danger' : 'info'" effect="dark">
-                    {{ rtmpIsStreaming ? '🔴 推流中' : '⏸ 未推流' }}
-                  </el-tag>
+            <div class="rtmp-server-container">
+              <div class="rtmp-server-header">
+                <h4>推流服务器（第三方平台可拉取全局画布流）</h4>
+                <el-tag :type="rtmpServerRunning ? 'success' : 'info'" size="small">
+                  {{ rtmpServerRunning ? '运行中' : '未启动' }}
+                </el-tag>
+              </div>
+
+              <el-alert
+                title="功能说明"
+                type="info"
+                :closable="false"
+                style="margin-bottom: 20px"
+              >
+                <p>启动推流服务器后，将全局画布流推送到本地ZLMediaKit服务器，生成RTMP/RTSP/FLV/WebRTC拉流地址。</p>
+                <p>第三方平台（如OBS、VLC等）可通过这些地址主动拉取全局画布流。</p>
+              </el-alert>
+
+              <el-form label-width="140px">
+                <el-form-item label="推流分辨率">
+                  <el-select v-model="rtmpStreamConfig.resolution" style="width: 200px">
+                    <el-option label="1080P (1920×1080)" value="1920x1080" />
+                    <el-option label="720P (1280×720)" value="1280x720" />
+                    <el-option label="480P (854×480)" value="854x480" />
+                  </el-select>
+                </el-form-item>
+
+                <el-form-item label="推流帧率">
+                  <el-select v-model="rtmpStreamConfig.fps" style="width: 120px">
+                    <el-option label="30 FPS" :value="30" />
+                    <el-option label="24 FPS" :value="24" />
+                    <el-option label="15 FPS" :value="15" />
+                  </el-select>
+                </el-form-item>
+
+                <el-form-item label="推流码率">
+                  <el-input-number v-model="rtmpStreamConfig.bitrate" :min="1000" :max="8000" :step="500" />
+                  <span class="form-tip" style="margin-left: 10px">kbps</span>
+                </el-form-item>
+
+                <el-form-item label="流名称">
+                  <el-input v-model="rtmpStreamConfig.streamName" placeholder="canvas" style="width: 200px" />
+                </el-form-item>
+              </el-form>
+
+              <!-- 推流地址展示 -->
+              <div class="rtmp-urls" v-if="rtmpServerRunning && streamUrls">
+                <h5>拉流地址（第三方平台可通过以下地址拉取全局画布流）</h5>
+                <div class="url-item" v-if="streamUrls.flv_url">
+                  <span class="url-label">HTTP-FLV:</span>
+                  <code>{{ streamUrls.flv_url }}</code>
+                  <el-button size="small" @click="copyToClipboard(streamUrls.flv_url)">复制</el-button>
                 </div>
-                <div class="status-item" v-if="rtmpIsStreaming">
-                  <span class="status-label">持续时间:</span>
-                  <span class="status-value streaming-time">{{ rtmpDurationText }}</span>
+                <div class="url-item" v-if="streamUrls.ws_flv_url">
+                  <span class="url-label">WS-FLV:</span>
+                  <code>{{ streamUrls.ws_flv_url }}</code>
+                  <el-button size="small" @click="copyToClipboard(streamUrls.ws_flv_url)">复制</el-button>
                 </div>
-                <div class="status-item">
-                  <span class="status-label">推流地址:</span>
-                  <span class="status-value rtmp-url">{{ rtmpFullUrl || '未配置' }}</span>
+                <div class="url-item" v-if="streamUrls.webrtc_url">
+                  <span class="url-label">WebRTC:</span>
+                  <code>{{ streamUrls.webrtc_url }}</code>
+                  <el-button size="small" @click="copyToClipboard(streamUrls.webrtc_url)">复制</el-button>
                 </div>
-                <div class="status-item" v-if="rtmpIsStreaming && rtmpStreamInfo">
-                  <span class="status-label">FLV 地址:</span>
-                  <span class="status-value rtmp-url">{{ rtmpStreamInfo.flv_url }}</span>
+                <div class="url-item" v-if="streamUrls.rtmp_url">
+                  <span class="url-label">RTMP:</span>
+                  <code>{{ streamUrls.rtmp_url }}</code>
+                  <el-button size="small" @click="copyToClipboard(streamUrls.rtmp_url)">复制</el-button>
+                </div>
+                <div class="url-item" v-if="streamUrls.rtsp_url">
+                  <span class="url-label">RTSP:</span>
+                  <code>{{ streamUrls.rtsp_url }}</code>
+                  <el-button size="small" @click="copyToClipboard(streamUrls.rtsp_url)">复制</el-button>
                 </div>
               </div>
-              
-              <el-form-item style="margin-top: 20px">
-                <el-button 
-                  v-if="rtmpIsStreaming" 
-                  type="danger" 
-                  size="large"
-                  @click="handleStopRtmp"
-                  style="min-width: 160px"
+
+              <!-- 操作按钮 -->
+              <div class="rtmp-server-actions">
+                <el-button
+                  :type="rtmpServerRunning ? 'danger' : 'primary'"
+                  @click="handleToggleRtmpServer"
+                  :loading="rtmpServerLoading"
                 >
-                  🔴 {{ rtmpDurationText }} — 点击停止
+                  {{ rtmpServerRunning ? '停止推流服务器' : '启动推流服务器' }}
                 </el-button>
-                <el-button 
-                  v-else 
-                  type="primary" 
-                  size="large"
-                  @click="handleStartRtmp"
-                  :disabled="!settings.enableRtmp || !settings.rtmpUrl"
-                  style="min-width: 160px"
-                >
-                  📡 开始推流
-                </el-button>
-              </el-form-item>
-            </el-form>
-          </div>
-        </el-tab-pane>
-
-        <!-- 多路音视频编解码 -->
-        <el-tab-pane label="多路编解码" name="codec">
-          <div class="settings-section">
-            <div class="codec-settings-container">
-              <!-- 硬件加速检测 -->
-              <div class="codec-card">
-                <div class="card-header">
-                  <h4>🖥️ 硬件加速能力</h4>
-                  <el-button 
-                    type="primary" 
-                    size="small" 
-                    @click="detectHardwareAccel"
-                    :loading="detectingHardware"
-                  >
-                    {{ detectingHardware ? '检测中...' : '重新检测' }}
-                  </el-button>
-                </div>
-                
-                <div v-if="hardwareCaps" class="caps-grid">
-                  <div class="cap-item">
-                    <span class="cap-label">NVIDIA NVENC:</span>
-                    <el-tag :type="hardwareCaps.has_nvidia ? 'success' : 'info'" size="small">
-                      {{ hardwareCaps.has_nvidia ? '✅ 支持' : '❌ 不支持' }}
-                    </el-tag>
-                  </div>
-                  <div class="cap-item">
-                    <span class="cap-label">Intel QSV:</span>
-                    <el-tag :type="hardwareCaps.has_intel_qsv ? 'success' : 'info'" size="small">
-                      {{ hardwareCaps.has_intel_qsv ? '✅ 支持' : '❌ 不支持' }}
-                    </el-tag>
-                  </div>
-                  <div class="cap-item">
-                    <span class="cap-label">AMD AMF:</span>
-                    <el-tag :type="hardwareCaps.has_amd_amf ? 'success' : 'info'" size="small">
-                      {{ hardwareCaps.has_amd_amf ? '✅ 支持' : '❌ 不支持' }}
-                    </el-tag>
-                  </div>
-                  <div class="cap-item full-width">
-                    <span class="cap-label">推荐编码器:</span>
-                    <el-tag type="warning">{{ hardwareCaps.recommended_encoder }}</el-tag>
-                  </div>
-                  <div v-if="hardwareCaps.gpu_memory_mb" class="cap-item full-width">
-                    <span class="cap-label">GPU 显存:</span>
-                    <span>{{ hardwareCaps.gpu_memory_mb }} MB</span>
-                  </div>
-                </div>
-                
-                <el-empty 
-                  v-else 
-                  description="点击检测按钮查看硬件加速能力" 
-                  :image-size="80"
-                />
-              </div>
-
-              <!-- 默认编码配置 -->
-              <div class="codec-card">
-                <div class="card-header">
-                  <h4>⚙️ 默认编码配置</h4>
-                </div>
-                
-                <el-form label-width="120px" size="default">
-                  <el-form-item label="视频编码器">
-                    <el-select v-model="codecSettings.defaultEncoder" style="width: 100%">
-                      <el-option label="H.264 (兼容性好)" value="h264" />
-                      <el-option label="H.265 (高效压缩)" value="h265" />
-                    </el-select>
-                  </el-form-item>
-                  
-                  <el-form-item label="硬件加速">
-                    <el-switch
-                      v-model="codecSettings.enableHardwareAccel"
-                      active-text="启用"
-                      inactive-text="禁用"
-                    />
-                    <span class="form-hint">（推荐启用以降低 CPU 负载）</span>
-                  </el-form-item>
-                  
-                  <el-form-item label="默认分辨率">
-                    <el-select v-model="codecSettings.defaultResolution" style="width: 100%">
-                      <el-option label="1920×1080 (Full HD)" value="1920x1080" />
-                      <el-option label="1280×720 (HD)" value="1280x720" />
-                      <el-option label="640×480 (SD)" value="640x480" />
-                    </el-select>
-                  </el-form-item>
-                  
-                  <el-form-item label="默认帧率">
-                    <el-slider 
-                      v-model="codecSettings.defaultFramerate" 
-                      :min="15" 
-                      :max="60" 
-                      :step="5"
-                      show-input
-                    />
-                  </el-form-item>
-                  
-                  <el-form-item label="编码预设">
-                    <el-select v-model="codecSettings.defaultPreset" style="width: 100%">
-                      <el-option label="ultrafast (最快)" value="ultrafast" />
-                      <el-option label="fast (快速)" value="fast" />
-                      <el-option label="medium (平衡)" value="medium" />
-                      <el-option label="slow (高质量)" value="slow" />
-                    </el-select>
-                  </el-form-item>
-                  
-                  <el-form-item label="CRF 质量">
-                    <el-slider 
-                      v-model="codecSettings.defaultCrf" 
-                      :min="18" 
-                      :max="28" 
-                      :step="1"
-                      show-input
-                    />
-                    <span class="form-hint">（越小质量越高，文件越大）</span>
-                  </el-form-item>
-                  
-                  <el-form-item label="默认码率">
-                    <el-input-number
-                      v-model="codecSettings.defaultBitrate"
-                      :min="1000"
-                      :max="20000"
-                      :step="500"
-                      style="width: 100%"
-                    />
-                    <span class="form-hint">kbps</span>
-                  </el-form-item>
-                </el-form>
-              </div>
-
-              <!-- 性能监控配置 -->
-              <div class="codec-card">
-                <div class="card-header">
-                  <h4>📊 性能监控配置</h4>
-                </div>
-                
-                <el-form label-width="140px" size="default">
-                  <el-form-item label="监控更新间隔">
-                    <el-select v-model="codecSettings.monitorInterval" style="width: 100%">
-                      <el-option label="1 秒" :value="1000" />
-                      <el-option label="2 秒" :value="2000" />
-                      <el-option label="5 秒" :value="5000" />
-                    </el-select>
-                  </el-form-item>
-                  
-                  <el-form-item label="FPS 告警阈值">
-                    <el-input-number
-                      v-model="codecSettings.fpsWarningThreshold"
-                      :min="10"
-                      :max="30"
-                      :step="5"
-                      style="width: 100%"
-                    />
-                    <span class="form-hint">FPS</span>
-                  </el-form-item>
-                  
-                  <el-form-item label="CPU 告警阈值">
-                    <el-input-number
-                      v-model="codecSettings.cpuWarningThreshold"
-                      :min="50"
-                      :max="95"
-                      :step="5"
-                      style="width: 100%"
-                    />
-                    <span class="form-hint">%</span>
-                  </el-form-item>
-                  
-                  <el-form-item label="丢帧告警阈值">
-                    <el-input-number
-                      v-model="codecSettings.droppedFramesThreshold"
-                      :min="50"
-                      :max="500"
-                      :step="50"
-                      style="width: 100%"
-                    />
-                    <span class="form-hint">帧</span>
-                  </el-form-item>
-                  
-                  <el-form-item label="启用声音告警">
-                    <el-switch v-model="codecSettings.enableSoundAlert" />
-                  </el-form-item>
-                </el-form>
-              </div>
-
-              <!-- 输出配置 -->
-              <div class="codec-card">
-                <div class="card-header">
-                  <h4>💾 输出配置</h4>
-                </div>
-                
-                <el-form label-width="120px" size="default">
-                  <el-form-item label="默认输出目录">
-                    <el-input v-model="codecSettings.defaultOutputDir" readonly>
-                      <template #append>
-                        <el-button @click="selectOutputDir">浏览...</el-button>
-                      </template>
-                    </el-input>
-                  </el-form-item>
-                  
-                  <el-form-item label="文件命名格式">
-                    <el-select v-model="codecSettings.fileNameFormat" style="width: 100%">
-                      <el-option label="session_YYYYMMDD_HHMMSS" value="session_timestamp" />
-                      <el-option label="recording_YYYYMMDD_HHMMSS" value="recording_timestamp" />
-                      <el-option label="自定义前缀 + 时间戳" value="custom_timestamp" />
-                    </el-select>
-                  </el-form-item>
-                  
-                  <el-form-item label="自定义前缀" v-if="codecSettings.fileNameFormat === 'custom_timestamp'">
-                    <el-input v-model="codecSettings.customPrefix" placeholder="例如：lecture_" />
-                  </el-form-item>
-                  
-                  <el-form-item label="自动清理旧文件">
-                    <el-switch v-model="codecSettings.autoCleanup" />
-                  </el-form-item>
-                  
-                  <el-form-item label="保留天数" v-if="codecSettings.autoCleanup">
-                    <el-input-number
-                      v-model="codecSettings.retentionDays"
-                      :min="1"
-                      :max="365"
-                      :step="1"
-                      style="width: 100%"
-                    />
-                    <span class="form-hint">天</span>
-                  </el-form-item>
-                </el-form>
               </div>
             </div>
           </div>
@@ -443,12 +214,10 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { RefreshLeft, Check } from '@/components/icons';
-import { detectHardwareAcceleration } from '@/services/mediaCodecService';
-import { open } from '@tauri-apps/plugin-dialog';
 import { ElMessage } from 'element-plus';
-import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
+import { invoke } from '@tauri-apps/api/core';
 
 // ==================== Props & Emits ====================
 
@@ -489,133 +258,18 @@ const activeTab = computed({
 // 自定义码率（内部状态）
 const customVideoBitrate = ref(4000);
 
-// 多路编解码相关状态
-const detectingHardware = ref(false);
-const hardwareCaps = ref(null);
+// RTMP推流服务器状态
+const rtmpServerRunning = ref(false);
+const rtmpServerLoading = ref(false);
+const streamUrls = ref(null);
 
-// RTMP 推流 — 使用 liveStreamingStore 统一管理状态
-const liveStore = useLiveStreamingStore();
-
-const rtmpIsStreaming = computed(() => liveStore.isStreaming);
-const rtmpDurationText = computed(() => liveStore.formattedDuration);
-const rtmpFullUrl = computed(() => {
-  const base = props.settings.rtmpUrl || '';
-  const key = props.settings.rtmpStreamKey || '';
-  if (!base) return '';
-  return key ? `${base}/${key}` : base;
+// 推流配置
+const rtmpStreamConfig = ref({
+  resolution: '1920x1080',
+  fps: 30,
+  bitrate: 4000,
+  streamName: 'canvas'
 });
-const rtmpStreamInfo = computed(() => liveStore.currentStreamInfo);
-
-// 开始 RTMP 推流
-async function handleStartRtmp() {
-  if (!props.settings.enableRtmp || !props.settings.rtmpUrl) {
-    ElMessage.warning('请先配置 RTMP 地址');
-    return;
-  }
-  
-  try {
-    const streamInfo = await liveStore.startStream({
-      resolution: props.settings.videoResolution === '4k' ? '3840x2160' :
-                  props.settings.videoResolution === '2k' ? '2560x1440' :
-                  props.settings.videoResolution === '720p' ? '1280x720' : '1920x1080',
-      fps: props.settings.videoFrameRate || 30,
-      bitrate: props.settings.videoBitrate || 2500,
-      enable_audio: true,
-      enable_system_audio: props.settings.audioSource === 'system' || props.settings.audioSource === 'mixed',
-      enable_microphone: props.settings.audioSource === 'mic' || props.settings.audioSource === 'mixed',
-      audio_bitrate_kbps: 128
-    });
-    
-    ElMessage.success(`直播推流已开始\nFLV: ${streamInfo.flv_url}`);
-    
-    // 触发外部回调
-    if (window.onRtmpStreamStart) {
-      window.onRtmpStreamStart({
-        url: props.settings.rtmpUrl,
-        streamKey: props.settings.rtmpStreamKey,
-        streamInfo
-      });
-    }
-  } catch (error) {
-    console.error('[RTMP推流] 启动失败:', error);
-    ElMessage.error(`推流启动失败: ${error.message || error}`);
-  }
-}
-
-// 停止 RTMP 推流
-async function handleStopRtmp() {
-  try {
-    await liveStore.stopStream();
-    ElMessage.info('直播推流已停止');
-    
-    // 触发外部回调
-    if (window.onRtmpStreamStop) {
-      window.onRtmpStreamStop();
-    }
-  } catch (error) {
-    console.error('[RTMP推流] 停止失败:', error);
-    ElMessage.error(`停止推流失败: ${error.message || error}`);
-  }
-}
-
-// 编解码设置
-const codecSettings = ref({
-  // 硬件加速
-  enableHardwareAccel: true,
-  
-  // 编码配置
-  defaultEncoder: 'h264',
-  defaultResolution: '1920x1080',
-  defaultFramerate: 30,
-  defaultPreset: 'fast',
-  defaultCrf: 23,
-  defaultBitrate: 6000,
-  
-  // 性能监控
-  monitorInterval: 2000,
-  fpsWarningThreshold: 20,
-  cpuWarningThreshold: 80,
-  droppedFramesThreshold: 100,
-  enableSoundAlert: false,
-  
-  // 输出配置
-  defaultOutputDir: 'C:/Recordings',
-  fileNameFormat: 'session_timestamp',
-  customPrefix: '',
-  autoCleanup: false,
-  retentionDays: 30
-});
-
-// 硬件加速检测
-async function detectHardwareAccel() {
-  detectingHardware.value = true;
-  
-  try {
-    hardwareCaps.value = await detectHardwareAcceleration();
-    ElMessage.success('硬件加速检测完成');
-  } catch (error) {
-    ElMessage.error(`检测失败: ${error}`);
-  } finally {
-    detectingHardware.value = false;
-  }
-}
-
-// 选择输出目录
-async function selectOutputDir() {
-  try {
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      title: '选择录制输出目录'
-    });
-    
-    if (selected) {
-      codecSettings.value.defaultOutputDir = selected;
-    }
-  } catch (error) {
-    ElMessage.error(`选择目录失败: ${error}`);
-  }
-}
 
 // 监听自定义码率变化，同步到 settings
 watch(customVideoBitrate, (val) => {
@@ -624,73 +278,69 @@ watch(customVideoBitrate, (val) => {
   }
 });
 
-// ==================== Lifecycle ====================
-
-onMounted(() => {
-  // 加载保存的编解码设置
-  try {
-    const saved = localStorage.getItem('codecSettings');
-    if (saved) {
-      codecSettings.value = { ...codecSettings.value, ...JSON.parse(saved) };
-    }
-  } catch (error) {
-    console.error('加载编解码设置失败:', error);
-  }
-  
-  // 自动检测硬件加速
-  detectHardwareAccel();
-});
-
-// ==================== Computed ====================
-
-const showFooterButtons = computed(() => {
-  return ['recording', 'video', 'rtmp', 'codec'].includes(activeTab.value);
-});
-
 // ==================== Methods ====================
 
 function handleSaveSettings() {
   // 如果选择了自定义码率，使用自定义值
   const updatedSettings = { ...props.settings };
-  
+
   if (updatedSettings.videoBitrate === 0) {
     updatedSettings.videoBitrate = customVideoBitrate.value;
   }
-  
-  // 保存编解码设置到 localStorage
-  try {
-    localStorage.setItem('codecSettings', JSON.stringify(codecSettings.value));
-    ElMessage.success('设置已保存');
-  } catch (error) {
-    console.error('保存编解码设置失败:', error);
-  }
-  
+
   emit('save-settings', updatedSettings);
 }
 
 function handleResetSettings() {
-  // 重置编解码设置为默认值
-  codecSettings.value = {
-    enableHardwareAccel: true,
-    defaultEncoder: 'h264',
-    defaultResolution: '1920x1080',
-    defaultFramerate: 30,
-    defaultPreset: 'fast',
-    defaultCrf: 23,
-    defaultBitrate: 6000,
-    monitorInterval: 2000,
-    fpsWarningThreshold: 20,
-    cpuWarningThreshold: 80,
-    droppedFramesThreshold: 100,
-    enableSoundAlert: false,
-    defaultOutputDir: 'C:/Recordings',
-    fileNameFormat: 'session_timestamp',
-    customPrefix: '',
-    autoCleanup: false,
-    retentionDays: 30
-  };
-  
   emit('reset-settings');
+}
+
+// 复制地址到剪贴板
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制到剪贴板');
+  } catch (error) {
+    ElMessage.error('复制失败');
+  }
+}
+
+// 启动/停止推流服务器
+async function handleToggleRtmpServer() {
+  try {
+    rtmpServerLoading.value = true;
+
+    if (rtmpServerRunning.value) {
+      // 停止推流服务器（停止全局画布直播）
+      await invoke('stop_canvas_live_streaming');
+      rtmpServerRunning.value = false;
+      streamUrls.value = null;
+      ElMessage.info('推流服务器已停止');
+    } else {
+      // 启动推流服务器（启动全局画布直播到ZLMediaKit）
+      const result = await invoke('start_canvas_live_streaming', {
+        config: {
+          stream_id: rtmpStreamConfig.value.streamName,
+          resolution: rtmpStreamConfig.value.resolution,
+          framerate: rtmpStreamConfig.value.fps,
+          bitrate_kbps: rtmpStreamConfig.value.bitrate,
+          enable_audio: true,
+          enable_system_audio: true,
+          enable_microphone: false,
+          audio_bitrate_kbps: 128,
+        }
+      });
+
+      streamUrls.value = result;
+      rtmpServerRunning.value = true;
+      ElMessage.success('推流服务器已启动，第三方平台可通过以下地址拉取全局画布流');
+    }
+  } catch (error) {
+    console.error('[RTMP推流服务器] 操作失败:', error);
+    ElMessage.error('操作失败: ' + (error.message || error));
+  } finally {
+    rtmpServerLoading.value = false;
+  }
 }
 </script>
 
@@ -734,13 +384,13 @@ function handleResetSettings() {
   justify-content: space-between;
   align-items: center;
   width: 100%;
-  
+
   .dialog-title {
     font-size: 16px;
     font-weight: 600;
     color: #E0E1DD;
   }
-  
+
   .header-actions {
     display: flex;
     gap: 10px;
@@ -771,32 +421,20 @@ function handleResetSettings() {
   padding: 20px;
 }
 
-/* 多路编解码样式 */
-.codec-settings-container {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 20px;
-}
-
-.codec-card {
+/* RTMP 推流服务器样式 */
+.rtmp-server-container {
   background: #141f2e;
   border: 1px solid #1A2A3A;
   border-radius: 8px;
-  padding: 15px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  transition: all 0.3s ease;
+  padding: 20px;
 
-  &:hover {
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4);
-  }
-
-  .card-header {
+  .rtmp-server-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 15px;
-    border-bottom: 1px solid #1A2A3A;
+    margin-bottom: 20px;
     padding-bottom: 10px;
+    border-bottom: 1px solid #1A2A3A;
 
     h4 {
       margin: 0;
@@ -805,88 +443,53 @@ function handleResetSettings() {
       font-weight: 600;
     }
   }
-}
 
-.caps-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  .rtmp-urls {
+    margin-top: 20px;
+    padding: 15px;
+    background: #0D1B2A;
+    border-radius: 6px;
 
-  .cap-item {
+    h5 {
+      margin: 0 0 10px 0;
+      font-size: $font-size-sm;
+      color: #778DA9;
+    }
+
+    .url-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid #1A2A3A;
+
+      &:last-child {
+        border-bottom: none;
+      }
+
+      .url-label {
+        font-size: $font-size-sm;
+        color: #778DA9;
+        min-width: 50px;
+      }
+
+      code {
+        flex: 1;
+        font-family: 'Courier New', monospace;
+        font-size: $font-size-sm;
+        color: #4CC9F0;
+        background: #0F2035;
+        padding: 4px 8px;
+        border-radius: 4px;
+        word-break: break-all;
+      }
+    }
+  }
+
+  .rtmp-server-actions {
+    margin-top: 20px;
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px;
-    background: $bg-color-page;
-    border-radius: 4px;
-    transition: background 0.2s ease;
-
-    &:hover {
-      background: lighten($bg-color-page, 3%);
-    }
-
-    &.full-width {
-      grid-column: span 2;
-    }
-
-    .cap-label {
-      font-weight: 500;
-      color: $text-secondary;
-      font-size: $font-size-sm;
-    }
-  }
-}
-
-.form-hint {
-  font-size: $font-size-xs;
-  color: $text-secondary;
-  margin-left: 8px;
-  font-style: italic;
-}
-
-/* RTMP 推流状态样式 */
-.rtmp-status {
-  background: $bg-color-page;
-  border: 1px solid #1A2A3A;
-  border-radius: 8px;
-  padding: 15px;
-  margin-top: 10px;
-  
-  .status-item {
-    display: flex;
-    align-items: center;
-    margin-bottom: 10px;
-    
-    &:last-child {
-      margin-bottom: 0;
-    }
-    
-    .status-label {
-      width: 100px;
-      font-size: $font-size-sm;
-      color: $text-secondary;
-    }
-    
-    .status-value {
-      font-size: $font-size-sm;
-      color: $text-primary;
-      font-family: monospace;
-    }
-  }
-}
-
-/* 响应式调整 */
-@media (max-width: 768px) {
-  .codec-settings-container {
-    grid-template-columns: 1fr;
-  }
-  
-  .caps-grid {
-    grid-template-columns: 1fr;
-    
-    .cap-item.full-width {
-      grid-column: span 1;
-    }
+    justify-content: center;
   }
 }
 </style>

@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tokio::sync::Mutex;
 use tauri::{AppHandle, Manager};
+use tokio::net::TcpStream;
+use std::time::Duration;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct LiveStreamConfig {
@@ -64,6 +66,13 @@ impl LiveStreamingState {
     }
 }
 
+/// 检查端口是否开放（用于验证 ZLMediaKit 服务器是否运行）
+async fn is_port_open(addr: &str) -> bool {
+    TcpStream::connect(addr)
+        .await
+        .is_ok()
+}
+
 #[tauri::command]
 pub async fn start_canvas_live_streaming(
     app: AppHandle,
@@ -109,6 +118,39 @@ pub async fn start_canvas_live_streaming(
         height,
         config.framerate,
     );
+
+    //  验证所有必需的 GStreamer 元素是否可用
+    let required_elements = vec!["flvmux", "rtmpsink", "h264parse"];
+    let mut missing_elements = Vec::new();
+    for elem in &required_elements {
+        if !crate::gst_utils::element_exists(elem) {
+            missing_elements.push(elem.to_string());
+        }
+    }
+    if config.enable_audio {
+        let audio_src = if config.enable_system_audio { "wasapisrc" } else { "autoaudiosrc" };
+        if !crate::gst_utils::element_exists(audio_src) {
+            missing_elements.push(audio_src.to_string());
+        }
+        if !crate::gst_utils::element_exists("avenc_aac") {
+            missing_elements.push("avenc_aac".to_string());
+        }
+    }
+    if !missing_elements.is_empty() {
+        return Err(format!(
+            "缺少必需的 GStreamer 元素: {}。\n请安装 gst-plugins-bad (rtmpsink, flvmux) 和 gst-plugins-good (wasapisrc/autoaudiosrc)。\n运行 gst-inspect-1.0 <元素名> 检查元素是否可用。",
+            missing_elements.join(", ")
+        ));
+    }
+
+    // 🎯 检查 ZLMediaKit 服务器是否运行
+    let rtmp_addr = format!("{}:{}", state.zlmediakit_host, state.zlmediakit_rtmp_port);
+    if !is_port_open(&rtmp_addr).await {
+        return Err(format!(
+            "无法连接到 ZLMediaKit RTMP 服务器 ({})。\n请确保 ZLMediaKit 正在运行，RTMP 端口 {} 已开放。\n可以使用命令检查: netstat -ano | findstr :{}",
+            rtmp_addr, state.zlmediakit_rtmp_port, state.zlmediakit_rtmp_port
+        ));
+    }
 
     let pipeline_args = if config.enable_audio {
         vec![
@@ -178,14 +220,16 @@ pub async fn start_canvas_live_streaming(
         }
         Ok(Some(status)) => {
             return Err(format!(
-                "GStreamer 进程异常退出: {}。请检查 GStreamer 是否正确安装，以及编码器是否可用（可运行 gst-inspect-1.0 x264enc 检查）。管道: gst-launch-1.0 -e {}",
+                "GStreamer 进程异常退出: {}。\n\n可能原因：\n1. ZLMediaKit 服务器未运行（端口 {}）\n2. 缺少 GStreamer 插件（rtmpsink 需要 gst-plugins-bad）\n3. 音频设备不可用（wasapisrc/autoaudiosrc）\n4. 编码器不可用（x264enc）\n\n请运行以下命令检查：\n- gst-inspect-1.0 rtmpsink\n- gst-inspect-1.0 x264enc\n- netstat -ano | findstr :{}\n\n管道: gst-launch-1.0 -e {}",
                 status,
+                state.zlmediakit_rtmp_port,
+                state.zlmediakit_rtmp_port,
                 pipeline_args.join(" ")
             ));
         }
         Err(e) => {
             return Err(format!(
-                "GStreamer 未能成功启动推流: {}。管道: gst-launch-1.0 -e {}",
+                "GStreamer 未能成功启动推流: {}。\n管道: gst-launch-1.0 -e {}",
                 e,
                 pipeline_args.join(" ")
             ));

@@ -14,14 +14,14 @@ import {
   COCO_SKELETON,
 } from '@/services/pose-rules'
 
-// 配置 HuggingFace 镜像（国内网络环境优化）
-// 如果 huggingface.co 无法访问，自动切换到 hf-mirror.com
+// 离线环境配置：禁用远程模型，只使用本地模型
 if (env) {
-  env.remoteHost = 'https://hf-mirror.com'
-   // 允许本地模型缓存
   env.allowLocalModels = true
+  env.allowRemoteModels = false  // 禁用远程模型加载
   env.useBrowserCache = true
-  console.log('[VisionStore] HuggingFace 镜像已配置:', env.remoteHost)
+  if (import.meta.env.PROD) {
+    console.log('[VisionStore] 离线模式：已禁用远程模型')
+  }
 }
 
 // YOLO 模型加载器（单例模式）
@@ -30,13 +30,13 @@ let visionStoreRef = null
 
 // 本地模型配置
 const LOCAL_MODEL_CONFIG = {
-  // 本地模型路径 - 支持 Tauri 和 Web 环境
+  // 本地模型路径 - 支持 Tauri 打包和开发环境
   getModelPath: () => {
-    // Tauri 环境：使用 asset 协议
-    if (typeof window !== 'undefined' && window.__TAURI__) {
-      return 'resource:///models/yolov8n.onnx'
+    // Tauri 打包环境：使用 asset 协议访问打包资源
+    if (typeof window !== 'undefined' && window.__TAURI__ && import.meta.env.PROD) {
+      return 'asset://localhost/models/yolov8n.onnx'
     }
-    // 开发环境：使用公共路径
+    // 开发环境：使用 public 目录下的模型
     return '/models/yolov8n.onnx'
   },
   // 本地模型是否已下载
@@ -100,7 +100,7 @@ async function checkLocalModelAvailable() {
 }
 
 /**
- * 获取或初始化 YOLO 检测器（在线/离线双模式）
+ * 获取或初始化 YOLO 检测器（优先本地模型，本地不可用时回退远程）
  */
 async function getYoloDetector() {
   if (!yoloDetector) {
@@ -108,62 +108,48 @@ async function getYoloDetector() {
       visionStoreRef.yoloStatus = 'loading'
     }
 
-    const isOnline = await checkNetworkStatus()
-    console.log(`[VisionStore] 网络状态: ${isOnline ? '在线' : '离线'}`)
-
     try {
-      if (isOnline) {
-        // 在线模式：从 HuggingFace 加载模型
-        console.log('[VisionStore] 使用在线模型 (HuggingFace)...')
+      // === 第一步：优先尝试本地 ONNX 模型 ===
+      const localAvailable = await checkLocalModelAvailable()
+      if (localAvailable) {
+        console.log('[VisionStore] 使用本地 ONNX 模型...')
         if (visionStoreRef) {
-          visionStoreRef.detectionMode = 'online'
+          visionStoreRef.detectionMode = 'local'
         }
-
-        // 第一次尝试：使用镜像（hf-mirror.com）
         try {
-          console.log('[VisionStore] 尝试从镜像加载:', env?.remoteHost || 'hf-mirror.com')
-          yoloDetector = await pipeline('object-detection', 'Xenova/yolov8n')
-        } catch (mirrorErr) {
-          console.warn('[VisionStore] 镜像加载失败，切换到 HuggingFace 官方源:', mirrorErr?.message)
-          // 第二次尝试：使用官方 HuggingFace 源
-          if (env) {
-            env.remoteHost = 'https://huggingface.co'
-          }
-          try {
-            yoloDetector = await pipeline('object-detection', 'Xenova/yolov8n')
-          } catch (officialErr) {
-            console.error('[VisionStore] 官方源也失败:', officialErr?.message)
-            throw officialErr // 让外层 catch 处理降级
-          }
-        }
-      } else {
-        // 离线模式：检查本地模型
-        const localAvailable = await checkLocalModelAvailable()
-        if (localAvailable) {
-          console.log('[VisionStore] 使用本地模型...')
-          if (visionStoreRef) {
-            visionStoreRef.detectionMode = 'local'
-          }
-          // 使用 onnxruntime-web 加载本地模型
-          const { InferenceSession } = await import('onnxruntime-web')
-          yoloDetector = await InferenceSession.create(LOCAL_MODEL_CONFIG.modelPath)
-          // 包装为统一接口
-          yoloDetector = createLocalDetectorWrapper(yoloDetector)
-        } else {
-          console.warn('[VisionStore] 本地模型不可用，启用降级模式...')
-          if (visionStoreRef) {
-            visionStoreRef.detectionMode = 'fallback'
-          }
-          // 降级到模拟检测
-          yoloDetector = createFallbackDetector()
+          yoloDetector = await createLocalDetector()
+          console.log('[VisionStore] 本地 ONNX 模型加载成功')
+        } catch (localErr) {
+          console.warn('[VisionStore] 本地模型加载失败，尝试远程:', localErr.message)
+          yoloDetector = null
         }
       }
+
+      // === 第二步：本地不可用时直接降级（离线模式，不尝试远程） ===
+      if (!yoloDetector) {
+        console.warn('[VisionStore] 本地模型不可用，启用降级模式...')
+        if (visionStoreRef) {
+          visionStoreRef.detectionMode = 'fallback'
+        }
+        yoloDetector = createFallbackDetector()
+      }
+
+      // === 第三步：全部失败，降级 ===
+      if (!yoloDetector) {
+        console.warn('[VisionStore] 所有模型加载方式均失败，启用降级模式...')
+        if (visionStoreRef) {
+          visionStoreRef.detectionMode = 'fallback'
+        }
+        yoloDetector = createFallbackDetector()
+      }
+
       console.log('[VisionStore] YOLO 模型加载完成')
     } catch (error) {
-      console.error('[VisionStore] 模型加载失败:', error)
-      // 降级到模拟检测
+      // 静默处理模型加载失败，自动降级到 fallback 模式
+      console.warn('[VisionStore] YOLO 模型加载异常，降级:', error.message)
       if (visionStoreRef) {
         visionStoreRef.detectionMode = 'fallback'
+        visionStoreRef.yoloStatus = 'error'
       }
       yoloDetector = createFallbackDetector()
     }
@@ -177,67 +163,221 @@ async function getYoloDetector() {
 }
 
 /**
- * 创建本地模型检测器包装
+ * 创建本地 ONNX 检测器（使用 onnxruntime-web 直接推理）
+ * 支持 canvas / video / image / URL 输入，与 transformers.js pipeline 接口兼容
  */
-function createLocalDetectorWrapper(session) {
-  return async (imageUrl, options = {}) => {
-    const threshold = options.threshold || 0.5
+async function createLocalDetector() {
+  const ort = await import('onnxruntime-web')
+  const { InferenceSession, Tensor } = ort
+
+  // 配置 WASM 路径（与 backgroundSegmentation.js 保持一致，确保不依赖加载顺序）
+  if (ort?.env?.wasm) {
+    ort.env.wasm.wasmPaths = '/ort/'
+  }
+
+  const modelPath = LOCAL_MODEL_CONFIG.getModelPath()
+  console.log('[VisionStore] 加载本地 ONNX 模型:', modelPath)
+
+  const session = await InferenceSession.create(modelPath, {
+    executionProviders: ['wasm'],
+    graphOptimizationLevel: 'all',
+  })
+  const inputName = session.inputNames[0]   // 通常为 'images'
+  const outputName = session.outputNames[0] // 通常为 'output0'
+  console.log('[VisionStore] ONNX 模型输入:', inputName, '输出:', outputName)
+
+  const INPUT_SIZE = 640 // YOLOv8 标准输入尺寸
+  const NUM_CLASSES = 80
+
+  // COCO 80 类标签
+  const COCO_LABELS = [
+    'person', 'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat',
+    'traffic light', 'fire hydrant', 'stop sign', 'parking meter', 'bench', 'bird', 'cat',
+    'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe', 'backpack',
+    'umbrella', 'handbag', 'tie', 'suitcase', 'frisbee', 'skis', 'snowboard', 'sports ball',
+    'kite', 'baseball bat', 'baseball glove', 'skateboard', 'surfboard', 'tennis racket',
+    'bottle', 'wine glass', 'cup', 'fork', 'knife', 'spoon', 'bowl', 'banana', 'apple',
+    'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'chair',
+    'couch', 'potted plant', 'bed', 'dining table', 'toilet', 'tv', 'laptop', 'mouse', 'remote',
+    'keyboard', 'cell phone', 'microwave', 'oven', 'toaster', 'sink', 'refrigerator', 'book',
+    'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush'
+  ]
+
+  // 缓存 canvas 用于预处理
+  const preprocessCanvas = document.createElement('canvas')
+  preprocessCanvas.width = INPUT_SIZE
+  preprocessCanvas.height = INPUT_SIZE
+  const preprocessCtx = preprocessCanvas.getContext('2d', { willReadFrequently: true })
+
+  /**
+   * NMS（非极大值抑制）
+   */
+  function nms(detections, iouThreshold) {
+    detections.sort((a, b) => b.score - a.score)
+    const keep = []
+    const suppressed = new Array(detections.length).fill(false)
+    for (let i = 0; i < detections.length; i++) {
+      if (suppressed[i]) continue
+      keep.push(detections[i])
+      for (let j = i + 1; j < detections.length; j++) {
+        if (suppressed[j]) continue
+        const iou = calculateIoU(detections[i].bbox, detections[j].bbox)
+        if (iou > iouThreshold) suppressed[j] = true
+      }
+    }
+    return keep
+  }
+
+  function calculateIoU(box1, box2) {
+    const x1 = Math.max(box1[0], box2[0])
+    const y1 = Math.max(box1[1], box2[1])
+    const x2 = Math.min(box1[2], box2[2])
+    const y2 = Math.min(box1[3], box2[3])
+    const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1)
+    const area1 = (box1[2] - box1[0]) * (box1[3] - box1[1])
+    const area2 = (box2[2] - box2[0]) * (box2[3] - box2[1])
+    const union = area1 + area2 - intersection
+    return union > 0 ? intersection / union : 0
+  }
+
+  return async (input, options = {}) => {
+    const threshold = options.threshold || 0.3
 
     try {
-      // 准备输入数据
-      const img = new Image()
-      img.src = imageUrl
-      await new Promise((resolve, reject) => {
-        img.onload = resolve
-        img.onerror = reject
-      })
+      // === 1. 从输入获取 canvas 和原始尺寸 ===
+      let sourceCanvas, origW, origH
 
-      // 使用 Transformers.js 的 feature-extractor 处理图像
-      const { AutoImageProcessor, AutoModelForObjectDetection } = await import('@xenova/transformers')
-
-      // 从本地加载 ONNX 模型
-      const model = await AutoModelForObjectDetection.from_onnx(LOCAL_MODEL_CONFIG.getModelPath())
-
-      // 准备输入
-      const processor = await AutoImageProcessor.from_pretrained('Xenova/transformers', {
-        quantized: true
-      })
-
-      const inputs = await processor(img)
-
-      // 执行推理
-      const outputs = await model(inputs)
-
-      // 后处理（简化的 YOLO 后处理逻辑）
-      const results = []
-      const logits = outputs.logits
-      const boxes = outputs.pred_boxes || outputs.last_hidden_state
-
-      // COCO 80 类标签
-      const cocoLabels = [
-        'person', 'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat',
-        'traffic light', 'fire hydrant', 'stop sign', 'parking meter', 'bench', 'bird', 'cat',
-        'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe', 'backpack',
-        'umbrella', 'handbag', 'tie', 'suitcase', 'frisbee', 'skis', 'snowboard', 'sports ball',
-        'kite', 'baseball bat', 'baseball glove', 'skateboard', 'surfboard', 'tennis racket',
-        'bottle', 'wine glass', 'cup', 'fork', 'knife', 'spoon', 'bowl', 'banana', 'apple',
-        'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'chair',
-        'couch', 'potted plant', 'bed', 'dining table', 'toilet', 'tv', 'laptop', 'mouse', 'remote',
-        'keyboard', 'cell phone', 'microwave', 'oven', 'toaster', 'sink', 'refrigerator', 'book',
-        'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush'
-      ]
-
-      // 简单的后处理（取最大分数的检测结果）
-      const maxIdx = logits.data.map((x, i) => x > threshold ? i : -1).filter(x => x >= 0)
-
-      for (const idx of maxIdx.slice(0, 20)) {
-        results.push({
-          label: cocoLabels[idx % cocoLabels.length] || 'object',
-          score: logits.data[idx]
+      if (input instanceof HTMLCanvasElement) {
+        sourceCanvas = input
+        origW = input.width
+        origH = input.height
+      } else if (input instanceof HTMLVideoElement) {
+        origW = input.videoWidth
+        origH = input.videoHeight
+        sourceCanvas = document.createElement('canvas')
+        sourceCanvas.width = origW
+        sourceCanvas.height = origH
+        sourceCanvas.getContext('2d').drawImage(input, 0, 0)
+      } else if (input instanceof HTMLImageElement) {
+        origW = input.naturalWidth
+        origH = input.naturalHeight
+        sourceCanvas = document.createElement('canvas')
+        sourceCanvas.width = origW
+        sourceCanvas.height = origH
+        sourceCanvas.getContext('2d').drawImage(input, 0, 0)
+      } else if (typeof input === 'string') {
+        const img = new Image()
+        img.src = input
+        await new Promise((resolve, reject) => {
+          img.onload = resolve
+          img.onerror = reject
         })
+        origW = img.naturalWidth
+        origH = img.naturalHeight
+        sourceCanvas = document.createElement('canvas')
+        sourceCanvas.width = origW
+        sourceCanvas.height = origH
+        sourceCanvas.getContext('2d').drawImage(img, 0, 0)
+      } else {
+        console.warn('[VisionStore] 本地检测器不支持的输入类型:', typeof input)
+        return []
       }
 
-      console.log(`[VisionStore] 本地模型检测到 ${results.length} 个物体`)
+      if (!origW || !origH) return []
+
+      // === 2. 预处理：resize 到 640x640（letterbox 保持长宽比） ===
+      const scale = Math.min(INPUT_SIZE / origW, INPUT_SIZE / origH)
+      const newW = Math.round(origW * scale)
+      const newH = Math.round(origH * scale)
+      const padX = Math.round((INPUT_SIZE - newW) / 2)
+      const padY = Math.round((INPUT_SIZE - newH) / 2)
+
+      preprocessCtx.fillStyle = '#808080' // 灰色填充
+      preprocessCtx.fillRect(0, 0, INPUT_SIZE, INPUT_SIZE)
+      preprocessCtx.drawImage(sourceCanvas, 0, 0, origW, origH, padX, padY, newW, newH)
+
+      // === 3. 转换为 NCHW float32 tensor（归一化到 0-1） ===
+      const imageData = preprocessCtx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE)
+      const tensorData = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE)
+      const pixelData = imageData.data
+      for (let i = 0; i < INPUT_SIZE * INPUT_SIZE; i++) {
+        tensorData[i] = pixelData[i * 4] / 255.0                          // R
+        tensorData[INPUT_SIZE * INPUT_SIZE + i] = pixelData[i * 4 + 1] / 255.0 // G
+        tensorData[2 * INPUT_SIZE * INPUT_SIZE + i] = pixelData[i * 4 + 2] / 255.0 // B
+      }
+
+      const tensor = new Tensor('float32', tensorData, [1, 3, INPUT_SIZE, INPUT_SIZE])
+
+      // === 4. 运行推理 ===
+      const outputs = await session.run({ [inputName]: tensor })
+      const output = outputs[outputName]
+      const outputData = output.data
+
+      // === 5. 后处理：解析 YOLOv8 输出 ===
+      // 输出 shape [1, 84, 8400]（channel-first）或 [1, 8400, 84]（anchor-first）
+      const detections = []
+
+      // 自动检测输出格式：如果 dims 是 [1, 84, 8400]，则 channel-first
+      // 如果 dims 是 [1, 8400, 84]，则 anchor-first
+      const dims = output.dims
+      const isChannelFirst = dims.length === 3 && dims[1] === 84 && dims[2] === 8400
+      const numAnchors = isChannelFirst ? dims[2] : (dims.length === 3 ? dims[1] : 8400)
+
+      for (let i = 0; i < numAnchors; i++) {
+        let maxScore = 0
+        let maxClassIdx = -1
+
+        for (let c = 0; c < NUM_CLASSES; c++) {
+          let score
+          if (isChannelFirst) {
+            // [1, 84, 8400]: data[(4+c) * 8400 + i]
+            score = outputData[(4 + c) * numAnchors + i]
+          } else {
+            // [1, 8400, 84]: data[i * 84 + (4 + c)]
+            score = outputData[i * (4 + NUM_CLASSES) + 4 + c]
+          }
+          if (score > maxScore) {
+            maxScore = score
+            maxClassIdx = c
+          }
+        }
+
+        if (maxScore >= threshold) {
+          let cx, cy, w, h
+          if (isChannelFirst) {
+            cx = outputData[0 * numAnchors + i]
+            cy = outputData[1 * numAnchors + i]
+            w = outputData[2 * numAnchors + i]
+            h = outputData[3 * numAnchors + i]
+          } else {
+            cx = outputData[i * (4 + NUM_CLASSES) + 0]
+            cy = outputData[i * (4 + NUM_CLASSES) + 1]
+            w = outputData[i * (4 + NUM_CLASSES) + 2]
+            h = outputData[i * (4 + NUM_CLASSES) + 3]
+          }
+
+          // 从 letterbox 后的坐标反变换到原图坐标
+          const x1 = (cx - w / 2 - padX) / scale
+          const y1 = (cy - h / 2 - padY) / scale
+          const x2 = (cx + w / 2 - padX) / scale
+          const y2 = (cy + h / 2 - padY) / scale
+
+          detections.push({
+            label: COCO_LABELS[maxClassIdx] || 'object',
+            score: maxScore,
+            bbox: [x1, y1, x2, y2]
+          })
+        }
+      }
+
+      // === 6. NMS 去重 ===
+      const results = nms(detections, 0.5)
+
+      if (results.length > 0) {
+        console.log(`[VisionStore] 本地 ONNX 检测到 ${results.length} 个物体:`,
+          results.map(r => `${r.label}(${r.score.toFixed(2)})`).join(', '))
+      }
+
       return results
     } catch (error) {
       console.error('[VisionStore] 本地 ONNX 推理失败:', error)
@@ -509,7 +649,7 @@ export const useVisionStore = defineStore('vision', {
 
       console.log(`[VisionStore] COCO 数据集路径已设置为: ${path}`)
     },
-    
+
     // 启用/禁用本地 COCO 数据集模式
     setUseCocoDataset(use) {
       this.cocoDataset.useLocalDataset = use
@@ -1488,20 +1628,11 @@ export const useVisionStore = defineStore('vision', {
       return this.poseRuleResults
     },
 
-    // 加载 TensorFlow.js 模型（可选，用于更准确的检测）
+    // TensorFlow.js 在离线环境中不可用，返回 null 使用降级检测
     async loadModel() {
-      // 动态加载 TensorFlow.js
-      if (!window.tf) {
-        const script = document.createElement('script')
-        script.src = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js'
-        await new Promise((resolve, reject) => {
-          script.onload = resolve
-          script.onerror = reject
-          document.head.appendChild(script)
-        })
-      }
-
-      return window.tf
+      if (window.tf) return window.tf
+      console.warn('[VisionStore] TensorFlow.js 不可用（离线模式），使用降级检测')
+      return null
     }
   }
 })

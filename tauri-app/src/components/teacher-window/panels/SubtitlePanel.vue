@@ -412,16 +412,11 @@ const voiceCommands = [
   }
 ];
 
-// 切换字幕开关
+// 切换字幕开关（触发 TeacherWindow 的视频字幕识别）
 const toggleSubtitle = () => {
   subtitleEnabled.value = !subtitleEnabled.value;
-  if (subtitleEnabled.value) {
-    window.dispatchEvent(new CustomEvent('start-asr'));
-    ElMessage.success('实时字幕已开启');
-  } else {
-    window.dispatchEvent(new CustomEvent('stop-asr'));
-    ElMessage.info('实时字幕已关闭');
-  }
+  window.dispatchEvent(new CustomEvent('toggle-video-subtitle'));
+  console.log('[SubtitlePanel] 触发实时字幕开关:', subtitleEnabled.value);
 };
 
 // 开始生成字幕

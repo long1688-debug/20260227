@@ -343,7 +343,7 @@ pub async fn get_whisper_status(
     }))
 }
 
-/// 下载 Whisper 模型（从 HuggingFace）
+/// 查询 Whisper 模型是否已在本地（离线模式，不发起远程下载）
 #[tauri::command]
 pub async fn download_whisper_model(
     model_id: String,
@@ -354,11 +354,18 @@ pub async fn download_whisper_model(
     let file_path = models_dir.join(&filename);
 
     if file_path.exists() {
+        let metadata = std::fs::metadata(&file_path)
+            .map_err(|e| format!("读取模型文件失败: {}", e))?;
+        println!(
+            "[Whisper] ✅ 本地模型已存在: {} ({} bytes)",
+            file_path.display(),
+            metadata.len()
+        );
         return Ok(DownloadProgress {
             model_id: model_id.clone(),
             progress: 100,
-            downloaded_bytes: 0,
-            total_bytes: 0,
+            downloaded_bytes: metadata.len(),
+            total_bytes: metadata.len(),
             speed_kbps: 0.0,
             eta_seconds: 0,
             status: "completed".to_string(),
@@ -366,90 +373,12 @@ pub async fn download_whisper_model(
         });
     }
 
-    // 使用 reqwest 下载模型文件
-    let url = format!(
-        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{}.bin",
-        model_id
-    );
-
-    println!("[Whisper] 开始下载模型: {} -> {}", url, file_path.display());
-
-    let client = reqwest::Client::new();
-    let response = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| format!("下载请求失败: {}", e))?;
-
-    let total_bytes = response.content_length().unwrap_or(0);
-    let mut downloaded_bytes: u64 = 0;
-    let mut bytes_stream = response.bytes_stream();
-
-    use futures::StreamExt;
-    use std::io::Write;
-
-    // 确保目录存在
-    std::fs::create_dir_all(&models_dir)
-        .map_err(|e| format!("创建目录失败: {}", e))?;
-
-    let mut file = std::fs::File::create(&file_path)
-        .map_err(|e| format!("创建文件失败: {}", e))?;
-
-    let start_time = std::time::Instant::now();
-
-    while let Some(chunk) = bytes_stream.next().await {
-        let chunk = chunk.map_err(|e| format!("下载数据失败: {}", e))?;
-        file.write_all(&chunk)
-            .map_err(|e| format!("写入文件失败: {}", e))?;
-        downloaded_bytes += chunk.len() as u64;
-
-        let elapsed = start_time.elapsed().as_secs_f64();
-        let speed_kbps = if elapsed > 0.0 {
-            (downloaded_bytes as f64 / 1024.0) / elapsed
-        } else {
-            0.0
-        };
-
-        let progress = if total_bytes > 0 {
-            ((downloaded_bytes as f64 / total_bytes as f64) * 100.0) as u32
-        } else {
-            0
-        };
-
-        let eta_seconds = if speed_kbps > 0.0 && total_bytes > 0 {
-            ((total_bytes - downloaded_bytes) as f64 / 1024.0 / speed_kbps) as u32
-        } else {
-            0
-        };
-
-        // 发送下载进度到前端
-        let _ = app_handle.emit(
-            "whisper-model-download-progress",
-            DownloadProgress {
-                model_id: model_id.clone(),
-                progress,
-                downloaded_bytes,
-                total_bytes,
-                speed_kbps,
-                eta_seconds,
-                status: "downloading".to_string(),
-                error: None,
-            },
-        );
-    }
-
-    println!("[Whisper] ✅ 模型下载完成: {}", file_path.display());
-
-    Ok(DownloadProgress {
+    // 离线模式：模型不存在时直接报错，不尝试远程下载
+    Err(format!(
+        "离线模式：模型 ggml-{}.bin 不存在。请将模型文件预装到 {} 目录后重试。",
         model_id,
-        progress: 100,
-        downloaded_bytes,
-        total_bytes,
-        speed_kbps: 0.0,
-        eta_seconds: 0,
-        status: "completed".to_string(),
-        error: None,
-    })
+        models_dir.display()
+    ))
 }
 
 /// 删除 Whisper 模型

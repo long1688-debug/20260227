@@ -86,7 +86,7 @@
         <div class="source-type-selector-grouped">
           <div v-for="group in sourceTypeGroups" :key="group.name" class="source-type-group">
             <div class="group-title">
-              <el-icon class="group-icon-svg"><component :is="group.iconComponent" /></el-icon>
+              <span class="group-icon">{{ group.icon }}</span>
               <span class="group-name">{{ group.name }}</span>
             </div>
             <div class="group-items">
@@ -1721,6 +1721,7 @@ const sourceTypeGroups = computed(() => {
   return SOURCE_TYPE_GROUPS.map(group => ({
     name: group.name,
     icon: group.icon,
+    iconComponent: group.iconComponent || null,
     types: group.types
       .map(typeValue => SOURCE_TYPE_OPTIONS.find(t => t.value === typeValue))
       .filter(Boolean)

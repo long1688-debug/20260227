@@ -380,107 +380,13 @@ export function getStorageUsage() {
 // ==================== 辅助函数 ====================
 
 /**
- * 通过真实 HTTP 下载并跟踪 ReadableStream 进度
- * 使用 fetch + response.body.getReader() 读取数据流，根据 content-length 计算真实进度和速度
- * 若无法获取 content-length，仅显示"下载中"而不显示假速度
+ * 离线模式：模型下载已禁用
+ * 模型应预装在本地，不再支持远程下载
  */
-async function simulateDownload(model: WhisperModel, onProgress?: (progress: DownloadProgress) => void) {
-  if (!model.downloadUrl) {
-    throw new Error('模型下载地址未配置（downloadUrl 为空），无法执行真实下载')
-  }
-
-  const response = await fetch(model.downloadUrl)
-  if (!response.ok) {
-    throw new Error(`下载失败：HTTP ${response.status} ${response.statusText}`)
-  }
-
-  // 从响应头获取总大小（字节）
-  const contentLengthHeader = response.headers.get('content-length')
-  const totalBytes = contentLengthHeader ? Number(contentLengthHeader) : 0
-  const hasTotalSize = totalBytes > 0
-
-  const reader = response.body?.getReader()
-  if (!reader) {
-    throw new Error('当前环境不支持 ReadableStream 读取，无法跟踪下载进度')
-  }
-
-  let receivedLength = 0
-  let lastTime = Date.now()
-  let lastReceived = 0
-  const chunks: Uint8Array[] = []
-
-  // 循环读取数据流
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) {
-      break
-    }
-    if (value) {
-      chunks.push(value)
-      receivedLength += value.length
-    }
-
-    if (hasTotalSize) {
-      // 已知总大小：计算真实进度百分比和速度
-      model.progress = Math.min(100, Math.round((receivedLength / totalBytes) * 100))
-
-      if (onProgress) {
-        const now = Date.now()
-        const elapsed = (now - lastTime) / 1000
-        // 至少间隔 200ms 更新一次速度，避免数值抖动
-        if (elapsed >= 0.2) {
-          const deltaBytes = receivedLength - lastReceived
-          const speedBps = elapsed > 0 ? deltaBytes / elapsed : 0
-          const speedMBps = (speedBps / (1024 * 1024)).toFixed(1)
-          const remainingBytes = Math.max(0, totalBytes - receivedLength)
-          const etaSeconds = speedBps > 0 ? Math.ceil(remainingBytes / speedBps) : 0
-          lastTime = now
-          lastReceived = receivedLength
-
-          onProgress({
-            modelId: model.id,
-            progress: model.progress,
-            speed: `${speedMBps} MB/s`,
-            eta: `${etaSeconds}s`,
-            status: 'downloading'
-          })
-        }
-      }
-    } else {
-      // 无法获取 content-length：仅显示"下载中"，不显示假速度
-      if (onProgress) {
-        onProgress({
-          modelId: model.id,
-          progress: model.progress,
-          speed: '下载中',
-          eta: '-',
-          status: 'downloading'
-        })
-      }
-    }
-  }
-
-  // 合并下载的数据（供调用方使用）
-  const allBytes = new Uint8Array(receivedLength)
-  let position = 0
-  for (const chunk of chunks) {
-    allBytes.set(chunk, position)
-    position += chunk.length
-  }
-
-  // 下载完成
-  model.progress = 100
-  if (onProgress) {
-    onProgress({
-      modelId: model.id,
-      progress: 100,
-      speed: '-',
-      eta: '-',
-      status: 'completed'
-    })
-  }
-
-  return allBytes
+async function simulateDownload(model: WhisperModel, _onProgress?: (progress: DownloadProgress) => void) {
+  throw new Error(
+    `离线模式：模型 ${model.name} 未在本地找到。请通过 Rust 后端 download_whisper_model 命令检查本地模型，或预装模型文件后重试。`
+  )
 }
 
 // 初始化时加载状态

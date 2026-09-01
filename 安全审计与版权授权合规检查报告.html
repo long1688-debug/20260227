@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实训教学系统项目 安全审计与版权/授权合规检查报告</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --ink: #1f2430;
+    --ink-2: #5a6472;
+    --line: #e3e7ee;
+    --red: #c0392b;
+    --red-bg: #fdf0ee;
+    --orange: #b9770e;
+    --orange-bg: #fdf6e8;
+    --blue: #1f6fb2;
+    --blue-bg: #eef5fb;
+    --green: #1e8449;
+    --green-bg: #eef7f0;
+    --mono: "SFMono-Regular", Consolas, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--ink); font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif; line-height: 1.75; padding: 32px 16px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header.hero { background: linear-gradient(135deg, #1f2430 0%, #2d3a52 100%); color: #fff; border-radius: 14px; padding: 36px 40px; margin-bottom: 28px; }
+  header.hero h1 { font-size: 26px; font-weight: 700; letter-spacing: 0.5px; margin-bottom: 10px; }
+  header.hero .sub { color: #b9c4d4; font-size: 14px; }
+  header.hero .meta { margin-top: 16px; font-size: 13px; color: #9fb0c6; }
+  header.hero .meta b { color: #e8eef7; font-weight: 600; }
+  .verdict-strip { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 26px; }
+  .verdict-card { flex: 1 1 220px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .verdict-card .num { font-size: 30px; font-weight: 800; line-height: 1.2; }
+  .verdict-card .lbl { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+  .c-red { color: var(--red); } .c-orange { color: var(--orange); } .c-blue { color: var(--blue); } .c-green { color: var(--green); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 26px 32px; margin-bottom: 24px; }
+  section h2 { font-size: 20px; border-left: 4px solid var(--blue); padding-left: 12px; margin-bottom: 18px; }
+  section h3 { font-size: 16px; margin: 20px 0 10px; color: #2c3a52; }
+  section h3 .tag { font-size: 12px; padding: 2px 8px; border-radius: 10px; margin-left: 8px; vertical-align: 2px; font-weight: 600; }
+  .tag.p0 { background: var(--red-bg); color: var(--red); }
+  .tag.p1 { background: var(--orange-bg); color: var(--orange); }
+  .tag.p2 { background: var(--blue-bg); color: var(--blue); }
+  p { margin-bottom: 10px; }
+  ul { padding-left: 22px; margin-bottom: 10px; }
+  li { margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 16px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f2f5f9; font-weight: 600; white-space: nowrap; }
+  code, .path { font-family: var(--mono); font-size: 12.5px; background: #f0f2f6; border: 1px solid #e2e6ee; border-radius: 4px; padding: 1px 5px; word-break: break-all; }
+  .path { color: #3d5a80; }
+  .sev { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 9px; color: #fff; }
+  .sev.cri { background: #7b1e1e; } .sev.high { background: var(--red); } .sev.mid { background: var(--orange); } .sev.low { background: #7d8ca3; }
+  .alert { border-radius: 8px; padding: 12px 16px; margin: 10px 0 14px; font-size: 14px; }
+  .alert.red { background: var(--red-bg); border: 1px solid #f2c4bd; color: #8a2c22; }
+  .alert.orange { background: var(--orange-bg); border: 1px solid #eed7a4; color: #7a5607; }
+  .alert.blue { background: var(--blue-bg); border: 1px solid #c3ddf3; color: #10486f; }
+  .alert.green { background: var(--green-bg); border: 1px solid #bfe3cc; color: #14582f; }
+  .alert b { font-weight: 700; }
+  .kv { margin-bottom: 4px; font-size: 14px; }
+  .kv b { min-width: 90px; display: inline-block; color: var(--ink-2); font-weight: 600; }
+  .note { font-size: 12.5px; color: var(--ink-2); }
+  footer { text-align: center; color: #8a94a4; font-size: 12.5px; padding: 18px 0 6px; }
+  @media (max-width: 640px) { header.hero { padding: 26px 20px; } section { padding: 20px 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <h1>实训教学系统项目 安全审计与版权/授权合规检查报告</h1>
+  <div class="sub">Security Audit &amp; Copyright / License Compliance Review</div>
+  <div class="meta">
+    审计对象：<b>F:\20260227（多子项目工作区）</b>　·　日期：<b>2026-08-26</b>　·　方式：静态代码审计 + 依赖漏洞扫描 + 授权核对<br>
+    覆盖子项目：<b>tauri-app</b>（Tauri 2 + Rust + Vue）、<b>server</b>（Node.js HTTP/WS + 商业许可系统）、<b>ZLMediaKit-master / ZLMediaKit-webrtc</b>、<b>phone-mirror</b>、根目录工具脚本与测试资产
+  </div>
+</header>
+
+<div class="verdict-strip">
+  <div class="verdict-card"><div class="num c-red">7</div><div class="lbl">高危安全项（P0）</div></div>
+  <div class="verdict-card"><div class="num c-orange">6</div><div class="lbl">中危安全项（P1）</div></div>
+  <div class="verdict-card"><div class="num c-blue">6</div><div class="lbl">低危/建议项（P2）</div></div>
+  <div class="verdict-card"><div class="num c-red">3</div><div class="lbl">版权高风险（模型/DLL）</div></div>
+  <div class="verdict-card"><div class="num c-orange">2</div><div class="lbl">授权合规缺口</div></div>
+</div>
+
+<div class="alert red">
+  <b>结论摘要：</b>项目当前<b>不宜直接对外分发</b>。存在 4 项必须立即处理的硬伤——① 私钥被 git 跟踪；② 服务端 WebSocket 与部分 API 完全无鉴权 + 默认口令硬编码；③ server 的 <code>ws@8.19.0</code> 带 1 个高危 DoS 漏洞（CVSS 7.5）；④ 项目<b>缺少正确的 LICENSE 文件</b>（根目录三个许可证文件均为误放的第三方 npm 包文件），且随包分发的 <code>yolov8n.onnx</code>（AGPL-3.0 授权）与 <code>xvidcore.dll</code>（GPL-2.0）对闭源商业分发构成版权传染风险。
+</div>
+
+<!-- ==================== 一、安全审计 ==================== -->
+<section>
+<h2>一、安全审计发现（Security Audit）</h2>
+
+<h3>2.1　高危问题（优先级 P0，须立即处理）</h3>
+
+<h3>① TLS 私钥被 git 跟踪 <span class="tag p0">P0</span></h3>
+<ul>
+  <li><code>server/certs/key.pem</code>（自签 RSA 私钥）与 <code>server/certs/cert.pem</code> 均被 <code>git ls-files</code> 跟踪；证书于 2026-08-26 08:15 更新（CN=192.168.5.203, O=TrainingSystem，有效期 10 年，自签名，SAN 仅 IP 无域名）。</li>
+  <li><code>ZLMediaKit-master/default.pem</code> 为 ZLMediaKit 附带的测试证书，<b>含 RSA 私钥</b>，同样被 git 跟踪并随仓库分发。</li>
+</ul>
+<div class="alert red"><b>影响：</b>任何获得仓库代码/历史的人可解密经 TLS 传输的流量（若该证书用于生产 HTTPS），或冒充该服务器。私钥只应存在于部署机，不得入库。</div>
+
+<h3>② 服务端接口鉴权形同虚设 <span class="tag p0">P0</span></h3>
+<ul>
+  <li>WebSocket 投屏/信令频道 <code>/ws/cast-push/{sessionId}</code>、<code>/ws/cast-play/{sessionId}</code>（server.js，默认 ws 端口 8081）<b>完全无鉴权</b>：sessionId 为 URL 明文字段，且 <code>getCastStream(sessionId, true)</code> 对任意 ID 自动建流——局域网内任何客户端可随意推流/截取或干扰他屏。launcher.</li>
+  <li>HTTP API 鉴权不完整：<code>/api/users</code>、<code>/api/classes</code> 等免认证直接返回数据；<code>/api/user</code> 注释自认「需要认证，暂时返回第一个教师用户」；会话校验函数 <code>validateSession()</code> 仅定义、<b>全代码无一处调用</b>。</li>
+  <li>登录接口 <code>/api/login</code> 无速率限制、无失败锁定，可被暴力破解。</li>
+</ul>
+
+<h3>③ 默认口令与密钥硬编码并入库 <span class="tag p0">P0</span></h3>
+<ul>
+  <li><code>server/config.json</code> 明文含默认账户 <code>admin/admin123</code>、<code>teacher1/teacher123</code>，以及会话签名密钥 <code>"training_system_secret_key_2024"</code>。</li>
+  <li><code>server/license-server.js</code> 内置许可系统默认管理员 <code>admin/admin123</code>（bcrypt 后写入 <code>license_data/admins.json</code>，该文件亦被 git 跟踪）。</li>
+  <li>服务监听 <code>host: 0.0.0.0</code>（config.json，HTTP 8088 / WS 8081）——局域网可达，配合默认口令可直接登录管理端。</li>
+</ul>
+
+<h3>④ Node.js 依赖存在高危漏洞 <span class="tag p0">P0</span></h3>
+<ul>
+  <li><b>server</b>（生产依赖，npm audit）：<code>ws@8.19.0</code> → <span class="sev high">HIGH</span>。GHSA-96hv「内存耗尽 DoS（微小分片/数据块）」CVSS 7.5、无需认证、远程可触发；GHSA-58qx「未初始化内存泄露」。修复版本 ≥ 8.21.0。该库正是投屏/信令核心，且 WS 无鉴权（见②），攻击面直接叠加。</li>
+  <li><b>tauri-app</b>（生产依赖，npm audit）：共 21 项（<span class="sev cri">1 严重</span> + <span class="sev high">11 高危</span> + 8 中危 + 1 低危）。其中直接依赖：<code>@xenova/transformers</code>（HIGH，经 onnxruntime-web/sharp 链）、<code>postcss</code>（HIGH）、<code>xlsx@0.18.5</code>（HIGH，npm 版已停更，已知 CVE-2023-30533 原型污染、CVE-2024-22363 ReDoS）；传递依赖含 <span class="sev cri">protobufjs ≤7.6.4（CRITICAL）</span>、brace-expansion、fast-uri、glob、js-cookie、nanoid、onnx-proto、onnxruntime-web、sharp。</li>
+</ul>
+
+<h3>⑤ 14,000+ 个 node_modules 文件被 git 跟踪 <span class="tag p0">P0</span></h3>
+<div class="kv"><b>事实：</b>根目录 <code>node_modules</code> 11,525 个文件 + <code>server/node_modules</code> 2,523 个文件，合计约 1.4 万个依赖文件入库（<code>git ls-files</code> 实测）；根目录<b>并无 package.json</b>，属历史误提交的孤儿依赖目录。</div>
+<div class="alert orange"><b>影响：</b>仓库体积剧增导致 git 操作超时（本审计中多次 git log 超时）、升级/依赖管理失真；第三方代码整体进入版本库还会放大版权溯源与供应链审计难度；node_modules 内含可执行二进制与缓存文件，属无效且不可控的提交物。</div>
+
+<h3>⑥ CORS 全面放开 + 推理服务无认证 <span class="tag p0">P0</span></h3>
+<ul>
+  <li>server.js：<code>Access-Control-Allow-Origin: *</code>、允许 Authorization 头（配合无鉴权接口，任意网页可跨域调用本机/内网 API）。</li>
+  <li>tauri-app/python-inference-service（FastAPI）：<code>allow_origins=["*"]</code> + <code>allow_credentials=True</code>（组合本身无效且危险）、methods/headers 全开、<b>无任何鉴权</b>——本机任意进程/任意网页即可调用目标检测、姿态识别接口（默认监听 127.0.0.1:8000）。</li>
+</ul>
+
+<h3>⑦ 超大二进制与模型文件入库 <span class="tag p0">P0</span></h3>
+<ul>
+  <li><code>tauri-app/models/</code>：ggml-base.bin（148MB）、isnet_rmbg.onnx（176MB）、person_reid_youtu_2021nov.onnx（107MB）、yolov8n.onnx（12MB）；<code>public/models/base.bin</code>（148MB，与上重复）——两处副本均入库。</li>
+  <li>根目录测试资产：test_model_opset15.onnx（214MB）、test_model_with_softmax.onnx（214MB）入库。</li>
+  <li><code>tauri-app/python-inference-service/packages/</code>：torch/cv2/numpy/certifi 等完整 Python 运行时（数百 MB DLL）入库。</li>
+  <li>仓库 .git 体量由此呈 GB 级，且模型/运行时的许可与版本完全失控（详见第三、四部分）。</li>
+</ul>
+
+<h3>2.2　中危问题（优先级 P1）</h3>
+<ul>
+  <li><b>Tauri CSP 宽松：</b>主配置 <code>script-src 'self' 'unsafe-eval' 'unsafe-inline' blob:</code>（多个变体配置 CSP 不一致，其中 teacher/server/student 均含 unsafe-inline/eval；license 变体相对严格）；<code>connect-src ws: wss:</code> 放行任意 WebSocket 目标。</li>
+  <li><b>Tauri 权限过宽：</b>主窗口 capability 含 <code>shell:allow-open</code>（可打开任意 URL/程序）、<code>core:webview:allow-create-webview-window</code>、fs 读写文本/任意文件权限——与 CSP 弱点叠加时存在命令执行/文件读写放大风险。</li>
+  <li><b>日志与调试产物入库：</b><code>server-dev.log</code>、<code>tauri-dev.log</code>、<code>cargo_check*.txt</code>、<code>check*.log</code> 等运行时日志、编译输出被 git 跟踪（信息泄露面，含运行期 URL、路径等）。</li>
+  <li><b>调试/逆向资产入库：</b><code>server/REGISTRATION_SYSTEM_REPORT.md</code>、<code>nul</code>（Windows 保留名垃圾文件）、<code>diff_output.txt</code>（85KB）等。</li>
+  <li><b>Updater 空配置：</b><code>tauri.conf.json</code> 启用 updater 插件但 <code>endpoints: []</code>、<code>pubkey: ""</code>——当前无效但为未来攻击面，配置时务必使用签名公钥校验并仅指向 HTTPS 端点。</li>
+  <li><b>Node 18 已 EOL：</b><code>docker/Dockerfile.node</code> 基于 node:18-alpine（Node 18 已于 2025-04-30 停止维护，不再收安全补丁）。</li>
+</ul>
+
+<h3>2.3　低危 / 建议项（优先级 P2）</h3>
+<ul>
+  <li>会话保存在内存 Map（server.js），重启即失效且无持久化；建议换持久化 session 存储 + 定期轮换。</li>
+  <li>服务端日志直接落盘未脱敏（含 ws URL、sessionId 等）。</li>
+  <li>全站 HTTPS 使用自签证书（有效期 10 年）——建议内部 CA 或受信证书，避免中间人。</li>
+  <li><code>flv.js@1.6.2</code> 已停止维护（无安全修复版本），考虑替换为 hls.js/whep 等维护中的方案。</li>
+  <li>phone-mirror/tools/adb.exe 为预编译 ADB 二进制，来源需登记核实（Google 官方 SDK 为 Apache-2.0，第三方整合包来源不明）。</li>
+  <li>服务端 SDP 处理已有 <code>sdp-sanitizer.js</code> / <code>sdp-validator.js</code>（良好实践），建议补充自动化测试与正则回归用例（__tests__ 目录已存在，建议扩展）。</li>
+</ul>
+
+<h3>2.4　依赖漏洞明细（npm audit，2026-08-26 执行）</h3>
+<table>
+  <tr><th>位置</th><th>包</th><th>等级</th><th>性质</th><th>备注</th></tr>
+  <tr><td>server</td><td>ws 8.0.0–8.20.1（当前 8.19.0）</td><td><span class="sev high">HIGH</span></td><td>直接依赖</td><td>GHSA-96hv DoS（CVSS 7.5，无需认证）；GHSA-58qx 内存泄露；修复 ≥8.21.0</td></tr>
+  <tr><td>tauri-app</td><td>protobufjs ≤7.6.4</td><td><span class="sev cri">CRITICAL</span></td><td>传递依赖</td><td>经 @xenova/transformers → onnx-proto 链</td></tr>
+  <tr><td>tauri-app</td><td>@xenova/transformers ≥1.4.3（当前 2.17.x）</td><td><span class="sev high">HIGH</span></td><td>直接依赖</td><td>经 onnxruntime-web、sharp；audit 建议降 1.4.2（破坏性，需评估）</td></tr>
+  <tr><td>tauri-app</td><td>xlsx 0.18.5</td><td><span class="sev high">HIGH</span></td><td>直接依赖</td><td>npm 版停更；CVE-2023-30533 原型污染、CVE-2024-22363 ReDoS；修复版 0.19.3+ 仅 SheetJS CDN 分发</td></tr>
+  <tr><td>tauri-app</td><td>postcss ≤8.5.22</td><td><span class="sev high">HIGH</span></td><td>直接依赖</td><td>当前安装 8.5.26 不受影响，但 lock 树含低版节点，需 npm audit fix 复核</td></tr>
+  <tr><td>tauri-app</td><td>onnxruntime-web、sharp、glob、nanoid、js-cookie、brace-expansion、fast-uri、onnx-proto</td><td><span class="sev high">HIGH</span></td><td>传递依赖</td><td>随依赖升级一并修复</td></tr>
+  <tr><td>tauri-app</td><td>css-loader、icss-utils、jszip、postcss-modules-*、pptx-parser</td><td><span class="sev mid">MED</span></td><td>混合</td><td>pptx-parser 为直接依赖且无固定修复版，注意其维护状态</td></tr>
+</table>
+<p class="note">说明：Root node_modules 无 package.json，无法挂 audit；Python 侧因 pip-audit 镜像 403 未能自动化扫描，人工核对 requirements.txt 未见已知高危 CVE（ultralytics 的许可问题见第四部分）。Rust 侧 cargo-audit / cargo-deny 未安装，未做自动化扫描——依赖以 MIT/Apache 双许可 crate 为主（gstreamer-rs 为 LGPL-2.1 动态链接），建议补装工具后扫描。</p>
+</section>
+
+<!-- ==================== 二、版权 ==================== -->
+<section>
+<h2>二、版权检查发现（Copyright）</h2>
+
+<h3>3.1　模型文件授权状态（随应用分发，重点） <span class="tag p0">P0</span></h3>
+<table>
+  <tr><th>模型</th><th>来源</th><th>授权状态</th><th>风险</th></tr>
+  <tr>
+    <td>yolov8n.onnx</td>
+    <td>HuggingFace Xenova/yolov8n-quantized（源自 Ultralytics YOLOv8）</td>
+    <td><b>AGPL-3.0</b>（Ultralytics 权重默认授权）</td>
+    <td class="c-red">高——闭源商业分发需 Ultralytics 商业授权或改换授权合规模型；AGPL 传染性影响整个分发物</td>
+  </tr>
+  <tr>
+    <td>person_reid_youtu_2021nov.onnx</td>
+    <td>OpenCV Zoo opencv/person_reid_youtureid（腾讯优图 ReID 模型）</td>
+    <td>OpenCV Zoo 条目授权<b>需核实</b>（优图模型多标注研究用途/自定义条款）</td>
+    <td class="c-red">中-高——商用前必须向发布方核实授权文本</td>
+  </tr>
+  <tr>
+    <td>isnet_rmbg.onnx</td>
+    <td>ISNet（CVPR 2021，Xuebin Qin 等）</td>
+    <td>MIT（需按实际下载版本核对）</td>
+    <td class="c-orange">低-中——确认随包附带原始 LICENSE</td>
+  </tr>
+  <tr>
+    <td>ggml-base.bin / base.bin</td>
+    <td>whisper.cpp（HuggingFace ggerganov/whisper.cpp）</td>
+    <td>OpenAI Whisper 权重 MIT</td>
+    <td class="c-green">低——可自由使用，保留版权说明即可</td>
+  </tr>
+</table>
+<div class="alert red"><b>重点提示：</b>产出推理所用 <code>ultralytics&gt;=8.0.0</code> 亦为 <b>AGPL-3.0</b> 组件（requirements.txt）。若本项目以闭源/商业形态分发，<b>YOLOv8 相关模型与库的 AGPL 传染是当前版权合规的最大单一风险项</b>，须内部决策：购买商业许可、换用 YOLO 官方非 AGPL 版本（如 YOLOv5 部分、自训权重）、或整体开源本项目。</div>
+
+<h3>3.2　src-tauri 内置第三方 DLL 授权缺失 <span class="tag p0">P0</span></h3>
+<table>
+  <tr><th>组件</th><th>类型/来源</th><th>授权</th><th>合规状态</th></tr>
+  <tr><td>avcodec-61 / avformat-61 / avutil-59 / swresample-5 / swscale-8</td><td>FFmpeg 7.x</td><td>LGPL-2.1+（含 GPL 可选组件）</td><td class="c-orange">需确认构建是否静态链接 GPL 组件；动态链接 LGPL 需随包附许可文本与生成配置</td></tr>
+  <tr><td>xvidcore.dll</td><td>Xvid 视频编码器</td><td><b>GPL-2.0</b></td><td class="c-red">高——闭源商业分发涉及 GPL 传染；若实际未启用可移除并说明</td></tr>
+  <tr><td>MRCamera.dll / MediaCoreX.dll / libmrsoap.dll</td><td>监控厂商（海康/大华类）SDK</td><td>专有闭源 SDK</td><td class="c-red">需厂商书面授权/协议，仓库内未发现授权文件</td></tr>
+  <tr><td>hi_mjpeg_dec_w64.dll</td><td>海思（HiSilicon）MJPEG 解码</td><td>专有闭源</td><td class="c-red">需授权核实，禁止无协议分发</td></tr>
+  <tr><td>h264_qsv_encoder.dll</td><td>Intel Quick Sync 编码</td><td>Intel 专有</td><td class="c-orange">随 Intel 媒体 SDK 分发，需附许可条款</td></tr>
+  <tr><td>VCAM_x64 / VCAM_x86.dll</td><td>虚拟摄像头组件</td><td>商业组件</td><td class="c-red">需商业授权核实</td></tr>
+  <tr><td>libcurl.dll</td><td>curl</td><td>MIT（curl 条款）</td><td class="c-green">宽松，保留声明即可</td></tr>
+  <tr><td>libyuv.dll</td><td>Google libyuv</td><td>BSD-3-Clause</td><td class="c-green">宽松，保留声明即可</td></tr>
+  <tr><td>wgc.dll</td><td>Windows Graphics Capture 封装</td><td>未知/需核实</td><td class="c-orange">来源与许可未标注</td></tr>
+</table>
+<div class="alert orange"><b>缺失项：</b>仓库内<b>没有任何</b>第三方组件声明（THIRD-PARTY-NOTICES / LICENSE 汇总文件），DLL 归属、版本、来源、授权文件均无登记，不满足开源组件与专有组件的分发义务，也存在资产溯源断链。</div>
+
+<h3>3.3　第三方源码与素材</h3>
+<ul>
+  <li><b>ZLMediaKit-master</b>（MIT，598 文件）：作为第三方源码<b>平铺复制进主仓库</b>（无 .git），版权人为本项目作者；MIT 许可下可自由使用/修改/分发，但<b>必须保留其 LICENSE 声明</b>——其自带 <code>ZLMediaKit-master/LICENSE</code> 在目录内，合规但缺失汇总声明。</li>
+  <li><b>ZLMediaKit-webrtc</b>（未跟踪目录）：ZLMediakit Windows 发行版（MediaSeryer.exe + openSSL 1.1 DLL[Apache-2.0] + libsrtp[BSD] + srtp2.7z），MIT 生态可自由分发，OpenSSL 要求保留版权声明，需纳入汇总声明。</li>
+  <li><b>LICENSE/LICENSE.md/README.md 全部错放</b>（详见第四部分）：根目录三份文件实为第三方 npm 包文件（uuid、@napi-rs/canvas 等），项目自身的版权人、许可意图<b>未在任何文件声明</b>。</li>
+  <li><b>server/coco-dataset.js</b>：COCO 类别名列表（CC-BY-4.0 数据集，仅名称引用一般无碍，建议标注）。</li>
+  <li><b>图标</b>：src-tauri/icons 部分 png（android 目录）被跟踪，.ico/.icns 被忽略；需确认是否沿用 Tauri 默认图标（无版权问题但与海量应用雷同）。</li>
+  <li><b>字体</b>：ZLMediaKit/DejaVuSans.ttf 为 Bitstream/Vera 自由字体衍生（宽松）a；本报告未发现项目中文字体捆绑。</li>
+</ul>
+</section>
+
+<!-- ==================== 三、授权 ==================== -->
+<section>
+<h2>三、授权合规检查发现（License Compliance）</h2>
+
+<h3>4.1　项目自身没有合法 LICENSE <span class="tag p0">P0</span></h3>
+<div class="alert red"><b>事实：</b>根目录 <code>LICENSE</code> 版权人为 “lynweklm@gmail.com”（MIT，2020）——不是本项目作者；<code>LICENSE.md</bod> 为 uuid 包（Robert Kieffer）的 MIT 文本；<code>README.md</code> 为 @napi-rs/canvas-in32-64-msc 二进制包说明。三份文件均与项目无关，系误复制第三方包文件至根目录，导致<b>项目自身的版权归属与开源/闭源意向完全缺失</b>。server/package.json 的 `license: MIT``、`author: "Your Team"` 亦为未填写的占位符。</div>
+<p>建议：明确商业闭源 or 开源策略后，建立正确的 LICENSE / NOTICE / 版权归属文件，并清理误放文件。</p>
+
+<h3>4.2　开源/专有组件许可矩阵（汇总） <span class="tag p1">P1</span></h3>
+<table>
+  <tr><th>生态</th><th>许可状况</th><th>风险</th></tr>
+  <tr><td>npm（tauri-app + server）</dd><td>以 MIT/ISC/BSD/Apache 为主（vue、element-plus、vite、e、onvruntime-web 等）；未发现 GPL/AGPL npm 包</td><td class="c-green">低</td></tr>
+  <tr><td>Rust crate</td><td>MIT/Apache-2.0 双许可为主；gstreamer-rs 为 LGL-2.1（动态链接，需按 LGL 义务处理）</td><td class="c-orange">中——动态链接 LGL 需确保不静态合并并附许可</td></tr>
+  <tr><td>Pyhon（推理服务）</td><td>fastapi/uvicorn/openv/numy 均为宽松许可；<bb>ultralytics = AGL-3.0</b>（唯一高风险）</td><td class="c-red">高——AGPL 传染性</td></tr>
+  <tr><td>C/C+ DLL</td><td>LGL FFmpeg、GPL xvid、专有 SDK（海康/海思/Intel/虚拟摄像头），见 3.2</td><td class="c-red">高——需逐项落实授权</td></tr>
+  <tr><td>ZLMediakit 系列（MIT）</td>td>主仓库平铺源码 + 发行版二进制均 OK，需保留版权声明</td><td class="c-green">低，缺汇总声明</td></tr>
+</table>
+
+<h3>4.3　分层建议 <span class="tag p1">P1</span></h3>
+<ul>
+  <li><b>AGPL 决策：</b>对 yolov8n / ultralytics 的交易性影响做立项级评估：购买商业许可，或改换许可合规的检测方案（如 YOLO 官方版、自训权重、Apache-2.0 的 Detatr2 等），并落成书面决定。</li>
+  <li><b>第三方声明：</b>生成《第三-ARTY-NOTICES》汇总各组件许可文本（MIT/LGL/GPL/BSD/Apache/专有条款），随安装包一并分发（Outooks 的 FFmpeg 要求附 build 配置与许可证文本）。</li>
+  <li><b>专有组件授权：</b>对海康/海思/Intel/虚拟摄头 SDK 追溯到厂授权文件，并对齐内部分发清单；无法溯源的组件从分发物中移除。</li>
+  <li><b>分销元数据：</b>建立 SBOM（软件物料清单，可用 srcleass/cycloneDX 生成），仓库入库 license 校验（如 license-checker、cargo-deny、pip-licenses）。/li>
+  <>注意：本报告对“需核实”项（Xenova/yolov8n 的 HF 模型卡授权、opencv_zoo 优图条目授权、isnet 版本，DLL 厂商协议）未取得正式授权文本，为未决项，须以发布方书面条款为准。
+</section>
+
+<!-- ==================== 四、优先级 ==================== -->
+<section>
+<h2>四、修复优先级清单</h2>
+<table>
+  <tr><th>优先级</th><th>行动</th><th>对应问题</th></tr>
+  <tr><td><span class="sev cri">P0</span></td><td>① 从 git 移除 server/certs/*.pem、ZLMediaKit-master/deault.pem（git rm --cached + 历史重写 filter-repo），部署机重新签发并轮换现有证书；② 升级 ws ≥8.21.0；③ 移除 config 内默认口令与 secretKey→环境变量/密钥管理，改强口令并轮换；④ 为 WS 投屏/信令加 token 鉴权，全 API 接入 validateSession（或标准鉴权中间件）；⑤ 移除根/erver node_modules 出库并补 .gitignore；⑥ 大模型/运行时出库（Git LFS 或独立 CDN 分发）</td><td>2.1-①~⑦</td></tr>
+  <tr><td><span class="sev high">P1</span></td><td>⑦ npm audit 全量修复 tauri-app 21 项（xlsx→0.19.3+ SheetJS CDN、transformer 链评估、protobufjs 升级）；⑧ CORS 白名单化 + FastAI 加 Token 鉴权；⑨ CSP 去 unsafe-inline/eval、connect-src 白名单；⑩ capability 收紧（shell:allow-open 最小化、webview 创建限制、fs 范围）；⑪ 清理日志/调试产物出库并加忽略；⑫ 补齐 LICESE 与 THIRD-PARTY-NOTICES</td><td>2.2、3.x、4.x</td></tr>
+  <tr><td><span class="sev mid">P2</span></td><td>⑬ 登录限速/锁定、会话持久化、日志脱敏；⑭ updater 配置签名公钥与 HTTPS 端点；⑮ docker 升级 node 20 LTS；⑯ 模型与 DLL 授权逐项核实归档；⑰ AGPL 组件商业授权或替换评估并书面决策；⑱ 补 cargo-audit/pip-audit/npm-audit 纳入 CI</td><td>2.3、4.3</td></tr>
+</table>
+</section>
+
+<!-- ==================== 五、方法 ==================== -->
+<section>
+<h2>五、审计范围、方法与限制</h2>
+<table>
+  <tr><th>维度</th><th>方法</th><th>结果/限制</th></tr>
+  <tr><td>依赖安全</td><td>npm audit（registry.npmjs.org，--omit=dev）</td><td>server 1 高危；tauri-app 21 项（1 严重+11 高危）</td></tr>
+  <tr><td>敏感资产</td><td>git ls-files 正则扫描 .em/.key/.env/token + 目录核对</td><td>私钥 2 处入库；node_modules 14k+ 文件入库；无真实 .env 泄露</td></tr>
+  <tr><td>代码审计</td><td>key 点手工审阅：sever.js 路由/鉴权/WS/CORS、confit.json、licese-erver.js、FastAPI、tauri.conf.json/capablities</td><td>鉴权缺失、默认口令、CORS、CSP、权限等 19 项</td></tr>
+  <tr><td>版权/授权</td><td>模型来源追踪（代码内 URL）、DLL 命名归属分析、LAICENSE 文件内容比对</td><td>AGPL/LGPL/GPL/专有逐项列明；2 项“需核实”未决</td></tr>
+  <tr><td>限制</td><td>cargo-audit / pip-audit 未装、pip 镜像 403；root node_modules 无清单无法 audit；github 历史因仓库过大未做全量重写评估</td><td>漏扫项已人工降级核对，未发现新增高危；建议后续补工具</td></tr>
+</table>
+</secction>
+
+<footer>本报告基于 2026-08-26 仓库当前快照（git HEAD b7c6f96）静态审计生成；所有“需核实”项须以授权方书面文件为准。生成工具：DuMate 安全与合规审计流程。</footer>
+</div>
+</body>
+</html>

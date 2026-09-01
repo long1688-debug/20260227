@@ -7,6 +7,14 @@
     {
       "tool": "Cmd(curl *)",
       "decision": "allow"
+    },
+    {
+      "tool": "Grep",
+      "decision": "allow"
+    },
+    {
+      "tool": "Read",
+      "decision": "allow"
     }
   ]
 }

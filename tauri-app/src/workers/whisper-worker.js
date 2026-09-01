@@ -7,11 +7,16 @@ let transcriber = null
 let isReady = false
 let currentLanguage = 'zh'
 
-// 动态加载 transformers
+// 动态加载 transformers（离线模式：禁用远程模型）
 async function loadTransformers() {
   try {
     // 在 Worker 中动态导入 @xenova/transformers
-    const { pipeline } = await import('@xenova/transformers')
+    const { pipeline, env } = await import('@xenova/transformers')
+    // 离线环境：禁用远程模型，只使用本地模型
+    if (env) {
+      env.allowLocalModels = true
+      env.allowRemoteModels = false
+    }
     return pipeline
   } catch (error) {
     console.error('[WhisperWorker] 加载 transformers 失败:', error)
@@ -55,7 +60,7 @@ async function initWhisper(modelName = 'base', language = 'zh') {
       type: 'error',
       data: {
         error: 'init_failed',
-        message: 'Whisper 模型初始化失败: ' + error.message
+        message: 'Whisper 模型初始化失败（离线模式，请确保本地已安装模型）: ' + error.message
       }
     })
   }

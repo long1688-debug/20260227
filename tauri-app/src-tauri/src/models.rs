@@ -70,51 +70,43 @@ pub fn list_models(app_handle: tauri::AppHandle) -> Result<Vec<ModelInfo>, Strin
     Ok(models)
 }
 
+/// 离线模式：检查模型是否已在本地，不存在则报错（不发起远程下载）
 #[tauri::command]
 pub async fn download_model(
     app_handle: tauri::AppHandle,
     url: String,
     filename: String,
 ) -> Result<ModelInfo, String> {
+    let _ = url; // 离线模式忽略 url 参数
     let models_dir = get_models_dir(&app_handle)?;
-
-    if !models_dir.exists() {
-        fs::create_dir_all(&models_dir)
-            .map_err(|e| format!("Failed to create models directory: {}", e))?;
-    }
-
     let model_path = models_dir.join(&filename);
 
-    // 下载文件
-    let response = reqwest::get(&url)
-        .await
-        .map_err(|e| format!("Failed to download model: {}", e))?;
+    if model_path.exists() {
+        let metadata =
+            fs::metadata(&model_path).map_err(|e| format!("Failed to get file metadata: {}", e))?;
+        println!("[模型] 本地模型已存在: {:?}", model_path);
+        return Ok(ModelInfo {
+            filename: filename.clone(),
+            path: model_path.to_string_lossy().to_string(),
+            size: metadata.len(),
+            downloaded_at: metadata
+                .modified()
+                .map(|t| {
+                    t.duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis()
+                        .to_string()
+                })
+                .unwrap_or_default(),
+            model_type: "model".to_string(),
+        });
+    }
 
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("Failed to read response: {}", e))?;
-
-    fs::write(&model_path, &bytes).map_err(|e| format!("Failed to save model: {}", e))?;
-
-    let metadata =
-        fs::metadata(&model_path).map_err(|e| format!("Failed to get file metadata: {}", e))?;
-
-    Ok(ModelInfo {
-        filename: filename.clone(),
-        path: model_path.to_string_lossy().to_string(),
-        size: metadata.len(),
-        downloaded_at: metadata
-            .modified()
-            .map(|t| {
-                t.duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis()
-                    .to_string()
-            })
-            .unwrap_or_default(),
-        model_type: "model".to_string(),
-    })
+    Err(format!(
+        "离线模式：模型 {} 不存在。请将模型文件预装到 {} 目录后重试。",
+        filename,
+        models_dir.display()
+    ))
 }
 
 #[tauri::command]
@@ -157,14 +149,7 @@ fn get_models_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// IS-Net (BRIA RMBG-1.4) 模型文件名（用于 AI 人像分割抠像）
 const SEGMENTATION_MODEL_FILE: &str = "isnet_rmbg.onnx";
 
-/// IS-Net 模型下载 URL（使用国内镜像）
-const SEGMENTATION_MODEL_URL: &str = "https://hf-mirror.com/briaai/RMBG-1.4/resolve/main/onnx/model.onnx";
-
-/// 备用下载 URL（HuggingFace 官方）
-const SEGMENTATION_MODEL_MIRROR_URL: &str = "https://huggingface.co/briaai/RMBG-1.4/resolve/main/onnx/model.onnx";
-
-/// 下载 IS-Net 人像分割模型（绕过浏览器 CORS 限制）
-/// 通过 Rust 后端下载到 app_data_dir/models/ 目录
+/// 下载 IS-Net 人像分割模型（离线模式：仅检查本地是否存在）
 #[tauri::command]
 pub async fn download_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, String> {
     let models_dir = get_models_dir(&app_handle)?;
@@ -176,96 +161,44 @@ pub async fn download_segmentation_model(app_handle: tauri::AppHandle) -> Result
 
     let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
 
-    // 如果文件已存在且非空，跳过下载
+    // 如果文件已存在且非空，直接返回
     if model_path.exists() {
         if let Ok(meta) = fs::metadata(&model_path) {
             if meta.len() > 1_000_000 {
-                // 大于 1MB 视为有效
                 let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
                     "progress": 100,
                     "status": "completed",
                     "current_file": SEGMENTATION_MODEL_FILE,
                 }));
+                println!("[模型] IS-Net 本地模型已存在: {:?}", model_path);
                 return Ok(model_path.to_string_lossy().to_string());
             }
         }
     }
 
-    let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
-        "progress": 0,
-        "status": "downloading",
-        "current_file": SEGMENTATION_MODEL_FILE,
-    }));
-
-    // 尝试各镜像源下载
-    let urls = [SEGMENTATION_MODEL_MIRROR_URL, SEGMENTATION_MODEL_URL];
-    let mut errors = Vec::new();
-
-    for url in &urls {
-        let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
-            "progress": 10,
-            "status": "downloading",
-            "current_file": SEGMENTATION_MODEL_FILE,
-            "url": url,
-        }));
-
-        match reqwest::get(*url).await {
-            Ok(response) => {
-                if response.status().is_success() {
-                    let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
-                        "progress": 50,
-                        "status": "downloading",
-                        "current_file": SEGMENTATION_MODEL_FILE,
-                    }));
-
-                    match response.bytes().await {
-                        Ok(bytes) => {
-                            match fs::write(&model_path, &bytes) {
-                                Ok(_) => {
-                                    let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
-                                        "progress": 100,
-                                        "status": "completed",
-                                        "current_file": SEGMENTATION_MODEL_FILE,
-                                    }));
-                                    return Ok(model_path.to_string_lossy().to_string());
-                                }
-                                Err(e) => {
-                                    errors.push(format!("写入模型文件失败: {}", e));
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            errors.push(format!("读取模型响应失败: {}", e));
-                        }
-                    }
-                } else {
-                    errors.push(format!("下载返回状态 {}", response.status()));
-                }
-            }
-            Err(e) => {
-                errors.push(format!("连接下载失败: {}", e));
-            }
-        }
-    }
-
+    // 离线模式：模型不存在时直接报错，不尝试远程下载
     let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
         "progress": 0,
         "status": "error",
-        "error": format!("下载 {} 失败", SEGMENTATION_MODEL_FILE),
+        "error": format!("离线模式：模型 {} 不存在，请预装到 models/ 目录", SEGMENTATION_MODEL_FILE),
     }));
 
-    Err(format!("下载模型失败: {}", errors.join("; ")))
+    Err(format!(
+        "离线模式：模型 {} 不存在。请将模型文件预装到 {} 目录后重试。",
+        SEGMENTATION_MODEL_FILE,
+        models_dir.display()
+    ))
 }
 
-/// 从可执行文件路径向上遍历目录，查找包含模型文件的 models/ 目录
+/// 从可执行文件路径向上遍历目录，查找包含指定模型文件的 models/ 目录
 /// 支持任意深度的 CARGO_TARGET_DIR 配置（如 target/debug/ 或 target/teacher/debug/）
-fn find_project_model_path() -> Option<std::path::PathBuf> {
+fn find_project_model_path(model_file: &str) -> Option<std::path::PathBuf> {
     let exe_path = std::env::current_exe().ok()?;
     let mut dir = exe_path.parent()?;
 
     // 最多向上遍历 8 层目录
     for _ in 0..8 {
-        let candidate = dir.join("models").join(SEGMENTATION_MODEL_FILE);
+        let candidate = dir.join("models").join(model_file);
         if candidate.exists() {
             if let Ok(meta) = fs::metadata(&candidate) {
                 if meta.len() > 1_000_000 {
@@ -284,7 +217,7 @@ fn find_project_model_path() -> Option<std::path::PathBuf> {
 #[tauri::command]
 pub fn check_segmentation_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
     // 1. 从 exe 路径向上遍历查找项目 models/ 目录（支持任意 CARGO_TARGET_DIR）
-    if find_project_model_path().is_some() {
+    if find_project_model_path(SEGMENTATION_MODEL_FILE).is_some() {
         return Ok(true);
     }
 
@@ -309,7 +242,7 @@ pub fn check_segmentation_model(app_handle: tauri::AppHandle) -> Result<bool, St
 #[tauri::command]
 pub fn get_segmentation_model_path(app_handle: tauri::AppHandle) -> Result<String, String> {
     // 1. 从 exe 路径向上遍历查找项目 models/ 目录
-    if let Some(models_dir) = find_project_model_path() {
+    if let Some(models_dir) = find_project_model_path(SEGMENTATION_MODEL_FILE) {
         let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
         println!("[模型路径] 使用项目模型: {:?}", model_path);
         return Ok(model_path.to_string_lossy().to_string());
@@ -359,15 +292,7 @@ pub fn read_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, S
 /// 采用 OpenCV Zoo 官方托管的 Youtu ReID Baseline（768 维特征，256x128 输入）
 const REID_MODEL_FILE: &str = "person_reid_youtu_2021nov.onnx";
 
-/// ReID 模型下载 URL（OpenCV 官方 HuggingFace 仓库，经 hf-mirror 加速）
-const REID_MODEL_URL: &str =
-    "https://hf-mirror.com/opencv/person_reid_youtureid/resolve/main/person_reid_youtu_2021nov.onnx";
-/// 备用下载 URL（HuggingFace 官方）
-const REID_MODEL_MIRROR_URL: &str =
-    "https://huggingface.co/opencv/person_reid_youtureid/resolve/main/person_reid_youtu_2021nov.onnx";
-
-/// 下载 Youtu ReID 模型（目标人重识别用）
-/// 下载到 app_data_dir/models/ 目录
+/// 下载 Youtu ReID 模型（离线模式：仅检查本地是否存在）
 #[tauri::command]
 pub async fn download_reid_model(app_handle: tauri::AppHandle) -> Result<String, String> {
     let models_dir = get_models_dir(&app_handle)?;
@@ -378,7 +303,7 @@ pub async fn download_reid_model(app_handle: tauri::AppHandle) -> Result<String,
 
     let model_path = models_dir.join(REID_MODEL_FILE);
 
-    // 如果文件已存在且非空，跳过下载
+    // 如果文件已存在且非空，直接返回
     if model_path.exists() {
         if let Ok(meta) = fs::metadata(&model_path) {
             if meta.len() > 1_000_000 {
@@ -387,86 +312,43 @@ pub async fn download_reid_model(app_handle: tauri::AppHandle) -> Result<String,
                     "status": "completed",
                     "current_file": REID_MODEL_FILE,
                 }));
+                println!("[模型] ReID 本地模型已存在: {:?}", model_path);
                 return Ok(model_path.to_string_lossy().to_string());
             }
         }
     }
 
-    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
-        "progress": 0,
-        "status": "downloading",
-        "current_file": REID_MODEL_FILE,
-    }));
-
-    // 尝试各镜像源下载
-    let urls = [REID_MODEL_URL, REID_MODEL_MIRROR_URL];
-    let mut errors = Vec::new();
-
-    for url in &urls {
-        let _ = app_handle.emit("reid-download-progress", serde_json::json!({
-            "progress": 10,
-            "status": "downloading",
-            "current_file": REID_MODEL_FILE,
-            "url": url,
-        }));
-
-        match reqwest::get(*url).await {
-            Ok(response) => {
-                if response.status().is_success() {
-                    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
-                        "progress": 50,
-                        "status": "downloading",
-                        "current_file": REID_MODEL_FILE,
-                    }));
-
-                    match response.bytes().await {
-                        Ok(bytes) => {
-                            match fs::write(&model_path, &bytes) {
-                                Ok(_) => {
-                                    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
-                                        "progress": 100,
-                                        "status": "completed",
-                                        "current_file": REID_MODEL_FILE,
-                                    }));
-                                    return Ok(model_path.to_string_lossy().to_string());
-                                }
-                                Err(e) => {
-                                    errors.push(format!("写入模型文件失败: {}", e));
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            errors.push(format!("读取模型响应失败: {}", e));
-                        }
-                    }
-                } else {
-                    errors.push(format!("下载返回状态 {}", response.status()));
-                }
-            }
-            Err(e) => {
-                errors.push(format!("连接下载失败: {}", e));
-            }
-        }
-    }
-
+    // 离线模式：模型不存在时直接报错，不尝试远程下载
     let _ = app_handle.emit("reid-download-progress", serde_json::json!({
         "progress": 0,
         "status": "error",
-        "error": format!("下载 {} 失败", REID_MODEL_FILE),
+        "error": format!("离线模式：模型 {} 不存在，请预装到 models/ 目录", REID_MODEL_FILE),
     }));
 
-    Err(format!("下载 ReID 模型失败: {}", errors.join("; ")))
+    Err(format!(
+        "离线模式：模型 {} 不存在。请将模型文件预装到 {} 目录后重试。",
+        REID_MODEL_FILE,
+        models_dir.display()
+    ))
 }
 
 /// 检查 Youtu ReID 模型是否已下载完成
+/// 同时检查项目根目录（向上遍历）和 app_data_dir
 #[tauri::command]
 pub fn check_reid_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
+    // 1. 从 exe 路径向上遍历查找项目 models/ 目录
+    if find_project_model_path(REID_MODEL_FILE).is_some() {
+        return Ok(true);
+    }
+
+    // 2. 检查 app_data_dir/models/
     let models_dir = get_models_dir(&app_handle)?;
     let model_path = models_dir.join(REID_MODEL_FILE);
 
     if model_path.exists() {
         if let Ok(meta) = fs::metadata(&model_path) {
             if meta.len() > 1_000_000 {
+                println!("[模型检查] 找到 ReID 应用数据目录模型: {:?}", model_path);
                 return Ok(true);
             }
         }

@@ -207,10 +207,13 @@ const bindVideoEl = (el) => {
 };
 
 const stopCamera = () => {
-  if (stream.value) {
-    stream.value.getTracks().forEach(track => track.stop());
-    stream.value = null;
-  }
+  // 不直接 stop track：
+  // stream.value 可能是共享流的 clone，也可能是共享流本身（clone 失败时降级）
+  // 无论哪种情况，都不应在组件卸载时 stop track：
+  // - 共享流由 releaseSharedCameraStream 引用计数管理
+  // - sourceStore 中的原始流由 sourceStore 管理生命周期
+  // - clone 的 track 在 srcObject 断开后不再渲染，由 GC 回收
+  stream.value = null;
   if (videoEl.value) {
     videoEl.value.srcObject = null;
   }
@@ -258,11 +261,12 @@ const startCamera = async () => {
       throw new Error('无法获取摄像头流');
     }
 
-    // 🎯 关键修复：只在需要换流时才停止旧流，避免频繁 stopCamera 导致共享流被错误释放
+    // 🎯 关键修复：只在需要换流时才断开旧流，避免频繁 stopCamera 导致共享流被错误释放
     if (needNewStream || !stream.value || stream.value !== inputStream) {
-      // 先断开旧流（不释放共享引用，因为 acquireSharedCameraStream 已经 +1）
+      // 先断开旧流引用（不 stop track，因为 stream.value 可能是共享流或其 clone）
+      // 共享流由 releaseSharedCameraStream 管理引用计数
       if (stream.value && stream.value !== inputStream) {
-        stream.value.getTracks().forEach(track => track.stop());
+        stream.value = null;
       }
       if (videoEl.value && videoEl.value.srcObject !== inputStream) {
         videoEl.value.srcObject = null;

@@ -208,6 +208,33 @@
               ✋
             </el-button>
 
+            <!-- 电源管理按钮 -->
+            <el-dropdown trigger="click" @command="(cmd) => handlePowerAction(receiver, cmd)">
+              <el-button
+                link
+                size="small"
+                title="电源管理"
+              >
+                ⚡
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="powerOn" :disabled="receiver.connected">
+                    <span>🔌 远程开机</span>
+                  </el-dropdown-item>
+                  <el-dropdown-item command="shutdown" :disabled="!receiver.connected">
+                    <span>⏻ 远程关机</span>
+                  </el-dropdown-item>
+                  <el-dropdown-item command="restart" :disabled="!receiver.connected">
+                    <span>🔄 远程重启</span>
+                  </el-dropdown-item>
+                  <el-dropdown-item command="sleep" :disabled="!receiver.connected">
+                    <span>💤 远程休眠</span>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+
             <!-- 通用接收端配置/删除 -->
             <template v-if="!receiver.isStudent">
               <el-button
@@ -284,6 +311,11 @@
           <span class="form-hint">留空则自动生成</span>
         </div>
         <div class="form-row">
+          <label>MAC地址（用于远程开机）</label>
+          <el-input v-model="form.macAddress" placeholder="00:11:22:33:44:55" />
+          <span class="form-hint">用于 Wake-on-LAN 远程开机功能</span>
+        </div>
+        <div class="form-row">
           <label>通信能力</label>
           <div class="capability-checks">
             <el-checkbox v-model="form.capabilities.camera">摄像头</el-checkbox>
@@ -320,10 +352,11 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Monitor, VideoCamera, Microphone, Connection, CircleClose, Edit, Delete, Loading } from '@element-plus/icons-vue'
+import { Monitor, VideoCamera, Microphone, Connection, CircleClose, Edit, Delete, Loading, Warning } from '@element-plus/icons-vue'
 import { useReceiverStore } from '@/stores/receiverStore'
 import { useSourceStore } from '@/stores'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { invoke } from '@tauri-apps/api/core'
 
 const receiverStore = useReceiverStore()
 const sourceStore = useSourceStore()
@@ -594,15 +627,90 @@ const form = ref({
   name: '',
   teacherIP: '',
   receiverId: '',
+  macAddress: '',
   type: 'websocket',
   quality: 'medium',
   capabilities: { camera: true, remoteDesktop: true, audio: true, handRaise: true }
 })
 
+// ==================== 电源管理 ====================
+
+const powerExecuting = ref(false)
+
+const handlePowerAction = async (receiver, action) => {
+  const actionMap = {
+    powerOn: '远程开机',
+    shutdown: '远程关机',
+    restart: '远程重启',
+    sleep: '远程休眠'
+  }
+
+  const actionName = actionMap[action] || '电源操作'
+
+  // 远程开机需要MAC地址
+  if (action === 'powerOn' && !receiver.macAddress) {
+    ElMessage.warning('请先在编辑接收端中配置MAC地址')
+    return
+  }
+
+  try {
+    await ElMessageBox.confirm(
+      `确定要对 ${receiver.name} 执行${actionName}操作吗？`,
+      `${actionName}确认`,
+      {
+        type: 'warning',
+        confirmButtonText: '确认执行',
+        cancelButtonText: '取消'
+      }
+    )
+
+    await executePowerAction(receiver, action)
+  } catch {
+    // 用户取消
+  }
+}
+
+const executePowerAction = async (receiver, action) => {
+  if (powerExecuting.value) return
+  powerExecuting.value = true
+
+  try {
+    if (action === 'powerOn') {
+      // Wake-on-LAN 开机
+      const result = await invoke('wol_send_magic_packet', {
+        macAddress: receiver.macAddress,
+        broadcastIp: receiver.teacherIP ? receiver.teacherIP.replace(/\.\d+$/, '.255') : '255.255.255.255',
+        port: 9
+      })
+      ElMessage.success(result.message || '已发送开机魔法包')
+    } else {
+      // 关机/重启/休眠 - 通过WebSocket发送命令到学生端/接收端
+      const commandMap = {
+        shutdown: 'remote_power_off',
+        restart: 'remote_restart',
+        sleep: 'remote_sleep'
+      }
+
+      const command = commandMap[action]
+      const targetId = receiver.receiverId || receiver.id
+
+      const result = await invoke(command, {
+        targetId
+      })
+
+      ElMessage.success(result.message || '命令已发送')
+    }
+  } catch (error) {
+    ElMessage.error(`操作失败: ${error}`)
+  } finally {
+    powerExecuting.value = false
+  }
+}
+
 const closeDialog = () => {
   showAddDialog.value = false
   editingId.value = null
-  form.value = { name: '', teacherIP: '', receiverId: '', type: 'websocket', quality: 'medium', capabilities: { camera: true, remoteDesktop: true, audio: true, handRaise: true } }
+  form.value = { name: '', teacherIP: '', receiverId: '', macAddress: '', type: 'websocket', quality: 'medium', capabilities: { camera: true, remoteDesktop: true, audio: true, handRaise: true } }
 }
 
 const saveReceiver = () => {
@@ -610,12 +718,13 @@ const saveReceiver = () => {
   const ip = form.value.teacherIP.trim()
   if (!name) { ElMessage.warning('请输入名称'); return }
   if (!ip) { ElMessage.warning('请输入教师端IP地址'); return }
-  
+
   if (editingId.value) {
     receiverStore.updateGenericReceiver(editingId.value, {
       name,
       teacherIP: ip,
       receiverId: form.value.receiverId || form.value.name,
+      macAddress: form.value.macAddress || '',
       type: form.value.type,
       quality: form.value.quality,
       capabilities: { ...form.value.capabilities }
@@ -626,6 +735,7 @@ const saveReceiver = () => {
       name,
       teacherIP: ip,
       receiverId: form.value.receiverId || name,
+      macAddress: form.value.macAddress || '',
       type: form.value.type,
       quality: form.value.quality,
       capabilities: { ...form.value.capabilities }
@@ -641,6 +751,7 @@ const editReceiver = (receiver) => {
     name: receiver.name,
     teacherIP: receiver.teacherIP || '',
     receiverId: receiver.receiverId || '',
+    macAddress: receiver.macAddress || '',
     type: receiver.type || 'websocket',
     quality: receiver.quality || 'medium',
     capabilities: {

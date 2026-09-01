@@ -1223,15 +1223,13 @@ const startDebugTimer = () => {
 // 图片加载错误
 const onImageError = (e) => {
   const failedSrc = e.target?.src
-  console.error('[VisionAnalysis] 图片加载失败:', failedSrc)
-
-  // 无效 URL（如 dev server 根路径），直接清空 sourceUrl 并隐藏
+  // 静默处理无效 URL（如 dev server 根路径），不显示错误日志
   if (!sourceUrl.value || /^https?:\/\/[^/]+\/?$/.test(sourceUrl.value)) {
-    console.warn('[VisionAnalysis] sourceUrl 无效，清空并隐藏图片')
     sourceUrl.value = ''
-    ElMessage.error('图片加载失败，请重新选择文件')
     return
   }
+
+  console.error('[VisionAnalysis] 图片加载失败:', failedSrc)
 
   // 如果 <img> 加载失败，尝试 canvas 回退
   if (sourceUrl.value) {
@@ -2909,19 +2907,21 @@ async function loadTeachingData() {
   const tasks = [
     { url: '/api/exams', target: examList },
     { url: '/api/students', target: students },
-    { url: '/api/tasks', target: taskList },
+    { url: '/api/tasks', target: taskList, optional: true },
     { url: '/api/trainings', target: trainingList },
     { url: '/api/exam-results', target: examResults }
   ]
 
-  await Promise.all(tasks.map(async ({ url, target }) => {
+  await Promise.all(tasks.map(async ({ url, target, optional }) => {
     try {
       const data = await apiService.get(url)
       if (Array.isArray(data)) {
         target.value = data
       }
     } catch (e) {
-      console.debug(`[VisionAnalysis] 加载 ${url} 失败，列表保持为空`)
+      if (!optional) {
+        console.debug(`[VisionAnalysis] 加载 ${url} 失败，列表保持为空`)
+      }
     }
   }))
 }

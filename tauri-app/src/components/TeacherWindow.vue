@@ -15,21 +15,10 @@
         <template #toolbar>
           <!-- 🆕 使用独立的视频操作工具栏组件 -->
           <VideoOperationToolbar
-            :is-recording="isRecording"
-            :is-recording-paused="isRecordingPaused"
             :is-annotation-enabled="isAnnotationEnabled"
-            :is-video-subtitle-running="isVideoSubtitleRunning"
             @enable-annotation="enableAnnotationForAll"
             @disable-annotation="disableAnnotation"
-            @pause-recording="handlePauseAllCanvasRecording"
-            @stop-recording="handleStopAllCanvasRecording"
             @show-recording-dialog="showRecordingDialog = true"
-            @show-settings-dialog="showSettingsDialog = true"
-            @show-chromakey-dialog="showChromakeyDialog = true"
-            @show-multicam-dialog="showMulticamDialog = true"
-            @show-vr-dialog="showVrDialog = true"
-            @show-ai-tracking="showAiTracking = true"
-            @toggle-video-subtitle="toggleVideoSubtitle"
           />
         </template>
       </TitleBar>
@@ -94,6 +83,7 @@
               <!-- 🆕 标准视频网格（传统模式） -->
               <VideoGrid
                 v-if="!useRenderEngine"
+                :key="currentLayout"
                 :current-layout="currentLayout"
                 :canvas-sources="mappedCanvasSources"
                 :canvas-source-map="canvasSourceMap"
@@ -192,6 +182,9 @@
           ref="sidePanelRef"
           :is-preview-recording="isPreviewRecording"
           :preview-record-time="previewRecordTime"
+          :video-previews="videoPreviews"
+          :canvas-source-map="canvasSourceMap"
+          :is-annotation-enabled="isAnnotationEnabled"
           @start-stream="handleStartStream"
           @stop-stream="handleStopStream"
           @start-recording="handleStartRecording"
@@ -210,6 +203,8 @@
           @duplicate-scene="handleDuplicateScene"
           @record-audio-source-change="handleRecordAudioSourceChange"
           @show-add-source="handleShowAddSourceDialog"
+          @toggle-annotation="enableAnnotationForAll"
+          @open-settings="showSettingsDialog = true"
         >
           <template #layout>
             <div class="panel-header">
@@ -250,21 +245,10 @@
       <!-- 全局对话框和组件 -->
       <RecordingManagerDialog
         v-model="showRecordingDialog"
-        :recording-config="recordingConfig"
-        :audio-channels="audioChannels"
-        :recording-templates="recordingTemplates"
         :recordings="recordings"
         :recording-filter="recordingFilter"
         @play-recording="handleOpenPlayback"
         @load-recordings="loadRecordings"
-        @toggle-noise-reduction="toggleNoiseReduction"
-        @set-channel-enabled="setChannelEnabled"
-        @set-channel-mute="setChannelMute"
-        @set-channel-volume="setChannelVolume"
-        @remove-audio-channel="removeAudioChannel"
-        @save-template="saveTemplate"
-        @delete-template="deleteRecordingTemplate"
-        @apply-template="applyRecordingTemplate"
         @export-recording="exportRecording"
         @delete-recording="deleteRecordingFromComposable"
       />
@@ -415,7 +399,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch, onErrorCaptured } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { ElMessage } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
@@ -481,6 +465,8 @@ import { useTTSAnnouncements } from '@/composables/useTTS'
 import { usePtzStore } from '@/composables/usePtzStore'
 // 🎯 全局录制管理（画布录制 + 音频选择）
 import { useGlobalRecording } from '@/composables/useGlobalRecording'
+// 🎯 打点标记管理
+import { useRecordingMarkers } from '@/composables/useRecordingMarkers'
 // 🆕 离线语音识别服务（Whisper Web Worker）
 import { OfflineStreamRecognitionService } from '@/services/offlineSpeechRecognition'
 
@@ -635,6 +621,15 @@ if (typeof window !== 'undefined' && !window.__sourceStore) {
   console.log('[TeacherWindow] 初始化 window.__sourceStore')
 }
 
+// 🎯 捕获子组件渲染错误，防止整个窗口崩溃
+onErrorCaptured((err, instance, info) => {
+  console.error('[TeacherWindow] 子组件渲染错误:', err)
+  console.error('[TeacherWindow] 错误信息:', info)
+  console.error('[TeacherWindow] 错误组件:', instance?.$options?.name || '未知组件')
+  // 阻止错误向上传播，防止 WebView 崩溃
+  return false
+})
+
 const {
   // 网络监控相关
   networkQuality,
@@ -660,6 +655,9 @@ const {
 
 // 🎯 全局录制管理（画布全局录制 + 音频选择）
 const globalRecording = useGlobalRecording()
+
+// 🎯 打点标记管理
+const recordingMarkers = useRecordingMarkers()
 
 // ============================================
 // 初始化 Pinia Stores
@@ -1452,6 +1450,19 @@ const handleStartAllCanvasRecording = async () => {
     if (!started) return
     isRecording.value = true
     isRecordingPaused.value = false
+
+    // 启动打点标记会话（Tauri 原生）
+    const sessionId = globalRecording.canvasSession.value?.sessionId || `canvas_${Date.now()}`
+    const outputPath = globalRecording.canvasSession.value?.outputPath || ''
+    console.log('[打点标记] 准备启动录制会话:', { sessionId, outputPath })
+    try {
+      await recordingMarkers.startRecordingSession(sessionId, outputPath)
+      console.log('[打点标记] 录制会话已启动')
+    } catch (error) {
+      console.error('[打点标记] 启动录制会话失败，但不影响录制:', error)
+      // 标记会话启动失败不影响录制，只是不能添加标记
+    }
+
     if (sidePanelRef.value) {
       sidePanelRef.value.setRecordingState(true, false)
     }
@@ -1493,12 +1504,61 @@ const handleStopAllCanvasRecording = async () => {
     await globalRecording.stopRecording()
     isRecording.value = false
     isRecordingPaused.value = false
+
+    // 结束打点标记会话，保存标记（Tauri 原生）
+    await recordingMarkers.endRecordingSession()
+
     if (sidePanelRef.value) {
       sidePanelRef.value.setRecordingState(false, false)
     }
   } catch (error) {
     console.error('[录制] 停止录制失败', error)
     ElMessage.error('停止录制失败')
+  }
+}
+
+// 打点标记 - 在录制过程中添加时间戳标记
+const handleAddRecordingMarker = async () => {
+  if (!isRecording.value) {
+    ElMessage.warning('请先点击视频录制，再操作打点标记')
+    return
+  }
+
+  const marker = await recordingMarkers.addMarker()
+  if (marker) {
+    // 在画布中显示标记成功提示
+    showMarkerNotification(marker)
+    console.log('[打点标记] 已添加标记:', marker)
+  }
+}
+
+// 显示打点标记成功通知
+const showMarkerNotification = (marker) => {
+  // 创建浮动提示元素
+  const notification = document.createElement('div')
+  notification.className = 'marker-notification'
+  notification.innerHTML = `
+    <div class="marker-notification-content">
+      <span class="marker-icon">📍</span>
+      <span class="marker-text">标记成功</span>
+      <span class="marker-time">${marker.timestampFormatted}</span>
+    </div>
+  `
+
+  // 添加到画布容器
+  const videoArea = document.querySelector('.video-area, .video-display-container')
+  if (videoArea) {
+    videoArea.appendChild(notification)
+
+    // 2秒后自动移除
+    setTimeout(() => {
+      notification.classList.add('fade-out')
+      setTimeout(() => {
+        if (notification.parentNode) {
+          notification.parentNode.removeChild(notification)
+        }
+      }, 300)
+    }, 2000)
   }
 }
 
@@ -1672,6 +1732,18 @@ const handleStartRecording = async () => {
       sidePanelRef.value.setRecordingState(true, false)
     }
 
+    // 🎯 启动打点标记会话（Tauri 原生）
+    const sessionId = globalRecording.canvasSession.value?.sessionId || `canvas_${Date.now()}`
+    const outputPath = globalRecording.canvasSession.value?.outputPath || ''
+    console.log('[打点标记] 准备启动录制会话:', { sessionId, outputPath })
+    try {
+      await recordingMarkers.startRecordingSession(sessionId, outputPath)
+      console.log('[打点标记] 录制会话已启动')
+    } catch (error) {
+      console.error('[打点标记] 启动录制会话失败，但不影响录制:', error)
+      // 标记会话启动失败不影响录制，只是不能添加标记
+    }
+
     // 🆕 语音播报
     tts.recordingStarted()
   } catch (error) {
@@ -1727,12 +1799,15 @@ const handleStopRecording = async () => {
     console.log('[录制] SidePanel 触发停止录制')
     await globalRecording.stopRecording()
 
-    // 🎯 同步状态
+    //  同步状态
     isRecording.value = false
     isRecordingPaused.value = false
     if (sidePanelRef.value) {
       sidePanelRef.value.setRecordingState(false, false)
     }
+
+    // 🎯 结束打点标记会话（Tauri 原生）
+    await recordingMarkers.endRecordingSession()
 
     // 🆕 语音播报
     tts.recordingStopped()
@@ -2490,6 +2565,11 @@ const handleSceneChange = async (newSceneId) => {
     currentSceneId.value = newSceneId
     currentLayout.value = newTemplateId
 
+    // 3.5 重置画布渲染状态（因为 isHandlingLayoutChange=true 导致 watch 跳过）
+    videoPreviews.value = []
+    maximizedIndex.value = null
+    isMaximized.value = false
+
     // 4. 加载新场景状态
     if (layoutStates[newSceneId]) {
       const state = layoutStates[newSceneId]
@@ -2544,6 +2624,9 @@ const handleSceneChange = async (newSceneId) => {
 
     saveToStorage()
     ElMessage.success(`已切换到 ${newScene.name}`)
+
+    // 通知 AiGesturePanel 场景已切换，需要重新查找视频元素
+    window.dispatchEvent(new CustomEvent('ai-gesture-scene-switched'))
   } catch (error) {
     console.error('[场景切换] 失败:', error)
     ElMessage.error('切换场景失败')
@@ -3904,11 +3987,14 @@ const handleShowAddSourceDialog = async () => {
   console.log('[TeacherWindow] 接收到打开添加信号源对话框事件')
   console.log('[TeacherWindow] showAddSourceDialog 当前值:', showAddSourceDialog.value)
 
-  // 加载采集设备列表
-  await loadCaptureDevices()
-
+  // 先立即打开对话框，不阻塞
   showAddSourceDialog.value = true
   console.log('[TeacherWindow] showAddSourceDialog 设置后值:', showAddSourceDialog.value)
+
+  // 异步加载采集设备列表（不阻塞对话框打开）
+  loadCaptureDevices().catch(err => {
+    console.error('[TeacherWindow] 加载采集设备失败:', err)
+  })
 }
 
 /**
@@ -3930,7 +4016,7 @@ const loadCaptureDevices = async () => {
     })
   } catch (error) {
     console.error('[采集设备] 加载失败:', error)
-    ElMessage.warning('采集设备列表加载失败: ' + error.message)
+    ElMessage.warning('采集设备列表加载失败: ' + (error?.message || String(error)))
   }
 }
 
@@ -5351,6 +5437,164 @@ const exposeDebugTools = () => {
   console.log('  - window.debugLayout() - 布局调试')
 }
 
+// ==================== 事件处理函数（用于正确清理事件监听器）====================
+
+function handleOpenVideoMeetingWindow() {
+  console.log('[TeacherWindow] 打开视频会议窗口')
+  showVideoMeetingWindow.value = true
+}
+
+function handleCloseVideoMeeting() {
+  console.log('[TeacherWindow] 关闭视频会议窗口')
+  showVideoMeetingWindow.value = false
+}
+
+function handleOpenYoloWindow() {
+  console.log('[TeacherWindow] 打开 YOLO 全屏窗口')
+  showYoloWindow.value = true
+}
+
+function handleOpenAnalysisWindow() {
+  console.log('[TeacherWindow] 打开 Analysis 全屏窗口')
+  showAnalysisWindow.value = true
+}
+
+function handleOpenWebWindow() {
+  console.log('[TeacherWindow] 打开 Web 全屏窗口')
+  showWebWindow.value = true
+}
+
+function handleOpenVisionAnalysis() {
+  console.log('[TeacherWindow] 打开智能视觉分析窗口')
+  showVisionAnalysis.value = true
+}
+
+function handleOpenExamEvaluator() {
+  console.log('[TeacherWindow] 打开考试评判窗口')
+  showVisionAnalysis.value = true
+}
+
+function handleVideoMeetingAudioState(event) {
+  const { participantId, muted } = event.detail
+  console.log('[TeacherWindow] 收到视频会议音频状态变化:', participantId, muted)
+
+  if (window.teacherWindowAudioSettings) {
+    window.teacherWindowAudioSettings.participantMuted = { participantId, muted }
+
+    if (enableTerminalMute.value && muted) {
+      console.log('[TeacherWindow] 终端静音已启用，应用静音设置')
+    }
+
+    if (enableAudioNoiseReduction.value) {
+      console.log('[TeacherWindow] 音频降噪已启用')
+    }
+  }
+}
+
+function handleVoiceStartStream() {
+  handleStartStream()
+}
+
+function handleVoiceStopStream() {
+  handleStopStream()
+}
+
+function handleVoiceStartRecording() {
+  handleStartAllCanvasRecording()
+}
+
+function handleVoicePauseRecording() {
+  handlePauseAllCanvasRecording()
+}
+
+function handleVoiceStopRecording() {
+  handleStopAllCanvasRecording()
+}
+
+function handleVoiceNextLayout() {
+  const layouts = [1, 2, 3, 4, 5, 7, 10, 11, 12, 13]
+  const currentIndex = layouts.indexOf(currentLayout.value)
+  const nextIndex = (currentIndex + 1) % layouts.length
+  handleLayoutChange(layouts[nextIndex])
+}
+
+function handleVoiceShowDesktop() {
+  showScreenShareDialog.value = true
+}
+
+function handleVoiceReturnTeaching() {
+  handleLayoutChange(1)
+}
+
+function handleVoiceQuickRecord() {
+  if (!isRecording.value) {
+    handleStartAllCanvasRecording()
+  }
+}
+
+function handleOpenMulticamDialog() {
+  showMulticamDialog.value = true
+  console.log('[TeacherWindow] 从SidePanel打开多机位对话框')
+}
+
+function handleOpenChromakeyDialog() {
+  showVirtualBackgroundDialog.value = true
+  console.log('[TeacherWindow] 从SidePanel打开虚拟抠像对话框')
+}
+
+function handleOpenVrDialog() {
+  showVrDialog.value = true
+  console.log('[TeacherWindow] 从SidePanel打开VR录制对话框')
+}
+
+function handleOpenAiTracking() {
+  showAiTracking.value = true
+  console.log('[TeacherWindow] 从SidePanel打开AI跟踪窗口')
+}
+
+function handleToggleVideoSubtitle() {
+  toggleVideoSubtitle()
+  console.log('[TeacherWindow] 从SidePanel触发实时字幕切换')
+}
+
+function handleAiAutoSwitchSource(event) {
+  const { sourceId, activity, sourceName, mode, personCount, handCount } = event.detail
+  console.log('[TeacherWindow] 🤖 AI自动切换信号源:', sourceName, '模式:', mode, '活跃度:', activity, '人员:', personCount, '手部:', handCount)
+
+  if (sourceId) {
+    const isInCanvas = Object.values(canvasSourceMap.value).some(id => id === sourceId)
+    if (!isInCanvas) {
+      const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
+      const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
+      let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
+      if (targetSlot === undefined) targetSlot = 1
+
+      const source = sourceStore.sources.find(s => s.id === sourceId)
+      if (source) {
+        setCanvasSource(targetSlot, source)
+      } else {
+        canvasSourceMap.value = { ...canvasSourceMap.value, [targetSlot]: sourceId }
+      }
+      console.log('[TeacherWindow] AI切换信号源到格子:', targetSlot, sourceId)
+    } else {
+      console.log('[TeacherWindow] 信号源已在画面中，无需切换')
+    }
+  }
+}
+
+function handleAiGestureSceneSwitch(event) {
+  const { gestureId, gestureName, sceneId, sceneName } = event.detail
+  console.log('[TeacherWindow]  AI手势场景切换:', gestureName || gestureId, '场景:', sceneName || sceneId)
+  if (sceneId) {
+    handleSceneChange(sceneId)
+  }
+}
+
+function handleVirtualOutputFlipChanged(event) {
+  const { isFlipped } = event.detail
+  console.log('[TeacherWindow] 🔄 虚拟输出镜像翻转:', isFlipped)
+}
+
 onMounted(() => {
   console.log('[TeacherWindow] 组件已挂载')
   // 初始化设置
@@ -5390,130 +5634,59 @@ onMounted(() => {
   window.addEventListener('switch-panel', handleSwitchPanel)
 
   // 🎯 监听打开视频会议窗口事件
-  window.addEventListener('open-video-meeting-window', () => {
-    console.log('[TeacherWindow] 打开视频会议窗口')
-    showVideoMeetingWindow.value = true
-  })
+  window.addEventListener('open-video-meeting-window', handleOpenVideoMeetingWindow)
 
   // 🎯 监听关闭视频会议窗口事件
-  window.addEventListener('close-video-meeting', () => {
-    console.log('[TeacherWindow] 关闭视频会议窗口')
-    showVideoMeetingWindow.value = false
-  })
+  window.addEventListener('close-video-meeting', handleCloseVideoMeeting)
 
   // 🎯 监听打开 YOLO 全屏窗口事件
-  window.addEventListener('open-yolo-window', () => {
-    console.log('[TeacherWindow] 打开 YOLO 全屏窗口')
-    showYoloWindow.value = true
-  })
+  window.addEventListener('open-yolo-window', handleOpenYoloWindow)
 
   // 🎯 监听打开 Analysis 全屏窗口事件
-  window.addEventListener('open-analysis-window', () => {
-    console.log('[TeacherWindow] 打开 Analysis 全屏窗口')
-    showAnalysisWindow.value = true
-  })
+  window.addEventListener('open-analysis-window', handleOpenAnalysisWindow)
 
   // 🎯 监听打开 Web 全屏窗口事件
-  window.addEventListener('open-web-window', () => {
-    console.log('[TeacherWindow] 打开 Web 全屏窗口')
-    showWebWindow.value = true
-  })
+  window.addEventListener('open-web-window', handleOpenWebWindow)
 
   // 🎯 监听打开智能视觉分析窗口事件
-  window.addEventListener('open-vision-analysis', () => {
-    console.log('[TeacherWindow] 打开智能视觉分析窗口')
-    showVisionAnalysis.value = true
-  })
+  window.addEventListener('open-vision-analysis', handleOpenVisionAnalysis)
 
   // 🎯 监听打开考试评判窗口事件（兼容旧接口）
-  window.addEventListener('open-exam-evaluator', () => {
-    console.log('[TeacherWindow] 打开考试评判窗口')
-    showVisionAnalysis.value = true
-  })
+  window.addEventListener('open-exam-evaluator', handleOpenExamEvaluator)
 
   // 🎯 监听视频会议音频状态变化（关联到音频选项）
-  window.addEventListener('video-meeting-audio-state', (event) => {
-    const { participantId, muted } = event.detail
-    console.log('[TeacherWindow] 收到视频会议音频状态变化:', participantId, muted)
-
-    // 更新音频设置
-    if (window.teacherWindowAudioSettings) {
-      window.teacherWindowAudioSettings.participantMuted = {
-        participantId,
-        muted
-      }
-
-      // 根据全局音频设置处理
-      if (enableTerminalMute.value && muted) {
-        console.log('[TeacherWindow] 终端静音已启用，应用静音设置')
-      }
-
-      if (enableAudioNoiseReduction.value) {
-        console.log('[TeacherWindow] 音频降噪已启用')
-      }
-    }
-  })
+  window.addEventListener('video-meeting-audio-state', handleVideoMeetingAudioState)
 
   // 🎯 监听语音助手事件（从AI语音面板触发）
-  window.addEventListener('voice-start-stream', () => handleStartStream())
-  window.addEventListener('voice-stop-stream', () => handleStopStream())
-  window.addEventListener('voice-start-recording', () => handleStartAllCanvasRecording())
-  window.addEventListener('voice-pause-recording', () => handlePauseAllCanvasRecording())
-  window.addEventListener('voice-stop-recording', () => handleStopAllCanvasRecording())
-  window.addEventListener('voice-next-layout', () => {
-    // 新布局索引: 1-1分屏, 2-2分屏, 3-3分屏, 4-4分屏, 5-6分屏, 7-9分屏, 10-16分屏, 11-25分屏, 12-36分屏, 13-49分屏
-    const layouts = [1, 2, 3, 4, 5, 7, 10, 11, 12, 13]
-    const currentIndex = layouts.indexOf(currentLayout.value)
-    const nextIndex = (currentIndex + 1) % layouts.length
-    handleLayoutChange(layouts[nextIndex])
-  })
-  window.addEventListener('voice-show-desktop', () => {
-    showScreenShareDialog.value = true
-  })
-  window.addEventListener('voice-return-teaching', () => {
-    handleLayoutChange(1)
-  })
-  window.addEventListener('voice-quick-record', () => {
-    if (!isRecording.value) {
-      handleStartAllCanvasRecording()
-    }
-  })
+  window.addEventListener('voice-start-stream', handleVoiceStartStream)
+  window.addEventListener('voice-stop-stream', handleVoiceStopStream)
+  window.addEventListener('voice-start-recording', handleVoiceStartRecording)
+  window.addEventListener('voice-pause-recording', handleVoicePauseRecording)
+  window.addEventListener('voice-stop-recording', handleVoiceStopRecording)
+  window.addEventListener('voice-next-layout', handleVoiceNextLayout)
+  window.addEventListener('voice-show-desktop', handleVoiceShowDesktop)
+  window.addEventListener('voice-return-teaching', handleVoiceReturnTeaching)
+  window.addEventListener('voice-quick-record', handleVoiceQuickRecord)
 
-  // 🎯 监听AI自动切换信号源事件（从AiSourceSwitchPanel触发）
-  window.addEventListener('ai-auto-switch-source', (event) => {
-    const { sourceId, activity, sourceName } = event.detail
-    console.log('[TeacherWindow] 🤖 AI自动切换信号源:', sourceName, '活跃度:', activity)
+  // 🎯 监听打点标记事件（从SidePanel触发）
+  window.addEventListener('add-recording-marker', handleAddRecordingMarker)
 
-    // 将信号源切换到主画面（canvas slot 1）
-    if (sourceId) {
-      // 检查该源是否已在画面中
-      const isInCanvas = Object.values(canvasSourceMap.value).some(id => id === sourceId)
-      if (!isInCanvas) {
-        // 源不在画面中，放到第一个空闲格子
-        const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
-        const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
-        let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
-        if (targetSlot === undefined) targetSlot = 1 // 没有空闲格子则替换主画面
-        canvasSourceMap.value = { ...canvasSourceMap.value, [targetSlot]: sourceId }
-        console.log('[TeacherWindow] AI切换信号源到格子:', targetSlot, sourceId)
-      } else {
-        console.log('[TeacherWindow] 信号源已在画面中，无需切换')
-      }
-    }
-  })
+  // 🎯 监听高级功能事件（从SidePanel触发）
+  window.addEventListener('open-multicam-dialog', handleOpenMulticamDialog)
+  window.addEventListener('open-chromakey-dialog', handleOpenChromakeyDialog)
+  window.addEventListener('open-vr-dialog', handleOpenVrDialog)
+  window.addEventListener('open-ai-tracking', handleOpenAiTracking)
+  // 🎯 监听实时字幕切换事件（从SidePanel触发）
+  window.addEventListener('toggle-video-subtitle', handleToggleVideoSubtitle)
+
+  //  监听AI自动切换信号源事件（从AiSourceSwitchPanel触发）
+  window.addEventListener('ai-auto-switch-source', handleAiAutoSwitchSource)
 
   // 🎯 监听AI手势场景切换事件（从AiGesturePanel触发）
-  window.addEventListener('ai-gesture-scene-switch', (event) => {
-    const { gesture, sceneId, timestamp } = event.detail
-    console.log('[TeacherWindow] 👋 AI手势场景切换:', gesture, '场景:', sceneId)
-    // AiGesturePanel内部已调用switchScene，此处仅做日志记录和联动
-  })
+  window.addEventListener('ai-gesture-scene-switch', handleAiGestureSceneSwitch)
 
   // 🎯 监听虚拟输出镜像翻转事件（从VirtualOutputPanel触发）
-  window.addEventListener('virtual-output-flip-changed', (event) => {
-    const { isFlipped } = event.detail
-    console.log('[TeacherWindow] 🔄 虚拟输出镜像翻转:', isFlipped)
-  })
+  window.addEventListener('virtual-output-flip-changed', handleVirtualOutputFlipChanged)
 })
 
 // 🎯 监听sourceStore的变化，同步到videoPreviews
@@ -5616,24 +5789,32 @@ onUnmounted(() => {
   // 🎯 清理事件监听器
   window.removeEventListener('show-add-source-dialog', handleShowAddSourceDialog)
   window.removeEventListener('switch-panel', handleSwitchPanel)
-  window.removeEventListener('voice-start-stream', () => handleStartStream())
-  window.removeEventListener('voice-stop-stream', () => handleStopStream())
-  window.removeEventListener('voice-start-recording', () => handleStartAllCanvasRecording())
-  window.removeEventListener('voice-pause-recording', () => handlePauseAllCanvasRecording())
-  window.removeEventListener('voice-stop-recording', () => handleStopAllCanvasRecording())
-  window.removeEventListener('voice-next-layout', () => {})
-  window.removeEventListener('voice-show-desktop', () => {})
-  window.removeEventListener('voice-return-teaching', () => {})
-  window.removeEventListener('voice-quick-record', () => {})
-  window.removeEventListener('open-video-meeting-window', () => {})
-  window.removeEventListener('close-video-meeting', () => {})
-  window.removeEventListener('open-yolo-window', () => {})
-  window.removeEventListener('open-analysis-window', () => {})
-  window.removeEventListener('open-web-window', () => {})
-  window.removeEventListener('video-meeting-audio-state', () => {})
-  window.removeEventListener('ai-auto-switch-source', () => {})
-  window.removeEventListener('ai-gesture-scene-switch', () => {})
-  window.removeEventListener('virtual-output-flip-changed', () => {})
+  window.removeEventListener('voice-start-stream', handleVoiceStartStream)
+  window.removeEventListener('voice-stop-stream', handleVoiceStopStream)
+  window.removeEventListener('voice-start-recording', handleVoiceStartRecording)
+  window.removeEventListener('voice-pause-recording', handleVoicePauseRecording)
+  window.removeEventListener('voice-stop-recording', handleVoiceStopRecording)
+  window.removeEventListener('voice-next-layout', handleVoiceNextLayout)
+  window.removeEventListener('voice-show-desktop', handleVoiceShowDesktop)
+  window.removeEventListener('voice-return-teaching', handleVoiceReturnTeaching)
+  window.removeEventListener('voice-quick-record', handleVoiceQuickRecord)
+  window.removeEventListener('open-video-meeting-window', handleOpenVideoMeetingWindow)
+  window.removeEventListener('close-video-meeting', handleCloseVideoMeeting)
+  window.removeEventListener('open-yolo-window', handleOpenYoloWindow)
+  window.removeEventListener('open-analysis-window', handleOpenAnalysisWindow)
+  window.removeEventListener('open-web-window', handleOpenWebWindow)
+  window.removeEventListener('video-meeting-audio-state', handleVideoMeetingAudioState)
+  window.removeEventListener('ai-auto-switch-source', handleAiAutoSwitchSource)
+  window.removeEventListener('ai-gesture-scene-switch', handleAiGestureSceneSwitch)
+  window.removeEventListener('virtual-output-flip-changed', handleVirtualOutputFlipChanged)
+  window.removeEventListener('add-recording-marker', handleAddRecordingMarker)
+  window.removeEventListener('open-multicam-dialog', handleOpenMulticamDialog)
+  window.removeEventListener('open-chromakey-dialog', handleOpenChromakeyDialog)
+  window.removeEventListener('open-vr-dialog', handleOpenVrDialog)
+  window.removeEventListener('open-ai-tracking', handleOpenAiTracking)
+  window.removeEventListener('toggle-video-subtitle', handleToggleVideoSubtitle)
+  window.removeEventListener('open-vision-analysis', handleOpenVisionAnalysis)
+  window.removeEventListener('open-exam-evaluator', handleOpenExamEvaluator)
 })
 
 // ==================== 🎤 Whisper 语音识别处理 ====================
@@ -6173,6 +6354,73 @@ onUnmounted(() => {
     padding: 0;
     height: calc(100vh - 55px);
     overflow: hidden;
+  }
+}
+
+// 打点标记成功通知样式
+.marker-notification {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  pointer-events: none;
+  animation: marker-notification-in 0.3s ease-out;
+
+  &.fade-out {
+    animation: marker-notification-out 0.3s ease-in forwards;
+  }
+
+  .marker-notification-content {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 24px;
+    background: rgba(245, 158, 11, 0.95);
+    border-radius: 8px;
+    box-shadow: 0 4px 20px rgba(245, 158, 11, 0.4);
+    backdrop-filter: blur(8px);
+
+    .marker-icon {
+      font-size: 24px;
+    }
+
+    .marker-text {
+      font-size: 16px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .marker-time {
+      font-size: 14px;
+      font-family: 'Courier New', monospace;
+      color: rgba(255, 255, 255, 0.9);
+      background: rgba(0, 0, 0, 0.2);
+      padding: 4px 8px;
+      border-radius: 4px;
+    }
+  }
+}
+
+@keyframes marker-notification-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes marker-notification-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.8);
   }
 }
 </style>

@@ -128,6 +128,8 @@ export const useReceiverStore = defineStore('receiver', () => {
       // 教师端连接配置
       teacherIP: config.teacherIP || '',
       receiverId: config.receiverId || id,
+      // 电源管理
+      macAddress: config.macAddress || '',
       // 通信能力（与学生端完全相同的字段）
       capabilities: {
         camera: config.capabilities?.camera ?? true,
@@ -187,7 +189,7 @@ export const useReceiverStore = defineStore('receiver', () => {
   function setCapability(id, capability, enabled) {
     const gr = genericReceivers.value.find(r => r.id === id);
     if (!gr) return false;
-    
+
     const fieldMap = {
       camera: 'cameraEnabled',
       remoteDesktop: 'remoteDesktopEnabled',
@@ -196,9 +198,9 @@ export const useReceiverStore = defineStore('receiver', () => {
     };
     const field = fieldMap[capability];
     if (!field) return false;
-    
+
     gr[field] = enabled;
-    
+
     // 通过 WebSocket 发送控制消息
     sendMessage(id, {
       type: 'capability-change',
@@ -206,7 +208,7 @@ export const useReceiverStore = defineStore('receiver', () => {
       enabled,
       timestamp: Date.now()
     });
-    
+
     return true;
   }
 
@@ -216,7 +218,7 @@ export const useReceiverStore = defineStore('receiver', () => {
   function reportCapability(id, capability, enabled) {
     const gr = genericReceivers.value.find(r => r.id === id);
     if (!gr) return false;
-    
+
     const fieldMap = {
       camera: 'cameraEnabled',
       remoteDesktop: 'remoteDesktopEnabled',
@@ -265,7 +267,7 @@ export const useReceiverStore = defineStore('receiver', () => {
     receiver.connectionError = null;
 
     const wsUrl = `ws://${receiver.teacherIP}:8082/ws`;
-    
+
     try {
       const ws = new WebSocket(wsUrl);
       connections[id] = ws;
@@ -274,7 +276,7 @@ export const useReceiverStore = defineStore('receiver', () => {
         receiver.connected = true;
         receiver.connecting = false;
         console.log(`[ReceiverStore] 接收端已连接: ${receiver.name} -> ${wsUrl}`);
-        
+
         // 发送注册消息
         ws.send(JSON.stringify({
           type: 'register',
@@ -325,7 +327,7 @@ export const useReceiverStore = defineStore('receiver', () => {
     if (ws) {
       try {
         ws.close();
-      } catch {}
+      } catch { }
       delete connections[id];
     }
     const receiver = genericReceivers.value.find(r => r.id === id);
@@ -362,19 +364,19 @@ export const useReceiverStore = defineStore('receiver', () => {
         if (message.audioEnabled !== undefined) receiver.audioEnabled = message.audioEnabled;
         if (message.handRaised !== undefined) receiver.handRaised = message.handRaised;
         break;
-      
+
       case 'hand_raise':
         receiver.handRaised = message.raised;
         break;
-      
+
       case 'network-quality':
         receiver.networkQuality = message.quality;
         break;
-      
+
       case 'pong':
         // 心跳响应
         break;
-      
+
       default:
         console.log(`[ReceiverStore] 收到未知消息类型: ${message.type}`);
     }
@@ -463,6 +465,7 @@ export const useReceiverStore = defineStore('receiver', () => {
         type: r.type,
         teacherIP: r.teacherIP,
         receiverId: r.receiverId,
+        macAddress: r.macAddress,
         url: r.url,
         quality: r.quality,
         sourceId: r.sourceId,
@@ -481,6 +484,7 @@ export const useReceiverStore = defineStore('receiver', () => {
         const data = JSON.parse(saved);
         genericReceivers.value = data.map(r => ({
           ...r,
+          macAddress: r.macAddress || '',
           isStreaming: false,
           connected: false,
           connecting: false,

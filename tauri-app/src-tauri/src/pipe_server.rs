@@ -91,3 +91,100 @@ pub fn spawn_toolbar_exe<R: Runtime>(_app_handle: &AppHandle<R>) -> Result<(), S
 pub fn start_pipe_server<R: Runtime>(_app_handle: AppHandle<R>) {
     println!("[Toolbar] 内嵌模式：命名管道服务已禁用");
 }
+
+// ============================================================================
+// 方案A Tauri 端集成（tasks.md 3.1-3.3）
+// ============================================================================
+
+/// 命名管道服务端（方案A 独立进程通信）
+///
+/// 对应 tasks.md 3.1。`CreateNamedPipe` 本机回环 + 异步帧读取 + 心跳。
+/// 当前为骨架实现，待填充 Win32 命名管道 API 调用。
+pub struct NamedPipeServer {
+    pub pipe_name: String,
+    pub connected: AtomicBool,
+}
+
+impl NamedPipeServer {
+    pub fn new(pipe_name: &str) -> Self {
+        Self {
+            pipe_name: pipe_name.to_string(),
+            connected: AtomicBool::new(false),
+        }
+    }
+
+    /// 启动管道服务端，接受独立进程连接并双向通信
+    ///
+    /// TODO: 填充 CreateNamedPipe + 异步读取帧 + 心跳 ping/pong。
+    pub fn start<R: Runtime, F>(
+        _app_handle: &AppHandle<R>,
+        pipe_name: &str,
+        _on_event: F,
+    ) -> Result<Self, String>
+    where
+        F: Fn(ToolbarEvent) + Send + 'static,
+    {
+        eprintln!("[Toolbar] NamedPipeServer::start({}): 骨架实现", pipe_name);
+        Err("命名管道服务端未实现（方案A 骨架）".to_string())
+    }
+
+    /// 发送指令帧至独立进程
+    pub fn send_command(&self, _cmd: &str) -> Result<(), String> {
+        Err("发送指令未实现（方案A 骨架）".to_string())
+    }
+}
+
+/// 工具栏事件（独立进程 → 主进程回传）
+#[derive(Debug, Clone)]
+pub enum ToolbarEvent {
+    Ready,
+    Clicked { target: String },
+    ToolSelected { tool_id: String },
+    ColorSelected { color: String },
+    Dragged { x: f64, y: f64 },
+    Error { message: String },
+}
+
+/// 拉起方案A 独立进程（已移除）
+///
+/// 方案A（toolbar_native）已移除，当前仅使用 Vue 前端。
+/// 保留函数签名以兼容已有代码，调用时直接返回错误。
+pub fn spawn_toolbar_native<R: Runtime>(_app_handle: &AppHandle<R>) -> Result<String, String> {
+    Err("方案A独立进程已移除，当前使用 Vue 前端".to_string())
+}
+
+/// 事件回传桥接
+///
+/// 对应 tasks.md 3.3。将独立进程回传的事件转为现有 Tauri emit/invoke 等价调用。
+pub fn bridge_event<R: Runtime>(app_handle: &AppHandle<R>, event: &ToolbarEvent) {
+    use tauri::Emitter;
+    match event {
+        ToolbarEvent::Ready => {
+            let _ = app_handle.emit("toolbar-shown", ());
+        }
+        ToolbarEvent::Clicked { target } => {
+            let _ = app_handle.emit(
+                "annotation-tool",
+                json!({ "action": "click", "target": target }),
+            );
+        }
+        ToolbarEvent::ToolSelected { tool_id } => {
+            let _ = app_handle.emit(
+                "annotation-tool",
+                json!({ "action": "select_tool", "tool_id": tool_id }),
+            );
+        }
+        ToolbarEvent::ColorSelected { color } => {
+            let _ = app_handle.emit(
+                "annotation-tool",
+                json!({ "action": "select_color", "color": color }),
+            );
+        }
+        ToolbarEvent::Dragged { x, y } => {
+            let _ = app_handle.emit("toolbar-dragged", json!({ "x": x, "y": y }));
+        }
+        ToolbarEvent::Error { message } => {
+            eprintln!("[Toolbar] 独立进程错误: {}", message);
+        }
+    }
+}

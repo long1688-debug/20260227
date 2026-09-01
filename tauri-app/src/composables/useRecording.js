@@ -1252,6 +1252,7 @@ export function useRecording() {
       recordings.value = videoList.map(video => ({
         id: video.id || video.filename,
         name: video.filename,
+        context: video.context || 'main', // 录制上下文: "main" 画布录制 / "preview" 信号源录制
         type: video.source_type || 'canvas',
         canvas: video.canvas_index || 0,
         duration: formatDuration(video.duration_sec || 0),
@@ -1757,7 +1758,7 @@ export function useRecording() {
     // 🎯 防止重复注册监听器
     if (isListening) return;
     isListening = true;
-    
+
     progressUnlisten = initProgressListener();
 
     // 监听视频完成事件

@@ -4,31 +4,31 @@
       <span class="annotation-toolbar-label">全局标注工具：</span>
 
       <!-- 笔刷类型选择 -->
-      <el-radio-group 
-        :model-value="brushType" 
+      <el-radio-group
+        :model-value="brushType"
         @update:model-value="$emit('update:brushType', $event)"
-        size="small" 
+        size="small"
         style="margin-right: 10px;"
       >
-        <el-radio-button label="pen">画笔</el-radio-button>
-        <el-radio-button label="highlighter">荧光笔</el-radio-button>
-        <el-radio-button label="eraser">橡皮</el-radio-button>
+        <el-radio-button value="pen">画笔</el-radio-button>
+        <el-radio-button value="highlighter">荧光笔</el-radio-button>
+        <el-radio-button value="eraser">橡皮</el-radio-button>
       </el-radio-group>
 
       <!-- 颜色选择 -->
-      <el-color-picker 
-        :model-value="color" 
+      <el-color-picker
+        :model-value="color"
         @update:model-value="$emit('update:color', $event)"
-        size="small" 
+        size="small"
         :disabled="brushType === 'eraser'"
       />
 
       <!-- 笔刷粗细选择 -->
-      <el-select 
-        :model-value="brushSize" 
+      <el-select
+        :model-value="brushSize"
         @update:model-value="$emit('update:brushSize', $event)"
-        size="small" 
-        style="width: 100px" 
+        size="small"
+        style="width: 100px"
         :disabled="brushType === 'eraser'"
       >
         <el-option label="细" :value="2" />

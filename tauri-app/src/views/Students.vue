@@ -286,7 +286,7 @@
               </el-button>
             </div>
           </div>
-          
+
           <!-- 考试标签页 -->
           <el-tabs v-model="examTab" class="exam-tabs">
             <!-- 考试列表 -->
@@ -337,7 +337,7 @@
                     <span class="stat-name">已评判</span>
                   </div>
                 </div>
-                
+
                 <el-table :data="examVideos" style="width: 100%" border size="small">
                   <el-table-column prop="studentName" label="学生" width="100" />
                   <el-table-column prop="examTitle" label="考试" width="150" />
@@ -394,7 +394,7 @@
                   </div>
                 </div>
               </div>
-              
+
               <el-table :data="examResults" style="width: 100%" border size="small">
                 <el-table-column prop="studentName" label="学生" width="100" />
                 <el-table-column prop="examTitle" label="考试" width="150" />
@@ -728,7 +728,7 @@ const createExam = () => {
     ElMessage.error('请填写所有步骤名称')
     return
   }
-  
+
   const exam = {
     id: 'e' + Date.now(),
     title: newExam.title,
@@ -742,9 +742,9 @@ const createExam = () => {
     steps: [...newExam.steps],
     targetClass: [...newExam.targetClass]
   }
-  
+
   examList.value.push(exam)
-  
+
   // 重置表单
   newExam.title = ''
   newExam.subject = ''
@@ -753,7 +753,7 @@ const createExam = () => {
   newExam.deadline = ''
   newExam.targetClass = []
   newExam.steps = [{ name: '', tool: '', score: 10 }]
-  
+
   showCreateExam.value = false
   ElMessage.success('考试创建成功')
 }
@@ -866,8 +866,8 @@ const completedTasks = computed(() => {
 const filteredStudents = computed(() => {
   if (!searchQuery.value) return students.value;
   const query = searchQuery.value.toLowerCase();
-  return students.value.filter(s => 
-    s.name.toLowerCase().includes(query) || 
+  return students.value.filter(s =>
+    s.name.toLowerCase().includes(query) ||
     s.id.toLowerCase().includes(query) ||
     s.class.toLowerCase().includes(query)
   );
@@ -1077,21 +1077,23 @@ const gradeReport = async (report) => {
 const loadData = async () => {
   const targets = [
     { url: '/api/students', target: students },
-    { url: '/api/tasks', target: tasks },
+    { url: '/api/tasks', target: tasks, optional: true },
     { url: '/api/reports', target: reports },
     { url: '/api/exams', target: examList },
     { url: '/api/exam-videos', target: examVideos },
     { url: '/api/exam-results', target: examResults }
   ]
 
-  await Promise.all(targets.map(async ({ url, target }) => {
+  await Promise.all(targets.map(async ({ url, target, optional }) => {
     try {
       const data = await apiService.get(url)
       if (Array.isArray(data)) {
         target.value = data
       }
     } catch (e) {
-      console.debug(`[Students] 加载 ${url} 失败，列表保持为空`)
+      if (!optional) {
+        console.debug(`[Students] 加载 ${url} 失败，列表保持为空`)
+      }
     }
   }))
 }
@@ -1581,36 +1583,36 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 20px;
-  
+
   .exam-card {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 12px;
     padding: 20px;
     border: 1px solid rgba(255, 255, 255, 0.1);
-    
+
     .exam-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 12px;
-      
+
       h4 {
         margin: 0;
         color: #fff;
         font-size: 16px;
       }
     }
-    
+
     .exam-info {
       margin-bottom: 12px;
-      
+
       p {
         margin: 4px 0;
         font-size: 13px;
         color: rgba(255, 255, 255, 0.7);
       }
     }
-    
+
     .exam-stats {
       display: flex;
       gap: 15px;
@@ -1618,19 +1620,19 @@ onMounted(() => {
       font-size: 12px;
       color: #10B981;
     }
-    
+
     .exam-actions {
       display: flex;
       gap: 8px;
     }
   }
-  
+
   .empty-state {
     grid-column: 1 / -1;
     text-align: center;
     padding: 60px 20px;
     color: rgba(255, 255, 255, 0.5);
-    
+
     p {
       margin-bottom: 20px;
       font-size: 16px;
@@ -1644,7 +1646,7 @@ onMounted(() => {
     align-items: center;
     gap: 10px;
     margin-bottom: 10px;
-    
+
     .step-num {
       width: 24px;
       height: 24px;
@@ -1664,39 +1666,39 @@ onMounted(() => {
     display: flex;
     gap: 20px;
     margin-bottom: 20px;
-    
+
     .stat-card {
       flex: 1;
       padding: 20px;
       background: rgba(255, 255, 255, 0.05);
       border-radius: 12px;
       text-align: center;
-      
+
       .stat-num {
         display: block;
         font-size: 28px;
         font-weight: 700;
         color: #06B6D4;
       }
-      
+
       .stat-name {
         font-size: 12px;
         color: rgba(255, 255, 255, 0.6);
       }
-      
+
       &.warning .stat-num {
         color: #F59E0B;
       }
-      
+
       &.success .stat-num {
         color: #10B981;
       }
     }
   }
-  
+
   .score-val {
     font-weight: 600;
-    
+
     &.high { color: #10B981; }
     &.mid { color: #F59E0B; }
     &.low { color: #EF4444; }
@@ -1707,7 +1709,7 @@ onMounted(() => {
   display: flex;
   gap: 20px;
   margin-bottom: 20px;
-  
+
   .summary-card {
     flex: 1;
     padding: 20px;
@@ -1717,21 +1719,21 @@ onMounted(() => {
     display: flex;
     align-items: center;
     gap: 15px;
-    
+
     .summary-icon {
       font-size: 32px;
     }
-    
+
     .summary-info {
       display: flex;
       flex-direction: column;
-      
+
       .summary-value {
         font-size: 28px;
         font-weight: 700;
         color: #06B6D4;
       }
-      
+
       .summary-label {
         font-size: 12px;
         color: rgba(255, 255, 255, 0.6);
@@ -1745,44 +1747,44 @@ onMounted(() => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    
+
     .result-info {
       h3 {
         margin: 0 0 5px;
         color: #fff;
       }
-      
+
       p {
         margin: 0;
         color: rgba(255, 255, 255, 0.6);
         font-size: 14px;
       }
     }
-    
+
     .result-score {
       text-align: right;
-      
+
       .score-num {
         font-size: 36px;
         font-weight: 700;
         color: #10B981;
       }
-      
+
       .score-total {
         font-size: 16px;
         color: rgba(255, 255, 255, 0.5);
       }
     }
   }
-  
+
   .step-grades {
     margin: 20px 0;
-    
+
     h4 {
       margin-bottom: 12px;
       color: #fff;
     }
-    
+
     .step-grade {
       display: flex;
       align-items: center;
@@ -1791,7 +1793,7 @@ onMounted(() => {
       background: rgba(255, 255, 255, 0.05);
       border-radius: 8px;
       margin-bottom: 8px;
-      
+
       .step-idx {
         width: 24px;
         height: 24px;
@@ -1803,25 +1805,25 @@ onMounted(() => {
         font-size: 12px;
         color: #06B6D4;
       }
-      
+
       .step-name {
         flex: 1;
         color: #fff;
       }
-      
+
       .step-score {
         color: #06B6D4;
         font-weight: 600;
       }
     }
   }
-  
+
   .result-comment {
     h4 {
       margin-bottom: 10px;
       color: #fff;
     }
-    
+
     p {
       padding: 15px;
       background: rgba(255, 255, 255, 0.05);

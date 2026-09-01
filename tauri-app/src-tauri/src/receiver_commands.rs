@@ -378,15 +378,16 @@ fn create_toolbar_window<R: Runtime>(
         WebviewUrl::App("index.html#/toolbar".into()),
     )
     .title("悬浮工具栏")
-    .inner_size(56.0, 56.0)
-    .min_inner_size(56.0, 56.0)
-    .max_inner_size(680.0, 72.0)
+    // inner_size 默认使用逻辑像素，与 tauri.conf.json 保持一致
+    .inner_size(150.0, 150.0)
+    .min_inner_size(88.0, 88.0)
+    .max_inner_size(1000.0, 120.0)
     .position(pos_x, pos_y)
     .decorations(false)
     .transparent(true)
     .always_on_top(true)
     .skip_taskbar(true)
-    .resizable(false)
+    .resizable(true)
     .maximizable(false)
     .minimizable(false)
     .shadow(false)
@@ -461,6 +462,51 @@ impl DesktopRecordingState {
     }
 }
 
+/// 显示 Vue3 工具栏窗口（现有 WebView2 路径）
+pub fn show_toolbar_vue_internal<R: Runtime>(app_handle: &AppHandle<R>) {
+    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+        let _ = toolbar.show();
+        let handle = app_handle.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if let Some(tb) = handle.get_webview_window("toolbar") {
+                let _ = tb.set_size(tauri::LogicalSize::new(150.0, 150.0));
+                let _ = tb.set_always_on_top(true);
+                let _ = tb.set_focus();
+                let _ = tb.emit("toolbar-shown", ());
+                println!("[桌面工具栏] 工具栏窗口已显示并设置为收缩态 150x150 (逻辑像素)");
+            }
+        });
+    } else {
+        match create_toolbar_window(app_handle) {
+            Ok(win) => {
+                let _ = win.show();
+                let _ = win.set_always_on_top(true);
+                let _ = win.set_focus();
+                let _ = win.emit("toolbar-shown", ());
+                println!("[桌面工具栏] 工具栏窗口已动态创建并显示");
+            }
+            Err(e) => {
+                eprintln!("[桌面工具栏] 创建工具栏窗口失败: {}", e);
+            }
+        }
+    }
+}
+
+/// 销毁当前工具栏窗口
+///
+/// 当前只有 Vue 前端方案，隐藏 WebView2 窗口即可。
+pub(crate) fn destroy_current_toolbar<R: Runtime>(
+    app_handle: &AppHandle<R>,
+    _current_backend: crate::toolbar_eval::models::RenderBackend,
+) {
+    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
+        if let Err(e) = toolbar.hide() {
+            eprintln!("[toolbar_eval] 销毁窗口失败: {}", e);
+        }
+    }
+}
+
 /// 进入桌面批注模式：隐藏教师端主窗口 → 创建批注层（隐藏状态）→ 通知独立工具栏显示
 /// 如果正在进行录制，会自动启动桌面全屏录制
 #[tauri::command]
@@ -495,26 +541,8 @@ pub fn enter_annotation_mode<R: Runtime>(
         }
     }
 
-    // 3. 显示工具栏窗口（直接使用 WebviewWindow，不再依赖独立进程）
-    if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
-        let _ = toolbar.show();
-        let _ = toolbar.set_always_on_top(true);
-        let _ = toolbar.set_focus();
-        println!("[桌面工具栏] 工具栏窗口已显示并置顶");
-    } else {
-        // fallback：动态创建窗口
-        match create_toolbar_window(&app_handle) {
-            Ok(win) => {
-                let _ = win.show();
-                let _ = win.set_always_on_top(true);
-                let _ = win.set_focus();
-                println!("[桌面工具栏] 工具栏窗口已动态创建并显示");
-            }
-            Err(e) => {
-                eprintln!("[桌面工具栏] 创建工具栏窗口失败: {}", e);
-            }
-        }
-    }
+    // 3. 显示工具栏窗口（Vue 前端是唯一方案）
+    show_toolbar_vue_internal(&app_handle);
 
     // 4. 如果正在录制，启动桌面全屏录制
     if is_recording == Some(true) {
@@ -663,6 +691,14 @@ pub fn hide_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), Strin
 /// 切换批注开/关（新增需求1：批注功能打开/关闭按钮）
 #[tauri::command]
 pub fn toggle_annotation<R: Runtime>(app_handle: AppHandle<R>) -> Result<bool, String> {
+    // 批注层控制逻辑不受渲染后端影响（始终操作 WebviewWindow("annotation")）
+    let backend = crate::toolbar_eval::config::read_backend_config(&app_handle);
+    if backend != crate::toolbar_eval::models::RenderBackend::Vue {
+        println!(
+            "[桌面工具栏] toggle_annotation: 后端={} 批注层控制不变",
+            backend
+        );
+    }
     if let Some(annot) = app_handle.get_webview_window("annotation") {
         let is_visible = annot.is_visible().unwrap_or(false);
         if is_visible {
@@ -718,6 +754,14 @@ pub fn toggle_annotation_capture<R: Runtime>(
     app_handle: AppHandle<R>,
     ignore: bool,
 ) -> Result<(), String> {
+    // 批注层鼠标穿透/拦截控制不受渲染后端影响
+    let backend = crate::toolbar_eval::config::read_backend_config(&app_handle);
+    if backend != crate::toolbar_eval::models::RenderBackend::Vue {
+        println!(
+            "[桌面工具栏] toggle_annotation_capture: 后端={} 批注层控制不变",
+            backend
+        );
+    }
     if let Some(annot) = app_handle.get_webview_window("annotation") {
         let _ = annot.set_ignore_cursor_events(ignore);
         // 切换到鼠标拦截（绘图模式）时，批注层会挡住工具栏，延迟确保工具栏置顶
@@ -741,7 +785,6 @@ pub fn toggle_annotation_capture<R: Runtime>(
 }
 
 /// 将工具栏重新置顶并聚焦（批注层绘图时调用，防止批注层遮住工具栏）
-/// 直接操作窗口，不再依赖独立进程
 #[tauri::command]
 pub fn raise_toolbar<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
@@ -752,29 +795,39 @@ pub fn raise_toolbar<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String>
     Ok(())
 }
 
-/// 收缩工具栏（新增需求2：收缩功能）
-/// collapsed=true → 缩小到最小尺寸；collapsed=false → 恢复完整尺寸
+/// 收缩工具栏
+/// collapsed=true → 缩小到圆形（内容 100×100）
+/// collapsed=false → 恢复完整尺寸（内容 420×72）
 #[tauri::command]
-/// 硬编码窗口尺寸，彻底避免前端 scrollWidth 测量不可靠的问题
-/// 收缩态: 只保留展开按钮（56×56 胶囊/圆形）
-/// 展开态: 800×64，足够容纳所有工具按钮 + 充足余量，避免边缘裁切
 pub fn collapse_toolbar<R: Runtime>(
     app_handle: AppHandle<R>,
     collapsed: bool,
 ) -> Result<(), String> {
+    let (content_w, content_h): (f64, f64) = if collapsed {
+        (100.0, 100.0)  // 收缩态内容尺寸
+    } else {
+        (420.0, 72.0)   // 展开态内容尺寸
+    };
+
+    // Windows 透明窗口安全边距：收缩态 50px，展开态 16px
+    let margin = if collapsed { 50.0 } else { 16.0 };
+    let w = content_w + margin;
+    let h = content_h + margin;
+
     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
-        if collapsed {
-            let _ = toolbar.set_size(tauri::LogicalSize::new(56.0, 56.0));
-            println!("[桌面工具栏] 已收缩 => 56×56");
-        } else {
-            let _ = toolbar.set_size(tauri::LogicalSize::new(800.0, 64.0));
-            println!("[桌面工具栏] 已展开 => 800×64");
-        }
+        let _ = toolbar.set_size(tauri::LogicalSize::new(w, h));
+        println!(
+            "[桌面工具栏] 已{} => 内容{}x{} => 边距{:.1}px => 窗口{}x{}",
+            if collapsed { "收缩" } else { "展开" },
+            content_w, content_h, margin, w, h
+        );
     }
     Ok(())
 }
 
-/// 按实际内容尺寸调整工具栏窗口大小（新增：解决悬浮工具栏显示不完整）
+/// 按实际内容尺寸调整工具栏窗口大小（使用逻辑像素，与 tauri.conf.json 预定义窗口保持一致）
+/// 窗口已设为 resizable=true，无需临时切换
+/// 注意：前端传入的尺寸已包含安全边距，直接使用
 #[tauri::command]
 pub fn resize_toolbar<R: Runtime>(
     app_handle: AppHandle<R>,
@@ -782,11 +835,11 @@ pub fn resize_toolbar<R: Runtime>(
     height: f64,
 ) -> Result<(), String> {
     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
-        // Windows 上 resizable(false) 时 set_size 会被忽略，必须先临时允许 resize
-        let _ = toolbar.set_resizable(true);
         let r = toolbar.set_size(tauri::LogicalSize::new(width, height));
-        let _ = toolbar.set_resizable(false);
-        println!("[桌面工具栏] 窗口尺寸调整: {}x{} => {:?}", width, height, r);
+        println!(
+            "[桌面工具栏] 窗口尺寸调整(逻辑像素): {}x{} => {:?}",
+            width, height, r
+        );
     }
     Ok(())
 }

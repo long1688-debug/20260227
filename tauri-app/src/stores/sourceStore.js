@@ -27,7 +27,7 @@ export const useSourceStore = defineStore('source', {
   getters: {
     // 按类型获取信号源
     cameraSources: (state) => state.sources.filter(s =>
-      ['localCamera', 'networkCamera', 'captureCard', 'documentScanner', 'mrCamera', 'remoteCamera', 'mobileCamera'].includes(s.type)
+      ['localDevice', 'localCamera', 'networkCamera', 'captureCard', 'documentScanner', 'mrCamera', 'remoteCamera', 'mobileCamera'].includes(s.type)
     ),
     videoSources: (state) => state.sources.filter(s =>
       ['localVideo', 'networkStream'].includes(s.type)

@@ -14,12 +14,15 @@ mod media_codec;
 mod models;
 mod receiver_commands; // 接收端专用命令 + 桌面批注/工具栏
 mod pipe_server;      // 桌面工具栏命名管道服务端（与独立 toolbar-tool.exe 通信）
+mod toolbar_eval;     // 悬浮工具栏渲染方案评估与选型子系统
+// 方案B（toolbar_d2d）和方案A（toolbar_native）已移除，当前使用 Vue 前端
 mod udp_discovery;     // UDP 自动发现模块
 mod ai_tracker;
 mod platform_detector;
 mod ptz;
 mod ptz_commands;
 mod recording_manager;
+mod recording_markers; // 🎯 打点标记管理
 mod rtsp_stream;
 mod rtsp_validator;
 mod server_manager;
@@ -47,6 +50,7 @@ mod background_segmentation; // 🎯 AI 背景分割（ONNX Runtime + DirectML�
 mod gpu_semaphore; // 🎯 GPU 并发信号量管理
 mod mobile_screen; // 🎯 手机屏幕/摄像头投屏（ADB + GStreamer）
 mod airplay_service; // 🎯 AirPlay 镜像投屏服务
+mod power_management; // 🎯 远程电源管理（Wake-on-LAN + 远程关机/重启）
 
 use audio_capture::*;
 use audio_device::*;
@@ -69,6 +73,7 @@ use platform_detector::*;
 use ptz::PtzDeviceManager;
 use ptz_commands::*;
 use recording_manager::*;
+use recording_markers::*; // 🎯 打点标记管理
 use rtsp_validator::*;
 use server_manager::*;
 use speech_recognition::*;
@@ -81,6 +86,9 @@ use utils::video_naming::generate_video_filename_cmd;
 use utils::video_policy::{
     delete_recorded_video, finalize_video, get_cleanup_policy, get_video_dir, list_recorded_videos,
     save_preview_video_blob, set_cleanup_policy, VideoPolicyState,
+};
+use utils::file_share_server::{
+    start_file_share_server, stop_file_share_server, get_file_share_server_info, FileShareServerState,
 };
 use video_layout::*;
 use video_subtitle::*;
@@ -103,6 +111,7 @@ use background_segmentation::*; // 🎯 AI 背景分割
 use gpu_semaphore::*; // 🎯 GPU 并发信号量
 use mobile_screen::*; // 🎯 手机屏幕/摄像头投屏
 use airplay_service::*; // 🎯 AirPlay 镜像投屏服务
+use power_management::*; // 🎯 远程电源管理
 
 /// 获取本机非回环 IP 地址（用于教师端 UDP 广播）
 fn get_local_ip_address() -> Option<String> {
@@ -205,6 +214,7 @@ fn main() {
         .manage(WhisperState::new())
         .manage(VideoAudioCaptureState::new())
         .manage(RecordingManager::new())
+        .manage(MarkerManager::new()) // 🎯 打点标记管理
         .manage(receiver_commands::DesktopRecordingState::new())
         .manage(CaptureDeviceManager::new())
         .manage(MultiCodecManager::new())
@@ -223,6 +233,8 @@ fn main() {
         .manage(MobileScreenState::new()) // 🎯 手机屏幕投屏状态
         .manage(AirPlayState::new()) // 🎯 AirPlay 镜像投屏状态
         .manage(udp_discovery::DiscoveryManager::new()) // UDP 自动发现状态
+        .manage(PowerManagementState::new()) // 🎯 远程电源管理状态
+        .manage(FileShareServerState::new()) // 🎯 文件分享服务器状态
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -593,6 +605,10 @@ fn main() {
             get_video_dir,
             finalize_video,
             save_preview_video_blob,
+            // 🎯 文件分享服务器
+            start_file_share_server,
+            stop_file_share_server,
+            get_file_share_server_info,
             // 🎯 PTZ/录制/音频设备
             onvif_discover_devices,
             ptz_set_ptz_ranges,
@@ -600,6 +616,15 @@ fn main() {
             start_preview_recording,
             start_desktop_recording,
             stop_desktop_recording,
+            // 🎯 打点标记命令
+            start_marker_session,
+            add_recording_marker,
+            end_marker_session,
+            get_markers_for_file,
+            get_all_marker_sessions,
+            remove_recording_marker,
+            clear_all_markers,
+            load_markers,
             set_audio_device,
             // 🎯 新增：服务重启/缓存清理/语音设置/ONVIF PTZ 控制
             restart_zlmediakit,
@@ -626,6 +651,24 @@ fn main() {
 
             raise_toolbar,
             send_key,
+            // 悬浮工具栏渲染方案评估命令
+            toolbar_eval::commands::run_benchmark,
+            toolbar_eval::commands::get_benchmark_report,
+            toolbar_eval::commands::make_decision,
+            toolbar_eval::commands::get_decision_doc,
+            toolbar_eval::commands::set_render_backend,
+            toolbar_eval::commands::switch_render_backend,
+            toolbar_eval::commands::get_render_backend_status,
+            // 🎯 远程电源管理
+            wol_send_magic_packet,
+            remote_power_off,
+            remote_restart,
+            remote_sleep,
+            local_shutdown,
+            local_restart,
+            local_sleep,
+            get_power_action_history,
+            batch_power_action,
         ])
         .setup(move |app| {
             // 初始化 PTZ 设备管理器
@@ -635,6 +678,21 @@ fn main() {
             // 初始化桌面工具栏状态（内嵌模式）
             app.manage(pipe_server::ToolbarPipeState::default());
             println!("[Main] 桌面工具栏状态已初始化（内嵌模式）");
+
+            // 初始化悬浮工具栏渲染方案 FallbackController
+            app.manage(toolbar_eval::fallback_controller::FallbackController::new());
+            let backend = toolbar_eval::config::read_backend_config(app.handle());
+            if let Some(fc) = app.try_state::<toolbar_eval::fallback_controller::FallbackController>() {
+                fc.set_active(backend);
+            }
+            println!("[Main] 悬浮工具栏渲染后端已初始化: {}", backend);
+
+            // 方案B D2DContextState 已移除（当前使用 Vue 前端）
+            // #[cfg(windows)]
+            // {
+            //     app.manage(toolbar_d2d::D2DContextState::new());
+            //     println!("[Main] 方案B D2DContextState 已注册");
+            // }
             tauri::async_runtime::spawn(async move {
                 let manager = app_handle.state::<PtzDeviceManager>();
                 manager.register_vendor_defaults().await;
@@ -645,6 +703,14 @@ fn main() {
             let ai_tracker = app.state::<AiTracker>().inner();
             ai_tracker.set_ptz_manager(ptz_manager);
             println!("[Main] ✅ AI 跟踪器初始化成功");
+
+            // 🎯 加载打点标记数据
+            let marker_manager = app.state::<MarkerManager>();
+            if let Err(e) = marker_manager.load_markers_from_disk() {
+                eprintln!("[Main] 加载打点标记失败: {}", e);
+            } else {
+                println!("[Main] ✅ 打点标记数据已加载");
+            }
 
             // 创建帧数据广播通道：替代 Tauri event 的高频率帧传输
             let (frame_tx, frame_rx) = broadcast::channel::<String>(64);

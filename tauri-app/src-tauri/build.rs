@@ -19,6 +19,8 @@ fn main() {
             if let Err(e) = copy_ffmpeg_dependency_dlls(&exe_dir) {
                 println!("cargo:warning=Failed to copy FFmpeg dependency DLLs: {}", e);
             }
+            // 复制 toolbar_native.exe 到 exe 同目录（方案A 独立进程）
+            copy_toolbar_native_exe(&exe_dir);
         }
     }
 
@@ -128,4 +130,21 @@ fn ffmpeg_dependency_dirs() -> Vec<PathBuf> {
     dirs.push(PathBuf::from(r"C:\ffmpeg\bin"));
 
     dirs
+}
+
+/// 复制 toolbar_native.exe 到 exe 同目录（方案A 独立进程）
+///
+/// 对应 tasks.md 11.1。toolbar_native 作为独立 bin target 编译到 target/<profile>/，
+/// 复制到主 exe 同目录供 spawn_toolbar_native 查找。
+/// TODO: 11.2 签名（复用 tauri.conf.json certificateThumbprint + signtool.exe）
+#[cfg(target_os = "windows")]
+fn copy_toolbar_native_exe(exe_dir: &std::path::Path) {
+    let src = exe_dir.join("toolbar_native.exe");
+    if src.is_file() {
+        println!("cargo:warning=toolbar_native.exe found at {}", src.display());
+        // 已在 exe 同目录，无需复制
+        // TODO: 若需要签名，在此调用 signtool.exe
+    } else {
+        println!("cargo:warning=toolbar_native.exe not found at {} (may not be built yet)", src.display());
+    }
 }

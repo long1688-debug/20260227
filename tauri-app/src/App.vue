@@ -146,6 +146,19 @@ async function initTauriFeatures() {
             window.location.hash = '#/desktop-overlay';
           }
         }, 100);
+      } else if (label === 'toolbar') {
+        console.log('[App] 检测到工具栏窗口，自动导航到 /toolbar');
+        setTimeout(() => {
+          const router = window.__VUE_ROUTER__;
+          if (router && typeof router.push === 'function') {
+            router.push('/toolbar').catch(err => {
+              console.warn('[App] Vue Router 导航失败:', err);
+              window.location.hash = '#/toolbar';
+            });
+          } else {
+            window.location.hash = '#/toolbar';
+          }
+        }, 100);
       }
     } catch (e) {
       console.warn('[App] 窗口标签检测失败:', e);

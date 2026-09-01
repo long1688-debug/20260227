@@ -119,6 +119,51 @@ export async function listRecordedVideos() {
 }
 
 /**
+ * 启动文件分享服务器
+ * @returns {Promise<Object>} 服务器信息 { ip, port, url, recording_dir }
+ */
+export async function startFileShareServer() {
+  try {
+    console.log('[File Share API] 启动文件分享服务器');
+    const info = await invoke('start_file_share_server');
+    console.log('[File Share API] 服务器信息:', info);
+    return info;
+  } catch (error) {
+    console.error('[File Share API] 启动服务器失败:', error);
+    throw error;
+  }
+}
+
+/**
+ * 停止文件分享服务器
+ * @returns {Promise<void>}
+ */
+export async function stopFileShareServer() {
+  try {
+    console.log('[File Share API] 停止文件分享服务器');
+    await invoke('stop_file_share_server');
+    console.log('[File Share API] 服务器已停止');
+  } catch (error) {
+    console.error('[File Share API] 停止服务器失败:', error);
+    throw error;
+  }
+}
+
+/**
+ * 获取文件分享服务器信息
+ * @returns {Promise<Object|null>} 服务器信息或 null
+ */
+export async function getFileShareServerInfo() {
+  try {
+    const info = await invoke('get_file_share_server_info');
+    return info;
+  } catch (error) {
+    console.error('[File Share API] 获取服务器信息失败:', error);
+    return null;
+  }
+}
+
+/**
  * 删除指定的录制视频
  * @param {string} filename - 要删除的文件名
  * @returns {Promise<void>}

@@ -56,16 +56,16 @@
             <div class="control-group">
               <span class="control-label">投屏内容：</span>
               <el-radio-group :model-value="getDeviceCaptureType(device.serial)" @change="(val) => updateCaptureType(device.serial, val)">
-                <el-radio label="screen" size="small">桌面</el-radio>
-                <el-radio label="camera" size="small">摄像头</el-radio>
+                <el-radio value="screen" size="small">桌面</el-radio>
+                <el-radio value="camera" size="small">摄像头</el-radio>
               </el-radio-group>
             </div>
 
             <div v-if="getDeviceCaptureType(device.serial) === 'camera'" class="control-group">
               <span class="control-label">摄像头：</span>
               <el-radio-group :model-value="getDeviceCameraId(device.serial)" @change="(val) => updateCameraId(device.serial, val)">
-                <el-radio label="back" size="small">后置</el-radio>
-                <el-radio label="front" size="small">前置</el-radio>
+                <el-radio value="back" size="small">后置</el-radio>
+                <el-radio value="front" size="small">前置</el-radio>
               </el-radio-group>
             </div>
 

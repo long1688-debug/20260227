@@ -4,6 +4,23 @@ import react from '@vitejs/plugin-react'
 import path from 'path'
 import fs from 'fs'
 
+// 复制文件的辅助函数
+function copyDir(src, dest) {
+  if (!fs.existsSync(dest)) {
+    fs.mkdirSync(dest, { recursive: true })
+  }
+  const entries = fs.readdirSync(src, { withFileTypes: true })
+  for (const entry of entries) {
+    const srcPath = path.join(src, entry.name)
+    const destPath = path.join(dest, entry.name)
+    if (entry.isDirectory()) {
+      copyDir(srcPath, destPath)
+    } else {
+      fs.copyFileSync(srcPath, destPath)
+    }
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
@@ -52,6 +69,75 @@ export default defineConfig({
             next()
           }
         })
+      }
+    },
+    // MediaPipe 文件中间件
+    // 从 node_modules 提供 MediaPipe 的 JS 和 WASM 文件
+    {
+      name: 'serve-mediapipe',
+      configureServer(server) {
+        const mediapipePaths = {
+          hands: path.join(__dirname, 'node_modules', '@mediapipe', 'hands'),
+          camera_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'camera_utils'),
+          drawing_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'drawing_utils'),
+        }
+
+        server.middlewares.use('/mediapipe', (req, res, next) => {
+          const urlPath = decodeURIComponent(req.url.slice(1))
+          const parts = urlPath.split('/')
+          if (parts.length < 2) {
+            next()
+            return
+          }
+
+          const libName = parts[0]
+          const fileName = parts.slice(1).join('/')
+          const basePath = mediapipePaths[libName]
+
+          if (!basePath) {
+            next()
+            return
+          }
+
+          const filePath = path.join(basePath, fileName)
+          if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+            const ext = path.extname(filePath).toLowerCase()
+            const mimeMap = {
+              '.js': 'application/javascript',
+              '.mjs': 'application/javascript',
+              '.wasm': 'application/wasm',
+              '.bin': 'application/octet-stream',
+              '.data': 'application/octet-stream',
+              '.tflite': 'application/octet-stream',
+              '.txt': 'text/plain',
+            }
+            const mime = mimeMap[ext] || 'application/octet-stream'
+            res.setHeader('Content-Type', mime)
+            res.setHeader('Content-Length', fs.statSync(filePath).size)
+            fs.createReadStream(filePath).pipe(res)
+          } else {
+            next()
+          }
+        })
+      },
+      // 构建时将 MediaPipe 文件复制到 dist 目录
+      writeBundle() {
+        const distDir = path.join(__dirname, 'dist')
+        const mediapipeDest = path.join(distDir, 'mediapipe')
+
+        const mediapipeSources = {
+          hands: path.join(__dirname, 'node_modules', '@mediapipe', 'hands'),
+          camera_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'camera_utils'),
+          drawing_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'drawing_utils'),
+        }
+
+        for (const [libName, srcPath] of Object.entries(mediapipeSources)) {
+          if (fs.existsSync(srcPath)) {
+            const destPath = path.join(mediapipeDest, libName)
+            copyDir(srcPath, destPath)
+            console.log(`[MediaPipe] 已复制 ${libName} 到 ${destPath}`)
+          }
+        }
       }
     }
   ],

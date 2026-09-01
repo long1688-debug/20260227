@@ -1,5 +1,4 @@
-// 模型自动下载服务
-// 自动下载 Whisper 模型到本地缓存
+// 模型管理服务（离线模式：模型预装在本地，不依赖远程下载）
 
 export class ModelDownloader {
   constructor() {
@@ -8,21 +7,21 @@ export class ModelDownloader {
         tiny: {
           name: 'Whisper Tiny',
           filename: 'ggml-tiny.bin',
-          url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin',
+          localPath: '/models/ggml-tiny.bin',
           size: 39 * 1024 * 1024, // 39MB
           description: 'Tiny 模型 - 最快，适合实时字幕'
         },
         base: {
           name: 'Whisper Base',
           filename: 'ggml-base.bin',
-          url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
+          localPath: '/models/ggml-base.bin',
           size: 74 * 1024 * 1024, // 74MB
           description: 'Base 模型 - 平衡，日常使用'
         },
         small: {
           name: 'Whisper Small',
           filename: 'ggml-small.bin',
-          url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin',
+          localPath: '/models/ggml-small.bin',
           size: 244 * 1024 * 1024, // 244MB
           description: 'Small 模型 - 准确，重要场景'
         }
@@ -31,7 +30,7 @@ export class ModelDownloader {
         'small-cn': {
           name: 'Vosk Small Chinese',
           filename: 'vosk-model-small-cn-0.22.zip',
-          url: 'https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip',
+          localPath: '/models/vosk-model-small-cn-0.22.zip',
           size: 40 * 1024 * 1024, // 40MB
           description: 'Vosk 小型中文模型'
         }
@@ -44,7 +43,7 @@ export class ModelDownloader {
     this.downloadStatus = '';
   }
 
-  // 检查模型是否存在
+  // 检查模型是否存在于本地
   async checkModel(modelType, modelName) {
     const model = this.models[modelType]?.[modelName];
     if (!model) {
@@ -61,83 +60,27 @@ export class ModelDownloader {
     }
   }
 
-  // 下载模型
+  // 离线模式：不下载，只检查本地是否存在
   async downloadModel(modelType, modelName, onProgress, onComplete, onError) {
-    if (this.downloading) {
-      throw new Error('正在下载中');
-    }
-
     const model = this.models[modelType]?.[modelName];
     if (!model) {
       throw new Error(`模型 ${modelName} 不存在`);
     }
 
-    // 检查是否已存在
+    // 检查是否已存在于本地
     const exists = await this.checkModel(modelType, modelName);
     if (exists) {
+      this.downloadProgress = 100;
+      this.downloadStatus = '模型已就绪';
       onComplete?.(model);
       return model;
     }
 
-    this.downloading = true;
-    this.downloadProgress = 0;
-    this.downloadStatus = '准备下载...';
-
-    try {
-      // 开始下载
-      this.downloadStatus = '正在下载...';
-      
-      const response = await fetch(model.url);
-      if (!response.ok) {
-        throw new Error(`下载失败: ${response.status}`);
-      }
-
-      const contentLength = response.headers.get('content-length');
-      const total = contentLength ? parseInt(contentLength, 10) : model.size;
-      let loaded = 0;
-
-      const reader = response.body.getReader();
-      const chunks = [];
-
-      while (true) {
-        const { done, value } = await reader.read();
-        
-        if (done) break;
-
-        chunks.push(value);
-        loaded += value.length;
-
-        this.downloadProgress = Math.round((loaded / total) * 100);
-        this.downloadStatus = `下载中... ${this.downloadProgress}%`;
-        
-        onProgress?.({
-          progress: this.downloadProgress,
-          loaded: loaded,
-          total: total
-        });
-      }
-
-      // 合并数据
-      const blob = new Blob(chunks);
-      
-      // 保存到本地
-      await this.saveModel(blob, model.filename);
-
-      this.downloading = false;
-      this.downloadStatus = '下载完成';
-      
-      onComplete?.(model);
-      
-      return model;
-      
-    } catch (error) {
-      this.downloading = false;
-      this.downloadStatus = '下载失败';
-      
-      onError?.(error);
-      
-      throw error;
-    }
+    // 离线环境，模型不在本地
+    const errMsg = `模型 ${model.name} 未在本地找到（离线模式，请预装模型到 ${model.localPath}）`;
+    this.downloadStatus = errMsg;
+    onError?.(new Error(errMsg));
+    throw new Error(errMsg);
   }
 
   // 保存模型到本地

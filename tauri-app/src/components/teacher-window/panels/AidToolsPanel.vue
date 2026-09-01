@@ -180,8 +180,8 @@
       <div class="dialog-section">
         <label>台标类型</label>
         <el-radio-group v-model="logoType" size="small">
-          <el-radio label="text">文字台标</el-radio>
-          <el-radio label="icon">图标台标</el-radio>
+          <el-radio value="text">文字台标</el-radio>
+          <el-radio value="icon">图标台标</el-radio>
         </el-radio-group>
       </div>
 

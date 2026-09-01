@@ -8,6 +8,7 @@
           v-for="source in previewSources"
           :key="source.id"
           class="preview-item"
+          :data-source-id="source.id"
           :class="{
             'dragging': isDragging && draggingSourceId === source.id,
             'selected': selectedSourceId === source.id
@@ -1066,10 +1067,11 @@ const cleanupSourceResources = (sourceId) => {
   // 2. 清理 videoRefMap 中的视频元素引用
   const videoEl = videoRefMap.value[sourceId]
   if (videoEl) {
-    // 停止 srcObject 流
+    // 只断开 video 元素的 srcObject 引用，不直接 stop 底层 track
+    // 摄像头流是共享流，track 的生命周期由 releaseSharedCameraStream 引用计数管理
+    // 其他流（screen 等）的生命周期由 sourceStore 管理
     if (videoEl.srcObject) {
-      console.log(`[SourcePreviewBar] 停止 MediaStream: ${sourceId}`)
-      videoEl.srcObject.getTracks().forEach(track => track.stop())
+      console.log(`[SourcePreviewBar] 断开 video srcObject: ${sourceId}`)
       videoEl.srcObject = null
     }
 
@@ -1079,10 +1081,11 @@ const cleanupSourceResources = (sourceId) => {
     }
   }
 
-  // 3. 清理 cameraStreams 中的流
+  // 3. 清理 cameraStreams 中的共享摄像头流引用
   if (cameraStreams.value[sourceId]) {
-    console.log(`[SourcePreviewBar] 停止摄像头流: ${sourceId}`)
-    cameraStreams.value[sourceId].getTracks().forEach(track => track.stop())
+    console.log(`[SourcePreviewBar] 释放共享摄像头流引用: ${sourceId}`)
+    // 不直接 stop track，由 releaseSharedCameraStream 管理引用计数
+    // 只有当引用计数归零时才会真正 stop track
     delete cameraStreams.value[sourceId]
 
     const src = sourceStore.sources.find(s => s.id === sourceId)
@@ -1254,9 +1257,11 @@ onUnmounted(() => {
   // 🎯 委托给 RTSP 播放器 Composable 进行清理
   rtspPlayer.onUnmount()
 
-  // 停止所有摄像头流
-  Object.values(cameraStreams.value).forEach(stream => {
-    stream.getTracks().forEach(track => track.stop())
+  // 释放所有共享摄像头流引用（不直接 stop track，由引用计数管理）
+  Object.entries(cameraStreams.value).forEach(([sourceId, stream]) => {
+    const src = sourceStore.sources.find(s => s.id === sourceId)
+    const sharedKey = src?.deviceId || 'default-camera'
+    releaseSharedCameraStream(sharedKey)
   })
   cameraStreams.value = {}
 })

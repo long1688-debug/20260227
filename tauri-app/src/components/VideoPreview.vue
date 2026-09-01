@@ -1642,9 +1642,8 @@ let _sharedCameraKey = null;
 // 启动 USB 摄像头
 async function startUSBCamera(sourceData = null) {
   try {
-    // 🎯 修复：先停止现有流（但不释放共享流引用）
+    // 🎯 修复：先断开现有流引用（不 stop track，共享流由 releaseSharedCameraStream 管理）
     if (stream.value) {
-      stream.value.getTracks().forEach(track => track.stop());
       stream.value = null;
     }
 
@@ -1656,9 +1655,8 @@ async function startUSBCamera(sourceData = null) {
     // 🎯 使用 Tauri 原生摄像头播放，优化性能
     console.log('[VideoPreview] 使用 Tauri 原生播放摄像头:', deviceId);
 
-    // 清理旧流
+    // 断开旧流引用（不 stop track，共享流由引用计数管理）
     if (stream.value) {
-      stream.value.getTracks().forEach(track => track.stop());
       stream.value = null;
     }
 
@@ -3574,7 +3572,15 @@ function cleanup() {
 
   // 清理媒体流
   if (stream.value) {
-    stream.value.getTracks().forEach(track => track.stop());
+    if (_sharedCameraKey) {
+      // 共享摄像头流：不直接 stop track，由 releaseSharedCameraStream 引用计数管理
+      // stream.value 可能是 clone 也可能是原始流（clone 失败时降级），统一不 stop
+      console.log('[VideoPreview] 跳过 stop 共享摄像头流 track，交由引用计数管理');
+    } else {
+      // 非共享流（screen 等）：直接 stop
+      stream.value.getTracks().forEach(track => track.stop());
+    }
+    stream.value = null;
   }
 
   // 🎯 释放全局共享摄像头流引用
@@ -3833,8 +3839,6 @@ async function setVideoFile(file, blobUrl = null) {
 
   // 停止之前的媒体流
   if (videoRef.value.srcObject) {
-    const oldStream = videoRef.value.srcObject;
-    oldStream.getTracks().forEach(track => track.stop());
     videoRef.value.srcObject = null;
   }
 
@@ -3979,8 +3983,6 @@ function clearVideoSource() {
 
   // 停止并清理媒体流
   if (videoRef.value.srcObject) {
-    const oldStream = videoRef.value.srcObject;
-    oldStream.getTracks().forEach(track => track.stop());
     videoRef.value.srcObject = null;
   }
 
@@ -4022,8 +4024,6 @@ function clearVideoSourceWithoutRevoke() {
 
   // 停止并清理媒体流
   if (videoRef.value.srcObject) {
-    const oldStream = videoRef.value.srcObject;
-    oldStream.getTracks().forEach(track => track.stop());
     videoRef.value.srcObject = null;
   }
 
@@ -4062,8 +4062,6 @@ function setStreamUrl(streamUrl, zlStreamId = null, type = 'flv') {
 
   // 停止之前的媒体流
   if (videoRef.value.srcObject) {
-    const oldStream = videoRef.value.srcObject;
-    oldStream.getTracks().forEach(track => track.stop());
     videoRef.value.srcObject = null;
   }
 
@@ -4305,10 +4303,7 @@ function cleanupFlvPlayer() {
       videoRef.value.src = '';
     }
     if (videoRef.value.srcObject) {
-      const srcObj = videoRef.value.srcObject;
-      if (srcObj instanceof MediaStream) {
-        srcObj.getTracks().forEach(track => track.stop());
-      }
+      // 不 stop track，共享流由 releaseSharedCameraStream 引用计数管理
       videoRef.value.srcObject = null;
     }
 
@@ -4498,10 +4493,9 @@ onUnmounted(() => {
     videoRef.value.style.display = '';
   }
 
-  // 停止视频流
+  // 断开视频流引用（不 stop track，共享流由引用计数管理）
   if (videoRef.value && videoRef.value.srcObject) {
-    const tracks = videoRef.value.srcObject.getTracks();
-    tracks.forEach(track => track.stop());
+    videoRef.value.srcObject = null;
   }
 })
 </script>

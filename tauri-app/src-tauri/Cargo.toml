@@ -142,7 +142,22 @@ libc = "0.2"
 # Windows API（用于进程控制和窗口操作）
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi", "wingdi", "winuser"] }
-windows = { version = "0.52", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
+windows = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Foundation_Numerics",
+] }
 
 # 🎯 GStreamer 绑定（跨平台流媒体，替代 FFmpeg 解码器）
 # 无需匹配 DLL 版本，动态链接系统 GStreamer 运行时

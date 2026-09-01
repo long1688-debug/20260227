@@ -100,9 +100,9 @@ const fixAnnotationToolbar = `
 
   <!-- 工具选择 -->
   <el-radio-group v-model="annotationBrushType" size="small">
-    <el-radio-button label="pen">✏️ 笔</el-radio-button>
-    <el-radio-button label="highlighter">🖍️ 荧光笔</el-radio-button>
-    <el-radio-button label="eraser">🧹 橡皮</el-radio-button>
+    <el-radio-button value="pen">✏️ 笔</el-radio-button>
+    <el-radio-button value="highlighter">🖍️ 荧光笔</el-radio-button>
+    <el-radio-button value="eraser">🧹 橡皮</el-radio-button>
   </el-radio-group>
 
   <!-- 颜色选择 -->

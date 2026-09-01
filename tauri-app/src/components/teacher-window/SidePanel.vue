@@ -68,7 +68,7 @@
       <button
         v-for="tab in basicTabs"
         :key="tab.name"
-        :class="['tab-icon-btn', { active: tab.action === 'dialog' && showVisionDialog ? true : activeTab === tab.name }]"
+        :class="['tab-icon-btn', { active: !tab.action && activeTab === tab.name }]"
         @click="handleTabClick(tab)"
         :title="tab.label"
       >
@@ -76,28 +76,88 @@
         <span class="tab-label">{{ tab.label }}</span>
       </button>
 
-      <!-- 第二行：音频、AI语音、屏幕共享、媒体文件 -->
+      <!-- 第二行：音频、AI语音、智能切换、AI手势 -->
       <button
         v-for="tab in advancedTabs.slice(0, 4)"
         :key="tab.name"
         :class="['tab-icon-btn', { active: activeTab === tab.name }]"
-        @click="activeTab = tab.name"
+        @click="handleTabClick(tab)"
         :title="tab.label"
       >
         <component :is="tab.icon" class="tab-icon" />
         <span class="tab-label">{{ tab.label }}</span>
       </button>
 
-      <!-- 第三行：视频会议、云台控制、文档课件、辅助工具、切换桌面 -->
+      <!-- 第三行：虚拟输出、屏幕共享、媒体文件、接收端、视频会议 -->
       <button
-        v-for="tab in advancedTabs.slice(4)"
+        v-for="tab in advancedTabs.slice(4, 9)"
         :key="tab.name"
-        :class="['tab-icon-btn', { active: tab.action !== 'window' && activeTab === tab.name }]"
+        :class="['tab-icon-btn', { active: activeTab === tab.name }]"
         @click="handleAdvancedTabClick(tab)"
         :title="tab.label"
       >
         <component :is="tab.icon" class="tab-icon" />
         <span class="tab-label">{{ tab.label }}</span>
+      </button>
+
+      <!-- 第四行：云台控制、文档课件、辅助工具、切换桌面、打点标记 -->
+      <button
+        v-for="tab in advancedTabs.slice(9)"
+        :key="tab.name"
+        :class="['tab-icon-btn', { active: activeTab === tab.name, 'marker-btn': tab.action === 'marker' }]"
+        :disabled="tab.action === 'marker' && !isRecording"
+        @click="handleAdvancedTabClick(tab)"
+        :title="tab.action === 'marker' && !isRecording ? '请先点击视频录制，再操作打点标记' : tab.label"
+      >
+        <component :is="tab.icon" class="tab-icon" />
+        <span class="tab-label">{{ tab.label }}</span>
+      </button>
+
+      <!-- 高级功能入口按钮 -->
+      <button
+        class="tab-icon-btn premium-toggle-btn"
+        :class="{ active: showPremiumGrid }"
+        @click="showPremiumGrid = !showPremiumGrid"
+        title="高级功能"
+      >
+        <Monitor class="tab-icon" />
+        <span class="tab-label">高级功能</span>
+      </button>
+
+      <!-- 设置按钮 -->
+      <button
+        class="tab-icon-btn settings-btn"
+        @click="openSettings"
+        title="设置"
+      >
+        <Setting class="tab-icon" />
+        <span class="tab-label">设置</span>
+      </button>
+    </div>
+
+      <!-- 高级功能子功能展开区域 -->
+    <div v-if="showPremiumGrid" class="premium-subgrid">
+      <button class="tab-icon-btn" @click="openPremiumFeature('multicam')" title="多机位">
+        <VideoCamera class="tab-icon" />
+        <span class="tab-label">多机位</span>
+      </button>
+      <button class="tab-icon-btn" @click="openPremiumFeature('chromakey')" title="虚拟抠像">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
+        </svg>
+        <span class="tab-label">虚拟抠像</span>
+      </button>
+      <button class="tab-icon-btn" @click="openPremiumFeature('vr')" title="VR录制">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M20.5 6H22v11h-1.5V6zM3 6h1.5v11H3V6zm14 0H7v11h10V6zm-7 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z"/>
+        </svg>
+        <span class="tab-label">VR录制</span>
+      </button>
+      <button class="tab-icon-btn" @click="openPremiumFeature('aitracking')" title="AI跟踪">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
+        </svg>
+        <span class="tab-label">AI跟踪</span>
       </button>
     </div>
 
@@ -123,7 +183,7 @@
         @record-audio-source-change="$emit('record-audio-source-change', $event)"
       />
       <ScreenSharePanel v-if="activeTab === 'screenShare'" />
-      <AiSourceSwitchPanel v-if="activeTab === 'ai-source-switch'" />
+      <AiSourceSwitchPanel v-if="activeTab === 'ai-source-switch'" :video-previews="videoPreviews" :canvas-source-map="canvasSourceMap" />
       <AiGesturePanel v-if="activeTab === 'ai-gesture'" />
       <VirtualOutputPanel v-if="activeTab === 'virtual-output'" />
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
@@ -174,7 +234,8 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRouter } from 'vue-router';
-import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis } from '@/components/icons';
+import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis, Setting } from '@/components/icons';
+import { Location } from '@element-plus/icons-vue';
 import { useSourceStore } from '@/stores/sourceStore';
 import { useMediaStore } from '@/stores/mediaStore';
 import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
@@ -208,6 +269,18 @@ const props = defineProps({
   previewRecordTime: {
     type: String,
     default: '00:00:00'
+  },
+  videoPreviews: {
+    type: [Array, Object],
+    default: () => []
+  },
+  canvasSourceMap: {
+    type: Object,
+    default: () => ({})
+  },
+  isAnnotationEnabled: {
+    type: Boolean,
+    default: false
   }
 });
 
@@ -230,7 +303,9 @@ const emit = defineEmits([
   'add-scene',
   'remove-scene',
   'rename-scene',
-  'duplicate-scene'
+  'duplicate-scene',
+  'toggle-annotation',
+  'open-settings'
 ]);
 
 const activeTab = ref('mediaFiles');
@@ -240,6 +315,9 @@ const aidToolsRef = ref(null)
 
 // 智能分析弹窗
 const showVisionDialog = ref(false);
+
+// 高级功能子菜单展开状态
+const showPremiumGrid = ref(false);
 
 // 获取当前选中的摄像头源及其流
 const currentCameraSource = computed(() => {
@@ -342,6 +420,18 @@ const handleTogglePreviewRecording = () => {
   emit('toggle-preview-recording')
 };
 
+// 打点标记 - 在录制过程中记录时间戳
+const handleAddMarker = () => {
+  if (!isRecording.value) {
+    ElMessage.warning('请先点击视频录制，再操作打点标记')
+    return
+  }
+
+  // 触发自定义事件，由父组件监听并处理标记逻辑
+  window.dispatchEvent(new CustomEvent('add-recording-marker'))
+  console.log('[SidePanel] 触发打点标记')
+};
+
 // 处理标签点击
 const handleTabClick = (tab) => {
   console.log('[SidePanel] handleTabClick 被调用, tab:', tab)
@@ -368,10 +458,38 @@ const handleAdvancedTabClick = (tab) => {
     handleTabClick(tab)
   } else if (tab.action === 'desktop') {
     switchToDesktop()
+  } else if (tab.action === 'marker') {
+    handleAddMarker()
   } else {
     activeTab.value = tab.name
   }
 };
+
+// 打开高级功能子功能（派发事件给 TeacherWindow）
+const openPremiumFeature = (feature) => {
+  const eventMap = {
+    multicam: 'open-multicam-dialog',
+    chromakey: 'open-chromakey-dialog',
+    vr: 'open-vr-dialog',
+    aitracking: 'open-ai-tracking'
+  }
+  const eventName = eventMap[feature]
+  if (eventName) {
+    window.dispatchEvent(new CustomEvent(eventName))
+    console.log(`[SidePanel] 打开高级功能: ${feature}`)
+  }
+  showPremiumGrid.value = false
+};
+
+// 切换批注
+const toggleAnnotation = () => {
+  emit('toggle-annotation')
+}
+
+// 打开设置
+const openSettings = () => {
+  emit('open-settings')
+}
 
 // 🎯 切换到桌面模式：隐藏教师端，显示桌面批注窗口 + 悬浮工具栏
 const switchToDesktop = async () => {
@@ -446,7 +564,7 @@ const basicTabs = [
 const advancedTabs = [
   { name: 'audio', label: '音频', icon: Microphone },
   { name: 'ai-voice', label: 'AI语音', icon: Microphone },
-  { name: 'ai-source-switch', label: 'AI信号源', icon: Connection },
+  { name: 'ai-source-switch', label: '智能切换', icon: Connection },
   { name: 'ai-gesture', label: 'AI手势', icon: DataAnalysis },
   { name: 'virtual-output', label: '虚拟输出', icon: VideoCamera },
   { name: 'screenShare', label: '屏幕共享', icon: Monitor },
@@ -456,7 +574,8 @@ const advancedTabs = [
   { name: 'ptz', label: '云台控制', icon: Monitor },
   { name: 'documents', label: '文档课件', icon: Document },
   { name: 'aidTools', label: '辅助工具', icon: Monitor },
-  { name: 'desktopSwitch', label: '切换桌面', icon: Monitor, action: 'desktop' }
+  { name: 'desktopSwitch', label: '切换桌面', icon: Monitor, action: 'desktop' },
+  { name: 'marker', label: '打点标记', icon: Location, action: 'marker' }
 ];
 
 // 所有标签（兼容旧代码）
@@ -564,6 +683,20 @@ onUnmounted(() => {
         }
       }
 
+      &.marker-btn {
+        background: #F59E0B;
+        color: #fff;
+
+        &:hover:not(:disabled) {
+          background: #D97706;
+        }
+
+        &:disabled {
+          background: #0F2035;
+          color: #778DA9;
+        }
+      }
+
       .streaming-timer {
         font-family: 'Courier New', monospace;
         font-weight: bold;
@@ -629,6 +762,72 @@ onUnmounted(() => {
         white-space: nowrap;
         line-height: 1.2;
       }
+    }
+
+    /* 打点标记按钮样式 - 仅在可用时显示橙色，禁用状态与网格其他按钮保持一致 */
+    .tab-icon-btn.marker-btn {
+      &:not(:disabled) {
+        background: #F59E0B;
+        color: #fff;
+      }
+
+      &:hover:not(:disabled) {
+        background: #D97706;
+      }
+    }
+  }
+
+  /* 高级功能展开区域 */
+  .premium-subgrid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding: 0 12px 12px;
+    border-bottom: 1px solid #2d3a4f;
+    animation: slideDown 0.2s ease-out;
+
+    .tab-icon-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 6px;
+      border: none;
+      background: #0D1B2A;
+      color: #E0E1DD;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s;
+      min-height: 60px;
+      font-family: inherit;
+
+      &:hover {
+        background: #415A77;
+        transform: translateY(-2px);
+      }
+
+      .tab-icon {
+        font-size: 20px;
+        margin-bottom: 4px;
+      }
+
+      .tab-label {
+        font-size: 11px;
+        text-align: center;
+        white-space: nowrap;
+        line-height: 1.2;
+      }
+    }
+  }
+
+  @keyframes slideDown {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
     }
   }
 

@@ -126,9 +126,9 @@
             <div class="setting-row">
               <label>画面填充模式</label>
               <el-radio-group v-model="fillMode" size="small" :disabled="!isEnabled">
-                <el-radio-button label="contain">适应</el-radio-button>
-                <el-radio-button label="cover">填满</el-radio-button>
-                <el-radio-button label="stretch">拉伸</el-radio-button>
+                <el-radio-button value="contain">适应</el-radio-button>
+                <el-radio-button value="cover">填满</el-radio-button>
+                <el-radio-button value="stretch">拉伸</el-radio-button>
               </el-radio-group>
             </div>
             <div class="setting-row">

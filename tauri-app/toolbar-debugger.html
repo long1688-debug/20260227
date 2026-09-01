@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>悬浮工具栏可视化调试器</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; padding: 20px; background: #f0f0f0; }
+  .container { display: flex; gap: 30px; max-width: 1400px; margin: 0 auto; }
+  .preview-area { flex: 1; background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+  .controls { width: 320px; background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); height: fit-content; }
+  h2 { margin-top: 0; font-size: 18px; color: #333; }
+  .preview-box { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 300px; border-radius: 8px; display: flex; align-items: center; justify-content: center; position: relative; margin: 20px 0; }
+  .control-group { margin-bottom: 16px; }
+  label { display: block; font-size: 13px; color: #666; margin-bottom: 6px; font-weight: 500; }
+  input[type="range"] { width: 100%; margin-bottom: 4px; }
+  input[type="color"] { width: 50px; height: 30px; border: none; cursor: pointer; }
+  .value-display { font-size: 12px; color: #999; text-align: right; }
+  .code-output { background: #1e1e1e; color: #d4d4d4; padding: 15px; border-radius: 8px; font-family: 'Consolas', monospace; font-size: 13px; overflow-x: auto; white-space: pre-wrap; margin-top: 20px; max-height: 400px; overflow-y: auto; }
+  .toggle-row { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+  button.toggle { padding: 8px 16px; border: none; border-radius: 20px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+  button.toggle.active { background: #007AFF; color: white; }
+  button.toggle:not(.active) { background: #e0e0e0; color: #666; }
+  .size-tag { position: absolute; top: 5px; right: 5px; background: rgba(0,0,0,0.6); color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="preview-area">
+    <h2>实时预览</h2>
+    <div class="toggle-row">
+      <button class="toggle active" id="btnCollapsed" onclick="setMode('collapsed')">收缩态</button>
+      <button class="toggle" id="btnExpanded" onclick="setMode('expanded')">展开态</button>
+      <button class="toggle" id="btnAnnotating" onclick="setMode('annotating')">批注态</button>
+    </div>
+    <div class="preview-box" id="previewBox">
+      <div class="size-tag" id="sizeTag">85 x 85</div>
+      <div id="toolbarPreview"></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <h2>调整参数</h2>
+
+    <div class="control-group">
+      <label>收缩态窗口宽度</label>
+      <input type="range" id="collapsedW" min="56" max="150" value="85" oninput="update()">
+      <div class="value-display" id="valCollapsedW">85px</div>
+    </div>
+
+    <div class="control-group">
+      <label>收缩态窗口高度</label>
+      <input type="range" id="collapsedH" min="56" max="150" value="85" oninput="update()">
+      <div class="value-display" id="valCollapsedH">85px</div>
+    </div>
+
+    <div class="control-group">
+      <label>展开态宽度</label>
+      <input type="range" id="expandedW" min="200" max="1000" value="320" oninput="update()">
+      <div class="value-display" id="valExpandedW">320px</div>
+    </div>
+
+    <div class="control-group">
+      <label>展开态高度</label>
+      <input type="range" id="expandedH" min="48" max="120" value="72" oninput="update()">
+      <div class="value-display" id="valExpandedH">72px</div>
+    </div>
+
+    <div class="control-group">
+      <label>背景圆角</label>
+      <input type="range" id="borderRadius" min="0" max="50" value="28" oninput="update()">
+      <div class="value-display" id="valBorderRadius">28px</div>
+    </div>
+
+    <div class="control-group">
+      <label>按钮圆角</label>
+      <input type="range" id="btnRadius" min="0" max="24" value="16" oninput="update()">
+      <div class="value-display" id="valBtnRadius">16px</div>
+    </div>
+
+    <div class="control-group">
+      <label>内边距 (padding)</label>
+      <input type="range" id="padding" min="0" max="20" value="10" oninput="update()">
+      <div class="value-display" id="valPadding">10px</div>
+    </div>
+
+    <div class="control-group">
+      <label>按钮高度</label>
+      <input type="range" id="btnHeight" min="24" max="48" value="32" oninput="update()">
+      <div class="value-display" id="valBtnHeight">32px</div>
+    </div>
+
+    <div class="control-group">
+      <label>背景透明度</label>
+      <input type="range" id="bgOpacity" min="0.5" max="1" step="0.05" value="0.92" oninput="update()">
+      <div class="value-display" id="valBgOpacity">0.92</div>
+    </div>
+
+    <div class="control-group">
+      <label>背景色</label>
+      <input type="color" id="bgColor" value="#14141c" oninput="update()">
+    </div>
+
+    <div class="control-group">
+      <label>展开按钮尺寸</label>
+      <input type="range" id="collapseBtnSize" min="30" max="80" value="68" oninput="update()">
+      <div class="value-display" id="valCollapseBtnSize">68px</div>
+    </div>
+
+    <button onclick="generateCode()" style="width:100%;padding:10px;background:#007AFF;color:white;border:none;border-radius:8px;cursor:pointer;font-size:14px;margin-top:10px;">生成代码</button>
+  </div>
+</div>
+
+<div class="preview-area" style="margin-top:20px;">
+  <h2>生成的代码（Vue + CSS）</h2>
+  <div class="code-output" id="codeOutput">点击「生成代码」查看...</div>
+</div>
+
+<script>
+let currentMode = 'collapsed';
+
+function setMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.toggle').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn' + mode.charAt(0).toUpperCase() + mode.slice(1)).classList.add('active');
+  update();
+}
+
+function update() {
+  const collapsedW = parseInt(document.getElementById('collapsedW').value);
+  const collapsedH = parseInt(document.getElementById('collapsedH').value);
+  const expandedW = parseInt(document.getElementById('expandedW').value);
+  const expandedH = parseInt(document.getElementById('expandedH').value);
+  const borderRadius = parseInt(document.getElementById('borderRadius').value);
+  const btnRadius = parseInt(document.getElementById('btnRadius').value);
+  const padding = parseInt(document.getElementById('padding').value);
+  const btnHeight = parseInt(document.getElementById('btnHeight').value);
+  const bgOpacity = document.getElementById('bgOpacity').value;
+  const bgColor = document.getElementById('bgColor').value;
+  const collapseBtnSize = parseInt(document.getElementById('collapseBtnSize').value);
+
+  // Update value displays
+  document.getElementById('valCollapsedW').textContent = collapsedW + 'px';
+  document.getElementById('valCollapsedH').textContent = collapsedH + 'px';
+  document.getElementById('valExpandedW').textContent = expandedW + 'px';
+  document.getElementById('valExpandedH').textContent = expandedH + 'px';
+  document.getElementById('valBorderRadius').textContent = borderRadius + 'px';
+  document.getElementById('valBtnRadius').textContent = btnRadius + 'px';
+  document.getElementById('valPadding').textContent = padding + 'px';
+  document.getElementById('valBtnHeight').textContent = btnHeight + 'px';
+  document.getElementById('valBgOpacity').textContent = bgOpacity;
+  document.getElementById('valCollapseBtnSize').textContent = collapseBtnSize + 'px';
+
+  // Build preview
+  const preview = document.getElementById('toolbarPreview');
+  const sizeTag = document.getElementById('sizeTag');
+
+  let isCollapsed = currentMode === 'collapsed';
+  let isAnnotating = currentMode === 'annotating';
+
+  let w = isCollapsed ? collapsedW : expandedW;
+  let h = isCollapsed ? collapsedH : expandedH;
+  sizeTag.textContent = w + ' x ' + h;
+
+  let styles = `
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: ${isCollapsed ? '0' : padding + 'px 12px'};
+    border-radius: ${isCollapsed ? '50%' : borderRadius + 'px'};
+    background: ${hexToRgba(bgColor, bgOpacity)};
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+    user-select: none;
+    white-space: nowrap;
+    height: ${isCollapsed ? collapsedH + 'px' : '48px'};
+    box-sizing: border-box;
+    width: ${isCollapsed ? collapsedW + 'px' : 'auto'};
+    min-width: ${isCollapsed ? collapsedW + 'px' : 'fit-content'};
+    ${isCollapsed ? `position: absolute; top: 0; left: 0; justify-content: center; align-items: center; overflow: hidden;` : ''}
+  `;
+
+  let html = `<div style="${styles}">`;
+
+  if (isCollapsed) {
+    // 收缩态：拖拽柄小圆点 + 展开按钮
+    const dotSize = Math.max(6, collapsedW * 0.12);
+    const dotPos = Math.max(4, collapsedW * 0.1);
+    html += `
+      <div style="position:absolute;top:${dotPos}px;left:${dotPos}px;width:${dotSize+4}px;height:${dotSize+4}px;border-radius:50%;display:flex;align-items:center;justify-content:center;z-index:10;" title="拖动移动">
+        <span style="display:block;width:${dotSize}px;height:${dotSize}px;border-radius:50%;background:rgba(255,255,255,0.4);"></span>
+      </div>
+      <button style="width:${collapseBtnSize}px;height:${collapseBtnSize}px;border-radius:50%;border:none;background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.6);font-size:${Math.max(14, collapseBtnSize*0.25)}px;cursor:pointer;display:flex;align-items:center;justify-content:center;">▶</button>
+    `;
+  } else {
+    // 展开态
+    html += `
+      <div style="display:flex;align-items:center;justify-content:center;width:22px;height:${btnHeight}px;cursor:grab;border-radius:6px;flex-shrink:0;padding:2px;color:rgba(255,255,255,0.35);font-size:14px;line-height:1;letter-spacing:-2px;" title="拖动移动">⋮⋮</div>
+      <button style="display:inline-flex;align-items:center;gap:4px;padding:6px 14px;border:none;border-radius:${btnRadius}px;font-size:12px;cursor:pointer;font-weight:500;background:${isAnnotating ? '#FF3B30' : '#007AFF'};color:#fff;height:${btnHeight}px;box-sizing:border-box;flex-shrink:0;"><span>✎</span><span>${isAnnotating ? '关闭' : '批注'}</span></button>
+    `;
+
+    if (isAnnotating) {
+      html += `<div style="width:1px;height:22px;background:rgba(255,255,255,0.15);flex-shrink:0;margin:0 2px;"></div>`;
+      const tools = [
+        {id:'select', icon:'☖', label:'选择'},
+        {id:'pen', icon:'✎', label:'画笔'},
+        {id:'highlighter', icon:'▨', label:'荧光'},
+        {id:'eraser', icon:'◫', label:'橡皮'}
+      ];
+      tools.forEach((tool, i) => {
+        const active = i === 1 ? 'active' : ''; // 默认画笔active
+        html += `<button style="display:inline-flex;align-items:center;gap:3px;padding:5px 10px;border:none;border-radius:${btnRadius}px;font-size:12px;cursor:pointer;transition:all 0.15s;white-space:nowrap;flex-shrink:0;height:${btnHeight}px;box-sizing:border-box;background:${active ? 'rgba(76,201,240,0.25)' : 'rgba(255,255,255,0.06)'};color:${active ? '#4CC9F0' : 'rgba(255,255,255,0.85)'};${active ? 'box-shadow:0 0 6px rgba(76,201,240,0.25);' : ''}"><span style="font-size:14px;">${tool.icon}</span><span style="font-size:12px;font-weight:500;">${tool.label}</span></button>`;
+      });
+
+      // 颜色选择
+      const colors = ['#FF3B30', '#34C759', '#007AFF', '#FFCC00', '#AF52DE', '#000000'];
+      html += `<div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;"><div style="width:1px;height:22px;background:rgba(255,255,255,0.15);flex-shrink:0;margin:0 2px;"></div>`;
+      colors.forEach((c, i) => {
+        html += `<button style="width:20px;height:20px;border-radius:50%;border:2px solid ${i===0 ? '#fff' : 'transparent'};cursor:pointer;box-shadow:0 2px 4px rgba(0,0,0,0.3);flex-shrink:0;padding:0;background:${c};transform:${i===0 ? 'scale(1.15)' : 'none'};box-shadow:${i===0 ? '0 0 0 2px rgba(255,255,255,0.3)' : 'none'};"></button>`;
+      });
+      html += `</div>`;
+
+      html += `<div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;"><div style="width:1px;height:22px;background:rgba(255,255,255,0.15);flex-shrink:0;margin:0 2px;"></div><button style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border:none;border-radius:${btnRadius}px;font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0;height:${btnHeight}px;box-sizing:border-box;background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.85);"><span style="font-size:14px;">✕</span><span style="font-size:12px;font-weight:500;">清屏</span></button></div>`;
+    }
+
+    html += `
+      <button style="display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border:none;border-radius:${btnRadius}px;font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0;height:${btnHeight}px;box-sizing:border-box;background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.85);"><span style="font-size:14px;">←</span><span style="font-size:12px;font-weight:500;">返回</span></button>
+      <button style="width:28px;height:28px;padding:0;border-radius:50%;border:none;background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.6);font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:center;">◀</button>
+    `;
+  }
+
+  html += '</div>';
+  preview.innerHTML = html;
+}
+
+function generateCode() {
+  const collapsedW = document.getElementById('collapsedW').value;
+  const collapsedH = document.getElementById('collapsedH').value;
+  const expandedW = document.getElementById('expandedW').value;
+  const expandedH = document.getElementById('expandedH').value;
+  const borderRadius = document.getElementById('borderRadius').value;
+  const btnRadius = document.getElementById('btnRadius').value;
+  const padding = document.getElementById('padding').value;
+  const btnHeight = document.getElementById('btnHeight').value;
+  const bgOpacity = document.getElementById('bgOpacity').value;
+  const bgColor = document.getElementById('bgColor').value;
+  const collapseBtnSize = document.getElementById('collapseBtnSize').value;
+
+  const code = `// === JS 窗口尺寸 ===
+if (!isExpanded.value) {
+  w = ${collapsedW}; h = ${collapsedH};
+} else if (isAnnotating.value) {
+  w = 800; h = ${expandedH};
+} else {
+  w = ${expandedW}; h = ${expandedH};
+}
+
+// === CSS ===
+.toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: ${padding}px 12px;
+  border-radius: ${borderRadius}px;
+  background: ${hexToRgba(bgColor, bgOpacity)};
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+  user-select: none;
+  white-space: nowrap;
+  height: 48px;
+  box-sizing: border-box;
+  width: auto;
+  min-width: fit-content;
+  overflow: visible;
+}
+
+/* 收缩态 */
+.toolbar.collapsed {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: ${collapsedW}px;
+  height: ${collapsedH}px;
+  min-width: ${collapsedW}px;
+  max-width: ${collapsedW}px;
+  min-height: ${collapsedH}px;
+  max-height: ${collapsedH}px;
+  border-radius: 50%;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+/* 按钮基础 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: ${btnRadius}px;
+  font-size: 12px;
+  cursor: pointer;
+  height: ${btnHeight}px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+/* 收缩态展开按钮 */
+.toolbar.collapsed .collapse-btn {
+  width: ${collapseBtnSize}px;
+  height: ${collapseBtnSize}px;
+  font-size: ${Math.max(14, Math.round(collapseBtnSize*0.25))}px;
+}`;
+
+  document.getElementById('codeOutput').textContent = code;
+}
+
+function hexToRgba(hex, alpha) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+// Init
+update();
+</script>
+</body>
+</html>

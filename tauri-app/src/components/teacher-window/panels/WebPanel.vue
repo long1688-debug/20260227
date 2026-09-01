@@ -80,7 +80,7 @@
             <h3>{{ quizQuestions[currentQuestionIndex].question }}</h3>
             <el-radio-group v-model="quizAnswers[currentQuestionIndex]">
               <el-radio v-for="(option, index) in quizQuestions[currentQuestionIndex].options" :key="index"
-                :label="option">
+                :value="option">
                 {{ option }}
               </el-radio>
             </el-radio-group>

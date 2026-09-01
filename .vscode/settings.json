@@ -45,5 +45,6 @@
   "debug.toolBarColor": "#235894",
   "Codegeex.RepoIndex": true,
   "git.ignoreLimitWarning": true,
-  "cmake.sourceDirectory": "F:/20260227/ZLMediaKit-master"
+  "cmake.sourceDirectory": "F:/20260227/ZLMediaKit-master",
+  "claudeCode.disableLoginPrompt": true
 }

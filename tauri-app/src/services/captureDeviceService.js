@@ -30,10 +30,10 @@ export async function listCaptureDevices() {
   try {
     const devices = await invoke('list_capture_devices')
     console.log('[采集设备] 获取设备列表:', devices)
-    return devices
+    return Array.isArray(devices) ? devices : []
   } catch (error) {
     console.error('[采集设备] 获取设备列表失败:', error)
-    throw error
+    return []
   }
 }
 
@@ -126,7 +126,8 @@ export async function setScannerConfiguration(config) {
  * @returns {Array} 采集卡设备列表
  */
 export function filterCaptureCards(devices) {
-  return devices.filter(device => device.device_type === CaptureDeviceType.CAPTURE_CARD)
+  if (!Array.isArray(devices)) return []
+  return devices.filter(device => device?.device_type === CaptureDeviceType.CAPTURE_CARD)
 }
 
 /**
@@ -135,7 +136,8 @@ export function filterCaptureCards(devices) {
  * @returns {Array} 高拍仪设备列表
  */
 export function filterDocumentScanners(devices) {
-  return devices.filter(device => device.device_type === CaptureDeviceType.DOCUMENT_SCANNER)
+  if (!Array.isArray(devices)) return []
+  return devices.filter(device => device?.device_type === CaptureDeviceType.DOCUMENT_SCANNER)
 }
 
 /**

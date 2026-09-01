@@ -75,12 +75,17 @@ if (import.meta.env.DEV) {
   // 过滤开发环境冗余日志
   const originalWarn = console.warn;
   console.warn = (...args) => {
+    const msg = args[0];
     // 过滤 ElTag 的无效属性警告（高频重复）
-    if (args[0]?.includes?.('Invalid prop') && args[0]?.includes?.('ElTag')) {
+    if (typeof msg === 'string' && msg.includes('Invalid prop') && msg.includes('ElTag')) {
       if (!window._elTagWarned) {
         window._elTagWarned = true;
         originalWarn.apply(console, args);
       }
+      return;
+    }
+    // 过滤 el-radio label 属性弃用警告
+    if (typeof msg === 'string' && msg.includes('el-radio') && msg.includes('label act as value')) {
       return;
     }
     originalWarn.apply(console, args);

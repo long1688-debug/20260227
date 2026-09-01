@@ -34,7 +34,8 @@ const routes = [
   { path: '/mindmap', name: 'MindMap', component: MindMap, meta: { title: '思维导图' } },
   { path: '/desktop-overlay', name: 'DesktopOverlay', component: DesktopOverlay, meta: { title: '桌面批注' } },
   { path: '/annotation', name: 'AnnotationOverlay', component: () => import('../views/AnnotationOverlay.vue'), meta: { title: '桌面批注' } },
-  { path: '/toolbar', name: 'FloatingToolbar', component: () => import('../views/FloatingToolbar.vue'), meta: { title: '工具栏' } }
+  { path: '/toolbar', name: 'FloatingToolbar', component: () => import('../views/FloatingToolbar.vue'), meta: { title: '工具栏' } },
+  { path: '/toolbar-debug', name: 'ToolbarDebugger', component: () => import('../views/ToolbarDebugger.vue'), meta: { title: '工具栏调试' } }
 ];
 
 const router = createRouter({
