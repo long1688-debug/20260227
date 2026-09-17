@@ -4,7 +4,7 @@
 /// 通过 Tauri 命令暴露给前端调用
 /// 支持异步可中断：tts_speak 后台执行，tts_stop 可中途取消
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32};
 
 // 全局当前进程 PID，用于 tts_stop 读取并杀掉
 static CURRENT_PID: AtomicU32 = AtomicU32::new(0);

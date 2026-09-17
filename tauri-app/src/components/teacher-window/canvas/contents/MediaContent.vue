@@ -30,6 +30,9 @@
     <!-- 默认占位符 -->
     <DefaultContent v-else :source="source" />
 
+    <!-- 🎬 蓝绿背景抠像（滤镜 → 背景抠像）：必须放在最后，保证合成/显示时压在最上层 -->
+    <ChromaKeyLayer v-if="chromaKeyEnabled" :source="source" />
+
     <!-- 通用控制栏（可选） -->
     <div v-if="showControls && hasControls" class="media-controls">
       <MediaControls
@@ -61,6 +64,8 @@ import MindmapContent from './MindmapContent.vue';
 import AirPlayContent from './AirPlayContent.vue';
 import DefaultContent from './DefaultContent.vue';
 import MediaControls from './MediaControls.vue';
+// 🎬 蓝绿背景抠像覆盖层（滤镜 → 背景抠像）
+import ChromaKeyLayer from '../ChromaKeyLayer.vue';
 const props = defineProps({
  source: {
  type: Object,
@@ -100,6 +105,8 @@ const isAirPlay = computed(() => props.source.type === MEDIA_TYPES.AIRPLAY || pr
 const hasControls = computed(() => {
  return isLocalVideo.value || isNetworkStream.value || isLocalCamera.value;
 });
+// 🎬 是否开启蓝绿背景抠像（滤镜 → 背景抠像）
+const chromaKeyEnabled = computed(() => !!props.source?.filters?.chromaKey?.enabled);
 // 事件处理
 const handlePlay = () => {
  emit('play');

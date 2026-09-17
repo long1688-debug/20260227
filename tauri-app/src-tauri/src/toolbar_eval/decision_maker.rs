@@ -3,7 +3,7 @@
 //! 对应 tasks.md 7.1-7.4。六档优先级加权 + 档位否决 + 决策书生成 + 回退预案。
 
 use super::models::{
-    BenchmarkReport, DecisionDoc, FallbackPlan, FileChange, RenderBackend, Strategy,
+    BenchmarkReport, DecisionDoc, FallbackPlan, FileChange, Strategy,
 };
 
 /// 生成决策书

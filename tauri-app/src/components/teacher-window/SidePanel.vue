@@ -1,17 +1,5 @@
 <template>
   <div class="side-panel">
-    <!-- 顶部状态栏 -->
-    <div class="status-bar">
-      <div class="status-item">
-        <span class="status-label">CPU:</span>
-        <span class="status-value">{{ cpuUsage }}%</span>
-      </div>
-      <div class="status-item">
-        <span class="status-label">内存:</span>
-        <span class="status-value">{{ memoryUsage }} / {{ memoryTotal }}</span>
-      </div>
-    </div>
-
     <!-- 快捷操作按钮（统一图标风格） -->
     <div class="quick-actions">
       <button
@@ -26,12 +14,14 @@
       </button>
       <button
         class="quick-action-btn"
+        :class="{ 'streaming-active': isRecording }"
         :disabled="isRecording"
         @click="handleStartRecording"
-        title="开始录制"
+        :title="isRecording ? `录制中 ${canvasRecordTime}` : '开始录制'"
       >
         <el-icon><VideoCamera /></el-icon>
-        <span>开始录制</span>
+        <span v-if="!isRecording">开始录制</span>
+        <span v-else class="streaming-timer">🔴 {{ canvasRecordTime }}</span>
       </button>
       <button
         class="quick-action-btn"
@@ -116,8 +106,8 @@
       <!-- 高级功能入口按钮 -->
       <button
         class="tab-icon-btn premium-toggle-btn"
-        :class="{ active: showPremiumGrid }"
-        @click="showPremiumGrid = !showPremiumGrid"
+        :class="{ active: isPremiumActive }"
+        @click="openPremiumPanel"
         title="高级功能"
       >
         <Monitor class="tab-icon" />
@@ -135,36 +125,36 @@
       </button>
     </div>
 
-      <!-- 高级功能子功能展开区域 -->
-    <div v-if="showPremiumGrid" class="premium-subgrid">
-      <button class="tab-icon-btn" @click="openPremiumFeature('multicam')" title="多机位">
-        <VideoCamera class="tab-icon" />
-        <span class="tab-label">多机位</span>
-      </button>
-      <button class="tab-icon-btn" @click="openPremiumFeature('chromakey')" title="虚拟抠像">
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
-        </svg>
-        <span class="tab-label">虚拟抠像</span>
-      </button>
-      <button class="tab-icon-btn" @click="openPremiumFeature('vr')" title="VR录制">
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M20.5 6H22v11h-1.5V6zM3 6h1.5v11H3V6zm14 0H7v11h10V6zm-7 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z"/>
-        </svg>
-        <span class="tab-label">VR录制</span>
-      </button>
-      <button class="tab-icon-btn" @click="openPremiumFeature('aitracking')" title="AI跟踪">
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
-        </svg>
-        <span class="tab-label">AI跟踪</span>
-      </button>
-    </div>
-
     <div class="tab-divider"></div>
 
-    <!-- 标签内容区 -->
+    <!-- 标签内容区（同一位置只展示一个面板，各功能互斥） -->
     <div class="sidepanel-content-wrapper">
+      <!-- 高级功能子功能面板：与辅助工具等面板互斥，不再单独占一块区域 -->
+      <div v-if="isPremiumActive" class="premium-subgrid">
+        <button class="tab-icon-btn" @click="openPremiumFeature('multicam')" title="多机位">
+          <VideoCamera class="tab-icon" />
+          <span class="tab-label">多机位</span>
+        </button>
+        <button class="tab-icon-btn" @click="openPremiumFeature('chromakey')" title="虚拟抠像">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
+          </svg>
+          <span class="tab-label">虚拟抠像</span>
+        </button>
+        <button class="tab-icon-btn" @click="openPremiumFeature('vr')" title="VR录制">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M20.5 6H22v11h-1.5V6zM3 6h1.5v11H3V6zm14 0H7v11h10V6zm-7 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z"/>
+          </svg>
+          <span class="tab-label">VR录制</span>
+        </button>
+        <button class="tab-icon-btn" @click="openPremiumFeature('aitracking')" title="AI跟踪">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
+          </svg>
+          <span class="tab-label">AI跟踪</span>
+        </button>
+      </div>
+
       <SubtitlePanel v-if="activeTab === 'ai-voice'" />
       <WebPanel v-if="activeTab === 'web'" />
       <LayoutPanel v-if="activeTab === 'layout'"
@@ -189,6 +179,7 @@
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
       <ReceiversPanel v-if="activeTab === 'receivers'" />
       <DocumentsPanel v-if="activeTab === 'documents'" />
+      <QaAssistantPanel v-if="activeTab === 'qaAssistant'" />
       <VideoMeetingWindow v-if="activeTab === 'meeting'" />
       <PtzControlPanel v-if="activeTab === 'ptz'" />
       <AidToolsPanel v-if="activeTab === 'aidTools'" ref="aidToolsRef" />
@@ -255,6 +246,7 @@ import AiSourceSwitchPanel from './panels/AiSourceSwitchPanel.vue';
 import AiGesturePanel from './panels/AiGesturePanel.vue';
 import ReceiversPanel from './panels/ReceiversPanel.vue';
 import VirtualOutputPanel from './panels/VirtualOutputPanel.vue';
+import QaAssistantPanel from './panels/QaAssistantPanel.vue';
 
 // 媒体和信号源 Store
 const sourceStore = useSourceStore();
@@ -267,6 +259,10 @@ const props = defineProps({
     default: false
   },
   previewRecordTime: {
+    type: String,
+    default: '00:00:00'
+  },
+  canvasRecordTime: {
     type: String,
     default: '00:00:00'
   },
@@ -316,8 +312,13 @@ const aidToolsRef = ref(null)
 // 智能分析弹窗
 const showVisionDialog = ref(false);
 
-// 高级功能子菜单展开状态
-const showPremiumGrid = ref(false);
+// 高级功能面板：作为内容区里的一个普通面板，与其它功能互斥（同一位置只展示一个）
+const isPremiumActive = computed(() => activeTab.value === 'premium');
+
+// 点击「高级功能」就是显示高级功能内容；各功能面板相互独立、互斥
+const openPremiumPanel = () => {
+  activeTab.value = 'premium';
+};
 
 // 获取当前选中的摄像头源及其流
 const currentCameraSource = computed(() => {
@@ -478,7 +479,6 @@ const openPremiumFeature = (feature) => {
     window.dispatchEvent(new CustomEvent(eventName))
     console.log(`[SidePanel] 打开高级功能: ${feature}`)
   }
-  showPremiumGrid.value = false
 };
 
 // 切换批注
@@ -574,6 +574,7 @@ const advancedTabs = [
   { name: 'ptz', label: '云台控制', icon: Monitor },
   { name: 'documents', label: '文档课件', icon: Document },
   { name: 'aidTools', label: '辅助工具', icon: Monitor },
+  { name: 'qaAssistant', label: '问答助手', icon: Search },
   { name: 'desktopSwitch', label: '切换桌面', icon: Monitor, action: 'desktop' },
   { name: 'marker', label: '打点标记', icon: Location, action: 'marker' }
 ];
@@ -612,38 +613,12 @@ onUnmounted(() => {
   border-radius: 8px 0 0 8px;
   box-shadow: -4px 0 20px rgba(0, 0, 0, 0.2);
 
-  /* 顶部状态栏 */
-  .status-bar {
-    display: flex;
-    justify-content: space-between;
-    padding: 12px 16px;
-    background: #141f2e;
-    border-bottom: 1px solid #2d3a4f;
-
-    .status-item {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-
-      .status-label {
-        color: #778DA9;
-        font-size: 12px;
-      }
-
-      .status-value {
-        color: #E0E1DD;
-        font-size: 13px;
-        font-weight: 500;
-      }
-    }
-  }
-
   /* 快捷操作按钮 */
   .quick-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 12px 16px;
+    gap: 4px;
+    padding: 8px 12px;
     border-bottom: 1px solid #2d3a4f;
     flex-shrink: 0;
     justify-content: center;
@@ -713,8 +688,8 @@ onUnmounted(() => {
   .tabs-grid {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 8px;
-    padding: 12px;
+    gap: 6px;
+    padding: 8px 10px;
     border-bottom: 1px solid #2d3a4f;
     flex-shrink: 0;
 
@@ -723,7 +698,7 @@ onUnmounted(() => {
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 10px 6px;
+      padding: 6px 4px;
       border: none;
       background: #0D1B2A;
       color: #E0E1DD;
@@ -731,7 +706,7 @@ onUnmounted(() => {
       cursor: pointer;
       transition: all 0.2s;
       min-width: 56px;
-      min-height: 60px;
+      min-height: 48px;
       font-family: inherit;
 
       &:hover {
@@ -746,10 +721,10 @@ onUnmounted(() => {
       }
 
       .tab-icon {
-        font-size: 20px;
-        margin-bottom: 4px;
-        width: 20px;
-        height: 20px;
+        font-size: 16px;
+        margin-bottom: 2px;
+        width: 16px;
+        height: 16px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -757,7 +732,7 @@ onUnmounted(() => {
       }
 
       .tab-label {
-        font-size: 11px;
+        font-size: 10px;
         text-align: center;
         white-space: nowrap;
         line-height: 1.2;
@@ -773,49 +748,6 @@ onUnmounted(() => {
 
       &:hover:not(:disabled) {
         background: #D97706;
-      }
-    }
-  }
-
-  /* 高级功能展开区域 */
-  .premium-subgrid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-    padding: 0 12px 12px;
-    border-bottom: 1px solid #2d3a4f;
-    animation: slideDown 0.2s ease-out;
-
-    .tab-icon-btn {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 10px 6px;
-      border: none;
-      background: #0D1B2A;
-      color: #E0E1DD;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.2s;
-      min-height: 60px;
-      font-family: inherit;
-
-      &:hover {
-        background: #415A77;
-        transform: translateY(-2px);
-      }
-
-      .tab-icon {
-        font-size: 20px;
-        margin-bottom: 4px;
-      }
-
-      .tab-label {
-        font-size: 11px;
-        text-align: center;
-        white-space: nowrap;
-        line-height: 1.2;
       }
     }
   }
@@ -891,6 +823,48 @@ onUnmounted(() => {
         flex: 1;
         min-height: 0;
         overflow-y: auto;
+      }
+    }
+
+    // 高级功能面板：与辅助工具等面板共用同一展示位，互斥显示
+    .premium-subgrid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      align-content: start;
+      animation: slideDown 0.2s ease-out;
+
+      .tab-icon-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 4px;
+        border: none;
+        background: #0D1B2A;
+        color: #E0E1DD;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.2s;
+        min-height: 52px;
+        font-family: inherit;
+
+        &:hover {
+          background: #415A77;
+          transform: translateY(-2px);
+        }
+
+        .tab-icon {
+          font-size: 16px;
+          margin-bottom: 2px;
+        }
+
+        .tab-label {
+          font-size: 10px;
+          text-align: center;
+          white-space: nowrap;
+          line-height: 1.2;
+        }
       }
     }
 

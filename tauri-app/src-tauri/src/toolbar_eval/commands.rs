@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use super::benchmark;
 use super::config;
 use super::decision_maker;
-use super::fallback_controller::{self, FallbackController};
+use super::fallback_controller::FallbackController;
 use super::models::{
     BenchmarkOptions, RenderBackend, RenderBackendStatus, SwitchResult, SwitchTrigger,
     SwitchedEvent,

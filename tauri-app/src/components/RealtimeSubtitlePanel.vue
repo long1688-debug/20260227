@@ -15,12 +15,11 @@
           <AudioDeviceSelector />
         </div>
 
-        <!-- 音频可视化 -->
-        <div class="section">
+        <!-- 音频可视化（已移除） -->
+        <!-- <div class="section">
           <div class="section-title">音频波形</div>
-          <!-- 音量联动不需要，AudioVisualizer 仅用于可视化展示 -->
           <AudioVisualizer :width="300" :height="80" @level-change="handleAudioLevelChange" />
-        </div>
+        </div> -->
 
         <!-- 音频设置 -->
         <div class="section">
@@ -55,7 +54,6 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import AudioDeviceSelector from './AudioDeviceSelector.vue';
-import AudioVisualizer from './AudioVisualizer.vue';
 import AudioSettings from './AudioSettings.vue';
 import { useRealtimeSubtitle } from '@/composables/useRealtimeSubtitle';
 

@@ -12,7 +12,6 @@ export { useSubtitleStore } from './subtitleStore';
 export { useAnnotationStore } from './annotationStore';
 export { useTrainingStore } from './trainingStore';
 export { useSourceStore } from './sourceStore';
-export { useRecordingStore } from './recording';
 export { useSettingsStore } from './settings';
 
 // 🚨 重要提示：useVideoStore 已被完全废弃并移至 ARCHIVE 目录
@@ -20,7 +19,6 @@ export { useSettingsStore } from './settings';
 // ✅ 正确做法: import { useVideoSync } from '@/composables/useVideoSync'
 
 export { useClassStore } from './classStore';
-export { useEvaluationStore } from './evaluationStore';
 export { useMediaStore } from './mediaStore';
 export { useCanvasStore } from './canvasStore';
 export { useTTSStore } from './ttsStore';

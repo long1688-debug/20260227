@@ -28,7 +28,14 @@ export function useSettings() {
     enableNoiseReduction: true,
     enableAudioMonitoring: true,
     audioMixRatio: 50,
-    
+    // 音画同步补偿(ms)：>0 声音延后，<0 声音提前（0=不补偿）
+    avSyncMs: 0,
+
+    // 录制模式：'canvas'（屏幕捕获）或 'frame'（直接帧编码）
+    recordingMode: 'frame',
+    // 帧录制质量（JPEG 质量，0-1）
+    frameRecordingQuality: 0.8,
+
     // RTMP 推流设置
     enableRtmp: false,
     rtmpUrl: '',
@@ -60,10 +67,10 @@ export function useSettings() {
       } catch (backendError) {
         console.warn('[设置] 从后端加载失败，将使用本地存储:', backendError);
       }
-      
+
       // 从 localStorage 加载
       const savedSettings = localStorage.getItem('teacher-settings');
-      
+
       if (backendSettings && backendSettings.recording_path) {
         // 如果后端有保存的路径，优先使用
         settings.value.recordingPath = backendSettings.recording_path;
@@ -101,7 +108,7 @@ export function useSettings() {
     try {
       console.log('[设置] ========== 开始选择路径 ==========');
       console.log('[设置] 选择前的 recordingPath:', settings.value.recordingPath);
-      
+
       // 使用 Tauri v2 原生 dialog API
       const selected = await open({
         directory: true,
@@ -109,19 +116,19 @@ export function useSettings() {
         defaultPath: settings.value.recordingPath || undefined,
         title: '选择录像文件存放位置'
       });
-      
+
       console.log('[设置] 对话框返回结果:', selected);
       console.log('[设置] 结果类型:', typeof selected);
       console.log('[设置] 结果是否为null:', selected === null);
       console.log('[设置] 结果是否为undefined:', selected === undefined);
       console.log('[设置] JSON.stringify(selected):', JSON.stringify(selected));
-      
+
       // 处理返回值
       if (selected !== null && selected !== undefined) {
         console.log('[设置] 结果不为空，开始提取路径...');
-        
+
         let path = '';
-        
+
         // selected 可能是字符串或 FilePath 对象
         if (typeof selected === 'string') {
           path = selected;
@@ -129,7 +136,7 @@ export function useSettings() {
         } else if (selected && typeof selected === 'object') {
           // 如果是对象，尝试提取路径
           console.log('[设置] 结果是对象，keys:', Object.keys(selected));
-          
+
           if (selected.path) {
             path = selected.path;
             console.log('[设置] ✅ 从 selected.path 提取:', path);
@@ -144,10 +151,10 @@ export function useSettings() {
           console.log('[设置] ⚠️ 未知类型:', typeof selected);
           path = String(selected);
         }
-        
+
         console.log('[设置] 最终提取的路径:', path);
         console.log('[设置] 路径长度:', path.length);
-        
+
         if (path && path !== 'null' && path !== 'undefined' && path.trim() !== '') {
           console.log('[设置] 路径有效，准备更新...');
           settings.value.recordingPath = path;
@@ -166,7 +173,7 @@ export function useSettings() {
     } catch (error) {
       console.error('[设置] ❌ 选择路径异常:', error);
       console.error('[设置] 错误堆栈:', error.stack);
-      
+
       if (error.message && error.message.includes('cancelled')) {
         console.log('[设置] ℹ️ 用户取消了路径选择');
         ElMessage.info('已取消选择');
@@ -207,30 +214,34 @@ export function useSettings() {
       console.log('[保存] recordingPath 类型:', typeof settings.value.recordingPath);
       console.log('[保存] recordingPath 长度:', settings.value.recordingPath ? settings.value.recordingPath.length : 0);
       console.log('[保存] 完整 settings.value:', JSON.parse(JSON.stringify(settings.value)));
-      
+
       // 验证路径是否有效
       if (!settings.value.recordingPath || settings.value.recordingPath.trim() === '') {
         console.error('[保存] ❌ 路径为空，无法保存');
         ElMessage.warning('请先选择录像文件存放位置');
         return;
       }
-      
+
       console.log('[保存] ✅ 路径验证通过，开始保存...');
-      
+
       // 保存到 localStorage
       localStorage.setItem('teacher-settings', JSON.stringify(settings.value));
       console.log('[保存] ✅ 已保存到 localStorage');
-      
+
       // 同时保存到后端（持久化存储）
       try {
         const settingsData = {
           recording_path: settings.value.recordingPath,
           language: 'zh-CN',
-          theme: 'dark'
+          theme: 'dark',
+          recording_mode: settings.value.recordingMode || 'frame',
+          frame_recording_quality: settings.value.frameRecordingQuality || 0.8
         };
         console.log('[保存] 准备保存到后端的数据:', settingsData);
         console.log('[保存] recording_path 值:', settingsData.recording_path);
-        
+        console.log('[保存] recording_mode 值:', settingsData.recording_mode);
+        console.log('[保存] frame_recording_quality 值:', settingsData.frame_recording_quality);
+
         await saveSettingsToBackend(settingsData);
         console.log('[保存] ✅ 已保存到后端');
       } catch (backendError) {
@@ -240,7 +251,7 @@ export function useSettings() {
         ElMessage.error('保存到后端失败: ' + (backendError.message || backendError));
         return;
       }
-      
+
       ElMessage.success('设置已保存');
       showSettingsDialog.value = false;
       console.log('[保存] ========== 保存完成 ==========');
@@ -268,7 +279,10 @@ export function useSettings() {
         enableNoiseReduction: true,
         enableAudioMonitoring: true,
         audioMixRatio: 50,
-        
+        avSyncMs: 0,
+        recordingMode: 'frame',
+        frameRecordingQuality: 0.8,
+
         // RTMP 推流设置
         enableRtmp: false,
         rtmpUrl: '',

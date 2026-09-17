@@ -267,7 +267,7 @@ impl MultiCodecManager {
         for (idx, video_config) in video_streams.iter().enumerate() {
             let stream_session_id = format!("{}_stream_{}", session_id, idx);
             let output_path = format!(
-                "{}/stream_{}_{}.mp4",
+                "{}/stream_{}_{}.mkv",
                 output_dir,
                 idx,
                 chrono::Local::now().format("%Y%m%d_%H%M%S")
@@ -308,7 +308,7 @@ impl MultiCodecManager {
                 audio_streams: audio_streams.get(idx).cloned().into_iter().collect(),
                 mix_layout: None,
                 output_path: output_path.clone(),
-                output_format: "mp4".to_string(),
+                output_format: "mkv".to_string(),
                 is_active: true,
                 start_time: Some(
                     std::time::SystemTime::now()
@@ -380,7 +380,7 @@ impl MultiCodecManager {
         } else if output_path.ends_with(".flv") {
             "flv"
         } else {
-            "mp4"
+            "mkv"
         };
 
         let escaped_path = output_path.replace("\\", "/");
@@ -403,7 +403,7 @@ impl MultiCodecManager {
         // 音频编码
         if !audio_streams.is_empty() {
             pipeline_parts.push(format!(
-                "compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\"",
+                "compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\"",
                 encoder_string, escaped_path
             ));
             pipeline_parts.push(
@@ -411,7 +411,7 @@ impl MultiCodecManager {
             );
         } else {
             pipeline_parts.push(format!(
-                "compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                "compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! matroskamux ! filesink location=\"{}\"",
                 encoder_string, escaped_path
             ));
         }

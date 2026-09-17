@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { SOURCE_TYPES, DEFAULT_SOURCE_CONFIG, generateSourceId } from '@/constants/canvasSourceTypes';
+import { SOURCE_TYPES, DEFAULT_SOURCE_CONFIG, generateSourceId, createDefaultFilters } from '@/constants/canvasSourceTypes';
 
 /**
  * 自由布局画布 Store
@@ -230,6 +230,9 @@ export const useCanvasStore = defineStore('canvas', () => {
       type,
       name: `${getSourceTypeName(type)} ${sources.value.length + 1}`,
       ...DEFAULT_SOURCE_CONFIG,
+      // ⚠️ 上面是浅拷贝，filters 会与 DEFAULT_SOURCE_CONFIG 共用同一个对象，
+      // 导致多个信号源互相串改滤镜（尤其是嵌套的 chromaKey），这里必须克隆一份
+      filters: createDefaultFilters(),
       ...typeSpecificDefaults,
       ...properties,
       zIndex: sources.value.length + 1
@@ -491,7 +494,7 @@ export const useCanvasStore = defineStore('canvas', () => {
     const source = sources.value.find(s => s.id === sourceId);
     if (!source) return false;
     
-    source.filters = { ...DEFAULT_SOURCE_CONFIG.filters };
+    source.filters = createDefaultFilters();
     return true;
   }
   

@@ -114,7 +114,7 @@ impl PtzDeviceManager {
         let token = profile_token.unwrap_or("profile_1");
 
         let mut detected_profile_token: Option<String> = None;
-        let mut detected_ptz_url: Option<String> = None;
+        let detected_ptz_url: Option<String> = None;
 
         let wsdl_url = format!("http://{}:{}/onvif/device_service", dev.ip, onvif_port);
         let wsdl_content = match reqwest::get(&wsdl_url).await {

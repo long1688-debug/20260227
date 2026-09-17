@@ -7,7 +7,7 @@
  * 2. 启动 ZLMediaKit 流媒体服务 (port 801)
  * 3. 启动后端 Server（port 8080）
  * 4. 启动许可证管理服务（port 8083）
- * 5. 启动前端 Vite dev server（port 5181）
+ * 5. 启动前端 Vite dev server（port 5182）
  * 6. 等待 Vite dev server 就绪
  * 7. 编译启动选中的 Tauri 窗口
  *
@@ -20,11 +20,32 @@ import { fileURLToPath } from 'node:url'
 import http from 'node:http'
 import readline from 'node:readline'
 import net from 'node:net'
+import { createWriteStream, mkdirSync } from 'node:fs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
+// ── 日志配置：将所有子进程 stdout/stderr 持久化到文件 ──
+const LOG_DIR = resolve(
+  process.env.LOCALAPPDATA || resolve(__dirname, '..', 'logs'),
+  'training-teaching-system',
+  'logs'
+)
+mkdirSync(LOG_DIR, { recursive: true })
+const LOG_TIMESTAMP = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
+const LOG_FILE = resolve(LOG_DIR, `dev-all-${LOG_TIMESTAMP}.log`)
+const logStream = createWriteStream(LOG_FILE, { flags: 'a' })
+
+function writeLog(label, stream, text) {
+  const ts = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  text.toString().split(/\r?\n/).forEach(line => {
+    if (line.trim()) {
+      logStream.write(`[${ts}] [${stream}] [${label}] ${line}\n`)
+    }
+  })
+}
+
 // ── 配置 ──────────────────────────────────────────────
-const VITE_PORT = 5181
+const VITE_PORT = 5182
 const VITE_HOST = '127.0.0.1'
 const VITE_READY_TIMEOUT = 300000  // 等待 Vite 就绪的超时（毫秒）— 冷启动预构建大依赖可能需要数分钟
 const SERVER_PORT = 8080           // 后端服务器端口
@@ -351,14 +372,14 @@ async function waitForVite(viteProc) {
   const HTTP_GRACE_PERIOD = 15000  // stdout 信号后给 HTTP 确认 15 秒宽限期
 
   // 监听 Vite stdout，捕获 "ready in" 信号和实际端口
-  // Vite 输出形如: "Local:   http://localhost:5181/"  +  "ready in 1.23s"
+  // Vite 输出形如: "Local:   http://localhost:5182/"  +  "ready in 1.23s"
   // 注意：stdout 数据可能被拆分成多个 chunk，需累积后再匹配
   let stdoutBuf = ''
   const onData = (d) => {
     stdoutBuf += d.toString()
     // 保留最近 2000 字符用于匹配（防止跨 chunk 丢失 "ready in" 信号）
     if (stdoutBuf.length > 2000) stdoutBuf = stdoutBuf.slice(-2000)
-    // 检测端口占用切换：Vite 输出 "Port 5181 is in use, trying another one..."
+    // 检测端口占用切换：Vite 输出 "Port 5182 is in use, trying another one..."
     const inUseMatch = stdoutBuf.match(/Port (\d+) is in use/)
     if (inUseMatch) {
       const oldPort = parseInt(inUseMatch[1], 10)
@@ -471,11 +492,19 @@ function spawnCmd(command, label, colorCode, extraEnv = {}) {
   })
 
   const prefix = `\x1b[${colorCode}m[${label}]\x1b[0m `
-  proc.stdout?.on('data', d => process.stdout.write(`${prefix}${d}`))
-  proc.stderr?.on('data', d => process.stderr.write(`${prefix}${d}`))
+  proc.stdout?.on('data', d => {
+    process.stdout.write(`${prefix}${d}`)
+    writeLog(label, 'stdout', d)
+  })
+  proc.stderr?.on('data', d => {
+    process.stderr.write(`${prefix}${d}`)
+    writeLog(label, 'stderr', d)
+  })
 
   proc.on('exit', code => {
-    console.log(`\n[dev-all] ${label} 进程退出 (code=${code})`)
+    const msg = `[dev-all] ${label} 进程退出 (code=${code})`
+    console.log(`\n${msg}`)
+    logStream.write(`[${new Date().toISOString().replace('T', ' ').slice(0, 19)}] [event] [${label}] ${msg}\n`)
   })
 
   return proc
@@ -634,7 +663,7 @@ async function main() {
   console.log('  1. ZLMediaKit 流媒体 (port 80)')
   console.log('  2. 后端服务器 (port 8080)')
   console.log('  3. 许可证管理服务 (port 8083)')
-  console.log('  4. Vite dev server (port 5181)')
+  console.log('  4. Vite dev server (port 5182)')
   console.log('  5. 按需选择 Tauri 窗口编译启动')
   console.log('========================================')
   console.log()
@@ -690,10 +719,18 @@ async function main() {
       })
 
       const zlmPrefix = '\x1b[33m[ZLM]\x1b[0m '
-      zlmProc.stdout?.on('data', d => process.stdout.write(`${zlmPrefix}${d}`))
-      zlmProc.stderr?.on('data', d => process.stderr.write(`${zlmPrefix}${d}`))
+      zlmProc.stdout?.on('data', d => {
+        process.stdout.write(`${zlmPrefix}${d}`)
+        writeLog('ZLM', 'stdout', d)
+      })
+      zlmProc.stderr?.on('data', d => {
+        process.stderr.write(`${zlmPrefix}${d}`)
+        writeLog('ZLM', 'stderr', d)
+      })
       zlmProc.on('exit', code => {
-        console.log(`\n[dev-all] ZLM 进程退出 (code=${code})`)
+        const msg = `[dev-all] ZLM 进程退出 (code=${code})`
+        console.log(`\n${msg}`)
+        logStream.write(`[${new Date().toISOString().replace('T', ' ').slice(0, 19)}] [event] [ZLM] ${msg}\n`)
       })
 
       // 等待 ZLMediaKit 就绪
@@ -730,10 +767,18 @@ async function main() {
       },
     })
     const licPrefix = '\x1b[36m[License]\x1b[0m '
-    licenseProc.stdout?.on('data', d => process.stdout.write(`${licPrefix}${d}`))
-    licenseProc.stderr?.on('data', d => process.stderr.write(`${licPrefix}${d}`))
+    licenseProc.stdout?.on('data', d => {
+      process.stdout.write(`${licPrefix}${d}`)
+      writeLog('License', 'stdout', d)
+    })
+    licenseProc.stderr?.on('data', d => {
+      process.stderr.write(`${licPrefix}${d}`)
+      writeLog('License', 'stderr', d)
+    })
     licenseProc.on('exit', code => {
-      console.log(`\n[dev-all] 许可证服务进程退出 (code=${code})`)
+      const msg = `[dev-all] 许可证服务进程退出 (code=${code})`
+      console.log(`\n${msg}`)
+      logStream.write(`[${new Date().toISOString().replace('T', ' ').slice(0, 19)}] [event] [License] ${msg}\n`)
     })
 
     // 等待许可证服务就绪（最多 15 秒）
@@ -764,7 +809,7 @@ async function main() {
   // ── Step 3: 启动 Vite dev server ──
   console.log('[dev-all] 启动 Vite dev server...')
   const viteProc = spawnCmd(
-    'npx vite --host 0.0.0.0 --port 5181',
+    'npx vite --host 0.0.0.0 --port 5182',
     'Vite',
     '35' // magenta
   )
@@ -847,10 +892,18 @@ async function main() {
     })
   }
 
+// dev 模式下所有窗口都编译同一个 teacher 二进制（mainBinaryName=training-teaching-system），
+    // 其 required-features 为 role-teacher，必须显式启用，否则 tauri dev 会报
+    // "target training-teaching-system requires the features: role-teacher"
+    // 由于 Cargo.toml 不再声明 default-run（避免非 teacher 角色 tauri build 时
+    // 把不存在的 system.exe 当作 rename 源），tauri dev 内部 cargo run 无法确定
+    // 运行哪个 bin，必须通过 "-- --bin training-teaching-system" 显式指定。
+    const DEV_FEATURES = ' --features role-teacher -- --bin training-teaching-system'
+
   if (selectedApps.length === 1) {
     // 只启动一个窗口，直接用 tauri dev
     const app = selectedApps[0]
-    const cmd = `npx tauri dev -c ${app.config}${app.args ? ' ' + app.args : ''}`
+    const cmd = `npx tauri dev -c ${app.config}${DEV_FEATURES}${app.args ? ' ' + app.args : ''}`
     console.log(`[dev-all] 启动 ${app.label} → ${app.name}`)
     const proc = spawnCmd(cmd, app.name, app.colorCode, app.extraEnv)
     tauriProcs.push({ name: app.name, label: app.label, proc })
@@ -858,7 +911,7 @@ async function main() {
   } else {
     // 多窗口模式：先用 tauri dev 启动第一个窗口触发编译
     const firstApp = selectedApps[0]
-    const firstCmd = `npx tauri dev -c ${firstApp.config}${firstApp.args ? ' ' + firstApp.args : ''}`
+    const firstCmd = `npx tauri dev -c ${firstApp.config}${DEV_FEATURES}${firstApp.args ? ' ' + firstApp.args : ''}`
     console.log(`[dev-all] [1/${selectedApps.length}] 启动 ${firstApp.label} 并等待编译完成...`)
     const firstProc = spawnCmd(firstCmd, firstApp.name, firstApp.colorCode, firstApp.extraEnv)
     tauriProcs.push({ name: firstApp.name, label: firstApp.label, proc: firstProc })

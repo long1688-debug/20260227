@@ -59,9 +59,10 @@ export function formatRelativeTime(date) {
   return `${Math.floor(diff / 31536000)}年前`
 }
 
-// 格式化文件大小
+// 格式化文件大小（使用中文单位：兆/GB等）
 export function formatFileSize(bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  if (bytes === 0) return '0 B'
+  const units = ['B', 'KB', '兆', 'GB', 'TB']
   let size = bytes
   let unitIndex = 0
 

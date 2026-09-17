@@ -190,35 +190,6 @@
       </template>
     </el-dialog>
 
-    <!-- 试用到期提示对话框 -->
-    <el-dialog
-      v-model="showTrialExpiredDialog"
-      title="试用时间到"
-      width="450px"
-      :close-on-click-modal="false"
-      :show-close="false"
-    >
-      <div style="text-align: center;">
-        <el-alert
-          title="试用时间到，请注册"
-          type="warning"
-          :closable="false"
-          show-icon
-          style="margin-bottom: 20px;"
-        >
-          <template #default>
-            <p>您的 {{ TRIAL_MINUTES }} 分钟试用时间已到期</p>
-            <p>请购买正式版本或联系供应商获取许可证密钥</p>
-          </template>
-        </el-alert>
-        <div style="margin-top: 20px;">
-          <p style="color: #909399; font-size: 14px;">如需获取正式许可证，请联系系统管理员或软件供应商。</p>
-        </div>
-      </div>
-      <template #footer>
-        <el-button type="primary" @click="exitApplication">退出应用</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -226,6 +197,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useTrial } from '../composables/useTrial';
+import { exitApplication } from '../utils/tauri-api';
 
 // Props
 const props = defineProps({
@@ -265,7 +237,6 @@ const activationRules = {
 
 // 试用相关 - 使用 useTrial composable
 const {
-  TRIAL_MINUTES,
   trialActive,
   remainingFormatted,
 
@@ -278,12 +249,11 @@ const {
 } = useTrial();
 
 const startingTrial = ref(false);
-const showTrialExpiredDialog = ref(false);
 
-// 监听试用到期
+// 监听试用到期：只向上抛出事件，提示框与"直接退出"由常驻的 TeacherWindow 统一处理
+// （开始试用后本组件就会被卸载，这里的 watch 收不到到期事件，因此不能依赖它做 UI）
 watch(expired, (isExpired) => {
   if (isExpired) {
-    showTrialExpiredDialog.value = true;
     emit('trial-expired');
   }
 });
@@ -474,22 +444,8 @@ function formatDate(dateStr) {
   }
 }
 
-// 退出应用
-async function exitApplication() {
-  try {
-    if (window.__TAURI__) {
-      const { app } = await import('@tauri-apps/api/app');
-      // Tauri 2.x 退出方式
-      await app.exit(0);
-    } else {
-      // 浏览器模式
-      window.close();
-    }
-  } catch (error) {
-    console.error('退出应用失败:', error);
-    ElMessage.error('退出应用失败');
-  }
-}
+// 退出应用：统一走 utils/tauri-api 的 exitApplication（调用后端 exit_application 结束进程）
+// 原先用 @tauri-apps/api/app 的 app.exit(0)，Tauri 2 中该导出不存在，调用会直接抛错
 
 // 暴露方法供父组件调用
 defineExpose({

@@ -111,6 +111,8 @@ export function getBestRecordingFormat(preferredFormat = 'webm') {
  * @param {MediaStream} [options.audioStream] - 音频流（可选，用于混合音频）
  * @param {Function} [options.onProgress] - 进度回调 ({ duration, size, frameCount })
  * @param {Function} [options.onError] - 错误回调
+ * @param {Function} [options.onChunk] - 分片回调 (Blob)，用于「边录边落盘」，避免长视频撑爆内存
+ * @param {boolean} [options.retainChunks=true] - 是否在内存中保留全部分片（配合 onChunk 时可置 false）
  * @param {number} [options.maxDuration=0] - 最大录制时长（秒），0=无限
  * @returns {Object} 录制器实例
  */
@@ -122,6 +124,8 @@ export function createVideoComposer(source, options = {}) {
     audioStream = null,
     onProgress = null,
     onError = null,
+    onChunk = null,
+    retainChunks = true,
     maxDuration = 0,
   } = options
 
@@ -149,6 +153,7 @@ export function createVideoComposer(source, options = {}) {
   // 创建 MediaRecorder
   let recorder = null
   let chunks = []
+  let streamedBytes = 0 // 未在内存保留分片时，用于统计已写入的字节数
   let isRecording = false
   let isPaused = false
   let startTime = 0
@@ -180,7 +185,19 @@ export function createVideoComposer(source, options = {}) {
 
     recorder.ondataavailable = (event) => {
       if (event.data && event.data.size > 0) {
-        chunks.push(event.data)
+        if (retainChunks) {
+          chunks.push(event.data)
+        } else {
+          streamedBytes += event.data.size
+        }
+        // 边录边落盘：分片直接交给外部写入器，长视频不再堆积在内存里
+        if (onChunk) {
+          try {
+            onChunk(event.data)
+          } catch (e) {
+            console.warn('[VideoComposer] onChunk 回调异常:', e)
+          }
+        }
       }
     }
 
@@ -226,9 +243,17 @@ export function createVideoComposer(source, options = {}) {
    */
   function createOutputBlob() {
     if (chunks.length === 0) {
-      return new Blob([], { type: 'video/webm' })
+      return new Blob([], { type: recorder?.mimeType || 'video/webm' })
     }
     return new Blob(chunks, { type: recorder?.mimeType || 'video/webm' })
+  }
+
+  /**
+   * 已产出的数据总大小（分片落盘模式下也能正确统计）
+   */
+  function getTotalSize() {
+    if (!retainChunks) return streamedBytes
+    return chunks.reduce((sum, chunk) => sum + chunk.size, 0)
   }
 
   /**
@@ -242,6 +267,7 @@ export function createVideoComposer(source, options = {}) {
     }
 
     chunks = []
+    streamedBytes = 0
     frameCount = 0
     pausedDuration = 0
     startTime = Date.now()
@@ -319,7 +345,7 @@ export function createVideoComposer(source, options = {}) {
       if (!isRecording || isPaused) return
 
       const elapsed = (Date.now() - startTime - pausedDuration) / 1000
-      const totalSize = chunks.reduce((sum, chunk) => sum + chunk.size, 0)
+      const totalSize = getTotalSize()
 
       frameCount = Math.round(elapsed * fps)
 
@@ -358,7 +384,7 @@ export function createVideoComposer(source, options = {}) {
       isRecording,
       isPaused,
       duration: isRecording ? (Date.now() - startTime - pausedDuration) / 1000 : 0,
-      size: chunks.reduce((sum, chunk) => sum + chunk.size, 0),
+      size: getTotalSize(),
       frameCount,
       format: recordingFormat,
     }
@@ -373,6 +399,7 @@ export function createVideoComposer(source, options = {}) {
     }
     stopProgressTimer()
     chunks = []
+    streamedBytes = 0
     recorder = null
   }
 

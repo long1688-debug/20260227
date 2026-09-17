@@ -717,7 +717,7 @@ fn generate_random_code(license_type: &str, prefix: Option<&str>) -> String {
     };
 
     let p = prefix.unwrap_or("DEMO");
-    let part1: String = (0..4).map(|_| {
+    let _part1: String = (0..4).map(|_| {
         let n = rand() % 36;
         if n < 10 { (b'0' + n as u8) as char } else { (b'A' + (n - 10) as u8) as char }
     }).collect();

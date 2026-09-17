@@ -19,9 +19,10 @@ fn main() {
             if let Err(e) = copy_ffmpeg_dependency_dlls(&exe_dir) {
                 println!("cargo:warning=Failed to copy FFmpeg dependency DLLs: {}", e);
             }
-            // 复制 toolbar_native.exe 到 exe 同目录（方案A 独立进程）
-            copy_toolbar_native_exe(&exe_dir);
         }
+
+        // 复制 GStreamer 运行时 DLL（解决打包后 gstapp-1.0-0.dll 等缺失问题）
+        copy_gstreamer_dlls();
     }
 
     tauri_build::build()
@@ -141,10 +142,125 @@ fn ffmpeg_dependency_dirs() -> Vec<PathBuf> {
 fn copy_toolbar_native_exe(exe_dir: &std::path::Path) {
     let src = exe_dir.join("toolbar_native.exe");
     if src.is_file() {
-        println!("cargo:warning=toolbar_native.exe found at {}", src.display());
+        println!(
+            "cargo:warning=toolbar_native.exe found at {}",
+            src.display()
+        );
         // 已在 exe 同目录，无需复制
         // TODO: 若需要签名，在此调用 signtool.exe
     } else {
-        println!("cargo:warning=toolbar_native.exe not found at {} (may not be built yet)", src.display());
+        println!(
+            "cargo:warning=toolbar_native.exe not found at {} (may not be built yet)",
+            src.display()
+        );
     }
+}
+
+/// 复制 GStreamer 运行时 DLL 和插件到构建输出目录。
+/// 在 Windows 打包时自动收集 GStreamer 核心库和插件，解决运行时找不到 DLL 的问题。
+#[cfg(target_os = "windows")]
+fn copy_gstreamer_dlls() {
+    let gst_base = PathBuf::from(r"C:\Program Files\gstreamer\1.0\msvc_x86_64");
+    let gst_bin = gst_base.join("bin");
+    let gst_plugins = gst_base.join("lib").join("gstreamer-1.0");
+
+    if !gst_base.is_dir() {
+        println!(
+            "cargo:warning=GStreamer installation not found at {}, skipping runtime copy",
+            gst_base.display()
+        );
+        return;
+    }
+
+    let exe_dir = match get_target_dir() {
+        Some(d) => d,
+        None => {
+            println!("cargo:warning=Cannot determine target directory for GStreamer DLL copy");
+            return;
+        }
+    };
+
+    // 1. 复制 bin 目录下的所有 DLL（核心库 + 第三方依赖）
+    if gst_bin.is_dir() {
+        copy_dlls_from_dir(&gst_bin, &exe_dir, "bin");
+    }
+
+    // 2. 复制插件到 lib/gstreamer-1.0/ 子目录
+    if gst_plugins.is_dir() {
+        let plugins_dest = exe_dir.join("lib").join("gstreamer-1.0");
+        if let Err(e) = fs::create_dir_all(&plugins_dest) {
+            println!(
+                "cargo:warning=Failed to create GStreamer plugins directory {}: {}",
+                plugins_dest.display(),
+                e
+            );
+            return;
+        }
+        copy_dlls_from_dir(&gst_plugins, &plugins_dest, "plugins");
+    }
+}
+
+/// 从源目录复制所有 .dll 文件到目标目录，跳过已存在且未更新的文件。
+#[cfg(target_os = "windows")]
+fn copy_dlls_from_dir(src_dir: &std::path::Path, dest_dir: &std::path::Path, label: &str) {
+    let mut copied = 0;
+    let mut skipped = 0;
+    let mut failed = 0;
+
+    let entries = match fs::read_dir(src_dir) {
+        Ok(e) => e,
+        Err(e) => {
+            println!(
+                "cargo:warning=Cannot read GStreamer {} directory {}: {}",
+                label,
+                src_dir.display(),
+                e
+            );
+            return;
+        }
+    };
+
+    for entry in entries.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.extension().map_or(false, |ext| ext == "dll") {
+            let file_name = match path.file_name() {
+                Some(n) => n,
+                None => continue,
+            };
+            let dest = dest_dir.join(file_name);
+
+            // 只有当目标不存在或源文件更新时才复制
+            let should_copy = match (fs::metadata(&path), fs::metadata(&dest)) {
+                (Ok(src_meta), Ok(dest_meta)) => {
+                    match (src_meta.modified(), dest_meta.modified()) {
+                        (Ok(src_time), Ok(dest_time)) => src_time > dest_time,
+                        _ => true,
+                    }
+                }
+                _ => true,
+            };
+
+            if should_copy {
+                match fs::copy(&path, &dest) {
+                    Ok(_) => copied += 1,
+                    Err(e) => {
+                        failed += 1;
+                        println!(
+                            "cargo:warning=Failed to copy {} to {}: {}",
+                            path.display(),
+                            dest.display(),
+                            e
+                        );
+                    }
+                }
+            } else {
+                skipped += 1;
+            }
+        }
+    }
+
+    println!(
+        "cargo:warning=GStreamer {}: copied={}, skipped={}, failed={}",
+        label, copied, skipped, failed
+    );
 }

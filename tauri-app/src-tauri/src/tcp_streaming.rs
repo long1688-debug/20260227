@@ -121,7 +121,7 @@ pub struct TcpViewerInfo {
 }
 
 /// 共享帧缓冲（GStreamer 管道写入，TCP 服务读取）
-struct SharedFrame {
+pub struct SharedFrame {
     /// JPEG 帧数据
     data: Vec<u8>,
     /// 帧序号

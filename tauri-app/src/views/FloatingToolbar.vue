@@ -56,9 +56,9 @@ const tools = [
 const colors = ['#FF3B30', '#34C759', '#007AFF', '#FFCC00', '#AF52DE', '#000000'];
 
 // ========== 固定尺寸调整（与 Rust collapse_toolbar 保持一致） ==========
-// 收缩态: 100×100（留足呼吸空间）  展开态: 420×72  批注态: 800×72
+// 收缩态: 150×150  展开态: 247×88  批注态(非橡皮擦): 841×88  批注态(橡皮擦): 566×88
 // 不再使用 DOM 测量，避免 WebView2 透明窗口下 getBoundingClientRect 不可靠
-// 展开态 420px：考虑 border-radius:36px 药丸形两端各占 36px，实际内容区约 348px
+// 展开态 247px：考虑 border-radius:36px 药丸形两端各占 36px，实际内容区约 175px
 async function adjustWindowSize() {
   try {
     await nextTick();
@@ -302,11 +302,10 @@ async function applyCollapsedSize() {
 
 // ========== 预设尺寸 ==========
 const presets = [
-  { name: '收缩', w: 100, h: 100 },
-  { name: '展开', w: 420, h: 72 },
-  { name: '批注', w: 800, h: 72 },
-  { name: '测试1', w: 500, h: 80 },
-  { name: '测试2', w: 600, h: 90 },
+  { name: '收缩', w: 150, h: 150 },
+  { name: '展开', w: 247, h: 88 },
+  { name: '批注', w: 841, h: 88 },
+  { name: '橡皮擦', w: 566, h: 88 },
 ];
 
 async function applyPreset(preset) {
@@ -843,7 +842,7 @@ html, body, #app, #root {
 }
 
 /* === 收缩态：展开按钮（外圈深蓝圆环 + 内盘中灰 + 白色三角 + 状态点） === */
-/* 100px 窗口，48px 按钮，边缘 26px 呼吸空间 */
+/* 150px 窗口，内容圆 100px 居中，48px 按钮 */
 .play-btn-container {
   position: static !important;
   transform: none !important;

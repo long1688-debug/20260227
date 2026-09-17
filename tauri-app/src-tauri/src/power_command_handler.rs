@@ -36,12 +36,15 @@ pub struct PowerCommandResult {
 /// 返回执行结果，如果消息不是电源命令则返回None
 pub fn handle_power_command(message: &str) -> Option<PowerCommandResult> {
     // 尝试解析为电源命令消息
-    let cmd: PowerCommandMessage = match serde_json::from_str(message) {
+    let cmd: PowerCommandMessage = match serde_json::from_str::<PowerCommandMessage>(message) {
         Ok(msg) if msg.message_type == "power-command" => msg,
         _ => return None, // 不是电源命令，返回None
     };
 
-    println!("[电源命令] 收到电源命令: action={}, targetId={}", cmd.action, cmd.target_id);
+    println!(
+        "[电源命令] 收到电源命令: action={}, targetId={}",
+        cmd.action, cmd.target_id
+    );
 
     // 执行相应的电源操作
     let result = match cmd.action.as_str() {
@@ -57,6 +60,21 @@ pub fn handle_power_command(message: &str) -> Option<PowerCommandResult> {
     };
 
     Some(result)
+}
+
+#[tauri::command]
+pub fn local_shutdown() -> PowerCommandResult {
+    execute_local_shutdown()
+}
+
+#[tauri::command]
+pub fn local_restart() -> PowerCommandResult {
+    execute_local_restart()
+}
+
+#[tauri::command]
+pub fn local_sleep() -> PowerCommandResult {
+    execute_local_sleep()
 }
 
 /// 执行本地关机
@@ -142,9 +160,7 @@ fn execute_local_sleep() -> PowerCommandResult {
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
-        let result = Command::new("shutdown")
-            .args(&["/h"])
-            .output();
+        let result = Command::new("shutdown").args(&["/h"]).output();
 
         match result {
             Ok(_) => PowerCommandResult {

@@ -276,6 +276,9 @@ import {
   acquireSharedCameraStream,
   releaseSharedCameraStream
 } from '@/utils/sharedCameraStream'
+// 🎯 导入 Tauri 文件 API，用于前端直接写入录制文件
+import { writeBinaryFile } from '@/utils/tauri-api'
+import { getVideoDir, finalizeVideo } from '@/utils/video-management-api'
 
 const sourceStore = useSourceStore()
 
@@ -338,6 +341,9 @@ async function startPreviewRecording() {
 
         const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' })
         const chunks = []
+        // 🎯 显式捕获当前循环迭代的 source 信息，避免闭包引用问题
+        const capturedSourceName = source.name
+        const capturedSourceType = source.type
 
         recorder.ondataavailable = (e) => {
           if (e.data.size > 0) chunks.push(e.data)
@@ -345,17 +351,17 @@ async function startPreviewRecording() {
 
         recorder.onstop = () => {
           const blob = new Blob(chunks, { type: 'video/webm' })
-          // 将 Blob 暂存，稍后在 stopPreviewRecording 中统一通过 Tauri 后端保存
+          // 将 Blob 暂存，稍后在 stopPreviewRecording 中统一保存
           pendingBlobs.push({
-            sourceName: source.name,
-            sourceType: source.type,
+            sourceName: capturedSourceName,
+            sourceType: capturedSourceType,
             blob,
             durationSec: previewRecordSeconds
           })
         }
 
         recorder.start(1000)
-        previewRecorders.push({ sourceId: source.id, recorder, sourceName: source.name })
+        previewRecorders.push({ sourceId: source.id, recorder, sourceName: capturedSourceName })
         startedCount++
       } catch (e) {
         console.warn(`[预览录制] 信号源 "${source.name}" 录制启动失败:`, e)
@@ -444,23 +450,38 @@ async function stopPreviewRecording() {
 }
 
 /**
- * 将待保存的 Blob 通过 Tauri 后端写入录制目录
+ * 将待保存的 Blob 通过前端直接写入 + 后端注册元数据
+ * 🎯 修复：不再通过 base64 IPC 传 Blob（Tauri IPC 有大小限制），
+ * 改用 writeBinaryFile 直接写入录制目录，然后调用 finalizeVideo 注册元数据
  */
 async function savePendingBlobsToBackend(durationSec) {
   let savedCount = 0
 
   for (const item of pendingBlobs) {
     try {
-      const { savePreviewVideoBlob, generateVideoFilename } = await import('@/utils/video-management-api')
-
+      // 生成安全文件名（不含非法字符）
       const safeName = String(item.sourceName || 'preview').replace(/[\\/:*?"<>|]/g, '_').slice(0, 30)
-      const filename = await generateVideoFilename('preview', safeName, 'webm')
+      const filename = `preview_${safeName}_${Date.now()}.webm`
 
-      await savePreviewVideoBlob(item.blob, filename, 'mediarecorder', item.durationSec || durationSec)
+      // 获取录制目录
+      const dir = await getVideoDir()
+      const fullPath = `${dir}/${filename}`
+
+      console.log(`[预览录制] 准备保存文件: ${fullPath}, Blob大小: ${item.blob.size} bytes`)
+
+      // 将 Blob 转为 Uint8Array 并通过 writeBinaryFile 直接写入磁盘
+      const arrayBuffer = await item.blob.arrayBuffer()
+      const uint8Array = Array.from(new Uint8Array(arrayBuffer))
+      await writeBinaryFile(fullPath, uint8Array)
+
+      // 注册视频元数据到后端索引
+      await finalizeVideo(filename, 'mediarecorder', item.durationSec || durationSec)
+
       savedCount++
-      console.log(`[预览录制] 文件已保存: ${filename}`)
+      console.log(`[预览录制] ✅ 文件已保存: ${fullPath}`)
     } catch (e) {
-      console.warn(`[预览录制] 保存 "${item.sourceName}" 到后端失败:`, e)
+      console.error(`[预览录制] ❌ 保存 "${item.sourceName}" 失败:`, e)
+      ElMessage.error(`保存 "${item.sourceName}" 录像失败: ${e.message || e}`)
     }
   }
 

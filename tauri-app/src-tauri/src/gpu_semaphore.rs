@@ -22,7 +22,7 @@ impl GpuSemaphoreState {
     }
 
     /// 获取信号量许可
-    pub async fn acquire(&self) -> Result<tokio::sync::SemaphorePermit, String> {
+    pub async fn acquire(&self) -> Result<tokio::sync::SemaphorePermit<'_>, String> {
         self.semaphore
             .acquire()
             .await

@@ -4,7 +4,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
 /// RTSP 流会话状态
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct RtspSession {
     pub id: String,
     pub rtsp_url: String,
@@ -14,7 +14,7 @@ pub struct RtspSession {
     pub start_time: chrono::DateTime<chrono::Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub enum SessionStatus {
     Starting,
     Running,
@@ -185,6 +185,8 @@ impl Clone for RtspStreamManager {
 // ==================== Tauri 命令 ====================
 
 
+#[cfg(not(feature = "ptz"))]
+#[tauri::command]
 pub async fn start_rtsp_stream(
     state: tauri::State<'_, RtspStreamManager>,
     rtsp_url: String,
@@ -195,6 +197,8 @@ pub async fn start_rtsp_stream(
 }
 
 
+#[cfg(not(feature = "ptz"))]
+#[tauri::command]
 pub async fn stop_rtsp_stream(
     state: tauri::State<'_, RtspStreamManager>,
     session_id: String,
@@ -203,6 +207,8 @@ pub async fn stop_rtsp_stream(
 }
 
 
+#[cfg(not(feature = "ptz"))]
+#[tauri::command]
 pub fn get_active_rtsp_sessions(
     state: tauri::State<'_, RtspStreamManager>,
 ) -> Vec<RtspSession> {

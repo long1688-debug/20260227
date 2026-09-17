@@ -760,7 +760,7 @@ impl AiTracker {
             // 🔍 添加输出统计：扫描所有 8400 个 anchor 的最高 class score
             let num_classes = 80;
             let stride = 4 + num_classes; // 84
-            let anchors_count = if dim1 == stride || dim2 == stride {
+            let _anchors_count = if dim1 == stride || dim2 == stride {
                 dim1.max(dim2)
             } else {
                 dim1.max(dim2)

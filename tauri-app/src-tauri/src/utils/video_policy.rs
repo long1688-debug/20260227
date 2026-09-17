@@ -13,6 +13,11 @@ pub struct VideoMetadata {
     pub file_size_bytes: u64,
     pub created_at: String,
     pub context: String, // "preview" 或 "main"
+    /// 录制文件的绝对路径。前端要用它 + `convertFileSrc()` 生成可播放的 asset URL，
+    /// 否则 `<video src="xxx.mp4">` 会被当成相对 http 路径而 404（表现为黑屏 0:00）。
+    /// 字段是后加的，旧 video_index.json 没有，因此 `serde(default)` 并读时补全。
+    #[serde(default)]
+    pub file_path: String,
 }
 
 /// 视频清理策略配置
@@ -35,16 +40,61 @@ impl Default for VideoCleanupPolicy {
     }
 }
 
-/// 获取录制目录路径
-#[tauri::command]
-pub fn get_video_dir(app: AppHandle) -> Result<String, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+/// 获取录制目录路径（优先使用设置中的路径）
+fn get_recordings_dir(_app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    // 辅助：从单个路径读取 settings
+    let try_load = |path: &std::path::PathBuf| -> Option<std::path::PathBuf> {
+        if !path.exists() {
+            return None;
+        }
+        let content = fs::read_to_string(path).ok()?;
+        let settings: crate::commands::AppSettings = serde_json::from_str(&content).ok()?;
+        if settings.recording_path.is_empty() {
+            return None;
+        }
+        let dir = std::path::PathBuf::from(&settings.recording_path);
+        fs::create_dir_all(&dir).ok()?;
+        Some(dir)
+    };
+
+    // 尝试 Tauri 标准路径 (com.training.teaching.teacher)
+    if let Ok(app_data) = std::env::var("APPDATA") {
+        let tauri_settings = std::path::PathBuf::from(format!(
+            "{}\\com.training.teaching.teacher\\settings.json",
+            app_data
+        ));
+        if let Some(dir) = try_load(&tauri_settings) {
+            return Ok(dir);
+        }
+    }
+
+    // 尝试旧路径（与 recording_manager.rs 保持一致）
+    if let Ok(app_data) = std::env::var("APPDATA") {
+        let legacy = std::path::PathBuf::from(format!(
+            "{}\\training-teaching-system\\settings.json",
+            app_data
+        ));
+        if let Some(dir) = try_load(&legacy) {
+            return Ok(dir);
+        }
+    }
+
+    // 回退到默认路径
+    let app_data_dir = std::env::var("APPDATA")
+        .unwrap_or_else(|_| "C:\\Users\\Default\\AppData\\Roaming".to_string());
+    let dir = std::path::PathBuf::from(format!(
+        "{}\\training-teaching-system\\recordings",
+        app_data_dir
+    ));
 
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// 获取录制目录路径（优先使用设置中的路径）
+#[tauri::command]
+pub fn get_video_dir(app: AppHandle) -> Result<String, String> {
+    let dir = get_recordings_dir(&app)?;
 
     dir.to_str()
         .ok_or_else(|| "Invalid path".to_string())
@@ -59,31 +109,85 @@ pub async fn finalize_video(
     source: String,
     duration_sec: f32,
 ) -> Result<VideoMetadata, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+    let dir = get_recordings_dir(&app)?;
 
-    let file_path = dir.join(&filename);
+    // 支持完整路径或仅文件名
+    let file_path = if filename.contains('\\') || filename.contains('/') {
+        // 如果是完整路径，直接使用
+        std::path::PathBuf::from(&filename)
+    } else {
+        // 如果是文件名，拼接录制目录
+        dir.join(&filename)
+    };
+
+    // 等待文件存在（最多等待 20 秒，解决后台写入竞态问题）
+    // 🎯 关键修复：等待时间从 10 秒延长到 20 秒，
+    // 因为 stop_recording 已改为同步等待 GStreamer 完成，正常情况下文件应该已经存在；
+    // 但作为保底，仍保留轮询等待机制以应对极端情况（如 GStreamer 启动失败但进程假死）。
+    let mut retries = 0;
+    let max_retries = 40;
+    while !file_path.exists() && retries < max_retries {
+        if retries % 4 == 0 {
+            println!("[Video Policy] 等待文件写入: {:?} (重试 {}/{}, 已等待 {:.1} 秒)",
+                     file_path, retries + 1, max_retries, (retries as f64 * 0.5));
+        }
+        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+        retries += 1;
+    }
+
+    if !file_path.exists() {
+        // 检查目录是否存在
+        if let Some(parent) = file_path.parent() {
+            if !parent.exists() {
+                return Err(format!("录制目录不存在: {:?}，请检查录制路径设置", parent));
+            }
+            // 列出目录中的文件（用于调试）
+            if let Ok(entries) = fs::read_dir(parent) {
+                let files: Vec<_> = entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().extension().map_or(false, |ext| ext == "mkv" || ext == "mp4"))
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect();
+                println!("[Video Policy] 目录中的视频文件: {:?}", files);
+            }
+        }
+        // 🎯 增强错误提示：给出可能的原因，帮助用户排查
+        return Err(format!(
+            "文件不存在: {:?} (已等待 {:.1} 秒)\n可能原因:\n\
+             1. GStreamer 管道启动失败（请检查 gst-launch-1.0 是否安装、屏幕捕获源是否可用）\n\
+             2. 录制时间太短，未产生有效帧数据\n\
+             3. 录制路径权限不足或路径中包含特殊字符\n\
+             4. GStreamer 进程被强制终止，文件未正常关闭",
+            file_path,
+            retries as f64 * 0.5
+        ));
+    }
 
     // 获取文件大小
     let file_size = fs::metadata(&file_path)
         .map_err(|e| format!("Failed to get file metadata: {}", e))?
         .len();
 
+    // 提取纯文件名（用于元数据）
+    let pure_filename = file_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&filename)
+        .to_string();
+
     // 创建元数据
     let metadata = VideoMetadata {
-        filename: filename.clone(),
+        filename: pure_filename.clone(),
         source: source.clone(),
         duration_sec,
         file_size_bytes: file_size,
         created_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-        context: if filename.starts_with("preview_") {
+        context: if pure_filename.starts_with("preview_") {
             "preview".to_string()
         } else {
             "main".to_string()
         },
+        file_path: file_path.to_string_lossy().to_string(),
     };
 
     // 保存元数据到索引文件
@@ -105,11 +209,7 @@ pub async fn finalize_video(
 
 /// 保存视频索引
 async fn save_video_index(app: &AppHandle, metadata: &VideoMetadata) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+    let dir = get_recordings_dir(app)?;
 
     let index_path = dir.join("video_index.json");
 
@@ -139,11 +239,7 @@ async fn cleanup_old_videos(
     app: &AppHandle,
     policy: &VideoCleanupPolicy,
 ) -> Result<Vec<String>, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+    let dir = get_recordings_dir(app)?;
 
     let index_path = dir.join("video_index.json");
 
@@ -160,6 +256,22 @@ async fn cleanup_old_videos(
     let mut removed_files = Vec::new();
     let now = Local::now();
 
+    // 🎯 删除视频文件时，一并删除同目录的打点标记旁车文件（<视频名>.markers.json）
+    let remove_video_with_markers = |filename: &str| -> bool {
+        let file_path = dir.join(filename);
+        let ok = fs::remove_file(&file_path).is_ok();
+        if let Some(stem) = std::path::Path::new(filename)
+            .file_stem()
+            .and_then(|s| s.to_str())
+        {
+            let markers_path = dir.join(format!("{}.markers.json", stem));
+            if markers_path.exists() {
+                let _ = fs::remove_file(&markers_path);
+            }
+        }
+        ok
+    };
+
     // 按创建时间排序（旧的在前）
     videos.sort_by(|a, b| a.created_at.cmp(&b.created_at));
 
@@ -170,8 +282,7 @@ async fn cleanup_old_videos(
         let age_days = (now.naive_local() - created).num_days() as u32;
 
         if age_days > policy.max_age_days {
-            let file_path = dir.join(&video.filename);
-            if fs::remove_file(&file_path).is_ok() {
+            if remove_video_with_markers(&video.filename) {
                 removed_files.push(video.filename.clone());
             }
             false
@@ -183,8 +294,7 @@ async fn cleanup_old_videos(
     // 2. 如果数量超限，删除最旧的
     while videos.len() > policy.max_videos {
         if let Some(video) = videos.first() {
-            let file_path = dir.join(&video.filename);
-            if fs::remove_file(&file_path).is_ok() {
+            if remove_video_with_markers(&video.filename) {
                 removed_files.push(video.filename.clone());
             }
             videos.remove(0);
@@ -199,8 +309,7 @@ async fn cleanup_old_videos(
 
     while total_size > max_size_bytes && !videos.is_empty() {
         if let Some(video) = videos.first() {
-            let file_path = dir.join(&video.filename);
-            if fs::remove_file(&file_path).is_ok() {
+            if remove_video_with_markers(&video.filename) {
                 removed_files.push(video.filename.clone());
             }
             videos.remove(0);
@@ -222,14 +331,29 @@ async fn cleanup_old_videos(
     Ok(removed_files)
 }
 
+/// 把当前录制目录加入 asset 协议作用域
+///
+/// 录制目录来自用户设置（可能是任意盘符，如 `E:\视频录制`），
+/// `tauri.conf.json` 里静态配置的 scope（只有 `$APPDATA/**`）覆盖不到，
+/// 不放开的话前端 `convertFileSrc()` 生成的 asset URL 会被拒绝加载，
+/// 表现为「录制回放」里视频黑屏、时长 0:00。
+pub fn allow_recordings_dir_in_asset_scope(app: &AppHandle) {
+    match get_recordings_dir(app) {
+        Ok(dir) => match app.asset_protocol_scope().allow_directory(&dir, true) {
+            Ok(_) => println!("[录制] 录制目录已加入 asset 作用域: {}", dir.display()),
+            Err(e) => eprintln!("[录制] 录制目录加入 asset 作用域失败: {}", e),
+        },
+        Err(e) => eprintln!("[录制] 获取录制目录失败，跳过 asset 作用域注册: {}", e),
+    }
+}
+
 /// 获取所有录制的视频列表
 #[tauri::command]
 pub async fn list_recorded_videos(app: AppHandle) -> Result<Vec<VideoMetadata>, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+    let dir = get_recordings_dir(&app)?;
+
+    // 每次取列表都重新放开一次（用户可能在设置里改了录制目录）
+    allow_recordings_dir_in_asset_scope(&app);
 
     let index_path = dir.join("video_index.json");
 
@@ -240,8 +364,15 @@ pub async fn list_recorded_videos(app: AppHandle) -> Result<Vec<VideoMetadata>, 
     let content =
         fs::read_to_string(&index_path).map_err(|e| format!("Failed to read index: {}", e))?;
 
-    let videos: Vec<VideoMetadata> =
+    let mut videos: Vec<VideoMetadata> =
         serde_json::from_str(&content).map_err(|e| format!("Failed to parse index: {}", e))?;
+
+    // 兼容旧索引：老记录没有 file_path，这里按录制目录补全绝对路径
+    for video in videos.iter_mut() {
+        if video.file_path.is_empty() {
+            video.file_path = dir.join(&video.filename).to_string_lossy().to_string();
+        }
+    }
 
     Ok(videos)
 }
@@ -249,16 +380,23 @@ pub async fn list_recorded_videos(app: AppHandle) -> Result<Vec<VideoMetadata>, 
 /// 删除指定的录制视频
 #[tauri::command]
 pub async fn delete_recorded_video(app: AppHandle, filename: String) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+    let dir = get_recordings_dir(&app)?;
 
     let file_path = dir.join(&filename);
 
     // 删除文件
     fs::remove_file(&file_path).map_err(|e| format!("Failed to delete file: {}", e))?;
+
+    // 🎯 同步删除与录制文件同目录的打点标记旁车文件（<视频名>.markers.json）
+    if let Some(stem) = std::path::Path::new(&filename)
+        .file_stem()
+        .and_then(|s| s.to_str())
+    {
+        let markers_path = dir.join(format!("{}.markers.json", stem));
+        if markers_path.exists() {
+            let _ = fs::remove_file(&markers_path);
+        }
+    }
 
     // 更新索引
     let index_path = dir.join("video_index.json");
@@ -333,11 +471,7 @@ pub async fn save_preview_video_blob(
     source: String,
     duration_sec: f32,
 ) -> Result<VideoMetadata, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+    let dir = get_recordings_dir(&app)?;
 
     fs::create_dir_all(&dir).map_err(|e| format!("创建录制目录失败: {}", e))?;
 
@@ -370,6 +504,121 @@ pub async fn save_preview_video_blob(
         } else {
             "main".to_string()
         },
+        file_path: file_path.to_string_lossy().to_string(),
+    };
+
+    // 注册到索引
+    save_video_index(&app, &metadata).await?;
+
+    // 触发自动清理
+    let state = app.state::<VideoPolicyState>();
+    let policy = state.policy.lock().map_err(|e| e.to_string())?.clone();
+    if policy.auto_cleanup {
+        cleanup_old_videos(&app, &policy).await?;
+    }
+
+    // 通知前端
+    let _ = app.emit("video_finalized", &metadata);
+
+    Ok(metadata)
+}
+
+/// 解析录制文件的绝对路径（支持完整路径或仅文件名）
+fn resolve_recording_file(app: &AppHandle, filename: &str) -> Result<std::path::PathBuf, String> {
+    if filename.contains('\\') || filename.contains('/') {
+        Ok(std::path::PathBuf::from(filename))
+    } else {
+        Ok(get_recordings_dir(app)?.join(filename))
+    }
+}
+
+/// 开始写入录制文件（前端 MediaRecorder 分片落盘的第 1 步）
+///
+/// 用途：区域流录制（前端合成画布 + MediaRecorder）时长不可控，
+/// 一次性把几十分钟的视频经过 base64 传给后端会撑爆 IPC / 内存，
+/// 因此改为「开始 → 多次追加分片 → 结束」三段式，分片大小由 MediaRecorder 的 timeslice 决定。
+#[tauri::command]
+pub fn begin_video_blob_file(app: AppHandle, filename: String) -> Result<String, String> {
+    println!("[录制写入] begin_video_blob_file: {}", filename);
+    let dir = get_recordings_dir(&app)?;
+    fs::create_dir_all(&dir).map_err(|e| format!("创建录制目录失败: {}", e))?;
+
+    let file_path = dir.join(&filename);
+    // 创建（或清空）目标文件，后续分片以追加方式写入
+    fs::File::create(&file_path).map_err(|e| format!("创建文件失败: {}", e))?;
+
+    file_path
+        .to_str()
+        .ok_or_else(|| "Invalid path".to_string())
+        .map(|s| s.to_string())
+}
+
+/// 追加一个录制分片（前端传入 base64）
+#[tauri::command]
+pub fn append_video_blob_chunk(
+    app: AppHandle,
+    filename: String,
+    base64_chunk: String,
+) -> Result<u64, String> {
+    let file_path = resolve_recording_file(&app, &filename)?;
+    let binary_data =
+        base64_decode(&base64_chunk).map_err(|e| format!("Base64 解码失败: {}", e))?;
+    println!(
+        "[录制写入] append_video_blob_chunk: {} +{} bytes",
+        filename,
+        binary_data.len()
+    );
+
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(&file_path)
+        .map_err(|e| format!("打开文件失败: {}", e))?;
+
+    file.write_all(&binary_data)
+        .map_err(|e| format!("写入分片失败: {}", e))?;
+
+    Ok(fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0))
+}
+
+/// 结束写入并注册到视频索引（前端 MediaRecorder 分片落盘的第 3 步）
+#[tauri::command]
+pub async fn finish_video_blob_file(
+    app: AppHandle,
+    filename: String,
+    source: String,
+    duration_sec: f32,
+) -> Result<VideoMetadata, String> {
+    println!(
+        "[录制写入] finish_video_blob_file: {} (source={}, duration={}s)",
+        filename, source, duration_sec
+    );
+    let file_path = resolve_recording_file(&app, &filename)?;
+
+    let file_size = fs::metadata(&file_path)
+        .map_err(|e| format!("获取文件元数据失败: {}", e))?
+        .len();
+
+    if file_size == 0 {
+        let _ = fs::remove_file(&file_path);
+        return Err("录制文件为空（未收到任何视频分片）".to_string());
+    }
+
+    let metadata = VideoMetadata {
+        filename: file_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| filename.clone()),
+        source,
+        duration_sec,
+        file_size_bytes: file_size,
+        created_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        context: if filename.starts_with("preview_") {
+            "preview".to_string()
+        } else {
+            "main".to_string()
+        },
+        file_path: file_path.to_string_lossy().to_string(),
     };
 
     // 注册到索引

@@ -27,7 +27,8 @@ export class RenderBox extends RenderElement {
     this._videoElement = null;
     this._image = null;
     this._aspectRatio = options.aspectRatio || 16 / 9;
-    this._fillMode = options.fillMode || 'contain'; // contain, cover, fill
+    // 默认 cover：铺满视频区域并裁切，避免推流/显示时出现黑边
+    this._fillMode = options.fillMode || 'cover'; // contain, cover, fill
 
     // 🎯 新增：信号源事件订阅
     this._sourceSubscriptions = [];
@@ -235,7 +236,16 @@ export class RenderBox extends RenderElement {
     this._videoElement.autoplay = true;
 
     this._videoElement.onloadedmetadata = () => {
-      console.log('[RenderBox._loadVideo] 元数据加载完成, 尺寸:', this._videoElement.videoWidth, 'x', this._videoElement.videoHeight);
+      const vw = this._videoElement.videoWidth;
+      const vh = this._videoElement.videoHeight;
+      console.log('[RenderBox._loadVideo] 元数据加载完成, 尺寸:', vw, 'x', vh);
+      if (vw > 0 && vh > 0) {
+        this._aspectRatio = vw / vh;
+        // 宽高比变化后触发重绘，使 cover/contain 计算正确
+        if (this._parent && this._parent.requestRedraw) {
+          this._parent.requestRedraw();
+        }
+      }
     };
 
     this._videoElement.onplay = () => {
@@ -789,12 +799,15 @@ export class RenderBox extends RenderElement {
 
     switch (this._fillMode) {
       case 'cover':
+        // 铺满整个盒子：短边填满，长边超出并裁切
         if (contentAspect > boxAspect) {
-          drawWidth = this._width;
-          drawHeight = this._width / contentAspect;
-        } else {
+          // 内容更宽：按高度铺满，宽度超出裁切
           drawHeight = this._height;
           drawWidth = this._height * contentAspect;
+        } else {
+          // 内容更高或等高：按宽度铺满，高度超出裁切
+          drawWidth = this._width;
+          drawHeight = this._width / contentAspect;
         }
         break;
       case 'fill':
@@ -803,12 +816,13 @@ export class RenderBox extends RenderElement {
         break;
       case 'contain':
       default:
+        // 完整显示内容：长边填满，短边留黑边
         if (contentAspect > boxAspect) {
-          drawHeight = this._height;
-          drawWidth = this._height * contentAspect;
-        } else {
           drawWidth = this._width;
           drawHeight = this._width / contentAspect;
+        } else {
+          drawHeight = this._height;
+          drawWidth = this._height * contentAspect;
         }
         break;
     }

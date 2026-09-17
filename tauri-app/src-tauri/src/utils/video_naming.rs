@@ -26,7 +26,11 @@ pub fn generate_video_filename(context: &str, source_name: &str, extension: &str
     let safe_ctx = sanitize_filename_part(context);
     let safe_src = sanitize_filename_part(source_name);
     // 毫秒级时间戳防冲突，格式：20260422_143022_589
-    let ts = Local::now().format("%Y%m%d_%H%M%S_%3N");
+    // 注意：chrono 的 strftime 指令中 %N 非法（会解析成 Item::Error，
+    // 使 DelayedFormat 的 Display 返回 fmt::Error，导致 format! 内部
+    // expect panic → 在 WebView2 COM 回调中 abort，退出码 0xc0000409）。
+    // 合法的"3 位无点毫秒"写法是 %3f。
+    let ts = Local::now().format("%Y%m%d_%H%M%S_%3f").to_string();
     format!("{}_{}_{}.{}", safe_ctx, safe_src, ts, extension)
 }
 

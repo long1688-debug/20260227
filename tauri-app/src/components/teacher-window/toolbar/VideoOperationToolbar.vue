@@ -2,19 +2,20 @@
   <div class="video-operation-toolbar">
     <!-- 批注按钮 -->
     <button class="toolbar-btn" :class="{ active: isAnnotationEnabled }" @click="$emit(isAnnotationEnabled ? 'disable-annotation' : 'enable-annotation')">
-      <span>✏️</span>
+      <el-icon><EditPen /></el-icon>
       <span>{{ isAnnotationEnabled ? '标注中' : '批注' }}</span>
     </button>
 
     <!-- 录制管理 -->
     <button class="toolbar-btn" @click="$emit('show-recording-dialog')">
-      <span>📁</span>
+      <el-icon><FolderOpened /></el-icon>
       <span>录制管理</span>
     </button>
   </div>
 </template>
 
 <script setup>
+import { EditPen, FolderOpened } from '@/components/icons'
 // 🎯 RecordingFeatureSelector 已删除，功能直接内联到工具栏中
 
 defineProps({

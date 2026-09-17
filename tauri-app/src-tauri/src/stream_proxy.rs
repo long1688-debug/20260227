@@ -906,6 +906,7 @@ pub async fn remove_rtsp_proxy(app: AppHandle, stream_id: String) -> Result<bool
 
 /// 教师窗口捕获选项
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[allow(non_snake_case)]
 pub struct TeacherWindowCaptureOptions {
     pub windowTitle: Option<String>,  // 窗口标题，默认 "实训教学实践系统 - 教师端"
     pub resolution: Option<String>,   // 分辨率，如 "1920x1080"
@@ -975,7 +976,7 @@ pub async fn proxy_teacher_window_capture(
 
     // 使用 GStreamer 捕获窗口画面（类似直播推流实现）
     let encoder_name = crate::gst_utils::get_h264_encoder("ultrafast");
-    let encoder_string = crate::gst_utils::build_encoder_string(&encoder_name, "ultrafast", 2500, 23);
+    let _encoder_string = crate::gst_utils::build_encoder_string(&encoder_name, "ultrafast", 2500, 23);
 
     // 使用屏幕捕获 + 裁剪方式，获取教师窗口的位置和大小
     // 通过遍历所有窗口找到匹配标题的窗口

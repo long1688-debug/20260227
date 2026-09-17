@@ -2,12 +2,11 @@
 // 用于教师端远程控制学生端/接收端的电源状态
 
 use serde::{Deserialize, Serialize};
-use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::net::UdpSocket;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
 
 // ==================== 数据结构 ====================
@@ -317,7 +316,7 @@ pub async fn wol_send_magic_packet(
             Ok(result)
         }
         Err(e) => {
-            let result = PowerActionResult {
+            let _result = PowerActionResult {
                 success: false,
                 action: "开机".to_string(),
                 target: mac_address.clone(),

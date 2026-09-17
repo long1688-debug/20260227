@@ -132,9 +132,63 @@ export const DEFAULT_SOURCE_CONFIG = {
     blur: 0,           // 模糊(px)
     grayscale: 0,      // 灰度(%)
     sepia: 0,          // 复古(%)
-    hueRotate: 0       // 色相旋转(deg)
+    hueRotate: 0,      // 色相旋转(deg)
+    // 🎬 蓝绿背景抠像（色键）：CSS 滤镜做不到按像素抠像，
+    //    实际由 ChromaKeyLayer.vue 用 canvas 逐像素实现（见该组件注释）
+    chromaKey: {
+      enabled: false,     // 是否开启抠像
+      color: '0x00FF00',  // 键控颜色：绿幕 '0x00FF00' / 蓝幕 '0x0000FF'
+      similarity: 0.6,    // 相似度 0.05~0.8：颜色容差，**越大越容易把背景抠掉**（0.6 适配压缩过的绿幕）
+      blend: 0.1,         // 边缘混合 0~0.3（越大过渡越柔和、去溢色越强）
+      algo: 2             // 抠像算法版本：2 = 主导度(超绿)算法；1 = 旧的 RGB 距离算法（阈值太小，已废弃）
+    }
   }
 };
+
+/**
+ * 🎬 蓝绿背景抠像预设色
+ */
+export const CHROMA_KEY_PRESETS = {
+  green: '0x00FF00',
+  blue: '0x0000FF'
+};
+
+/**
+ * 生成一份「干净」的默认滤镜配置（含嵌套的 chromaKey）
+ * ⚠️ DEFAULT_SOURCE_CONFIG.filters 是模块级常量，直接赋给信号源会被多个源共用（浅拷贝陷阱），
+ *    任何要给信号源挂 filters 的地方都必须调用本函数克隆一份
+ */
+export function createDefaultFilters() {
+  const defaults = DEFAULT_SOURCE_CONFIG.filters;
+  return {
+    ...defaults,
+    chromaKey: { ...defaults.chromaKey }
+  };
+}
+
+/**
+ * 生成 CSS filter 字符串；全部为默认值时返回 'none'（不产生额外渲染开销）
+ */
+export function buildFilterCSS(filters) {
+  if (!filters) return 'none';
+
+  const {
+    brightness = 100,
+    contrast = 100,
+    saturate = 100,
+    blur = 0,
+    grayscale = 0,
+    sepia = 0,
+    hueRotate = 0
+  } = filters;
+
+  const isDefault = brightness === 100 && contrast === 100 && saturate === 100
+    && blur === 0 && grayscale === 0 && sepia === 0 && hueRotate === 0;
+  if (isDefault) return 'none';
+
+  return `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturate}%)`
+    + ` blur(${blur}px) grayscale(${grayscale}%) sepia(${sepia}%) hue-rotate(${hueRotate}deg)`;
+}
 
 /**
  * 支持的滤镜列表

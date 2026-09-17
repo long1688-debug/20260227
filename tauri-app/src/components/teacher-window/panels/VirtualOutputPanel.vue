@@ -43,6 +43,18 @@
       <div class="section-label">输出设置</div>
 
       <div class="setting-row">
+        <label>虚拟信号名称</label>
+        <el-input
+          v-model="virtualSignalName"
+          size="small"
+          :disabled="!isEnabled"
+          placeholder="实训教学系统"
+          maxlength="30"
+          show-word-limit
+        />
+      </div>
+
+      <div class="setting-row">
         <label>信号源</label>
         <el-select v-model="selectedSourceId" size="small" :disabled="!isEnabled" placeholder="自动跟随主画面">
           <el-option label="自动跟随主画面" value="" />
@@ -58,6 +70,8 @@
       <div class="setting-row">
         <label>输出分辨率</label>
         <el-select v-model="outputResolution" size="small" :disabled="!isEnabled">
+          <el-option label="3840x2160 (4K UHD)" value="3840x2160" />
+          <el-option label="2560x1440 (2K QHD)" value="2560x1440" />
           <el-option label="1920x1080 (FHD)" value="1920x1080" />
           <el-option label="1280x720 (HD)" value="1280x720" />
           <el-option label="854x480 (SD)" value="854x480" />
@@ -67,10 +81,37 @@
       <div class="setting-row">
         <label>帧率</label>
         <el-select v-model="outputFps" size="small" :disabled="!isEnabled">
+          <el-option label="60 fps" value="60" />
           <el-option label="30 fps" value="30" />
           <el-option label="25 fps" value="25" />
           <el-option label="15 fps" value="15" />
         </el-select>
+      </div>
+
+      <div class="setting-row">
+        <label>录制码率</label>
+        <el-input-number
+          v-model="recordBitrate"
+          :min="1000"
+          :max="30000"
+          :step="500"
+          size="small"
+          :disabled="!isEnabled"
+          controls-position="right"
+          style="width: 160px"
+        />
+        <span class="bitrate-unit">kbps</span>
+      </div>
+
+      <div class="setting-row">
+        <label>包含音频</label>
+        <el-switch
+          v-model="includeAudio"
+          size="small"
+          :disabled="!isEnabled"
+          active-text="是"
+          inactive-text="否"
+        />
       </div>
     </div>
 
@@ -98,23 +139,28 @@
       <div class="help-steps">
         <div class="step-item">
           <span class="step-num">1</span>
-          <span class="step-text">开启上方"虚拟信号输出"开关</span>
+          <span class="step-text">开启上方"虚拟信号输出"开关，设置虚拟信号名称（如"实训教学系统"）</span>
         </div>
         <div class="step-item">
           <span class="step-num">2</span>
-          <span class="step-text">在OBS中选择"窗口捕获"或"屏幕捕获"，捕获本系统画面</span>
+          <span class="step-text">首次使用需注册虚拟摄像头驱动（以管理员运行 <code>regsvr32 VCAM_x64.dll</code>）</span>
         </div>
         <div class="step-item">
           <span class="step-num">3</span>
-          <span class="step-text">在OBS中启动虚拟摄像头，然后在腾讯会议/钉钉中选择"OBS虚拟摄像头"</span>
+          <span class="step-text">在腾讯会议/钉钉中，选择摄像头为"实训教学系统 (Virtual Camera)"</span>
         </div>
         <div class="step-item">
           <span class="step-num">4</span>
-          <span class="step-text">勾选"水平翻转"可在会议中显示正常画面</span>
+          <span class="step-text">勾选"水平翻转画面"可在会议中显示正常画面（镜像矫正）</span>
         </div>
       </div>
       <div class="help-note">
-        提示：也可使用"录制输出"功能直接录制WebM视频文件。
+        提示：虚拟输出画面与RTMP推流画面一致（含音频），分辨率固定为 1280x720@30fps。
+      </div>
+      <div class="help-note" style="margin-top: 8px; padding: 8px; background: rgba(59, 130, 246, 0.1); border-radius: 4px;">
+        <b>虚拟摄像头驱动：</b>使用共享内存 IPC 方案，需注册 VCAM_x64.dll 为 DirectShow 设备。<br/>
+        • 下载：<a href="https://github.com/schellingb/UnityCapture" target="_blank">UnityCapture</a> 或使用项目内置 DLL<br/>
+        • 注册：以管理员运行 <code>regsvr32 VCAM_x64.dll</code>
       </div>
     </div>
 
@@ -154,8 +200,11 @@ const isEnabled = ref(false)
 const isOutputting = ref(false)
 const isRecording = ref(false)
 const horizontalFlip = ref(true)
-const outputResolution = ref('1280x720')
+const virtualSignalName = ref('实训教学系统')
+const outputResolution = ref('1920x1080')
 const outputFps = ref('30')
+const recordBitrate = ref(6000)
+const includeAudio = ref(true)
 const selectedSourceId = ref('')
 const fillMode = ref('contain')
 const bgColor = ref('#000000')
@@ -232,6 +281,7 @@ const handleEnableChange = async (val) => {
 /**
  * 启动虚拟输出
  * 使用Canvas渲染主画面（可选镜像），通过captureStream生成MediaStream
+ * 支持音频采集，输出与RTMP推流一致的画面和音频
  */
 const startVirtualOutput = async () => {
   try {
@@ -261,29 +311,69 @@ const startVirtualOutput = async () => {
     // 立即渲染一帧
     renderFrame(canvas, width, height)
 
-    // 创建MediaStream
-    outputStream = canvas.captureStream(fps)
+    // 创建视频MediaStream
+    const videoStream = canvas.captureStream(fps)
+    const tracks = [...videoStream.getVideoTracks()]
+
+    // 如果启用音频，尝试采集系统音频或麦克风音频
+    if (includeAudio.value) {
+      try {
+        // 尝试获取系统音频（需要用户授权）
+        const audioStream = await navigator.mediaDevices.getDisplayMedia({
+          video: false,
+          audio: true,
+          // 系统音频选项（Chrome 105+）
+          systemAudio: 'include'
+        }).catch(() => null)
+
+        if (audioStream) {
+          const audioTracks = audioStream.getAudioTracks()
+          tracks.push(...audioTracks)
+          console.log('[VirtualOutput] 已采集系统音频轨道:', audioTracks.length)
+        } else {
+          // 降级方案：尝试麦克风
+          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null)
+          if (micStream) {
+            const audioTracks = micStream.getAudioTracks()
+            tracks.push(...audioTracks)
+            console.log('[VirtualOutput] 已采集麦克风音频轨道:', audioTracks.length)
+          }
+        }
+      } catch (err) {
+        console.warn('[VirtualOutput] 音频采集失败，将输出纯视频:', err.message)
+      }
+    }
+
+    // 组合视频和音频轨道
+    outputStream = new MediaStream(tracks)
 
     // 暴露到全局供其他模块使用
     window.__virtualOutputStream = outputStream
     window.__virtualOutputActive = true
+    window.__virtualSignalName = virtualSignalName.value
 
-    // 尝试通过Tauri注册虚拟摄像头（容错）
+    // 通过Tauri后端注册虚拟摄像头（共享内存 IPC 方案）
     try {
       const { invoke } = await import('@tauri-apps/api/core')
-      await invoke('register_virtual_camera', {
-        width,
-        height,
-        fps
+      const result = await invoke('start_virtual_camera', {
+        config: {
+          signal_name: virtualSignalName.value,
+          resolution: '1280x720', // 共享内存方案固定 720p
+          fps: parseInt(outputFps.value),
+          include_audio: includeAudio.value,
+          flip_horizontal: horizontalFlip.value
+        }
       })
-      console.log('[VirtualOutput] 虚拟摄像头驱动注册成功')
+      console.log('[VirtualOutput] 共享内存虚拟摄像头已启动:', result)
+      ElMessage.success(`虚拟摄像头已注册 [${virtualSignalName.value}]，可在腾讯会议/钉钉中选择`)
     } catch (err) {
-      // 后端可能未实现此命令，忽略错误
-      console.debug('[VirtualOutput] 虚拟摄像头驱动未注册（后端可能未实现）:', err?.message || err)
+      // 后端虚拟摄像头启动失败
+      console.warn('[VirtualOutput] 虚拟摄像头注册失败:', err?.message || err)
+      ElMessage.warning('虚拟摄像头启动失败: ' + (err?.message || '未知错误'))
     }
 
     isOutputting.value = true
-    ElMessage.success('虚拟信号输出已启动')
+    ElMessage.success(`虚拟信号输出已启动 [${virtualSignalName.value}] ${width}x${height}@${fps}fps${includeAudio.value ? ' + 音频' : ''}`)
   } catch (err) {
     console.error('[VirtualOutput] 启动失败:', err)
     ElMessage.error('启动虚拟输出失败: ' + err.message)
@@ -295,7 +385,7 @@ const startVirtualOutput = async () => {
 /**
  * 停止虚拟输出
  */
-const stopVirtualOutput = () => {
+const stopVirtualOutput = async () => {
   if (renderInterval) {
     clearInterval(renderInterval)
     renderInterval = null
@@ -311,6 +401,17 @@ const stopVirtualOutput = () => {
   window.__virtualOutputActive = false
   isOutputting.value = false
 
+  // 通知后端停止虚拟摄像头
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('stop_virtual_camera', {
+      signalName: virtualSignalName.value
+    })
+    console.log('[VirtualOutput] 虚拟摄像头已停止')
+  } catch (err) {
+    console.debug('[VirtualOutput] 停止虚拟摄像头失败:', err?.message || err)
+  }
+
   // 清空预览
   const canvas = previewCanvas.value
   if (canvas) {
@@ -322,7 +423,7 @@ const stopVirtualOutput = () => {
 /**
  * 渲染一帧到Canvas
  */
-const renderFrame = (canvas, width, height) => {
+const renderFrame = async (canvas, width, height) => {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
@@ -371,6 +472,29 @@ const renderFrame = (canvas, width, height) => {
   } else {
     ctx.drawImage(source, dx, dy, dw, dh)
   }
+
+  // 推送帧到共享内存虚拟摄像头
+  if (window.__virtualOutputActive) {
+    try {
+      // 获取 Canvas 像素数据
+      const imageData = ctx.getImageData(0, 0, width, height)
+      const frameData = new Uint8Array(imageData.data.buffer)
+
+      // 通过 Tauri 后端推送到共享内存
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('push_virtual_camera_frame', {
+        signalName: window.__virtualSignalName || '实训教学系统',
+        frameData: Array.from(frameData),
+        width,
+        height,
+        stride: width * 4,
+        flipHorizontal: horizontalFlip.value
+      })
+    } catch (err) {
+      // 推送失败，静默处理
+      console.debug('[VirtualOutput] 推送帧到虚拟摄像头失败:', err?.message || err)
+    }
+  }
 }
 
 /**
@@ -411,9 +535,12 @@ const startRecording = () => {
       }
     }
 
+    // 使用用户自定义码率
+    const videoBitrate = recordBitrate.value * 1000
+
     mediaRecorder = new MediaRecorder(outputStream, {
       mimeType,
-      videoBitsPerSecond: 4000000
+      videoBitsPerSecond: videoBitrate
     })
 
     mediaRecorder.ondataavailable = (e) => {
@@ -465,7 +592,7 @@ const formatSize = (bytes) => {
 }
 
 // 监听设置变化（需要重启输出）
-watch([outputResolution, outputFps], () => {
+watch([outputResolution, outputFps, includeAudio], () => {
   if (isOutputting.value) {
     stopVirtualOutput()
     startVirtualOutput()
@@ -499,8 +626,11 @@ onMounted(() => {
       const config = JSON.parse(saved)
       isEnabled.value = config.isEnabled || false
       horizontalFlip.value = config.horizontalFlip !== undefined ? config.horizontalFlip : true
-      outputResolution.value = config.outputResolution || '1280x720'
+      virtualSignalName.value = config.virtualSignalName || '实训教学系统'
+      outputResolution.value = config.outputResolution || '1920x1080'
       outputFps.value = config.outputFps || '30'
+      includeAudio.value = config.includeAudio !== undefined ? config.includeAudio : true
+      recordBitrate.value = config.recordBitrate || 6000
       fillMode.value = config.fillMode || 'contain'
       bgColor.value = config.bgColor || '#000000'
     }
@@ -516,8 +646,11 @@ onUnmounted(() => {
   localStorage.setItem('virtual-output-config', JSON.stringify({
     isEnabled: isEnabled.value,
     horizontalFlip: horizontalFlip.value,
+    virtualSignalName: virtualSignalName.value,
     outputResolution: outputResolution.value,
     outputFps: outputFps.value,
+    recordBitrate: recordBitrate.value,
+    includeAudio: includeAudio.value,
     fillMode: fillMode.value,
     bgColor: bgColor.value
   }))
@@ -698,6 +831,12 @@ $divider: #2A2E35;
     .el-select, .el-radio-group {
       flex: 1;
       min-width: 0;
+    }
+
+    .bitrate-unit {
+      font-size: 11px;
+      color: $text-hint;
+      flex-shrink: 0;
     }
   }
 }

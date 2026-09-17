@@ -196,6 +196,8 @@ export const useLiveStreamingStore = defineStore('liveStreaming', () => {
           enable_system_audio: config?.enable_system_audio ?? true,
           enable_microphone: config?.enable_microphone ?? true,
           audio_bitrate_kbps: config?.audio_bitrate_kbps || 128,
+          // 🎯 音画同步补偿(ms)，仅对 RTMP(含音频) 推流生效
+          av_sync_ms: config?.av_sync_ms ?? 0,
           // 🎯 裁剪参数
           crop_x: config?.crop_x ?? 0,
           crop_y: config?.crop_y ?? 0,

@@ -8,7 +8,7 @@ use std::env;
 use std::path::Path;
 use std::process::Stdio;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 use tokio::process::Command;
 use futures::future::join_all;
@@ -271,7 +271,7 @@ async fn start_wifi_capture_impl(
     adb_port: u16,
     capture_type: CaptureType,
     resolution: &str,
-    framerate: u32,
+    _framerate: u32,
     bitrate_kbps: u32,
 ) -> Result<StreamMeta, String> {
     log::info!(
@@ -331,7 +331,7 @@ async fn start_wifi_capture_impl(
     ];
 
     // 6. 使用 gst_utils 查找 gst-launch-1.0 并启动 GStreamer 进程
-    let gst_launch_path = gst_utils::find_gst_launch()
+    let _gst_launch_path = gst_utils::find_gst_launch()
         .map_err(|e| format!("GStreamer 未安装或未找到: {}。请安装 GStreamer 后重试", e))?;
 
     let mut gst_child = gst_utils::build_gst_command_async(&gst_pipeline_args)
@@ -342,7 +342,7 @@ async fn start_wifi_capture_impl(
         .spawn()
         .map_err(|e| format!("启动 GStreamer 管道失败: {}", e))?;
 
-    let mut gst_stdin = gst_child.stdin.take().ok_or("无法获取 GStreamer stdin")?;
+    let gst_stdin = gst_child.stdin.take().ok_or("无法获取 GStreamer stdin")?;
 
     // 7. 启动异步转发任务：ADB stdout → GStreamer stdin
     let adb_stdout = stdout_fd;
@@ -871,6 +871,7 @@ pub async fn generate_cast_qrcode(
     app: AppHandle,
     device_name: Option<String>,
 ) -> Result<QrCodeCastInfo, String> {
+    let _ = &device_name;
     let state = app.state::<StreamState>();
 
     let host = &state.zlmediakit_host;
@@ -919,7 +920,7 @@ pub async fn create_cast_session(
 ) -> Result<QrCodeCastInfo, String> {
     let state = app.state::<StreamState>();
     let mobile_state = app.state::<MobileScreenState>();
-    let zlm_state = app.state::<ZLMediaKitState>();
+    let _zlm_state = app.state::<ZLMediaKitState>();
 
     // 生成唯一 session_id 和 stream_id
     let session_id = format!("cast_{}", uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string());

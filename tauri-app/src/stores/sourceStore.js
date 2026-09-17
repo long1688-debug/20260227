@@ -78,13 +78,33 @@ export const useSourceStore = defineStore('source', {
 
         // 🎯 修复：多维度去重，避免同一设备出现多个重复条目
         const seenKeys = new Set();
+        const seenDeviceIds = new Set();
+        const seenCameraNames = new Set();
         const uniqueSources = [];
         for (const source of this.sources) {
-          // 去重键: address > streamUrl > name+type
-          const key = source.address ||
-            source.streamUrl ||
-            source.rtspUrl ||
-            (source.name && source.type ? `${source.name}_${source.type}` : source.id);
+          // 去重键: address > streamUrl > deviceId > name(摄像头类)
+          let key = source.address || source.streamUrl || source.rtspUrl;
+          // 🎯 修复：本地摄像头类设备统一用 deviceId 或 name 去重，忽略 type 差异
+          const isLocalCam = ['camera', 'usb', 'localCamera', 'localDevice'].includes(source.type);
+          if (isLocalCam) {
+            const devId = source.deviceId || source.properties?.deviceId;
+            if (devId) {
+              if (seenDeviceIds.has(devId)) {
+                console.log(`[SourceStore] 去重跳过重复本地摄像头 (deviceId): ${source.name}`);
+                continue;
+              }
+              seenDeviceIds.add(devId);
+            } else if (source.name) {
+              if (seenCameraNames.has(source.name)) {
+                console.log(`[SourceStore] 去重跳过重复本地摄像头 (name): ${source.name}`);
+                continue;
+              }
+              seenCameraNames.add(source.name);
+            }
+          }
+          if (!key) {
+            key = source.name && source.type ? `${source.name}_${source.type}` : source.id;
+          }
           if (!seenKeys.has(key)) {
             seenKeys.add(key);
             uniqueSources.push(source);
@@ -127,7 +147,19 @@ export const useSourceStore = defineStore('source', {
       // 🎯 去重检查：根据 deviceId / address 检查是否已存在（针对摄像头类设备）
       const hasDeviceId = processedSource.deviceId || processedSource.device?.deviceId;
       const cameraAddress = processedSource.address || processedSource.rtspUrl || processedSource.onvifUrl || processedSource.streamUrl;
+
+      // 🎯 修复：本地摄像头类设备的 type 可能因版本升级而不一致（camera/usb/localCamera/localDevice）
+      // 统一用 deviceId 去重，不严格比较 type
+      const isLocalCameraType = ['camera', 'usb', 'localCamera', 'localDevice'].includes(processedSource.type);
       const existingDevice = !options.forceAdd ? this.sources.find(s => {
+        // 本地摄像头类设备：按 deviceId 去重，忽略 type 差异
+        if (isLocalCameraType && ['camera', 'usb', 'localCamera', 'localDevice'].includes(s.type)) {
+          if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) return true;
+          //  fallback：同名同设备也视为重复
+          if (s.name === processedSource.name) return true;
+          return false;
+        }
+        // 其他类型保持原有严格匹配
         if (s.type !== processedSource.type) return false;
         if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) return true;
         if (processedSource.type === 'networkCamera') {
@@ -143,10 +175,13 @@ export const useSourceStore = defineStore('source', {
 
       // 🎯 通用去重检查：同名同类型视为同一源（防止重复添加显示）
       if (!options.forceAdd) {
-        const existingSameNameType = this.sources.find(s =>
-          s.type === processedSource.type &&
-          s.name === processedSource.name
-        );
+        const existingSameNameType = this.sources.find(s => {
+          // 本地摄像头类设备：同名即视为重复，忽略 type 差异
+          if (isLocalCameraType && ['camera', 'usb', 'localCamera', 'localDevice'].includes(s.type)) {
+            return s.name === processedSource.name;
+          }
+          return s.type === processedSource.type && s.name === processedSource.name;
+        });
         if (existingSameNameType) {
           console.warn(`[SourceStore] 同名同类型信号源已存在，跳过重复添加: ${processedSource.name} (${processedSource.type})`);
           return existingSameNameType;

@@ -14,6 +14,7 @@
           controls
           autoplay
           @timeupdate="onTimeUpdate"
+          @error="onVideoError"
         ></video>
 
         <!-- 标记点列表 -->
@@ -26,11 +27,39 @@
               v-for="marker in markers"
               :key="marker.id"
               class="marker-item"
-              :class="{ active: isMarkerActive(marker.timestamp) }"
-              @click="jumpToMarker(marker)"
+              :class="{ active: isMarkerActive(marker.timestamp), editing: editingId === marker.id }"
+              @click="handleMarkerClick(marker)"
             >
               <span class="marker-icon">📍</span>
-              <span class="marker-label">{{ marker.label }}</span>
+
+              <!-- 内联重命名：Enter 保存 / Esc 取消 / 失焦保存 -->
+              <el-input
+                v-if="editingId === marker.id"
+                :ref="setLabelInputRef"
+                v-model="editingLabel"
+                class="marker-label-input"
+                size="small"
+                maxlength="50"
+                @click.stop
+                @keydown.enter.stop.prevent="saveMarkerLabel(marker)"
+                @keydown.esc="cancelEditMarker"
+                @blur="saveMarkerLabel(marker)"
+              />
+              <template v-else>
+                <span
+                  class="marker-label"
+                  title="双击可重命名"
+                  @dblclick.stop="startEditMarker(marker)"
+                >{{ marker.label }}</span>
+                <el-icon
+                  class="marker-edit"
+                  title="重命名"
+                  @click.stop="startEditMarker(marker)"
+                >
+                  <Edit />
+                </el-icon>
+              </template>
+
               <span class="marker-time">{{ marker.timestamp_formatted }}</span>
             </div>
           </div>
@@ -41,16 +70,24 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { ElMessage } from 'element-plus'
+import { Edit } from '@element-plus/icons-vue'
 
 const props = defineProps({
   modelValue: {
     type: Boolean,
     default: false
   },
+  // 可播放的 URL（asset 协议），赋给 <video>
   videoUrl: {
+    type: String,
+    default: ''
+  },
+  // 视频绝对路径，用于查同目录的 <视频名>.markers.json 旁车文件
+  videoPath: {
     type: String,
     default: ''
   }
@@ -63,8 +100,18 @@ const videoRef = ref(null)
 const currentTime = ref(0)
 const markers = ref([])
 
+// 标记重命名状态
+const editingId = ref('')
+const editingLabel = ref('')
+let labelInputEl = null
+// el-input 在 v-for 里用函数 ref，避免 ref 收到数组
+const setLabelInputRef = (el) => {
+  labelInputEl = el
+}
+
 // 加载当前视频的标记（Tauri 原生）
 const loadMarkersForVideo = async (filePath) => {
+  editingId.value = '' // 切换视频时退出编辑态
   if (!filePath) {
     markers.value = []
     return
@@ -79,18 +126,45 @@ const loadMarkersForVideo = async (filePath) => {
   }
 }
 
+// 标记查询优先用绝对路径（后端按路径找旁车文件），没有则退回 URL
+const markerPath = () => props.videoPath || props.videoUrl
+
+// 把当前 URL 应用到 <video>
+const applyVideoSrc = () => {
+  const el = videoRef.value
+  if (!el) return
+  if (!props.videoUrl) {
+    el.removeAttribute('src')
+    el.load()
+    return
+  }
+  el.pause()
+  el.src = props.videoUrl
+  el.load() // 切换地址后必须 load()，否则可能仍显示上一个视频
+  el.currentTime = 0
+  currentTime.value = 0
+  el.play().catch(err => console.warn('[PlaybackDialog] 自动播放被阻止:', err))
+}
+
 // 监听视频URL变化，加载对应标记
-watch(() => props.videoUrl, async (newUrl) => {
-  if (newUrl) {
-    await loadMarkersForVideo(newUrl)
+watch(() => props.videoUrl, async () => {
+  if (!visible.value) return
+  applyVideoSrc()
+  await loadMarkersForVideo(markerPath())
+})
+
+watch(() => props.videoPath, async () => {
+  if (visible.value) {
+    await loadMarkersForVideo(markerPath())
   }
 })
 
 watch(() => props.modelValue, async (val) => {
   visible.value = val
-  if (val && props.videoUrl && videoRef.value) {
-    videoRef.value.src = props.videoUrl
-    await loadMarkersForVideo(props.videoUrl)
+  if (val) {
+    await nextTick()
+    applyVideoSrc()
+    await loadMarkersForVideo(markerPath())
   }
 })
 
@@ -109,6 +183,17 @@ const onTimeUpdate = () => {
   }
 }
 
+// 视频加载失败时打印原因（黑屏 0:00 一般是 src 不是可加载的 asset URL）
+const onVideoError = () => {
+  const err = videoRef.value && videoRef.value.error
+  console.error('[PlaybackDialog] 视频加载失败:', {
+    src: videoRef.value && videoRef.value.currentSrc,
+    path: props.videoPath,
+    code: err && err.code,
+    message: err && err.message
+  })
+}
+
 // 判断标记是否处于活跃状态（当前时间接近标记时间）
 const isMarkerActive = (timestamp) => {
   return Math.abs(currentTime.value - timestamp) < 2
@@ -119,6 +204,47 @@ const jumpToMarker = (marker) => {
   if (videoRef.value) {
     videoRef.value.currentTime = marker.timestamp
     console.log('[PlaybackDialog] 跳转到标记:', marker.label, '时间:', marker.timestamp_formatted)
+  }
+}
+
+// 点击标记行：编辑中不跳转，避免输入时画面乱跳
+const handleMarkerClick = (marker) => {
+  if (editingId.value) return
+  jumpToMarker(marker)
+}
+
+// 进入重命名（双击名称 / 点铅笔图标）
+const startEditMarker = (marker) => {
+  editingId.value = marker.id
+  editingLabel.value = marker.label
+  nextTick(() => {
+    if (labelInputEl && labelInputEl.focus) {
+      labelInputEl.focus()
+      if (labelInputEl.select) labelInputEl.select()
+    }
+  })
+}
+
+// 取消重命名（Esc）
+const cancelEditMarker = () => {
+  editingId.value = ''
+}
+
+// 保存新名称（Enter 或失焦），同步到后端旁车文件
+const saveMarkerLabel = async (marker) => {
+  if (editingId.value !== marker.id) return // 已经保存/取消过，忽略重复触发
+  const next = (editingLabel.value || '').trim()
+  editingId.value = ''
+  if (!next || next === marker.label) return
+
+  try {
+    await invoke('update_recording_marker_label', { markerId: marker.id, label: next })
+    marker.label = next
+    ElMessage.success('标记已重命名为「' + next + '」')
+    console.log('[PlaybackDialog] 标记重命名:', marker.id, '->', next)
+  } catch (error) {
+    console.error('[PlaybackDialog] 重命名标记失败:', error)
+    ElMessage.error('重命名失败: ' + (error.message || error))
   }
 }
 
@@ -245,6 +371,15 @@ onUnmounted(() => {
     }
   }
 
+  &.editing {
+    background: #415A77;
+    transform: none;
+  }
+
+  &:hover .marker-edit {
+    opacity: 1;
+  }
+
   .marker-icon {
     font-size: 18px;
     flex-shrink: 0;
@@ -255,6 +390,24 @@ onUnmounted(() => {
     font-size: 13px;
     font-weight: 500;
     color: #E0E1DD;
+  }
+
+  .marker-label-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .marker-edit {
+    flex-shrink: 0;
+    font-size: 14px;
+    color: #778DA9;
+    opacity: 0;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      color: #F59E0B;
+    }
   }
 
   .marker-time {

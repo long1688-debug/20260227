@@ -1,7 +1,7 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-const TRIAL_MINUTES = 30
+export const TRIAL_MINUTES = 30
 const WARNING_MINUTES = 5
 const STORAGE_KEYS = {
   START: 'trial_start',
@@ -17,6 +17,27 @@ const expired = ref(false)
 const warned = ref(false)
 
 let countdownTimer = null
+
+// 🎯 到期统一通知
+// 开始试用后 LicenseGuard 会被卸载（TeacherWindow 里 v-if="!licenseVerified"），
+// 挂在组件上的 watch(expired) 收不到到期事件，到期就"什么也没发生"。
+// 因此由本模块（模块级作用域，不随组件销毁）在到期时回调常驻的组件（TeacherWindow）。
+let expiredHandler = null
+let expiredNotified = false
+
+export function setTrialExpiredHandler(handler) {
+  expiredHandler = typeof handler === 'function' ? handler : null
+}
+
+function _notifyExpired() {
+  if (expiredNotified) return
+  expiredNotified = true
+  try {
+    if (expiredHandler) expiredHandler()
+  } catch (err) {
+    console.error('[useTrial] 试用到期处理失败:', err)
+  }
+}
 
 function _clearTimer() {
   if (countdownTimer) {
@@ -35,6 +56,7 @@ function _tick() {
     trialActive.value = false
     _clearTimer()
     _clearStorage()
+    _notifyExpired()
     return
   }
 
@@ -103,6 +125,7 @@ function initFromBackend(trialInfo) {
   trialEndTime.value = end
   trialActive.value = true
   expired.value = false
+  expiredNotified = false
   warned.value = (end - now) / (60 * 1000) <= WARNING_MINUTES
   _saveStorage()
   _startCountdown()
@@ -116,6 +139,7 @@ function startTrial() {
   trialActive.value = true
   expired.value = false
   warned.value = false
+  expiredNotified = false
   _saveStorage()
   _startCountdown()
   ElMessage.success(`已开始 ${TRIAL_MINUTES} 分钟试用`)
@@ -170,6 +194,7 @@ export function useTrial() {
     startTrial,
     stopTrial,
     initFromBackend,
-    restoreFromStorage
+    restoreFromStorage,
+    setTrialExpiredHandler
   }
 }

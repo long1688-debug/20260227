@@ -291,7 +291,11 @@ const handleContextMenuAction = ({ action, source }) => {
       break;
     case 'clearFilter':
       sourceStore.updateSource(source.id, {
-        filters: { brightness: 100, contrast: 100, saturate: 100, blur: 0, grayscale: 0, sepia: 0, hueRotate: 0 }
+        filters: {
+          brightness: 100, contrast: 100, saturate: 100, blur: 0, grayscale: 0, sepia: 0, hueRotate: 0,
+          // 🎬 一并关掉蓝绿背景抠像（filters 是整体替换的，漏掉会丢字段）
+          chromaKey: { enabled: false, color: '0x00FF00', similarity: 0.4, blend: 0.1 }
+        }
       });
       break;
     case 'fullscreen':

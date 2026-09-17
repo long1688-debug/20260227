@@ -206,20 +206,19 @@ export function useRecordingMarkers() {
 
   // ==================== 初始化 ====================
 
-  onMounted(async () => {
-    // 加载标记数据
-    await loadMarkersFromStorage()
-    isInitialized.value = true
+  onMounted(() => {
+    (async () => {
+      await loadMarkersFromStorage()
+      isInitialized.value = true
 
-    // 监听 Tauri 后端推送的标记添加事件
-    await listen('marker-added', (event) => {
-      const marker = event.payload
-      console.log('[打点标记] 收到后端推送的标记:', marker)
-      // 如果当前有活跃会话，添加到本地列表
-      if (currentSessionId.value && marker.session_id === currentSessionId.value) {
-        markers.push(marker)
-      }
-    })
+      await listen('marker-added', (event) => {
+        const marker = event.payload
+        console.log('[打点标记] 收到后端推送的标记:', marker)
+        if (currentSessionId.value && marker.session_id === currentSessionId.value) {
+          markers.push(marker)
+        }
+      })
+    })()
   })
 
   return {

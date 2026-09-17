@@ -64,6 +64,112 @@ export async function savePreviewVideoBlob(blob, filename, source, durationSec) 
 }
 
 /**
+ * 开始写入录制文件（分片落盘第 1 步）
+ * @param {string} filename - 目标文件名（不含路径）
+ * @returns {Promise<string>} 文件的绝对路径
+ */
+export async function beginVideoBlobFile(filename) {
+  console.log('[Video Blob API] 开始写入录制文件:', filename);
+  return invoke('begin_video_blob_file', { filename });
+}
+
+/**
+ * 追加一个录制分片（分片落盘第 2 步）
+ * @param {string} filename - 目标文件名（不含路径）
+ * @param {string} base64Chunk - 分片数据的 base64
+ * @returns {Promise<number>} 追加后的文件大小（字节）
+ */
+export async function appendVideoBlobChunk(filename, base64Chunk) {
+  return invoke('append_video_blob_chunk', { filename, base64Chunk });
+}
+
+/**
+ * 结束写入并注册到视频索引（分片落盘第 3 步）
+ * @param {string} filename - 目标文件名（不含路径）
+ * @param {string} source - 来源标识，如 "canvas"
+ * @param {number} durationSec - 录制时长（秒）
+ * @returns {Promise<Object>} 视频元数据
+ */
+export async function finishVideoBlobFile(filename, source, durationSec) {
+  console.log('[Video Blob API] 结束写入录制文件:', { filename, source, durationSec });
+  return invoke('finish_video_blob_file', { filename, source, durationSec });
+}
+
+/**
+ * Blob → base64（去掉 data URL 前缀，后端只接受裸 base64）
+ */
+async function blobToBase64(blob) {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const CHUNK = 0x8000; // 分块拼接，避免超长参数导致栈溢出
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+/**
+ * 创建「录制文件分片写入器」
+ *
+ * 区域流录制（前端 MediaRecorder）产出的分片按时间顺序到达，
+ * 这里保证串行写入，避免 IPC 并发导致分片顺序错乱。
+ *
+ * @param {string} filename - 目标文件名（不含路径）
+ * @returns {Promise<Object>} 写入器实例
+ */
+export async function createRecordingFileWriter(filename) {
+  const outputPath = await beginVideoBlobFile(filename);
+  let queue = Promise.resolve();
+  let totalBytes = 0;
+  let failed = null;
+
+  const append = (blob) => {
+    if (!blob || blob.size === 0) return queue;
+    queue = queue
+      .then(async () => {
+        if (failed) return;
+        const base64 = await blobToBase64(blob);
+        totalBytes = await appendVideoBlobChunk(filename, base64);
+      })
+      .catch((error) => {
+        failed = error;
+        console.error('[Video Blob API] 分片写入失败:', error);
+      });
+    return queue;
+  };
+
+  const finish = async (source, durationSec) => {
+    await queue;
+    if (failed) throw failed;
+    return finishVideoBlobFile(filename, source, durationSec);
+  };
+
+  const abort = async () => {
+    await queue;
+    try {
+      await finishVideoBlobFile(filename, 'canvas', 0);
+    } catch (e) {
+      console.warn('[Video Blob API] 清理未完成文件失败:', e);
+    }
+  };
+
+  return {
+    filename,
+    outputPath,
+    append,
+    finish,
+    abort,
+    get totalBytes() {
+      return totalBytes;
+    },
+    get hasError() {
+      return !!failed;
+    }
+  };
+}
+
+/**
  * 获取录制目录路径
  * @returns {Promise<string>} 录制目录的绝对路径
  */
@@ -115,6 +221,35 @@ export async function listRecordedVideos() {
   } catch (error) {
     console.error('[Video Policy API] 获取视频列表失败:', error);
     throw error;
+  }
+}
+
+/**
+ * 把本地绝对路径转成 webview 可以加载的 URL
+ *
+ * 注意：`<video src="E:\视频录制\a.mp4">` 会被当作相对 http 路径（404 → 黑屏 0:00），
+ * `file://` 在 webview 里同样被禁止，必须走 Tauri 的 asset 协议（convertFileSrc）。
+ * 后端 `list_recorded_videos` 已把录制目录动态加入 asset 作用域。
+ * @param {string} filePath - 本地绝对路径，或已经是可用的 URL
+ * @returns {Promise<string>} 可直接赋给 img/video 的 URL
+ */
+export async function toPlayableUrl(filePath) {
+  if (!filePath) return '';
+  let p = String(filePath);
+  // 已经是可用 URL（含后端返回的 asset URL）直接放行
+  if (/^(https?|blob|data|asset|tauri|rtsp|rtsps):/i.test(p)) return p;
+  // file:///E:/x.mp4 → E:/x.mp4
+  if (/^file:\/\//i.test(p)) {
+    p = decodeURIComponent(p.replace(/^file:\/\//i, ''));
+  }
+  try {
+    const { convertFileSrc } = await import('@tauri-apps/api/core');
+    const url = convertFileSrc(p);
+    console.log('[Video Policy API] 播放 URL:', p, '->', url);
+    return url;
+  } catch (error) {
+    console.warn('[Video Policy API] convertFileSrc 失败，回退原始路径:', error);
+    return p;
   }
 }
 

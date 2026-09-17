@@ -1825,8 +1825,8 @@ impl OnvifCamera {
             // ====== 角度坐标设备：使用 AbsoluteMove ======
             // 角度设备的 pan/tilt 以实际角度值表示（如 -180° 到 180°）
             // 与归一化设备相同，使用 FOV 缩放偏移计算
-            let pan_full_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min;
-            let tilt_full_range = self.ptz_ranges.tilt_max - self.ptz_ranges.tilt_min;
+            let _pan_full_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min;
+            let _tilt_full_range = self.ptz_ranges.tilt_max - self.ptz_ranges.tilt_min;
             
             // 计算 FOV（度）
             let max_hfov = hfov.or(Some(self.hfov)).unwrap_or(60.0);
@@ -5357,7 +5357,7 @@ impl OnvifCamera {
             String::new()
         };
 
-        let msg_id = format!(
+        let _msg_id = format!(
             "urn:uuid:{:x}-{:x}-{:x}-{:x}-{:x}",
             SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs(),
             fastrand::u64(0..u64::MAX), fastrand::u64(0..u64::MAX),

@@ -170,8 +170,8 @@ pub fn graceful_stop(child: &mut Child) {
         let _ = stdin.write_all(b"e\n");
         let _ = stdin.flush();
     }
-    // 等待进程自行退出（最多 3 秒）
-    for _ in 0..30 {
+    // 等待进程自行退出（最多 10 秒，EOS 需要时间传播完管道并写入文件尾）
+    for _ in 0..100 {
         if let Ok(Some(_)) = child.try_wait() {
             return;
         }
@@ -243,7 +243,7 @@ pub fn spawn_pipeline_async_with_stdout(
         .map_err(|e| format!("启动 GStreamer 失败: {}", e))
 }
 
-/// 优雅停止 tokio::process::Child（发送 'e' → 等待 3s → 强制终止）
+/// 优雅停止 tokio::process::Child（发送 'e' → 等待 10s → 强制终止）
 pub async fn graceful_stop_async(child: &mut tokio::process::Child) {
     use tokio::io::AsyncWriteExt;
 
@@ -253,9 +253,9 @@ pub async fn graceful_stop_async(child: &mut tokio::process::Child) {
         let _ = stdin.flush().await;
     }
 
-    // 等待进程自行退出（最多 3 秒）
+    // 等待进程自行退出（最多 10 秒，EOS 需要时间传播完管道并写入文件尾）
     let wait_fut = child.wait();
-    if tokio::time::timeout(std::time::Duration::from_secs(3), wait_fut)
+    if tokio::time::timeout(std::time::Duration::from_secs(10), wait_fut)
         .await
         .is_err()
     {
@@ -290,7 +290,7 @@ pub fn build_encoder_string(encoder_name: &str, preset: &str, bitrate_kbps: u32,
     }
 }
 
-/// 构建 H.264 文件录制管道（编码器 → h264parse → mp4mux → filesink）
+/// 构建 H.264 文件录制管道（编码器 → h264parse → matroskamux → filesink）
 ///
 /// # 参数
 /// - `encoder_string`: `build_encoder_string()` 的返回值
@@ -301,13 +301,13 @@ pub fn build_h264_file_pipeline(encoder_string: &str, output_path: &str, has_aud
 
     let pipeline_str = if has_audio {
         format!(
-            "queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+            "queue ! {} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\" \
              autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
             encoder_string, escaped_path
         )
     } else {
         format!(
-            "queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+            "queue ! {} ! h264parse ! matroskamux ! filesink location=\"{}\"",
             encoder_string, escaped_path
         )
     };
@@ -463,7 +463,7 @@ pub fn build_screen_to_encoded_pipeline(
 /// 获取 H.264 编码器元素名称（按优先级尝试硬件加速）
 /// 注意：只返回纯编码器名称（如 "x264enc"），不带参数。
 /// 参数由 `build_encoder_string` 或 `video_encoder_pipeline` 统一处理。
-pub fn get_h264_encoder(preset: &str) -> String {
+pub fn get_h264_encoder(_preset: &str) -> String {
     // 尝试硬件编码器（按优先级）
     let hw_encoders = [
         ("nvh264enc", "NVIDIA NVENC"),
@@ -548,23 +548,86 @@ pub fn screen_capture_pipeline(x: i32, y: i32, width: u32, height: u32, fps: u32
 }
 
 /// 获取窗口捕获源管道片段（Windows）
-/// 使用 d3d11screencapturesrc 捕获指定窗口
-pub fn window_capture_pipeline(window_title: &str, width: u32, height: u32, fps: u32) -> String {
+/// 使用 d3d11screencapturesrc 捕获指定窗口（通过 HWND 句柄）
+/// 注意：d3d11screencapturesrc 窗口捕获输出的是窗口原生尺寸，
+/// 不能硬绑 width/height，必须经 videoscale 缩放到目标分辨率
+pub fn window_capture_pipeline(hwnd: isize, width: u32, height: u32, fps: u32) -> String {
     if element_exists("d3d11screencapturesrc") {
-        format!(
-            "d3d11screencapturesrc window=\"{}\" ! video/x-raw,width={},height={},framerate={}/1 ! videoconvert",
-            window_title, width, height, fps
-        )
+        if element_exists("videoscale") {
+            format!(
+                "d3d11screencapturesrc window-handle={} ! video/x-raw,framerate={}/1 ! videoconvert ! videoscale ! video/x-raw,width={},height={}",
+                hwnd, fps, width, height
+            )
+        } else {
+            // videoscale 不可用时退而求其次：不强制尺寸，直接输出窗口原生分辨率
+            format!(
+                "d3d11screencapturesrc window-handle={} ! video/x-raw,framerate={}/1 ! videoconvert",
+                hwnd, fps
+            )
+        }
     } else if element_exists("gdx9screensrc") {
         format!(
-            "gdx9screensrc window-title=\"{}\" ! video/x-raw,width={},height={},framerate={}/1 ! videoconvert",
-            window_title, width, height, fps
+            "gdx9screensrc ! video/x-raw,width={},height={},framerate={}/1 ! videoconvert",
+            width, height, fps
         )
     } else {
         format!(
             "gdiscreencapsrc ! video/x-raw,width={},height={},framerate={}/1 ! videoconvert",
             width, height, fps
         )
+    }
+}
+
+/// 窗口捕获 + videobox 相对裁剪管道片段（仅画面，后续再接编码器）
+///
+/// 与 `d3d11screencapturesrc crop-x/y/width/height` 的区别：
+/// 屏幕绝对坐标裁剪在 DPI 缩放 / 多显示器下可能与实际抓帧坐标空间不一致，
+/// 这里改为「整窗捕获 → 按窗口内相对坐标裁出画布区域」，坐标系锚定在捕获帧本身，
+/// 彻底规避屏幕坐标换算误差。
+///
+/// # 参数
+/// - `hwnd`: 教师端主窗口句柄
+/// - `window_width/height`: 窗口内容区物理尺寸（Tauri innerSize，无系统边框时 = 捕获帧尺寸）
+/// - `crop_left/top/width/height`: 画布区域相对窗口内容区左上角的物理像素坐标
+/// - `out_width/height`: 目标输出分辨率（videoscale 缩放到该尺寸）
+/// - `cinema_mode`: 电影模式，按 21:9 裁切画面上下黑边后铺满目标分辨率
+pub fn window_capture_crop_pipeline(
+    hwnd: isize,
+    window_width: u32,
+    window_height: u32,
+    crop_left: i32,
+    crop_top: i32,
+    crop_width: u32,
+    crop_height: u32,
+    out_width: u32,
+    out_height: u32,
+    fps: u32,
+    cinema_mode: bool,
+) -> String {
+    if element_exists("d3d11screencapturesrc") && element_exists("videobox") {
+        // 🎯 videobox 要求裁剪量符合 YUV 4:2:0 采样（须为偶数），先向下取偶，避免输出奇尺寸
+        let left = (crop_left.max(0) / 2) * 2;
+        let top = (crop_top.max(0) / 2) * 2;
+        let cw = ((crop_width as i32).max(0) / 2) * 2;
+        let ch = ((crop_height as i32).max(0) / 2) * 2;
+        let right = (((window_width as i32) - left - cw).max(0) / 2) * 2;
+        let bottom = (((window_height as i32) - top - ch).max(0) / 2) * 2;
+        // 电影模式：先用 aspectratiocrop 裁成 21:9，去掉常见的上下黑边，再用 videoscale 铺满目标分辨率
+        // 注意：元素之间必须用 " ! " 连接；若漏掉 "!"（如 "bottom=0 videoscale"），
+        // gst_parse_launch 会把 videoscale 当成 videobox 的属性名解析，导致下游 not-linked、录制文件为 0 字节。
+        let cinema_crop = if cinema_mode && element_exists("aspectratiocrop") {
+            "aspectratiocrop aspect-ratio=21/9 !"
+        } else {
+            ""
+        };
+        // add-borders=false：不再保留黑边，居中裁切到目标分辨率填满画面（会损失画布区域左右边缘）
+        format!(
+            "d3d11screencapturesrc window-handle={} ! video/x-raw,framerate={}/1 ! videoconvert ! videobox left={} top={} right={} bottom={} ! {} videoscale add-borders=false ! video/x-raw,width={},height={} ! videoconvert",
+            hwnd, fps, left, top, right, bottom, cinema_crop, out_width, out_height
+        )
+    } else {
+        // videobox 缺失时退化为整窗采集（保底能出画面，但包含标题栏等）
+        window_capture_pipeline(hwnd, out_width, out_height, fps)
     }
 }
 

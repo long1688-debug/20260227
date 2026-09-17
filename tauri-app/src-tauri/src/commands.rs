@@ -25,6 +25,17 @@ pub fn close_window<R: Runtime>(window: Window<R>) {
     let _ = window.close();
 }
 
+/// 退出整个应用（试用到期、用户主动退出等场景）
+/// 注意：不要用 window.close() 代替 —— 存在工具栏/接收端等子窗口时，
+/// 关闭主窗口后进程会残留；这里先清理 Python 推理服务再结束进程。
+#[tauri::command]
+pub fn exit_application(app_handle: AppHandle) {
+    println!("[Commands] 应用退出请求，清理资源后结束进程");
+    #[cfg(feature = "ai-vision")]
+    crate::python_inference_manager::cleanup_on_exit(&app_handle);
+    app_handle.exit(0);
+}
+
 // ==================== 设置相关 ====================
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -32,6 +43,20 @@ pub struct AppSettings {
     pub recording_path: String,
     pub language: String,
     pub theme: String,
+    // 录制模式：'canvas'（屏幕捕获）或 'frame'（直接帧编码）
+    #[serde(default = "default_recording_mode")]
+    pub recording_mode: String,
+    // 帧录制质量（JPEG 质量，0-1）
+    #[serde(default = "default_frame_recording_quality")]
+    pub frame_recording_quality: f32,
+}
+
+fn default_recording_mode() -> String {
+    "frame".to_string()
+}
+
+fn default_frame_recording_quality() -> f32 {
+    0.8
 }
 
 impl Default for AppSettings {
@@ -44,6 +69,8 @@ impl Default for AppSettings {
                 .to_string(),
             language: "zh-CN".to_string(),
             theme: "dark".to_string(),
+            recording_mode: "frame".to_string(),
+            frame_recording_quality: 0.8,
         }
     }
 }
@@ -136,14 +163,29 @@ pub struct SystemInfo {
     pub hostname: String,
     pub os_version: String,
     pub cpu_model: String,
+    pub cpu_usage: f32,
     pub total_memory: u64,
     pub available_memory: u64,
+    pub memory_used: u64,
 }
+
+static SYS_INFO: std::sync::LazyLock<std::sync::Mutex<sysinfo::System>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(sysinfo::System::new()));
 
 #[tauri::command]
 pub fn get_system_info() -> Result<SystemInfo, String> {
-    let mut sys = sysinfo::System::new_all();
+    let mut sys = SYS_INFO.lock().map_err(|e| e.to_string())?;
+    // refresh_all 计算与上一次调用之间的 CPU 使用率差值
+    // 首次调用 CPU 使用率为 0（无基准），之后每 2 秒前端调用一次即可获得真实值
     sys.refresh_all();
+
+    let total = sys.total_memory();
+    let available = sys.available_memory();
+    let cpu_usage: f32 = if sys.cpus().is_empty() {
+        0.0
+    } else {
+        sys.cpus().iter().map(|c| c.cpu_usage()).sum::<f32>() / sys.cpus().len() as f32
+    };
 
     Ok(SystemInfo {
         hostname: sysinfo::System::host_name().unwrap_or_default(),
@@ -153,8 +195,10 @@ pub fn get_system_info() -> Result<SystemInfo, String> {
             .first()
             .map(|cpu| cpu.brand().to_string())
             .unwrap_or_default(),
-        total_memory: sys.total_memory(),
-        available_memory: sys.available_memory(),
+        total_memory: total,
+        available_memory: available,
+        memory_used: total.saturating_sub(available),
+        cpu_usage,
     })
 }
 
@@ -198,4 +242,11 @@ pub fn file_exists(path: PathBuf) -> bool {
 #[tauri::command]
 pub fn create_dir(path: PathBuf) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| format!("Failed to create directory: {}", e))
+}
+
+// ==================== 应用版本 ====================
+
+#[tauri::command]
+pub fn get_app_version() -> Result<String, String> {
+    Ok("6.0.0".to_string())
 }

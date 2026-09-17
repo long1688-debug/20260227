@@ -1,7 +1,9 @@
+#[cfg(feature = "streaming-server")]
 use crate::stream_proxy;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+#[cfg(feature = "streaming-server")]
 use tauri::{AppHandle, Manager};
 use tokio::net::TcpStream;
 
@@ -396,6 +398,7 @@ mod tests {
 // ==================== Tauri Commands ====================
 
 /// 验证单个 RTSP 地址
+#[cfg(feature = "streaming-server")]
 #[tauri::command]
 pub async fn validate_rtsp_address(
     app: AppHandle,
@@ -427,6 +430,7 @@ pub async fn validate_rtsp_address(
 }
 
 /// 智能尝试多个 RTSP 地址模板
+#[cfg(feature = "streaming-server")]
 #[tauri::command]
 pub async fn try_multiple_rtsp_templates_cmd(
     app: AppHandle,

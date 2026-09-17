@@ -16,13 +16,22 @@
         <!-- 🎯 ZLMediaKit 流媒体播放 -->
         <video v-if="!useNativeVideo" ref="videoRef" class="video-element" autoplay playsinline muted
           @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay"
+          :style="{ filter: sourceFilterCSS }"
           :class="{ 'segmentation-hidden': enableSegmentation }"></video>
 
         <!-- 🎯 本地视频/摄像头（原生 video 标签） -->
         <video v-else ref="videoRef" class="video-element" autoplay playsinline muted
           @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay" @pause="onVideoPause" @error="onVideoError"
           @canplay="onVideoCanPlay" @waiting="onVideoWaiting" @stalled="onVideoStalled" @ended="onVideoEnded"
+          :style="{ filter: sourceFilterCSS }"
           :class="{ 'segmentation-hidden': enableSegmentation }"></video>
+
+        <!-- 🎬 蓝绿背景抠像（滤镜 → 背景抠像）：与视频元素严格对齐，结果带透明通道 -->
+        <ChromaKeyLayer
+          v-if="chromaKeyEnabled"
+          :source="videoSource"
+          :filter-css="sourceFilterCSS"
+        />
 
         <!-- 🎯 AI 抠像画布（覆盖在视频之上） -->
         <canvas
@@ -167,6 +176,9 @@ import PtzControlPanel from './PtzControlPanel.vue';
 import PtzVideoControl from './PtzVideoControl.vue';
 import MindmapContent from './teacher-window/canvas/contents/MindmapContent.vue';
 import MindMapEditor from './teacher-window/canvas/contents/MindMapEditor.vue';
+// 🎬 蓝绿背景抠像（滤镜 → 背景抠像）
+import ChromaKeyLayer from './teacher-window/canvas/ChromaKeyLayer.vue';
+import { buildFilterCSS } from '@/constants/canvasSourceTypes';
 import { usePtzStore } from '@/composables/usePtzStore';
 import { useVideoSync } from '@/composables/useVideoSync';
 import { useVideoSourceManager } from '@/utils/videoSource';
@@ -298,6 +310,14 @@ const props = defineProps({
     default: false
   }
 });
+
+// ============================================
+// 🎬 滤镜与蓝绿背景抠像
+// ============================================
+// 网格信号源的滤镜配置存放在 source.filters 上（与自由布局画布同一套字段）
+const chromaKeyEnabled = computed(() => !!props.videoSource?.filters?.chromaKey?.enabled);
+// CSS 滤镜（亮度/对比度等）：全默认值时返回 'none'，不影响既有渲染
+const sourceFilterCSS = computed(() => buildFilterCSS(props.videoSource?.filters));
 
 // 思维导图编辑弹窗
 const showMindmapEdit = ref(false);
@@ -812,6 +832,79 @@ const playbackRate = ref(1.0);
 const progress = ref(0); // 进度条值（0-100）
 let isDragging = false; // 是否正在拖动进度条
 let progressAnimationId = null; // 用于取消requestAnimationFrame
+
+/**
+ * 🎯 自动播放兜底：WebView2（Chromium）在文档尚未被用户激活时会以 NotAllowedError
+ *    拒绝 play()，表现为「视频停在第一帧 + 弹窗提示点击画面播放」。
+ *    真正的解法是启动参数 --autoplay-policy=no-user-gesture-required（见 src-tauri 各 conf
+ *    及 receiver_commands.rs 的 additional_browser_args）；
+ *    这里再兜一层：被拒时挂一次性手势监听，用户点界面任意位置即自动续播，
+ *    避免"必须精确点击视频画面"以及多宫格下弹出一排提示。
+ */
+function armGestureResume(element, label) {
+  if (!element || element.__gestureArmed) return;
+  element.__gestureArmed = true;
+
+  const cleanup = () => {
+    element.__gestureArmed = false;
+    element.__gestureCleanup = null;
+    window.removeEventListener('pointerdown', onGesture, true);
+    window.removeEventListener('keydown', onGesture, true);
+  };
+  const onGesture = () => {
+    cleanup();
+    const result = element.play();
+    if (result && typeof result.then === 'function') {
+      result.catch((err) => {
+        console.warn(`[VideoPreview] ${label}手势续播失败:`, err?.message || err);
+        ElMessage.warning(`${label}仍无法播放，请点击画面上的播放按钮`);
+      });
+    }
+  };
+
+  element.__gestureCleanup = cleanup;
+  window.addEventListener('pointerdown', onGesture, true);
+  window.addEventListener('keydown', onGesture, true);
+  console.log(`[VideoPreview] ${label}自动播放被浏览器策略拦下，已改为「点击界面任意处自动开播」`);
+}
+
+/** 安全播放：仅对真正的策略拦截（NotAllowedError）做手势兜底，其余错误只记录日志不弹窗 */
+function playVideoSafely(element, label = '视频', allowRetry = true) {
+  if (!element) return;
+  let result;
+  try {
+    result = element.play();
+  } catch (err) {
+    console.warn(`[VideoPreview] ${label}调用 play() 异常:`, err?.message || err);
+    return;
+  }
+  if (!result || typeof result.then !== 'function') return;
+  result.catch((err) => {
+    const name = err?.name || '';
+    if (name === 'NotAllowedError') {
+      armGestureResume(element, label);
+      return;
+    }
+    if (name === 'AbortError' && allowRetry) {
+      // 常见于 play() 被后续 load()/换源打断：等这次加载稳定后重试一次
+      setTimeout(() => {
+        if (element.paused && element.readyState >= 2 && !isPaused.value && !isComponentDestroyed.value) {
+          playVideoSafely(element, label, false);
+        }
+      }, 350);
+      return;
+    }
+    // NotSupportedError 等属于正常流程，不再打扰用户
+    console.warn(`[VideoPreview] ${label}自动播放未成功(${name || 'unknown'}):`, err?.message || err);
+  });
+}
+
+/** 卸载/换元素时清理手势监听，避免监听残留 */
+function clearGestureResume(element) {
+  if (element && typeof element.__gestureCleanup === 'function') {
+    element.__gestureCleanup();
+  }
+}
 
 // 🎯 视频加载和错误状态
 const videoLoading = ref(false);
@@ -1603,6 +1696,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   stopTargetStatusPoll();
+  // 清理「点击任意处自动开播」的手势监听
+  clearGestureResume(videoRef.value);
   // 清理 AI 抠像
   if (segmentationController) {
     segmentationController.stop();
@@ -1724,16 +1819,9 @@ async function startUSBCamera(sourceData = null) {
       videoRef.value.onloadedmetadata = () => {
         console.log('[VideoPreview] 摄像头元数据加载完成');
 
-        // 尝试播放视频
-        videoRef.value.play().then(() => {
-          console.log('[VideoPreview] 摄像头播放成功');
-          videoLoading.value = false;
-        }).catch(err => {
-          console.warn('[VideoPreview] 摄像头自动播放失败:', err);
-          videoLoading.value = false;
-          // 如果自动播放失败，显示提示
-          ElMessage.warning('摄像头自动播放被阻止，请点击画面播放');
-        });
+        // 尝试播放视频（被策略拦截时改为「任意点击后自动开播」，不再弹提示）
+        videoLoading.value = false;
+        playVideoSafely(videoRef.value, '摄像头');
       };
 
       // 设置播放事件处理
@@ -3909,24 +3997,16 @@ async function setVideoFile(file, blobUrl = null) {
         }
       }
 
-      // 尝试播放视频
-      videoElement.play().then(() => {
-        console.log('[VideoPreview] 视频自动播放成功');
-        isPaused.value = false;
-        videoLoading.value = false;
-
-        // 🎯 如果源视频已暂停，画布视频也应暂停
-        if (props.videoSource?.videoState?.paused && props.videoSource.type === 'localVideo') {
-          videoElement.pause();
-          isPaused.value = true;
-        }
-      }).catch(err => {
-        console.warn('[VideoPreview] 自动播放失败:', err);
+      // 🎯 源视频本身就是暂停状态（如从预览区拖拽时是暂停的），画布视频保持暂停，不自动播
+      //   —— 原先写在 play().then() 里属于"先播再暂停"，会闪一下并且此时 play 失败还会误报弹窗
+      if (props.videoSource?.videoState?.paused && props.videoSource.type === 'localVideo') {
         isPaused.value = true;
         videoLoading.value = false;
-        // 如果自动播放失败，显示提示
-        ElMessage.warning('视频自动播放被阻止，请点击画面播放');
-      });
+        return;
+      }
+
+      // 尝试播放视频（被策略拦截时改为「任意点击后自动开播」，不再弹提示）
+      playVideoSafely(videoElement, '视频');
     };
 
     // 设置播放事件处理

@@ -5,28 +5,38 @@ description = "实训教学实践系统 - Tauri 版"
 authors = ["Training Team"]
 edition = "2021"
 rust-version = "1.75"
-default-run = "training-teaching-system"
 
-# 四个变体共用同一份源码，通过不同的 bin 名称区分产物
+# 注意：不要设置 default-run。tauri-cli 的 get_binaries() 会把 default-run 无条件作为
+# rename 源（app_binary_path），而各角色 bin 有互斥 required-features，非 teacher 出包时
+# training-teaching-system.exe 并不存在，导致 "failed to rename app binary"。
+# 去掉 default-run 后，各角色编译时只有自身 bin 满足 required-features（len==1 → main），
+# rename 源=目标=实际产物，自然正确。
+# 五个变体共用同一份源码，通过不同的 bin 名称区分产物
+# 每个 bin 启用对应的 role feature 实现按需编译
 [[bin]]
 name = "training-teaching-system"
 path = "src/main.rs"
+required-features = ["role-teacher"]
 
 [[bin]]
 name = "training-teaching-student"
 path = "src/main.rs"
+required-features = ["role-student"]
 
 [[bin]]
 name = "training-teaching-server"
 path = "src/main.rs"
+required-features = ["role-server"]
 
 [[bin]]
 name = "training-teaching-receiver"
 path = "src/main.rs"
+required-features = ["role-receiver"]
 
 [[bin]]
 name = "training-teaching-license"
 path = "src/main.rs"
+required-features = ["role-license"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -101,7 +111,7 @@ image = "0.25"
 
 # 🎯 AI 人像分割（ONNX Runtime + DirectML GPU 加速）
 # 注意：ort v2 尚未正式发布，使用 rc 版本
-ort = { version = "2.0.0-rc.12", features = ["directml"] }
+ort = { version = "2.0.0-rc.12" }
 
 # RTSP TLS & digest support
 tokio-native-tls = "0.3"
@@ -141,7 +151,7 @@ libc = "0.2"
 
 # Windows API（用于进程控制和窗口操作）
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi", "wingdi", "winuser"] }
+winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi", "wingdi", "winuser", "memoryapi", "winbase", "synchapi", "winreg"] }
 windows = { version = "0.52", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
@@ -166,12 +176,59 @@ gstreamer-app = { version = "0.22", optional = true }
 gstreamer-video = { version = "0.22", optional = true }
 gstreamer-rtsp = { version = "0.22", optional = true }
 
-[patch.crates-io]
-
-
 [features]
-default = ["custom-protocol", "gstreamer-decoder", "whisper-feature"]
+default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 gstreamer-decoder = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:gstreamer-rtsp"]
 whisper-feature = ["dep:whisper-rs", "dep:hound"]
 
+# ===== 角色 Feature（按端启用，互斥，各自包含子功能 + 外部依赖） =====
+role-teacher = [
+    "ptz", "ptz-ai-track", "recording", "streaming-server", "streaming-receive",
+    "ai-vision", "capture-device", "virtual-camera", "fire-detection", "webrtc",
+    "airplay", "mobile-screen", "camera-db", "server-manage", "speech", "tts",
+    "subtitle", "power-ctrl", "toolbar", "udp-broadcast",
+    "gstreamer-decoder", "whisper-feature"
+]
+role-student = [
+    "streaming-receive", "low-latency-player", "power-receiver", "udp-listen",
+    "speech", "whisper-feature"
+]
+role-server = [
+    "streaming-server", "streaming-receive", "camera-db", "server-manage",
+    "ptz", "capture-device", "ai-vision",
+    "gstreamer-decoder"
+]
+role-receiver = [
+    "streaming-receive", "low-latency-player", "power-receiver", "receiver-ui",
+    "udp-listen", "speech", "whisper-feature", "recording", "toolbar"
+]
+role-license = ["license-only"]
+
+# ===== 子功能 Feature（仅用于模块级条件编译，不单独构建） =====
+ptz = []
+ptz-basic = []
+ptz-ai-track = []
+recording = ["gstreamer-decoder"]
+streaming-server = []
+streaming-receive = []
+ai-vision = []
+capture-device = []
+virtual-camera = []
+fire-detection = []
+webrtc = []
+airplay = []
+mobile-screen = []
+camera-db = []
+server-manage = []
+speech = []
+tts = []
+subtitle = []
+power-ctrl = []
+power-receiver = []
+toolbar = []
+udp-broadcast = []
+udp-listen = []
+low-latency-player = ["gstreamer-decoder"]
+receiver-ui = []
+license-only = []

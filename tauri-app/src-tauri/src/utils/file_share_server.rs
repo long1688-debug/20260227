@@ -44,12 +44,29 @@ pub async fn start_file_share_server(app: AppHandle) -> Result<ServerInfo, Strin
         }
     }
 
-    // 获取录制目录
-    let recording_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("recordings");
+    // 获取录制目录（优先使用设置中的路径）
+    let recording_dir = if let Ok(settings_path) = app.path().app_data_dir() {
+        let settings_file = settings_path.join("settings.json");
+        if settings_file.exists() {
+            if let Ok(content) = fs::read_to_string(&settings_file) {
+                if let Ok(settings) = serde_json::from_str::<crate::commands::AppSettings>(&content) {
+                    if !settings.recording_path.is_empty() {
+                        std::path::PathBuf::from(&settings.recording_path)
+                    } else {
+                        app.path().app_data_dir().map_err(|e| e.to_string())?.join("recordings")
+                    }
+                } else {
+                    app.path().app_data_dir().map_err(|e| e.to_string())?.join("recordings")
+                }
+            } else {
+                app.path().app_data_dir().map_err(|e| e.to_string())?.join("recordings")
+            }
+        } else {
+            app.path().app_data_dir().map_err(|e| e.to_string())?.join("recordings")
+        }
+    } else {
+        app.path().app_data_dir().map_err(|e| e.to_string())?.join("recordings")
+    };
 
     if !recording_dir.exists() {
         fs::create_dir_all(&recording_dir).map_err(|e| e.to_string())?;
@@ -163,7 +180,7 @@ fn find_available_port() -> std::io::Result<u16> {
 async fn run_http_server(
     addr: SocketAddr,
     recording_dir: PathBuf,
-    mut shutdown_rx: oneshot::Receiver<()>,
+    shutdown_rx: oneshot::Receiver<()>,
     _app: AppHandle,
 ) {
     use std::net::TcpListener;
@@ -224,7 +241,7 @@ async fn run_http_server(
 async fn handle_client(
     stream: &mut std::net::TcpStream,
     recording_dir: &PathBuf,
-    running: Arc<std::sync::atomic::AtomicBool>,
+    _running: Arc<std::sync::atomic::AtomicBool>,
 ) {
     use std::io::{BufRead, BufReader};
 

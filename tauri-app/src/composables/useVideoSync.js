@@ -83,6 +83,10 @@ class SyncStateReplicator {
 
     // 🎯 新增：实时流检测 - 对于RTSP等实时流采用不同的同步策略
     this.realTimeSources = new Set(); // 实时流sourceId集合
+
+    // 🎯 新增：等待 Master 的 Slave 队列 - 事件驱动替代轮询
+    // sourceId -> Array<{ videoElement, canvasId, registeredAt }>
+    this.pendingSlaves = new Map();
   }
 
   /**
@@ -149,6 +153,9 @@ class SyncStateReplicator {
 
     // 🎯 立即开始同步循环
     this.startSyncLoop(sourceId);
+
+    // 🎯 处理等待该 Master 的 Slave 队列（事件驱动，替代轮询重试）
+    this.processPendingSlaves(sourceId);
   }
 
   /**
@@ -234,45 +241,43 @@ class SyncStateReplicator {
     // 🎯 检查 Master 是否存在
     const master = this.masters.get(sourceId);
     if (!master) {
-      console.warn(`[严格同步器] ⚠️ Master不存在，延迟同步 (尝试 1/10): ${sourceId}`);
+      // 🎯 事件驱动：将 Slave 加入等待队列，等 Master 注册时自动处理
+      // 替代轮询重试，减少日志噪音和定时器开销
+      if (!this.pendingSlaves.has(sourceId)) {
+        this.pendingSlaves.set(sourceId, []);
+      }
+      const pending = this.pendingSlaves.get(sourceId);
 
-      // 🎯 改进：增加重试次数并使用递增延迟，提高 Master 迟到的容忍度
-      let attempts = 1;
-      const maxAttempts = 10;
+      // 检查是否已在等待队列中（避免重复添加）
+      const alreadyPending = pending.some(s => s.canvasId === canvasId);
+      if (!alreadyPending) {
+        pending.push({ videoElement, canvasId, registeredAt: Date.now() });
+        console.warn(`[严格同步器] ⏳ Master不存在，Slave加入等待队列: ${canvasId} -> ${sourceId} (队列长度: ${pending.length})`);
+      }
 
-      const retryWithBackoff = () => {
-        attempts++;
-        const currentMaster = this.masters.get(sourceId);
+      // 🎯 设置超时保底：5秒后若 Master 仍未出现，自动提升为 Master
+      // 场景：用户直接从信号源列表拖拽摄像头到画布，预览区未加载同一信号源
+      setTimeout(() => {
+        // 如果还在等待队列中，说明 Master 始终未出现
+        const stillPending = this.pendingSlaves.get(sourceId);
+        if (stillPending) {
+          const entry = stillPending.find(s => s.canvasId === canvasId);
+          if (entry) {
+            // 从等待队列移除
+            this.pendingSlaves.set(sourceId, stillPending.filter(s => s.canvasId !== canvasId));
+            if (this.pendingSlaves.get(sourceId).length === 0) {
+              this.pendingSlaves.delete(sourceId);
+            }
 
-        if (currentMaster) {
-          console.log(`[严格同步器] ✅ Master已存在，完成从属注册: ${canvasId} -> ${sourceId}`);
-
-          // 执行注册
-          this.performSlaveRegistration(videoElement, canvasId, sourceId);
-
-          // 立即同步状态
-          this.syncSlaveToMaster(canvasId, sourceId);
-        } else if (attempts >= maxAttempts) {
-          // 🎯 关键修复：Master 始终不存在时，将画布自动提升为 Master
-          // 场景：用户直接从信号源列表拖拽摄像头到画布，预览区(index=0)未加载同一信号源
-          // 此时画布需要独立管理播放，而非等待永远不会到来的 Master
-          console.log(`[严格同步器] 🔄 Master不存在，画布自动提升为主控: ${canvasId} -> ${sourceId}`);
-
-          // 🎯 关键修复：画布视频提升为 Master 时取消静音，使其能发声
-          videoElement.muted = false;
-
-          // 将该视频元素注册为 Master（如后续预览区加载同一源，会自然覆盖此 Master）
-          this.registerMaster(videoElement, sourceId);
-        } else {
-          console.warn(`[严格同步器] ⚠️ Master不存在，延迟同步 (尝试 ${attempts}/${maxAttempts}): ${sourceId}`);
-          // 🎯 递增延迟：前5次500ms，后5次1000ms
-          const delay = attempts <= 5 ? 500 : 1000;
-          setTimeout(retryWithBackoff, delay);
+            // 再次检查 Master 是否已存在（可能在这5秒内已注册）
+            if (!this.masters.get(sourceId)) {
+              console.log(`[严格同步器] 🔄 Master超时未出现，画布自动提升为主控: ${canvasId} -> ${sourceId}`);
+              videoElement.muted = false;
+              this.registerMaster(videoElement, sourceId);
+            }
+          }
         }
-      };
-
-      // 🎯 使用 setTimeout 替代 setInterval，支持递增延迟
-      setTimeout(retryWithBackoff, 500);
+      }, 5000);
       return;
     }
 
@@ -281,6 +286,31 @@ class SyncStateReplicator {
 
     // 🎯 立即同步状态
     this.syncSlaveToMaster(canvasId, sourceId);
+  }
+
+  /**
+   * 🎯 处理等待 Master 的 Slave 队列（事件驱动）
+   * 当 Master 注册时调用，立即处理所有等待该 sourceId 的 Slave
+   * @param {string} sourceId - 信号源ID
+   */
+  processPendingSlaves(sourceId) {
+    const pending = this.pendingSlaves.get(sourceId);
+    if (!pending || pending.length === 0) return;
+
+    console.log(`[严格同步器] 📢 处理等待队列: ${sourceId} (${pending.length} 个Slave)`);
+
+    // 批量注册所有等待中的 Slave
+    for (const { videoElement, canvasId } of pending) {
+      // 验证视频元素仍然有效
+      if (videoElement && document.contains(videoElement)) {
+        this.performSlaveRegistration(videoElement, canvasId, sourceId);
+        this.syncSlaveToMaster(canvasId, sourceId);
+        console.log(`[严格同步器] ✅ 等待队列Slave注册完成: ${canvasId} -> ${sourceId}`);
+      }
+    }
+
+    // 清空等待队列
+    this.pendingSlaves.delete(sourceId);
   }
 
   /**
@@ -627,6 +657,9 @@ class SyncStateReplicator {
 
     // 🎯 从 Map 中删除
     this.masters.delete(sourceId);
+
+    // 🎯 清理该 sourceId 的等待队列
+    this.pendingSlaves.delete(sourceId);
 
     console.log(`[严格同步器] 主控已清除: ${sourceId}`);
   }

@@ -31,42 +31,58 @@ export default defineConfig({
     {
       name: 'serve-models',
       configureServer(server) {
-        server.middlewares.use('/models', (req, res, next) => {
-          const filePath = path.join(__dirname, 'models', decodeURIComponent(req.url.slice(1) || req.url))
+        server.middlewares.use('/models/', (req, res, next) => {
+          const filename = decodeURIComponent(req.url.split('?')[0].slice(1))
+          const filePath = path.join(__dirname, 'models', filename)
+
           if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
             const ext = path.extname(filePath).toLowerCase()
-            const mimeTypes = { '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream' }
-            res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream')
+            const mimeTypes = {
+              '.onnx': 'application/octet-stream',
+              '.bin': 'application/octet-stream',
+              '.json': 'application/json',
+              '.jinja': 'text/plain',
+              '.txt': 'text/plain',
+            }
+            const mime = mimeTypes[ext] || 'application/octet-stream'
+            res.setHeader('Content-Type', mime)
             res.setHeader('Content-Length', fs.statSync(filePath).size)
+            res.setHeader('Access-Control-Allow-Origin', '*')
+            res.setHeader('Cache-Control', 'public, max-age=31536000')
             fs.createReadStream(filePath).pipe(res)
           } else {
-            next()
+            console.warn('[Models] 文件不存在:', filePath)
+            res.statusCode = 404
+            res.end('Model file not found')
           }
         })
       }
     },
     // onnxruntime-web WASM 文件中间件
     // 拦截 /ort/ 请求，直接以正确 MIME 类型提供 .mjs/.wasm 文件
-    // 避免 Vite 将 .mjs 当作模块导入处理（/public 文件不允许被 import）
     {
       name: 'serve-ort-wasm',
       configureServer(server) {
-        server.middlewares.use('/ort', (req, res, next) => {
-          const filename = decodeURIComponent(req.url.split('?')[0].slice(1) || req.url)
+        server.middlewares.use('/ort/', (req, res, next) => {
+          const filename = decodeURIComponent(req.url.split('?')[0].slice(1))
           const filePath = path.join(__dirname, 'public', 'ort', filename)
+
           if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
             const ext = path.extname(filePath).toLowerCase()
             const mimeMap = {
-              '.mjs': 'application/javascript',
               '.wasm': 'application/wasm',
+              '.mjs': 'application/javascript',
               '.js': 'application/javascript',
             }
             const mime = mimeMap[ext] || 'application/octet-stream'
             res.setHeader('Content-Type', mime)
             res.setHeader('Content-Length', fs.statSync(filePath).size)
+            res.setHeader('Cache-Control', 'public, max-age=31536000')
             fs.createReadStream(filePath).pipe(res)
           } else {
-            next()
+            console.warn('[ORT WASM] 文件不存在:', filePath)
+            res.statusCode = 404
+            res.end('File not found')
           }
         })
       }
@@ -160,8 +176,8 @@ export default defineConfig({
   },
   server: {
     host: '0.0.0.0',  // 允许外部访问
-    port: 5181,  // 修改为5181避免端口冲突
-    strictPort: true,  // 端口被占用时直接报错，避免与Tauri devUrl(5181)静默失配
+    port: 5182,  // 修改为5182避免端口冲突
+    strictPort: false,  // 允许自动选择下一个可用端口
     historyApiFallback: true,
     proxy: {
       '/api': {
@@ -195,7 +211,7 @@ export default defineConfig({
     }
   },
   build: {
-    outDir: 'dist',
+    outDir: 'dist/teacher',
     assetsDir: 'assets',
     emptyOutDir: true,
     // 多页面入口：主界面 + 桌面批注层

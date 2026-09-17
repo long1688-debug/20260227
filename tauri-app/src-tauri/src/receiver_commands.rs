@@ -117,11 +117,6 @@ pub fn receiver_disconnected<R: Runtime>(app_handle: AppHandle<R>) -> Result<(),
 }
 
 #[tauri::command]
-pub fn get_app_version() -> Result<String, String> {
-    Ok("6.0.0".to_string())
-}
-
-#[tauri::command]
 pub fn receiver_exit<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
     println!("[接收端] 用户请求退出");
     app_handle.exit(0);
@@ -262,7 +257,7 @@ pub fn create_receiver_main_window<R: Runtime>(
     .visible(true)
     .focused(true)
     .additional_browser_args(
-        "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist",
+        "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required",
     )
     .build()?;
 
@@ -342,7 +337,7 @@ impl ReceiverState {
 // ==================== 桌面悬浮工具栏 & 批注模式 ====================
 
 const ADDITIONAL_BROWSER_ARGS: &str =
-    "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist";
+    "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required";
 
 /// 读取上次保存的工具栏位置（拖动后持久化，需求3）
 pub fn load_toolbar_position<R: Runtime>(app_handle: &AppHandle<R>) -> Option<(f64, f64)> {
@@ -393,7 +388,7 @@ fn create_toolbar_window<R: Runtime>(
     .shadow(false)
     .visible(false)
     .additional_browser_args(
-        "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist",
+        "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required",
     )
     .build()?;
 
@@ -556,7 +551,7 @@ pub fn enter_annotation_mode<R: Runtime>(
 
         // 使用默认配置（与画布录制保持一致的画质）
         let config = crate::recording_manager::RecordingConfig {
-            output_format: "mp4".to_string(),
+            output_format: "mkv".to_string(),
             resolution: "1920x1080".to_string(),
             frame_rate: 30,
             video_bitrate: 5000,
@@ -804,9 +799,9 @@ pub fn collapse_toolbar<R: Runtime>(
     collapsed: bool,
 ) -> Result<(), String> {
     let (content_w, content_h): (f64, f64) = if collapsed {
-        (100.0, 100.0)  // 收缩态内容尺寸
+        (100.0, 100.0) // 收缩态内容尺寸
     } else {
-        (420.0, 72.0)   // 展开态内容尺寸
+        (420.0, 72.0) // 展开态内容尺寸
     };
 
     // Windows 透明窗口安全边距：收缩态 50px，展开态 16px
@@ -819,7 +814,11 @@ pub fn collapse_toolbar<R: Runtime>(
         println!(
             "[桌面工具栏] 已{} => 内容{}x{} => 边距{:.1}px => 窗口{}x{}",
             if collapsed { "收缩" } else { "展开" },
-            content_w, content_h, margin, w, h
+            content_w,
+            content_h,
+            margin,
+            w,
+            h
         );
     }
     Ok(())

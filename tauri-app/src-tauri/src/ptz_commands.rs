@@ -1,3 +1,4 @@
+#[cfg(feature = "ptz-ai-track")]
 use crate::ai_tracker::AiTracker;
 use crate::ptz::discovery::DiscoveredOnvifDevice;
 use crate::ptz::onvif::{OnvifCamera, StreamUri};
@@ -5,7 +6,10 @@ use crate::ptz::PtzDeviceManager;
 use crate::rtsp_resolver::{resolve_rtsp, RtspResolveRequest};
 use roxmltree::Document;
 use std::time::Duration;
-use tauri::{Manager, State};
+// Manager 仅 pt-ai-track 相关命令中通过 app_handle.path() 使用（teacher 组合）
+#[cfg(feature = "ptz-ai-track")]
+use tauri::Manager;
+use tauri::State;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// 绝对位置移动（点击画面控制 / 划框变倍）
@@ -3045,6 +3049,7 @@ pub async fn ptz_stop_cruise(
 // ========== AI 自动跟踪命令 ==========
 
 /// 启用AI自动跟踪
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ptz_start_ai_tracking(
     device_id: String,
@@ -3069,6 +3074,7 @@ pub async fn ptz_start_ai_tracking(
 }
 
 /// 停止AI自动跟踪
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ptz_stop_ai_tracking(
     device_id: String,
@@ -3087,6 +3093,7 @@ pub async fn ptz_stop_ai_tracking(
 }
 
 /// 设置AI跟踪区域
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ptz_set_ai_tracking_region(
     device_id: String,
@@ -3106,6 +3113,7 @@ pub async fn ptz_set_ai_tracking_region(
 }
 
 /// 更新AI跟踪目标类型
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ptz_update_ai_target(
     device_id: String,
@@ -3273,6 +3281,7 @@ pub async fn get_ptz_debug_info(
 // ========== 应用层 AI 跟踪命令（VisionAI）==========
 
 /// 加载AI目标检测模型
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_load_model(
     model_path: String,
@@ -3286,6 +3295,7 @@ pub async fn ai_load_model(
 ///           2) 从可执行文件路径向上遍历 models/ 目录
 ///           3) tauri-app/models/ 目录（开发环境）
 ///           4) app_data_dir/models/
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_auto_load_model(
     app_handle: tauri::AppHandle,
@@ -3375,6 +3385,7 @@ fn find_tauri_app_models(model_name: &str) -> Option<String> {
 }
 
 /// 启用应用层AI跟踪（基于视频帧分析）
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_start_tracking(
     device_id: String,
@@ -3388,6 +3399,7 @@ pub async fn ai_start_tracking(
 }
 
 /// 停止应用层AI跟踪
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_stop_tracking(
     tracker: State<'_, AiTracker>,
@@ -3397,6 +3409,7 @@ pub async fn ai_stop_tracking(
 }
 
 /// 获取AI跟踪状态
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_get_tracking_status(
     tracker: State<'_, AiTracker>,
@@ -3416,6 +3429,7 @@ pub async fn ai_get_tracking_status(
 }
 
 /// 锁定当前检测到的目标（最高置信度目标）
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_lock_target(
     tracker: State<'_, AiTracker>,
@@ -3431,6 +3445,7 @@ pub async fn ai_lock_target(
 }
 
 /// 解除锁定
+#[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_unlock_target(
     tracker: State<'_, AiTracker>,
@@ -3562,7 +3577,7 @@ pub async fn ptz_quick_register(
 
     let mut verified_port: Option<u16> = None;
     let mut detected_ptz_url: Option<String> = None;
-    let mut detected_media_url: Option<String> = None;
+    let mut detected_media_url: Option<String>;
     let mut detected_imaging_url: Option<String> = None;
 
     for &p in &reachable_ports {

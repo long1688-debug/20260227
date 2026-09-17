@@ -5,7 +5,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::Emitter;
 use tauri::Manager;
 use tokio::sync::Mutex;
 
@@ -306,7 +305,7 @@ pub async fn recognize_audio(
     audio_data: Vec<f32>,
     state: tauri::State<'_, WhisperState>,
 ) -> Result<WhisperResult, String> {
-    let mut guard = state.recognizer.lock().await;
+    let guard = state.recognizer.lock().await;
     let recognizer = guard
         .as_ref()
         .ok_or_else(|| "Whisper 未初始化，请先调用 init_whisper".to_string())?;

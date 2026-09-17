@@ -2,7 +2,7 @@
 node_modules
 dist
 dist-electron
-src-tauri/target
+target/
 src-tauri/icons/*.png
 src-tauri/icons/*.ico
 src-tauri/icons/*.icns
@@ -34,3 +34,15 @@ nul
 # Python 缓存
 __pycache__/
 *.pyc
+
+# 本地缓存与临时产物
+modelscope_cache/
+tauri-app/.tmp-build/
+tauri-app/.tmp-syntax-check/
+
+# 诊断临时脚本
+_apply_fixes*.py
+_cap_*.png
+_diag_*.js
+cleanup_nul.py
+del_nul.py

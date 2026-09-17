@@ -1,4 +1,4 @@
-use base64;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::env;
@@ -683,7 +683,8 @@ impl LowLatencyPlayer {
                             std::thread::spawn(move || {
                                 let payload = serde_json::json!({
                                     "sessionId": session_id_for_thread,
-                                    "data": base64::encode(&frame_data_clone),
+                                    "data": base64::engine::general_purpose::STANDARD
+                                        .encode(&frame_data_clone),
                                     "width": w,
                                     "height": h,
                                 })

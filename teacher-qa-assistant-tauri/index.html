@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>教师端问答小助手</title>
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+
+<body>
+  <div id="app">
+    <div class="qa-assistant">
+      <button id="toggle-btn" class="toggle-btn">
+        <span class="icon">💬</span>
+        <span class="text">问答小助手</span>
+      </button>
+
+      <div id="qa-panel" class="qa-panel hidden">
+        <div class="panel-header">
+          <h3>问答小助手</h3>
+          <div class="header-controls">
+            <button id="voice-toggle-btn" class="voice-control-btn" title="启用语音功能">
+              🎤
+            </button>
+            <button id="voice-output-btn" class="voice-control-btn" title="启用自动朗读">
+              🔊
+            </button>
+            <button id="close-btn" class="close-btn">×</button>
+          </div>
+        </div>
+
+        <div id="messages" class="messages">
+          <div class="message system">
+            <div class="message-content">
+              你好！我是教师端问答小助手，可以回答教学相关的问题。支持语音输入和朗读功能。
+            </div>
+          </div>
+        </div>
+
+        <div id="interim-text" class="interim-text"></div>
+
+        <div class="input-area">
+          <button id="voice-input-btn" class="voice-input-btn" title="点击开始语音输入">
+            🎤
+          </button>
+          <textarea id="input-text" placeholder="输入或语音输入您的问题..." rows="2"></textarea>
+          <button id="send-btn" class="send-btn">
+            <span class="send-text">发送</span>
+            <span class="loading-text hidden">思考中...</span>
+          </button>
+        </div>
+
+        <div class="status-bar">
+          <span id="model-status" class="status">模型加载中...</span>
+          <span id="voice-status" class="voice-status"></span>
+          <button id="stop-speaking-btn" class="stop-speaking-btn hidden" title="停止朗读">
+            ⏹️ 停止
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/index.js"></script>
+</body>
+
+</html>

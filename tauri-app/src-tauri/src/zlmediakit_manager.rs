@@ -702,7 +702,7 @@ fn copy_config_file(conf_dir: &std::path::Path, http_port: u16, rtsp_port: u16, 
 /// 获取启动错误日志
 fn get_startup_error_log(log_dir: &std::path::Path) -> Option<String> {
     // 尝试读取最新的日志文件
-    if let Ok(mut entries) = std::fs::read_dir(log_dir) {
+    if let Ok(entries) = std::fs::read_dir(log_dir) {
         // 按修改时间排序，获取最新的文件
         let mut files: Vec<_> = entries
             .filter_map(|e| e.ok())

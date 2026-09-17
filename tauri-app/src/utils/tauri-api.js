@@ -196,9 +196,22 @@ export async function exportRegistrationCodes() {
   return invoke('export_registration_codes');
 }
 
+/**
+ * 退出应用：结束整个进程（试用到期等场景必须真正退出）
+ * 注意：不要退化成 closeApp() —— 存在工具栏/接收端等子窗口时，
+ * 关闭主窗口后进程会残留（后端 exit_application 会先清理资源再退出）。
+ */
 export async function exitApplication() {
-  // 使用 Tauri 的方式退出应用
-  return closeApp();
+  if (!window.__TAURI__) {
+    window.close();
+    return;
+  }
+  try {
+    return await invoke('exit_application');
+  } catch (err) {
+    console.warn('[tauri-api] exit_application 调用失败，降级为关闭当前窗口:', err);
+    return closeApp();
+  }
 }
 
 // ========== 设置相关快捷方法 ==========

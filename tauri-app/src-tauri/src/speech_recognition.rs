@@ -95,11 +95,11 @@ pub async fn start_speech_recognition(
 
             if audio_data.len() >= 16000 {
                 // 至少1秒的音频数据才进行识别
-                let audio_len = audio_data.len();
+                let _audio_len = audio_data.len();
 
                 // 获取 Whisper 识别器引用
                 let result = {
-                    let mut guard = whisper_recognizer.lock().await;
+                    let guard = whisper_recognizer.lock().await;
                     match guard.as_ref() {
                         Some(recognizer) => recognizer.process_audio(&audio_data),
                         None => {

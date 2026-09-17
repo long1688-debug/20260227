@@ -1,21 +1,27 @@
 import { ref, reactive, computed, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  startCanvasRecording as tauriStartCanvasRecording,
-  pauseRecording as tauriPauseRecording,
-  resumeRecording as tauriResumeRecording,
-  stopRecording as tauriStopRecording,
-  onRecordingProgress
-} from '@/utils/recording-api'
+  createRegionStreamComposer,
+  createRegionAudioStream,
+  resolveRegionElement,
+  VIDEO_DISPLAY_AREA_SELECTOR
+} from '@/utils/regionStreamComposer'
+import { createVideoComposer, getBestRecordingFormat } from '@/utils/videoComposer'
+import {
+  createRecordingFileWriter,
+  generateVideoFilename
+} from '@/utils/video-management-api'
 
 /**
  * 全局录制管理 Composable
- * 
- * 仅负责全局画布（video-area / video-grid）的录制。
+ *
+ * 录制对象：视频展示区域（.video-area）
+ * 录制方式：区域内自合成流（画布合成 + 音频混合 + MediaRecorder）
+ *   ✅ 不依赖桌面/窗口捕获，因此不受窗口遮挡、最小化、缩放、多显示器影响
+ *   ✅ 录到的就是该区域真实显示的画面（含布局、画中画、批注等）
+ *
  * 预览区域（摄像头、远程桌面等）的录制完全独立，由用户手动选择录制。
- * 画布录制和预览录制之间无任何关联，各自独立启停。
- * 
- * 暂停/恢复/停止只控制画布录制会话。
+ * 暂停/恢复/停止只控制该录制会话。
  * 音频选项：麦克风 / 视频声音 / 混合音频
  */
 export function useGlobalRecording() {
@@ -33,38 +39,31 @@ export function useGlobalRecording() {
   })
 
   // 活跃录制会话（统一管理）
-  // canvasSession: { sessionId, outputPath } | null
+  // canvasSession: { sessionId, outputPath, filename } | null
   const canvasSession = ref(null)
 
-  // 进度监听器取消函数
-  let unlistenProgress = null
+  // 区域流录制的运行时句柄（合成器 / 音频 / 写入器 / 录制器）
+  let regionRecording = null
 
   // ==================== 核心方法 ====================
 
   /**
    * 开始录制 — 只启动全局画布录制
+   * @param {HTMLElement} [canvasElement] - 录制区域元素（默认自动取 .video-area）
+   * @param {Object} [options] - { watermark, micDeviceId, maxWidth, fps }
    */
   const startRecording = async (canvasElement = null, options = {}) => {
     if (isRecording.value) {
       ElMessage.warning('录制正在进行中')
-      return
+      return false
     }
 
-    const errors = []
-    let canvasStarted = false
-
-    // ─── 画布录制 ───
     try {
-      canvasStarted = await startCanvasGlobalRecording(canvasElement, options.watermark || null)
-      console.log('[全局录制] 画布录制已启动')
+      await startRegionGlobalRecording(canvasElement, options)
     } catch (error) {
-      console.warn('[全局录制] 画布录制启动失败:', error)
-      errors.push(`画布: ${error.message || error}`)
-    }
-
-    // ─── 结果判定 ───
-    if (!canvasStarted) {
-      ElMessage.error('录制启动失败' + (errors.length ? `: ${errors.join('; ')}` : ''))
+      console.error('[全局录制] 画布录制启动失败:', error)
+      ElMessage.error(`录制启动失败: ${error.message || error}`)
+      await cleanupRegionRecording()
       return false
     }
 
@@ -72,71 +71,143 @@ export function useGlobalRecording() {
     isPaused.value = false
     startTimer()
 
-    // 监听进度
-    unlistenProgress = await onRecordingProgress((payload) => {
-      console.log('[全局录制] 进度:', payload)
-    })
+    const audioLabels = []
+    if (audioSources.microphone.enabled) audioLabels.push('麦克风')
+    if (audioSources.videoAudio.enabled) audioLabels.push('视频声音')
+    if (audioSources.mixedAudio.enabled) audioLabels.push('混合音频')
 
-    ElMessage.success('已开始录制画布全局画面')
-
-    if (errors.length > 0) {
-      ElMessage.warning(`部分录制未启动: ${errors.join('; ')}`)
-    }
-
+    ElMessage.success(
+      audioLabels.length > 0
+        ? `已开始录制展示区域（音频: ${audioLabels.join('/')}）`
+        : '已开始录制展示区域（无声）'
+    )
     return true
   }
 
   /**
-   * 画布录制 - 捕获整个画布区域
-   * @returns {boolean} 是否成功启动
+   * 区域流录制 — 让视频展示区域自己生成一条独立视频流（含音频）
    */
-  const startCanvasGlobalRecording = async (canvasElement, watermarkConfig = null) => {
-    let rect
-    if (canvasElement) {
-      rect = canvasElement.getBoundingClientRect()
-    } else {
-      const canvas = document.querySelector('.video-area, .video-grid, .free-canvas, .canvas-container, [class*="canvas"]')
-      if (!canvas) {
-        throw new Error('找不到画布元素，请确保画布区域可见')
-      }
-      rect = canvas.getBoundingClientRect()
+  const startRegionGlobalRecording = async (canvasElement, options = {}) => {
+    const {
+      watermark = null,
+      // 麦克风设备优先取音频面板选中的设备
+      micDeviceId = audioSources.microphone.deviceId || '',
+      fps = 30,
+      maxWidth = 1920
+    } = options
+
+    // 录制区域 = 视频展示区域（.video-area），不做宽泛回退，避免录到错误区域
+    const region = canvasElement || resolveRegionElement(VIDEO_DISPLAY_AREA_SELECTOR)
+    if (!region) {
+      throw new Error('找不到视频展示区域(.video-area)，请确保展示区域可见')
     }
 
-    const sessionId = `canvas_global_${Date.now()}`
-    const config = buildRecordingConfig(null, {
-      width: Math.round(rect.width),
-      height: Math.round(rect.height)
-    }, watermarkConfig)
+    const rect = region.getBoundingClientRect()
+    if (rect.width < 2 || rect.height < 2) {
+      throw new Error('录制区域尺寸为 0，请确认视频展示区域可见')
+    }
 
-    const outputPath = await tauriStartCanvasRecording({
-      session_id: sessionId,
-      x: Math.round(rect.left),
-      y: Math.round(rect.top),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height),
-      config
+    const sessionId = `canvas_region_${Date.now()}`
+
+    // ─── 1) 合成区域视频流（不抓屏） ───
+    const composer = createRegionStreamComposer({
+      region,
+      fps,
+      maxWidth,
+      watermark
     })
 
-    canvasSession.value = { sessionId, outputPath }
-    console.log(`[画布录制] ✅ 全局录制 → ${outputPath}`)
-    return true
+    let videoStream = null
+    let audio = null
+    let writer = null
+
+    try {
+      videoStream = composer.start()
+
+      // ─── 2) 采集区域音频 ───
+      audio = await createRegionAudioStream({
+        region,
+        microphone: audioSources.microphone.enabled,
+        videoAudio: audioSources.videoAudio.enabled,
+        mixedAudio: audioSources.mixedAudio.enabled,
+        micDeviceId
+      })
+      if (audio) {
+        audio.tracks.forEach((track) => videoStream.addTrack(track))
+      } else if (
+        audioSources.microphone.enabled ||
+        audioSources.videoAudio.enabled ||
+        audioSources.mixedAudio.enabled
+      ) {
+        console.warn('[全局录制] 未采集到音频，本次录制将无声')
+      }
+
+      // ─── 3) 先确定文件名，便于录制打点拿到 outputPath ───
+      const format = getBestRecordingFormat('mp4')
+      const filename = await generateVideoFilename('main', '画布', format.extension)
+      writer = await createRecordingFileWriter(filename)
+
+      // ─── 4) 录制器：分片直接落盘，长视频不占用内存 ───
+      const recorder = createVideoComposer(videoStream, {
+        fps,
+        videoBitsPerSecond: 4_000_000,
+        format: format.extension,
+        onChunk: (blob) => writer.append(blob),
+        retainChunks: false,
+        onError: (error) => console.error('[全局录制] 录制器错误:', error)
+      })
+      recorder.start(1000)
+
+      regionRecording = {
+        sessionId,
+        composer,
+        audio,
+        writer,
+        recorder,
+        filename,
+        videoStream
+      }
+
+      canvasSession.value = {
+        sessionId,
+        filename,
+        outputPath: writer.outputPath
+      }
+
+      console.log(
+        `[画布录制] ✅ 区域流录制 → ${writer.outputPath} ` +
+        `(${composer.getStats().width}x${composer.getStats().height}, ${format.codecName})`
+      )
+      return true
+    } catch (error) {
+      // 启动过程失败 → 回收本次已申请的资源
+      try {
+        await writer?.abort()
+      } catch (e) {
+        /* ignore */
+      }
+      try {
+        audio?.dispose()
+      } catch (e) {
+        /* ignore */
+      }
+      try {
+        composer.dispose()
+      } catch (e) {
+        /* ignore */
+      }
+      throw error
+    }
   }
 
   /**
-   * 暂停录制 — 暂停所有活跃会话
+   * 暂停录制
    */
   const pauseRecording = async () => {
     if (!isRecording.value || isPaused.value) return
 
     try {
-      const sessionIds = getAllSessionIds()
-      for (const sid of sessionIds) {
-        try {
-          await tauriPauseRecording(sid)
-        } catch (e) {
-          console.warn(`[全局录制] 暂停会话 ${sid} 失败:`, e)
-        }
-      }
+      regionRecording?.recorder.pause()
       isPaused.value = true
       pauseTimer()
       ElMessage.success('录制已暂停')
@@ -147,20 +218,13 @@ export function useGlobalRecording() {
   }
 
   /**
-   * 恢复录制 — 恢复所有暂停的会话
+   * 恢复录制
    */
   const resumeRecording = async () => {
     if (!isRecording.value || !isPaused.value) return
 
     try {
-      const sessionIds = getAllSessionIds()
-      for (const sid of sessionIds) {
-        try {
-          await tauriResumeRecording(sid)
-        } catch (e) {
-          console.warn(`[全局录制] 恢复会话 ${sid} 失败:`, e)
-        }
-      }
+      regionRecording?.recorder.resume()
       isPaused.value = false
       resumeTimer()
       ElMessage.success('录制已恢复')
@@ -171,124 +235,80 @@ export function useGlobalRecording() {
   }
 
   /**
-   * 停止录制 — 停止所有活跃会话
+   * 停止录制 — 收尾并把文件注册进录制管理
    */
   const stopRecording = async () => {
     if (!isRecording.value) return
 
+    const session = regionRecording
+    const recordedDuration = session?.recorder?.getState().duration || elapsedSeconds
+    const durationSec = Math.max(1, Math.round(recordedDuration || elapsedSeconds))
+
     try {
-      const sessionIds = getAllSessionIds()
-      const results = []
-
-      for (const sid of sessionIds) {
-        try {
-          const result = await tauriStopRecording(sid)
-          results.push(result)
-        } catch (e) {
-          console.warn(`[全局录制] 停止会话 ${sid} 失败:`, e)
-        }
-      }
-
-      // 清理所有状态
+      // 停止计时/状态先置位，避免二次点击
       isRecording.value = false
       isPaused.value = false
-      canvasSession.value = null
       stopTimer()
 
-      if (unlistenProgress) {
-        unlistenProgress()
-        unlistenProgress = null
+      if (session) {
+        // 1) 停止录制器：触发最后一次 dataavailable，分片写完后才返回
+        await session.recorder.stop()
+        // 2) 等待分片队列全部落盘，再注册到视频索引
+        if (session.writer.hasError) {
+          throw new Error('录制分片写入失败，文件可能不完整')
+        }
+        await session.writer.finish('canvas', durationSec)
+        console.log(`[全局录制] 视频已注册: ${session.filename}, 时长: ${durationSec}s`)
       }
 
+      await cleanupRegionRecording()
       ElMessage.success('画布录制已停止，文件已保存')
     } catch (error) {
       console.error('[全局录制] 停止失败:', error)
-      ElMessage.error('停止录制失败')
-    }
-  }
-
-  // ==================== 辅助方法 ====================
-
-  const buildRecordingConfig = (source, canvasSize = null, watermarkConfig = null) => {
-    const audioChannels = []
-
-    if (audioSources.microphone.enabled) {
-      audioChannels.push({
-        channel_id: 'mic',
-        device_name: '麦克风',
-        volume: 1.0,
-        muted: false,
-        enabled: true
-      })
-    }
-    if (audioSources.videoAudio.enabled && source) {
-      audioChannels.push({
-        channel_id: `video_${source.id}`,
-        device_name: `${source.name} 音频`,
-        volume: 1.0,
-        muted: false,
-        enabled: true
-      })
-    }
-    if (audioSources.mixedAudio.enabled) {
-      audioChannels.push({
-        channel_id: 'mixed',
-        device_name: '混合音频',
-        volume: 1.0,
-        muted: false,
-        enabled: true
-      })
-    }
-
-    // 构造水印配置（如果传入）
-    const watermark = watermarkConfig ? {
-      text: watermarkConfig.text || '',
-      position: watermarkConfig.position || 'bottom-right',
-      font_size: watermarkConfig.fontSize || 24,
-      color: watermarkConfig.color || '#FFFFFF'
-    } : null
-
-    return {
-      output_format: 'mp4',
-      encoder: 'h264',
-      preset: 'medium',
-      crf: 23,
-      resolution: canvasSize ? `${canvasSize.width}x${canvasSize.height}` : '1920x1080',
-      frame_rate: 30,
-      video_bitrate: 4000,
-      audio_enabled: audioChannels.length > 0,
-      audio_channels: audioChannels,
-      watermark,
-      chromakey: null,
-      rtmp_stream: null,
-      vr_config: null
+      ElMessage.error(`停止录制失败: ${error.message || error}`)
+      await cleanupRegionRecording()
     }
   }
 
   /**
-   * 获取所有活跃会话 ID（画布）
+   * 回收录制资源（合成器 / 音频 / 会话状态）
    */
-  const getAllSessionIds = () => {
-    if (canvasSession.value && canvasSession.value.sessionId) {
-      return [canvasSession.value.sessionId]
+  const cleanupRegionRecording = async () => {
+    const session = regionRecording
+    regionRecording = null
+
+    if (session) {
+      try {
+        session.audio?.dispose()
+      } catch (e) {
+        console.warn('[全局录制] 释放音频资源失败:', e)
+      }
+      try {
+        session.composer?.dispose()
+      } catch (e) {
+        console.warn('[全局录制] 释放合成器失败:', e)
+      }
     }
 
-    return []
+    canvasSession.value = null
   }
 
   // ==================== 计时器 ====================
 
   let elapsedSeconds = 0
 
+  const tickTimer = () => {
+    elapsedSeconds++
+    const h = Math.floor(elapsedSeconds / 3600)
+    const m = Math.floor((elapsedSeconds % 3600) / 60)
+    const s = elapsedSeconds % 60
+    recordingTime.value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }
+
   const startTimer = () => {
     elapsedSeconds = 0
-    recordingTimer = setInterval(() => {
-      elapsedSeconds++
-      const h = Math.floor(elapsedSeconds / 3600)
-      const m = Math.floor((elapsedSeconds % 3600) / 60)
-      const s = elapsedSeconds % 60
-      recordingTime.value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-    }, 1000)
+    recordingTime.value = '00:00:00'
+    recordingTimer = setInterval(tickTimer, 1000)
   }
 
   const pauseTimer = () => {
@@ -300,13 +320,7 @@ export function useGlobalRecording() {
 
   const resumeTimer = () => {
     if (!recordingTimer) {
-      recordingTimer = setInterval(() => {
-        elapsedSeconds++
-        const h = Math.floor(elapsedSeconds / 3600)
-        const m = Math.floor((elapsedSeconds % 3600) / 60)
-        const s = elapsedSeconds % 60
-        recordingTime.value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-      }, 1000)
+      recordingTimer = setInterval(tickTimer, 1000)
     }
   }
 
@@ -320,12 +334,15 @@ export function useGlobalRecording() {
   }
 
   // ==================== 清理 ====================
+
   onUnmounted(() => {
     stopTimer()
-    if (unlistenProgress) {
-      unlistenProgress()
-      unlistenProgress = null
+    if (isRecording.value) {
+      stopRecording().catch(e => {
+        console.warn('[全局录制] 卸载时停止录制失败:', e)
+      })
     }
+    cleanupRegionRecording()
   })
 
   return {
@@ -343,7 +360,8 @@ export function useGlobalRecording() {
     stopRecording,
 
     // 计算属性
-    sessionCount: computed(() => getAllSessionIds().length),
-    isCanvasRecording: computed(() => !!canvasSession.value)
+    sessionCount: computed(() => (canvasSession.value ? 1 : 0)),
+    isCanvasRecording: computed(() => !!canvasSession.value),
+    regionStats: computed(() => regionRecording?.composer?.getStats() || null)
   }
 }

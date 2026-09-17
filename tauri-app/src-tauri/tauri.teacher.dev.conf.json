@@ -2,6 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2",
   "mainBinaryName": "training-teaching-system",
   "build": {
-    "beforeDevCommand": "echo [Teacher] Skipping beforeDevCommand - Vite already running on 5181"
+    "beforeDevCommand": "echo [Teacher] Skipping beforeDevCommand - Vite already running on 5182"
   }
 }

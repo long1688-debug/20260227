@@ -5,8 +5,8 @@
   "identifier": "com.training.teaching.teacher",
   "mainBinaryName": "training-teaching-system",
   "build": {
-    "frontendDist": "../dist",
-    "devUrl": "http://127.0.0.1:5181",
+    "frontendDist": "../dist/teacher",
+    "devUrl": "http://127.0.0.1:5182",
     "beforeBuildCommand": "npm run build",
     "beforeDevCommand": "npm run dev"
   },
@@ -28,7 +28,7 @@
         "transparent": false,
         "center": true,
         "visible": true,
-        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist"
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required"
       },
       {
         "label": "annotation",
@@ -42,7 +42,7 @@
         "alwaysOnTop": true,
         "visible": false,
         "skipTaskbar": true,
-        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist"
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required"
       },
       {
         "label": "toolbar",
@@ -53,7 +53,7 @@
         "minWidth": 88,
         "minHeight": 88,
         "maxWidth": 1000,
-        "maxHeight": 120,
+        "maxHeight": 160,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,
@@ -63,7 +63,7 @@
         "visible": false,
         "skipTaskbar": true,
         "shadow": false,
-        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist"
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {
@@ -82,11 +82,14 @@
   },
   "bundle": {
     "active": true,
-    "targets": "msi",
+    "targets": [
+      "nsis"
+    ],
     "resources": [
       "../models/yolov8n.onnx",
       "../models/isnet_rmbg.onnx",
-      "../models/ggml-base.bin"
+      "../models/ggml-base.bin",
+      "bin/**/*"
     ],
     "icon": [
       "icons/32x32.png",

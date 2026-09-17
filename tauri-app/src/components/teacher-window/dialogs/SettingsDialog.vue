@@ -29,6 +29,50 @@
         <el-tab-pane label="录像" name="recording">
           <div class="settings-section">
             <el-form label-width="140px">
+              <el-form-item label="录制模式">
+                <el-select v-model="settings.recordingMode" placeholder="选择录制模式" style="width: 300px">
+                  <el-option label="屏幕捕获录制（传统方式）" value="canvas" />
+                  <el-option label="直接帧编码录制（低延迟，推荐）" value="frame" />
+                </el-select>
+                <div class="form-tip" style="margin-top: 8px; color: #909399; font-size: 12px;">
+                  <div v-if="settings.recordingMode === 'canvas'">
+                    📺 通过捕获屏幕画面进行录制，兼容性最好但延迟较高
+                  </div>
+                  <div v-else-if="settings.recordingMode === 'frame'">
+                    ⚡ 直接从 Canvas 获取帧并编码，延迟极低，质量更高（参考备份项目）
+                  </div>
+                </div>
+              </el-form-item>
+
+              <el-form-item label="帧编码质量" v-if="settings.recordingMode === 'frame'">
+                <el-slider
+                  v-model="settings.frameRecordingQuality"
+                  :min="0.1"
+                  :max="1.0"
+                  :step="0.1"
+                  style="width: 300px"
+                  :format-tooltip="(val) => `${Math.round(val * 100)}%`"
+                />
+                <span class="form-tip" style="margin-left: 10px;">JPEG 质量（越高越清晰，文件越大）</span>
+              </el-form-item>
+
+              <el-form-item label="录像文件保存路径">
+                <div class="path-selector">
+                  <el-input
+                    v-model="settings.recordingPath"
+                    placeholder="请选择录像文件保存路径"
+                    readonly
+                    style="flex: 1"
+                  />
+                  <el-button type="primary" @click="handleSelectRecordingPath" style="margin-left: 10px">
+                    <el-icon><FolderOpened /></el-icon> 选择路径
+                  </el-button>
+                  <el-button @click="handleResetRecordingPath" style="margin-left: 10px">
+                    <el-icon><RefreshLeft /></el-icon> 重置
+                  </el-button>
+                </div>
+              </el-form-item>
+
               <el-form-item label="录制分辨率">
                 <el-select v-model="settings.videoResolution" placeholder="请选择分辨率" style="width: 200px">
                   <el-option label="4K (3840×2160)" value="4k" />
@@ -132,6 +176,8 @@
               <el-form label-width="140px">
                 <el-form-item label="推流分辨率">
                   <el-select v-model="rtmpStreamConfig.resolution" style="width: 200px">
+                    <el-option label="4K (3840×2160)" value="3840x2160" />
+                    <el-option label="2K (2560×1440)" value="2560x1440" />
                     <el-option label="1080P (1920×1080)" value="1920x1080" />
                     <el-option label="720P (1280×720)" value="1280x720" />
                     <el-option label="480P (854×480)" value="854x480" />
@@ -140,6 +186,7 @@
 
                 <el-form-item label="推流帧率">
                   <el-select v-model="rtmpStreamConfig.fps" style="width: 120px">
+                    <el-option label="60 FPS" :value="60" />
                     <el-option label="30 FPS" :value="30" />
                     <el-option label="24 FPS" :value="24" />
                     <el-option label="15 FPS" :value="15" />
@@ -147,14 +194,44 @@
                 </el-form-item>
 
                 <el-form-item label="推流码率">
-                  <el-input-number v-model="rtmpStreamConfig.bitrate" :min="1000" :max="8000" :step="500" />
+                  <el-input-number v-model="rtmpStreamConfig.bitrate" :min="1000" :max="20000" :step="500" />
                   <span class="form-tip" style="margin-left: 10px">kbps</span>
                 </el-form-item>
 
                 <el-form-item label="流名称">
                   <el-input v-model="rtmpStreamConfig.streamName" placeholder="canvas" style="width: 200px" />
                 </el-form-item>
+
+                <el-form-item label="电影模式">
+                  <el-switch
+                    v-model="rtmpStreamConfig.cinema_mode"
+                    active-text="开启（裁切上下黑边，按 21:9 铺满）"
+                    inactive-text="关闭"
+                  />
+                </el-form-item>
+
+                <el-form-item label="音画同步补偿">
+                  <el-input-number
+                    v-model="rtmpStreamConfig.avSyncMs"
+                    :min="-1000"
+                    :max="1000"
+                    :step="50"
+                    controls-position="right"
+                    style="width: 190px"
+                    @change="handleAvSyncChange"
+                  />
+                  <span class="form-tip" style="margin-left: 10px">ms（0 = 不补偿）</span>
+                </el-form-item>
               </el-form>
+
+              <el-alert title="音画不同步补偿说明" type="info" :closable="false" style="margin-top: 14px">
+                <p>推流画面来自屏幕捕获、声音来自系统音频捕获，两条链路独立，可能整体错开固定时间差（常见：声音比画面慢）。</p>
+                <p>
+                  请在 VLC / 学生端边看边调：若「先看到动作、后听到声音」填
+                  <b>负数</b>（例如 -300）；若「先听到声音、后看到动作」填 <b>正数</b>。
+                  数值代表补偿毫秒数，改完重新点「启动推流」生效。
+                </p>
+              </el-alert>
 
               <!-- 推流地址展示 -->
               <div class="rtmp-urls" v-if="rtmpServerRunning && streamUrls">
@@ -215,9 +292,10 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { RefreshLeft, Check } from '@/components/icons';
+import { RefreshLeft, Check, FolderOpened } from '@/components/icons';
 import { ElMessage } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 
 // ==================== Props & Emits ====================
 
@@ -268,8 +346,18 @@ const rtmpStreamConfig = ref({
   resolution: '1920x1080',
   fps: 30,
   bitrate: 4000,
-  streamName: 'canvas'
+  streamName: 'canvas',
+  cinema_mode: false,
+  // 音画同步补偿(ms)：>0 声音延后，<0 声音提前；0 = 不补偿。默认沿用全局设置
+  avSyncMs: Number(props.settings?.avSyncMs ?? 0)
 });
+
+// 音画同步补偿变化时同步到全局设置（随“保存设置”持久化，工具栏“开始直播”同样生效）
+function handleAvSyncChange(val) {
+  if (props.settings) {
+    props.settings.avSyncMs = Number(val) || 0
+  }
+}
 
 // 监听自定义码率变化，同步到 settings
 watch(customVideoBitrate, (val) => {
@@ -288,11 +376,75 @@ function handleSaveSettings() {
     updatedSettings.videoBitrate = customVideoBitrate.value;
   }
 
+  // 确保音画同步补偿值一并保存
+  updatedSettings.avSyncMs = Number(rtmpStreamConfig.value.avSyncMs ?? updatedSettings.avSyncMs ?? 0);
+
   emit('save-settings', updatedSettings);
 }
 
 function handleResetSettings() {
   emit('reset-settings');
+}
+
+// 选择录像文件保存路径
+async function handleSelectRecordingPath() {
+  try {
+    console.log('[设置] 开始选择录像保存路径...');
+
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      defaultPath: props.settings.recordingPath || undefined,
+      title: '选择录像文件保存路径'
+    });
+
+    if (selected) {
+      let path = '';
+
+      if (typeof selected === 'string') {
+        path = selected;
+      } else if (selected && typeof selected === 'object') {
+        if (selected.path) {
+          path = selected.path;
+        } else if (selected.url) {
+          path = selected.url.replace('file://', '');
+        } else {
+          path = String(selected);
+        }
+      }
+
+      if (path && path !== 'null' && path !== 'undefined' && path.trim() !== '') {
+        props.settings.recordingPath = path;
+        ElMessage.success('路径已更新: ' + path);
+        console.log('[设置] 录像保存路径已更新:', path);
+      } else {
+        ElMessage.warning('未能获取有效的路径');
+      }
+    } else {
+      ElMessage.info('未选择文件夹');
+    }
+  } catch (error) {
+    console.error('[设置] 选择路径失败:', error);
+    if (error.message && error.message.includes('cancelled')) {
+      ElMessage.info('已取消选择');
+    } else {
+      ElMessage.error('选择路径失败: ' + (error.message || error));
+    }
+  }
+}
+
+// 重置录像路径为默认值
+async function handleResetRecordingPath() {
+  try {
+    const defaultPath = await invoke('get_default_recording_path');
+    if (defaultPath && typeof defaultPath === 'string') {
+      props.settings.recordingPath = defaultPath;
+      ElMessage.success('已重置为默认路径: ' + defaultPath);
+    }
+  } catch (error) {
+    console.error('[设置] 重置路径失败:', error);
+    ElMessage.error('重置路径失败');
+  }
 }
 
 // 复制地址到剪贴板
@@ -312,11 +464,69 @@ async function handleToggleRtmpServer() {
 
     if (rtmpServerRunning.value) {
       // 停止推流服务器（停止全局画布直播）
-      await invoke('stop_canvas_live_streaming');
+      await invoke('stop_canvas_live_streaming', {
+        streamId: rtmpStreamConfig.value.streamName
+      });
       rtmpServerRunning.value = false;
       streamUrls.value = null;
       ElMessage.info('推流服务器已停止');
     } else {
+      // 🎯 关键：必须先收起全屏"系统设置"弹窗，让视频展示区域(.video-area)
+      // 在教师屏幕上恢复可见，再做屏幕采集。
+      // GStreamer 桌面捕获(d3d11screencapturesrc)抓的是屏幕真实像素，若弹窗还盖着
+      // 视频区域，学生端/第三方拉到的将是"设置弹窗画面"而非视频展示区域。
+      visible.value = false
+      // 等待 el-dialog 遮罩移除、界面完成重绘后再量测/启动，确保首帧采样时画面已还原
+      await new Promise(resolve => setTimeout(resolve, 400))
+
+      // 🎯 弹窗收起后，重新获取左侧视频展示区域（.video-area）的屏幕坐标，
+      // 仅推画布内容而非整个窗口/桌面。与 TeacherWindow.vue 的 TCP 直播逻辑一致。
+      let cropConfig = {};
+      let winCropConfig = {};
+      try {
+        const windowModule = await import('@tauri-apps/api/webviewWindow')
+        const getCurrentFn = windowModule.getCurrentWindow || windowModule.WebviewWindow?.getCurrent
+        if (getCurrentFn) {
+          const currentWindow = getCurrentFn()
+          // innerPosition: 窗口内容区左上角的屏幕坐标；innerSize: 内容区物理尺寸（均不含系统边框）
+          const [innerPos, innerSize] = await Promise.all([
+            currentWindow.innerPosition(),
+            currentWindow.innerSize(),
+          ])
+
+          // 🎯 推流区域 = 视频展示区域（.video-area），不再回退到 .main-content，
+          // 否则会把「信号源预览栏 + 整个左侧内容区」推给学生端。
+          const videoArea = document.querySelector('.video-area')
+          if (videoArea) {
+            const rect = videoArea.getBoundingClientRect()
+            // CSS 坐标须乘 devicePixelRatio 换算成物理像素
+            const dpr = window.devicePixelRatio || 1
+            // 方案A：屏幕绝对坐标（后端 d3d11screencapturesrc crop，DPI/多显示器下易错位，仅作回退）
+            cropConfig = {
+              crop_x: Math.round(rect.left * dpr + innerPos.x),
+              crop_y: Math.round(rect.top * dpr + innerPos.y),
+              crop_width: Math.round(rect.width * dpr),
+              crop_height: Math.round(rect.height * dpr),
+            }
+            // 方案B（推荐）：画布区域在窗口内的相对坐标 + 窗口内容区物理尺寸。
+            // 后端按「整窗捕获 + videobox 相对裁剪」出图，坐标系锚定捕获帧本身，规避 DPI/多显示器换算误差
+            winCropConfig = {
+              window_crop_x: Math.round(rect.left * dpr),
+              window_crop_y: Math.round(rect.top * dpr),
+              window_crop_width: Math.round(rect.width * dpr),
+              window_crop_height: Math.round(rect.height * dpr),
+              window_content_width: Math.round(innerSize.width),
+              window_content_height: Math.round(innerSize.height),
+            }
+            console.log('[RTMP推流] 画布裁剪区域:', { screenCrop: cropConfig, winCrop: winCropConfig, dpr, innerPos, innerSize, rect })
+          } else {
+            console.warn('[RTMP推流] 未找到视频展示区域元素(.video-area)，将走窗口/全屏回退')
+          }
+        }
+      } catch (e) {
+        console.warn('[RTMP推流] 获取画布坐标失败，将回退到后端窗口/全屏采集:', e)
+      }
+
       // 启动推流服务器（启动全局画布直播到ZLMediaKit）
       const result = await invoke('start_canvas_live_streaming', {
         config: {
@@ -328,12 +538,20 @@ async function handleToggleRtmpServer() {
           enable_system_audio: true,
           enable_microphone: false,
           audio_bitrate_kbps: 128,
+          cinema_mode: rtmpStreamConfig.value.cinema_mode,
+          av_sync_ms: Number(rtmpStreamConfig.value.avSyncMs ?? 0),
+          // 优先用方案B（窗口内相对坐标 → 后端窗口捕获+videobox 裁剪），
+          // 同时保留方案A屏幕坐标作为后端回退兜底
+          ...winCropConfig,
+          ...cropConfig,
         }
       });
 
       streamUrls.value = result;
       rtmpServerRunning.value = true;
-      ElMessage.success('推流服务器已启动，第三方平台可通过以下地址拉取全局画布流');
+      // 重新打开"系统设置 → RTMP推流"可查看拉流地址并停止推流
+      const audioNote = result && result.note ? `（${result.note}）` : '';
+      ElMessage.success('推流服务器已启动' + audioNote + '（设置弹窗已自动收起，重新打开系统设置→RTMP推流可查看地址/停止）');
     }
   } catch (error) {
     console.error('[RTMP推流服务器] 操作失败:', error);
@@ -409,6 +627,12 @@ async function handleToggleRtmpServer() {
 
 .settings-section {
   padding: 10px 20px;
+}
+
+.path-selector {
+  display: flex;
+  align-items: center;
+  width: 100%;
 }
 
 .form-tip {

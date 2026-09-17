@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use futures_util::{StreamExt, SinkExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::accept_async;
 use tokio_tungstenite::tungstenite::{protocol::Message};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::SystemTime;
 
 use crate::stream_proxy::{StreamMeta, StreamState, StreamType};
@@ -73,8 +73,8 @@ fn get_local_ip_address() -> Option<String> {
 #[tauri::command]
 pub async fn start_airplay_service(app: AppHandle) -> Result<serde_json::Value, String> {
     let state = app.state::<AirPlayState>();
-    let stream_state = app.state::<StreamState>();
-    let zlm_state = app.state::<ZLMediaKitState>();
+    let _stream_state = app.state::<StreamState>();
+    let _zlm_state = app.state::<ZLMediaKitState>();
 
     let mut is_running = state.is_running.lock().await;
     if *is_running {
@@ -151,7 +151,7 @@ async fn handle_airplay_connection(app: AppHandle, stream: TcpStream, addr: Sock
 
     let state = app.state::<StreamState>();
     let airplay_state = app.state::<AirPlayState>();
-    let zlm_state = app.state::<ZLMediaKitState>();
+    let _zlm_state = app.state::<ZLMediaKitState>();
 
     let session_id = format!("airplay_{}", uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string());
     let stream_id = format!("airplay_{}", &session_id[8..]);

@@ -2,8 +2,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+
+// 🎯 GStreamer 进程内管道（替代 gst-launch-1.0 CLI 子进程）
+// 关键原因：Windows 版 gst-launch-1.0 在 stdin 非终端（GUI 应用 spawn 的管道）
+// 时不读取任何交互命令（'e'/'q'/EOF 均无效），导致 graceful_stop 永远等满
+// 10 秒后被强杀，matroskamux 收不到 EOS、从不 finalize 文件 → 录制文件丢失。
+// 改为在进程内用 gstreamer-rs 构建管道，可以精确发送 EOS 事件，可靠写出文件。
+use gstreamer::prelude::*;
 
 /// 录制会话状态
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,7 +140,8 @@ pub struct CameraSource {
 /// 录制管理器 - 管理所有录制会话
 pub struct RecordingManager {
     sessions: Arc<Mutex<Vec<RecordingSession>>>,
-    gst_processes: Arc<Mutex<HashMap<String, std::process::Child>>>,
+    /// 🎯 GStreamer 进程内管道（gstreamer-rs），替代 gst-launch CLI 子进程
+    gst_pipelines: Arc<Mutex<HashMap<String, gstreamer::Pipeline>>>,
     app_handle: Arc<Mutex<Option<AppHandle>>>,
     preview_frames: Arc<Mutex<Vec<PreviewFrame>>>,
 }
@@ -142,7 +150,7 @@ impl RecordingManager {
     pub fn new() -> Self {
         Self {
             sessions: Arc::new(Mutex::new(Vec::new())),
-            gst_processes: Arc::new(Mutex::new(HashMap::new())),
+            gst_pipelines: Arc::new(Mutex::new(HashMap::new())),
             app_handle: Arc::new(Mutex::new(None)),
             preview_frames: Arc::new(Mutex::new(Vec::new())),
         }
@@ -175,26 +183,121 @@ impl RecordingManager {
         frames.retain(|f| f.session_id != session_id);
     }
 
-    /// 优雅停止 GStreamer 进程（委托给 gst_utils）
-    fn graceful_stop_process(child: &mut std::process::Child) {
-        crate::gst_utils::graceful_stop(child);
+    /// 🎯 优雅停止 GStreamer 进程内管道（关键修复）
+    ///
+    /// 原实现通过向 gst-launch-1.0 CLI 的 stdin 发送 'e' 触发 EOS，但 Windows 版
+    /// gst-launch 在 stdin 非终端时不读取任何输入，导致进程永远等满 10 秒后被强杀，
+    /// matroskamux 收不到 EOS、从不 finalize 文件 → 录制文件丢失。
+    ///
+    /// 新实现直接在进程内：
+    /// 1. 向每个源元素发送 EOS 事件（让流自然结束）
+    /// 2. 轮询 bus 等待 EOS/错误消息（matroskamux 此时完成文件尾写入并关闭）
+    /// 3. 将管道置为 Null 释放资源
+    fn graceful_stop_pipeline(pipeline: &gstreamer::Pipeline) {
+        let stop_start = Instant::now();
+
+        // 1) 向所有源元素发送 EOS（gst_bin_iterate_sources 只返回无 sink pad 的叶子源）
+        let mut iter = pipeline.iterate_sources();
+        while let Ok(Some(source)) = iter.next() {
+            println!("[录制] 发送 EOS 到源: {}", source.name());
+            let _ = source.send_event(gstreamer::event::Eos::new());
+        }
+
+        // 2) 等待 EOS / 错误消息（matroskamux 在此完成文件尾写入），最长 6 秒
+        let bus = pipeline.bus().expect("录制管道没有 bus");
+        let deadline = stop_start + Duration::from_secs(6);
+        while Instant::now() < deadline {
+            match bus.timed_pop(gstreamer::ClockTime::from_mseconds(200)) {
+                Some(msg) => match msg.view() {
+                    gstreamer::MessageView::Eos(_) => {
+                        println!("[录制] 管道收到 EOS（耗时 {:.2}s），文件已完成写入", stop_start.elapsed().as_secs_f64());
+                        break;
+                    }
+                    gstreamer::MessageView::Error(e) => {
+                        eprintln!(
+                            "[录制] 管道错误: {} ({:?})",
+                            e.error(),
+                            e.debug().map(|d| d.to_string()).unwrap_or_default()
+                        );
+                        break;
+                    }
+                    _ => {}
+                },
+                None => {
+                    // 无消息 → 继续等待直到超时
+                }
+            }
+        }
+
+        // 3) 置 Null 释放管道资源
+        let _ = pipeline.set_state(gstreamer::State::Null);
     }
 
-    /// 启动 GStreamer 管道并保存进程（使用 gst_utils）
+    /// 🎯 启动 GStreamer 进程内管道（gstreamer-rs，替代 CLI 子进程）
     fn spawn_gst_pipeline(&self, session_id: &str, pipeline_args: &[String]) -> Result<(), String> {
-        let child = crate::gst_utils::build_gst_command(pipeline_args)?
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("启动 GStreamer 失败: {}", e))?;
+        // 🎯 关键修复：确保 GStreamer 已初始化（gstreamer::init() 是幂等的，可安全多次调用）
+        // 防止在未初始化状态下调用 gstreamer::parse::launch 导致栈缓冲区溢出
+        if let Err(e) = gstreamer::init() {
+            return Err(format!("GStreamer 初始化失败: {}", e));
+        }
 
-        self.gst_processes
+        // 恢复完整管道描述字符串（args 是 split_whitespace 的产物，join 后可还原）
+        let pipeline_str = pipeline_args.join(" ");
+
+        let pipeline = gstreamer::parse::launch(&pipeline_str)
+            .map_err(|e| format!("GStreamer 管道解析失败: {} ({})", pipeline_str, e))?
+            .downcast::<gstreamer::Pipeline>()
+            .map_err(|_| "管道不是 GstPipeline".to_string())?;
+
+        println!("[录制] GStreamer 进程内管道已启动: {}", pipeline_str);
+
+        // 后台监控 bus：录制期间若管道报错（如源无法捕获），及时打印到后端日志
+        {
+            let pipelines = self.gst_pipelines.clone();
+            let bus = pipeline.bus().expect("录制管道没有 bus");
+            let session_owned = session_id.to_string();
+            let pipeline_clone = pipeline.clone();
+            std::thread::spawn(move || {
+                loop {
+                    match bus.timed_pop(gstreamer::ClockTime::from_mseconds(300)) {
+                        Some(msg) => match msg.view() {
+                            gstreamer::MessageView::Error(e) => {
+                                eprintln!(
+                                    "[录制][{}] GStreamer 错误: {} ({})",
+                                    session_owned,
+                                    e.error(),
+                                    e.debug().map(|d| d.to_string()).unwrap_or_default()
+                                );
+                                let _ = pipeline_clone.set_state(gstreamer::State::Null);
+                                break;
+                            }
+                            gstreamer::MessageView::Eos(_) => break,
+                            _ => {}
+                        },
+                        None => {
+                            // 会话已从 map 移除（stop_recording 已调用）→ 停止监控线程
+                            if !pipelines
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .contains_key(&session_owned)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        pipeline
+            .set_state(gstreamer::State::Playing)
+            .map_err(|_| format!("GStreamer 管道启动失败: {}", pipeline_str))?;
+
+        // 保存管道引用
+        self.gst_pipelines
             .lock()
-            .unwrap()
-            .insert(session_id.to_string(), child);
-
-        println!("[录制] GStreamer 管道已启动: {}", pipeline_args.join(" "));
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session_id.to_string(), pipeline);
 
         Ok(())
     }
@@ -294,13 +397,13 @@ impl RecordingManager {
 
         let pipeline_str = if recording_config.audio_enabled {
             format!(
-                "{} ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                "{} ! queue ! {} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\" \
                  autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
                 source, encoder, escaped_path
             )
         } else {
             format!(
-                "{} ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                "{} ! queue ! {} ! h264parse ! matroskamux ! filesink location=\"{}\"",
                 source, encoder, escaped_path
             )
         };
@@ -395,10 +498,10 @@ impl RecordingManager {
         });
     }
 
-    /// 开始画布录制（捕获屏幕区域）
+    /// 开始画布录制（窗口捕获方式，与直播到学生端相同）
     pub fn start_canvas_recording(
         &self,
-        _app_handle: &AppHandle,
+        app_handle: &AppHandle,
         session_id: String,
         x: i32,
         y: i32,
@@ -415,43 +518,89 @@ impl RecordingManager {
         let output_path = self.generate_output_path(&config.output_format, "canvas");
         let escaped_path = output_path.replace("\\", "/");
 
-        // 屏幕捕获源（优先 d3d11screencapturesrc）
-        let source =
-            crate::gst_utils::screen_capture_pipeline(x, y, width, height, config.frame_rate);
+        // 🎯 坐标换算：
+        // 前端传入的 x/y/width/height 来自 getBoundingClientRect()，是 **CSS 像素**；
+        // 而 d3d11screencapturesrc 的捕获帧、videobox 的裁剪量都按 **物理像素** 计算，
+        // 因此必须乘 DPI 缩放系数（Windows 缩放 125% 时为 1.25），否则 DPI≠100% 时画面错位/偏大。
+        // 同时要拿到「窗口内容区物理尺寸」，videobox 才能算出 right/bottom 裁剪量
+        // （此前误把画布区域宽度当成窗口宽度，导致 right/bottom 恒为 0，裁不掉右侧面板）。
+        let (win_w, win_h, win_pos_x, win_pos_y, dpr) = app_handle
+            .get_webview_window("main")
+            .map(|w| {
+                let size = w.inner_size().map(|s| (s.width, s.height)).unwrap_or((0, 0));
+                let pos = w.inner_position().map(|p| (p.x, p.y)).unwrap_or((0, 0));
+                (
+                    size.0,
+                    size.1,
+                    pos.0,
+                    pos.1,
+                    w.scale_factor().unwrap_or(1.0),
+                )
+            })
+            .unwrap_or((0, 0, 0, 0, 1.0));
+
+        let crop_x = ((x as f64) * dpr).round() as i32;
+        let crop_y = ((y as f64) * dpr).round() as i32;
+        let crop_w = (((width as f64) * dpr).round() as i32).max(0) as u32;
+        let crop_h = (((height as f64) * dpr).round() as i32).max(0) as u32;
+        println!(
+            "[录制] 坐标换算: CSS=({},{} {}x{}) dpr={} → 物理=({},{} {}x{}) 窗口内容区={}x{}",
+            x, y, width, height, dpr, crop_x, crop_y, crop_w, crop_h, win_w, win_h
+        );
+
+        // 🎯 使用窗口捕获方式（与直播到学生端相同），而不是全屏桌面捕获
+        // 优先使用窗口捕获 + videobox 相对裁剪，其次使用屏幕坐标裁剪
+        let source = if let Some(hwnd) = self.get_main_window_handle(app_handle) {
+            println!("[录制] 使用窗口捕获模式: HWND=0x{:X} 区域=({},{} {}x{})", hwnd, crop_x, crop_y, crop_w, crop_h);
+            crate::gst_utils::window_capture_crop_pipeline(
+                hwnd,
+                win_w,  // 窗口内容区宽度（物理像素）
+                win_h,  // 窗口内容区高度（物理像素）
+                crop_x, // 画布区域相对窗口内容区左上角的X坐标（物理像素）
+                crop_y, // 画布区域相对窗口内容区左上角的Y坐标（物理像素）
+                crop_w, // 画布区域宽度（物理像素）
+                crop_h, // 画布区域高度（物理像素）
+                crop_w, // 目标输出宽度
+                crop_h, // 目标输出高度
+                config.frame_rate,
+                false,  // 不启用电影模式
+            )
+        } else if crop_w > 0 && crop_h > 0 {
+            // 回退到屏幕坐标裁剪模式（屏幕绝对坐标 = 窗口内容区原点 + 画布相对坐标）
+            let screen_x = win_pos_x + crop_x;
+            let screen_y = win_pos_y + crop_y;
+            println!("[录制] 回退到屏幕坐标裁剪模式: origin=({},{}) size={}x{}", screen_x, screen_y, crop_w, crop_h);
+            crate::gst_utils::screen_capture_pipeline(screen_x, screen_y, crop_w, crop_h, config.frame_rate)
+        } else {
+            // 最终回退到全屏捕获模式
+            println!("[录制] 回退到全屏捕获模式");
+            if crate::gst_utils::element_exists("d3d11screencapturesrc") {
+                format!(
+                    "d3d11screencapturesrc show-cursor=true ! video/x-raw,framerate={}/1 ! videoconvert",
+                    config.frame_rate
+                )
+            } else {
+                format!(
+                    "gdiscreencapsrc ! video/x-raw,framerate={}/1 ! videoconvert",
+                    config.frame_rate
+                )
+            }
+        };
 
         let encoder = self.build_encoder_args(&config);
 
-        // 构建视频处理链（水印等）
-        let mut video_chain = format!("{} ! queue ! {}", source, encoder);
-
-        // 水印处理（使用 textoverlay 替代 drawtext）
-        if let Some(ref watermark) = config.watermark {
-            let position = match watermark.position.as_str() {
-                "top-left" => "valign=top halign=left",
-                "top-right" => "valign=top halign=right",
-                "bottom-left" => "valign=bottom halign=left",
-                "bottom-right" => "valign=bottom halign=right",
-                _ => "valign=top halign=left",
-            };
-            // 在编码器之前插入 textoverlay（前后加 videoconvert 保证颜色格式兼容）
-            video_chain = format!(
-                "{} ! videoconvert ! textoverlay text=\"{}\" {} ! videoconvert ! queue ! {}",
-                source,
-                watermark.text.replace('"', "'"),
-                position,
-                encoder
-            );
-        }
+        // 构建视频处理链
+        let video_chain = format!("{} ! queue ! {}", source, encoder);
 
         let pipeline_str = if config.audio_enabled && !config.audio_channels.is_empty() {
             format!(
-                "{} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                "{} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\" \
                  autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
                 video_chain, escaped_path
             )
         } else {
             format!(
-                "{} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                "{} ! h264parse ! matroskamux ! filesink location=\"{}\"",
                 video_chain, escaped_path
             )
         };
@@ -489,6 +638,27 @@ impl RecordingManager {
         self.start_progress_monitor(session_id);
 
         Ok(output_path)
+    }
+
+    /// 获取教师端主窗口的 HWND 句柄
+    #[cfg(windows)]
+    fn get_main_window_handle(&self, app: &AppHandle) -> Option<isize> {
+        let title = app.get_webview_window("main")?.title().ok()?;
+        use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+        let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let hwnd = FindWindowW(None, windows::core::PCWSTR(wide.as_ptr()));
+            if hwnd.0 == 0 {
+                None
+            } else {
+                Some(hwnd.0 as isize)
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn get_main_window_handle(&self, _app: &AppHandle) -> Option<isize> {
+        None
     }
 
     /// 开始预览录制（捕获视频流）
@@ -534,13 +704,13 @@ impl RecordingManager {
         // 🎯 videoconvert 确保 MJPEG/RTSP/文件等各种源的格式兼容
         let pipeline_str = if config.audio_enabled {
             format!(
-                "{} ! videoconvert ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                "{} ! videoconvert ! queue ! {} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\" \
                  autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
                 source, encoder, escaped_path
             )
         } else {
             format!(
-                "{} ! videoconvert ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                "{} ! videoconvert ! queue ! {} ! h264parse ! matroskamux ! filesink location=\"{}\"",
                 source, encoder, escaped_path
             )
         };
@@ -628,7 +798,7 @@ impl RecordingManager {
             format!(
                 "{} ! comp.sink_0 \
                  {} ! videoscale ! video/x-raw,width={},height={} ! comp.sink_1 \
-                 compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                 compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\" \
                  autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
                 main_source, pip_source, pip_width, pip_height,
                 encoder, escaped_path
@@ -637,7 +807,7 @@ impl RecordingManager {
             format!(
                 "{} ! comp.sink_0 \
                  {} ! videoscale ! video/x-raw,width={},height={} ! comp.sink_1 \
-                 compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                 compositor name=comp ! videoconvert ! queue ! {} ! h264parse ! matroskamux ! filesink location=\"{}\"",
                 main_source, pip_source, pip_width, pip_height,
                 encoder, escaped_path
             )
@@ -835,13 +1005,13 @@ impl RecordingManager {
 
         let pipeline_str = if config.audio_enabled && !config.audio_channels.is_empty() {
             format!(
-                "{} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                "{} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\" \
                  autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
                 video_chain, escaped_path
             )
         } else {
             format!(
-                "{} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                "{} ! h264parse ! matroskamux ! filesink location=\"{}\"",
                 video_chain, escaped_path
             )
         };
@@ -926,13 +1096,13 @@ impl RecordingManager {
             // 这里直接录制原始摄像头画面，VR 元数据通过 tag 注入
             let pipeline_str = if config.audio_enabled {
                 format!(
-                    "{} ! queue ! {} ! h264parse ! mp4mux name=mux ! filesink location=\"{}\" \
+                    "{} ! queue ! {} ! h264parse ! matroskamux name=mux ! filesink location=\"{}\" \
                      autoaudiosrc ! audioconvert ! avenc_aac bitrate=128000 ! mux.",
                     source, encoder, escaped_path
                 )
             } else {
                 format!(
-                    "{} ! queue ! {} ! h264parse ! mp4mux ! filesink location=\"{}\"",
+                    "{} ! queue ! {} ! h264parse ! matroskamux ! filesink location=\"{}\"",
                     source, encoder, escaped_path
                 )
             };
@@ -1027,25 +1197,37 @@ impl RecordingManager {
     pub fn stop_recording(&self, session_id: &str) -> Result<String, String> {
         println!("[录制] 停止录制: {}", session_id);
 
-        // 查找并优雅停止 GStreamer 进程
-        let mut processes = self.gst_processes.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(mut child) = processes.remove(session_id) {
-            Self::graceful_stop_process(&mut child);
-            // 确保进程已完全退出
-            match child.try_wait() {
-                Ok(Some(status)) => println!("[录制] GStreamer 进程已退出: {}", status),
-                Ok(None) => {
-                    // 进程仍在运行，等待其退出
-                    match child.wait() {
-                        Ok(status) => println!("[录制] GStreamer 进程已退出: {}", status),
-                        Err(e) => eprintln!("[录制] GStreamer 进程等待失败: {}", e),
-                    }
-                }
-                Err(e) => eprintln!("[录制] GStreamer 进程状态检查失败: {}", e),
-            }
-            println!("[录制] GStreamer 进程已停止: {}", session_id);
+        // 🎯 关键修复：从进程内管道 map 中取出管道，在主线程同步执行优雅停止
+        // （发送 EOS → 等待 matroskamux finalize → 置 Null，最多 ~8 秒），
+        // 确保文件完整写入磁盘后再返回 output_path。
+        //
+        // 背景：早期实现把 GStreamer 优雅停止放到后台线程，stop_recording 立即返回
+        // output_path，前端 finalize_video 时文件还没写完 → "文件不存在"。
+        // 后又尝试同步等待 gst-launch CLI 子进程，但 Windows 版 gst-launch 在 stdin
+        // 非终端时收不到 EOS 命令，进程永不退出、文件永不生成。
+        // 现在直接改为进程内管道（gstreamer-rs），EOS 可控，一次到位。
+        //
+        // 停止录制是低频操作（用户点停止按钮时调用），同步等待 8 秒是可接受的，
+        // 远比文件丢失好得多。
+        let pipeline = self
+            .gst_pipelines
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(session_id);
+
+        if let Some(pipeline) = pipeline {
+            println!("[录制] 正在同步停止 GStreamer 管道: {}", session_id);
+            let stop_start = Instant::now();
+
+            // 在主线程中优雅停止（发送 EOS → 等待完成 → Null）
+            Self::graceful_stop_pipeline(&pipeline);
+
+            println!(
+                "[录制] GStreamer 管道已停止 (耗时 {:.2}s): {}",
+                stop_start.elapsed().as_secs_f64(),
+                session_id
+            );
         }
-        drop(processes); // 释放锁
 
         // 清理该会话的预览帧（释放 base64 编码的 JPEG 内存）
         self.cleanup_preview_frames(session_id);
@@ -1067,6 +1249,26 @@ impl RecordingManager {
             let output_path = session.output_path.clone();
             // 从列表中移除已完成/已停止的会话，避免内存累积
             sessions.retain(|s| s.session_id != session_id);
+
+            // 🎯 关键：返回 output_path 前验证文件确实存在并报告大小，
+            // 这样前端 finalize_video 调用时一定能找到文件（也方便诊断）
+            match std::fs::metadata(&output_path) {
+                Ok(meta) => {
+                    println!(
+                        "[录制] ✅ 录制文件已生成: {} (大小: {} 字节)",
+                        output_path,
+                        meta.len()
+                    );
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[录制] ⚠️ 录制停止后文件仍不存在: {} (错误: {})，GStreamer 可能启动失败或管道异常",
+                        output_path, e
+                    );
+                    // 即使文件不存在也返回路径，让 finalize_video 给出更明确的错误提示
+                }
+            }
+
             Ok(output_path)
         } else {
             Err("会话不存在".to_string())
@@ -1094,14 +1296,51 @@ impl RecordingManager {
     /// 生成输出文件路径
     fn generate_output_path(&self, format: &str, prefix: &str) -> String {
         let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
-        let app_data_dir = std::env::var("APPDATA")
-            .unwrap_or_else(|_| "C:\\Users\\Default\\AppData\\Roaming".to_string());
 
-        let recordings_dir = format!("{}\\training-teaching-system\\recordings", app_data_dir);
+        // 尝试从设置文件读取录制路径
+        let recordings_dir = self.get_recording_path_from_settings().unwrap_or_else(|| {
+            // 回退到默认路径
+            let app_data_dir = std::env::var("APPDATA")
+                .unwrap_or_else(|_| "C:\\Users\\Default\\AppData\\Roaming".to_string());
+            format!("{}\\training-teaching-system\\recordings", app_data_dir)
+        });
 
-        std::fs::create_dir_all(&recordings_dir).ok();
+        // 确保目录存在
+        if let Err(e) = std::fs::create_dir_all(&recordings_dir) {
+            eprintln!("[录制] 创建录制目录失败: {} (路径: {})", e, recordings_dir);
+        } else {
+            println!("[录制] 录制目录已确认存在: {}", recordings_dir);
+        }
 
-        format!("{}\\{}_{}.{}", recordings_dir, prefix, timestamp, format)
+        let full_path = format!("{}\\{}_{}.{}", recordings_dir, prefix, timestamp, format);
+        println!("[录制] 生成输出文件路径: {}", full_path);
+        full_path
+    }
+
+    /// 从设置文件读取录制路径（兼容 Tauri 2.x app_data_dir）
+    fn get_recording_path_from_settings(&self) -> Option<String> {
+        // Tauri 2.x 的 app_data_dir 对应 identifier: com.training.teaching.teacher
+        // 即 %APPDATA%\com.training.teaching.teacher\settings.json
+        if let Ok(app_data_dir) = std::env::var("APPDATA") {
+            let tauri_settings_path = format!(
+                "{}\\com.training.teaching.teacher\\settings.json",
+                app_data_dir
+            );
+            let legacy_settings_path =
+                format!("{}\\training-teaching-system\\settings.json", app_data_dir);
+            for settings_path in &[tauri_settings_path, legacy_settings_path] {
+                if let Ok(content) = std::fs::read_to_string(settings_path) {
+                    if let Ok(settings) =
+                        serde_json::from_str::<crate::commands::AppSettings>(&content)
+                    {
+                        if !settings.recording_path.is_empty() {
+                            return Some(settings.recording_path);
+                        }
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// 保存录制模板

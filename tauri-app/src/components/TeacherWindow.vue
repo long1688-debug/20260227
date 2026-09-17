@@ -138,6 +138,13 @@
                   {{ videoSubtitleText || '正在聆听...' }}
                 </div>
               </div>
+
+              <!-- 🎯 打点标记画面提示层（canvas 实现：既显示在画面上，也会被区域流合成进录制） -->
+              <canvas
+                ref="markerToastCanvasRef"
+                class="marker-toast-canvas"
+                aria-hidden="true"
+              ></canvas>
             </div>
 
             <!-- 信号源预览栏（固定在内容区底部） -->
@@ -182,6 +189,7 @@
           ref="sidePanelRef"
           :is-preview-recording="isPreviewRecording"
           :preview-record-time="previewRecordTime"
+          :canvas-record-time="canvasRecordTime"
           :video-previews="videoPreviews"
           :canvas-source-map="canvasSourceMap"
           :is-annotation-enabled="isAnnotationEnabled"
@@ -270,7 +278,7 @@
         :local-devices="localDevices"
         :capture-devices="captureDevicesList"
         :scanner-devices="scannerDevicesList"
-        :sources="sourceStore.sources"
+        :sources="sourceStore.sources.filter(s => !s.isClone)"
         @submit-source-form="handleSubmitNewSource"
         @add-to-preview="handleAddToPreview"
         @remove-from-preview="handleRemoveFromPreview"
@@ -325,6 +333,7 @@
       <PlaybackDialog
         v-model="showPlaybackDialog"
         :video-url="playbackVideoUrl"
+        :video-path="playbackVideoPath"
       />
       <NetworkDetailDialog
         v-model="showNetworkDetailDialog"
@@ -483,7 +492,9 @@ import { useMediaStore } from '@/stores/mediaStore'
 import { useVideoSourceManager } from '@/utils/videoSource'
 import apiService from '@/services/apiService'
 import { proxyLocalVideo, proxyNetworkStream, stopStreamProxy, controlStreamAudio } from '@/utils/cpp-bridge.js'
-import { minimizeWindow, maximizeWindow, closeApp } from '@/utils/tauri-api.js'
+import { minimizeWindow, maximizeWindow, closeApp, exitApplication } from '@/utils/tauri-api.js'
+import { setTrialExpiredHandler, TRIAL_MINUTES } from '@/composables/useTrial'
+import { toPlayableUrl } from '@/utils/video-management-api'
 import { listCaptureDevices, filterCaptureCards, filterDocumentScanners } from '@/services/captureDeviceService'
 import MindMapEditor from './teacher-window/canvas/contents/MindMapEditor.vue'
 import { speechRecognition } from '@/services/subtitleService'
@@ -1216,7 +1227,8 @@ const showModelManager = ref(false)
 const scannerDevicesList = ref([])
 const captureDevicesList = ref([]) // 采集设备列表
 const localDevices = ref([]) // 本地摄像头设备列表
-const playbackVideoUrl = ref('') // 回放视频URL
+const playbackVideoUrl = ref('') // 回放视频URL（asset 协议，供 <video> 使用）
+const playbackVideoPath = ref('') // 回放视频绝对路径（供打点标记旁车文件查找使用）
 const showNetworkDetailDialog = ref(false) // 网络详情对话框
 
 // 字幕编辑相关
@@ -1290,6 +1302,7 @@ const isRecordingPaused = ref(false)    // 画布全局录制暂停状态
 const isPreviewRecording = ref(false)   // 预览区域录制状态
 const sourcePreviewBarRef = ref(null)   // SourcePreviewBar 组件引用
 const previewRecordTime = computed(() => sourcePreviewBarRef.value?.previewRecordTime || '00:00:00')
+const canvasRecordTime = computed(() => globalRecording.recordingTime.value || '00:00:00')
 
 // ============================================
 // 暴露全局方法供子组件调用
@@ -1309,11 +1322,61 @@ const onLicenseFailed = (error) => {
   ElMessage.error('许可证验证失败，请检查许可证服务器状态')
 }
 
-const onTrialExpired = () => {
-  console.log('[TeacherWindow] 试用已到期，锁定界面')
-  licenseVerified.value = false
-  ElMessage.warning('试用时间已到期，请激活许可证继续使用')
+// 🎯 30 分钟试用到期：弹出提示框 → 直接结束试用（退出应用）
+// 说明：开始试用后 LicenseGuard 组件会被卸载（v-if="!licenseVerified"），
+// 它内部的 watch(expired) 不会再触发，所以试用到期必须在常驻的 TeacherWindow 里处理；
+// useTrial 的模块级回调（setTrialExpiredHandler）会在到期瞬间通知这里。
+const TRIAL_EXIT_DELAY = 10 // 提示框展示秒数，超时未操作则自动退出
+let trialExitTimer = null
+let trialExpiryHandled = false
+
+const handleTrialExpired = async () => {
+  // 幂等：LicenseGuard 事件与模块级回调可能同时到达，只处理一次
+  if (trialExpiryHandled) return
+  trialExpiryHandled = true
+
+  console.warn(`[TeacherWindow] ${TRIAL_MINUTES} 分钟试用已到期，准备退出应用`)
+
+  try {
+    const { ElMessageBox } = await import('element-plus')
+
+    // 兜底：用户不做任何操作也要"直接退出"
+    trialExitTimer = setTimeout(() => {
+      trialExitTimer = null
+      ElMessageBox.close()
+    }, TRIAL_EXIT_DELAY * 1000)
+
+    // 模态提示框：遮挡主界面，到期后无法继续操作
+    await ElMessageBox.alert(
+      `您的 ${TRIAL_MINUTES} 分钟试用时间已到，请激活许可证后再使用。\n应用将在 ${TRIAL_EXIT_DELAY} 秒后自动退出。`,
+      '试用时间到',
+      {
+        type: 'warning',
+        confirmButtonText: '立即退出',
+        showClose: false,
+        closeOnClickModal: false,
+        closeOnPressEscape: false
+      }
+    )
+  } catch (error) {
+    // 自动超时关闭或用户点击按钮都会走到这里，属于正常流程
+    console.log('[TeacherWindow] 试用到期提示框已关闭')
+  }
+
+  if (trialExitTimer) {
+    clearTimeout(trialExitTimer)
+    trialExitTimer = null
+  }
+  await exitApplication()
 }
+
+const onTrialExpired = () => {
+  console.log('[TeacherWindow] 收到试用到期事件')
+  handleTrialExpired()
+}
+
+// 注册模块级到期回调（LicenseGuard 卸载后依然能收到通知）
+setTrialExpiredHandler(handleTrialExpired)
 
 // ============================================
 // 窗口控制函数
@@ -1434,11 +1497,30 @@ const openVideoToSubtitleDialog = () => {
 // 录制功能 - 右侧面板控制全局画布录制
 // ============================================
 
+// 🎯 录制区域 = 视频展示区域（.video-area）
+// 只认 .video-area：它是视频展示区域的唯一容器（内部才是 render-overlay / VideoGrid）。
+// 不再回退到 .video-grid / .render-overlay / .main-content，避免找不到展示区域时
+// 静默把「信号源预览栏 + 整个左侧内容区」录进去。
+const VIDEO_DISPLAY_AREA_SELECTOR = '.video-area'
+
+const resolveVideoDisplayArea = () => {
+  const el = document.querySelector(VIDEO_DISPLAY_AREA_SELECTOR)
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    console.log(
+      `[录制-展示区域] 录制区域元素 ${VIDEO_DISPLAY_AREA_SELECTOR} rect=(${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)})`
+    )
+  } else {
+    console.warn(`[录制-展示区域] 未找到视频展示区域元素 ${VIDEO_DISPLAY_AREA_SELECTOR}`)
+  }
+  return el
+}
+
 // 一键录制（工具栏/语音命令 — 只启动画布录制）
 const handleStartAllCanvasRecording = async () => {
   try {
     console.log('[录制] 工具栏触发画布录制')
-    const canvasElement = document.querySelector('.video-area, .video-grid, .render-overlay')
+    const canvasElement = resolveVideoDisplayArea()
     // 组装水印配置
     const watermarkConfig = recordingConfig.enableWatermark ? {
       text: recordingConfig.watermarkText,
@@ -1526,40 +1608,201 @@ const handleAddRecordingMarker = async () => {
 
   const marker = await recordingMarkers.addMarker()
   if (marker) {
-    // 在画布中显示标记成功提示
+    // 在视频画面上显示打点提示（同时会被录进视频）
     showMarkerNotification(marker)
     console.log('[打点标记] 已添加标记:', marker)
   }
 }
 
-// 显示打点标记成功通知
-const showMarkerNotification = (marker) => {
-  // 创建浮动提示元素
-  const notification = document.createElement('div')
-  notification.className = 'marker-notification'
-  notification.innerHTML = `
-    <div class="marker-notification-content">
-      <span class="marker-icon">📍</span>
-      <span class="marker-text">标记成功</span>
-      <span class="marker-time">${marker.timestampFormatted}</span>
-    </div>
-  `
+// ============================================
+// 🎯 打点标记的画面提示（canvas 覆盖层）
+// ============================================
+// 用 canvas 而不是 DOM 提示框，原因有两条：
+//   1) 录制走 regionStreamComposer，它只合成「视频展示区域」内的 video/img/canvas，
+//      纯 CSS 文本提示不会被录进视频，用户回看时看不到打点提示；
+//   2) 手动 createElement + appendChild 的 DOM 提示拿不到 <style scoped> 的样式
+//      （scoped 样式只作用于模板渲染出来的元素），所以以前「打点后画面上看不到任何提示」。
+// 该 canvas 常态透明（合成时等于空绘制），打点瞬间把提示画到画面上，约 2 秒后淡出清空。
+const markerToastCanvasRef = ref(null)
 
-  // 添加到画布容器
-  const videoArea = document.querySelector('.video-area, .video-display-container')
-  if (videoArea) {
-    videoArea.appendChild(notification)
+// 提示动画时长（毫秒）：淡入 / 停留 / 淡出
+const MARKER_TOAST_TIMING = { fadeIn: 180, hold: 1500, fadeOut: 420 }
 
-    // 2秒后自动移除
-    setTimeout(() => {
-      notification.classList.add('fade-out')
-      setTimeout(() => {
-        if (notification.parentNode) {
-          notification.parentNode.removeChild(notification)
-        }
-      }, 300)
-    }, 2000)
+let markerToastRafId = null
+let markerToastDpr = 1
+
+const stopMarkerToastLoop = () => {
+  if (markerToastRafId) {
+    cancelAnimationFrame(markerToastRafId)
+    markerToastRafId = null
   }
+}
+
+const clearMarkerToast = () => {
+  const canvas = markerToastCanvasRef.value
+  if (!canvas) return
+  const ctx = canvas.getContext('2d')
+  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height)
+}
+
+/** 圆角矩形路径（兼容没有 ctx.roundRect 的 WebView2） */
+const markerToastRoundRect = (ctx, x, y, w, h, r) => {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2))
+  ctx.beginPath()
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, radius)
+    return
+  }
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
+/**
+ * 把「✅ 标记提示」画到覆盖层画布上
+ * @param {number} opacity 0~1
+ * @param {string} label 标记名称（默认「标记 N」，可在回放里改名）
+ * @param {string} timeStr 格式化时间戳（HH:MM:SS）
+ */
+const paintMarkerToast = (opacity, label, timeStr) => {
+  const canvas = markerToastCanvasRef.value
+  if (!canvas || opacity <= 0.005) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  const W = canvas.width
+  const H = canvas.height
+  if (!W || !H) return
+
+  ctx.clearRect(0, 0, W, H)
+
+  // 先量文本，得到提示框尺寸；窗口太窄时整体等比缩小，保证不超出画面
+  const measure = (u) => {
+    ctx.font = `600 ${18 * u}px "Microsoft YaHei", "PingFang SC", sans-serif`
+    const labelW = ctx.measureText(label).width
+    ctx.font = `600 ${15 * u}px "Courier New", monospace`
+    const timeW = timeStr ? ctx.measureText(timeStr).width : 0
+    const padX = 18 * u
+    const gap = 10 * u
+    const iconW = 22 * u
+    const chipW = timeStr ? timeW + 14 * u : 0
+    const boxW = padX * 2 + iconW + gap + labelW + (chipW ? gap + chipW : 0)
+    return { labelW, timeW, padX, gap, iconW, chipW, boxW, boxH: 46 * u }
+  }
+
+  let u = markerToastDpr
+  let m = measure(u)
+  const maxBoxW = W - 24 * u
+  if (m.boxW > maxBoxW && maxBoxW > 0) {
+    u = Math.max(0.7 * markerToastDpr, u * (maxBoxW / m.boxW))
+    m = measure(u)
+  }
+
+  const x = Math.max(6, (W - m.boxW) / 2)
+  const y = 18 * u
+  const centerY = y + m.boxH / 2
+
+  // 1) 圆角底 + 阴影（琥珀色，和打点标记按钮同色系）
+  ctx.save()
+  ctx.globalAlpha = opacity
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'
+  ctx.shadowBlur = 16 * u
+  ctx.shadowOffsetY = 4 * u
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.96)'
+  markerToastRoundRect(ctx, x, y, m.boxW, m.boxH, 10 * u)
+  ctx.fill()
+  ctx.restore()
+
+  // 2) 内容：📍 + 标记名称 + 时间
+  ctx.save()
+  ctx.globalAlpha = opacity
+  ctx.textBaseline = 'middle'
+
+  let cursorX = x + m.padX
+  ctx.font = `${m.iconW}px "Segoe UI Emoji", "Microsoft YaHei", sans-serif`
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillText('📍', cursorX, centerY)
+  cursorX += m.iconW + m.gap
+
+  ctx.font = `600 ${18 * u}px "Microsoft YaHei", "PingFang SC", sans-serif`
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillText(label, cursorX, centerY)
+  cursorX += m.labelW + m.gap
+
+  if (timeStr) {
+    const chipH = 26 * u
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)'
+    markerToastRoundRect(ctx, cursorX, centerY - chipH / 2, m.chipW, chipH, 6 * u)
+    ctx.fill()
+    ctx.font = `600 ${15 * u}px "Courier New", monospace`
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)'
+    ctx.fillText(timeStr, cursorX + 7 * u, centerY)
+  }
+  ctx.restore()
+}
+
+/**
+ * 显示打点标记画面提示（画面上可见，同时会被录进视频）
+ * @param {object} marker Rust 返回的标记对象
+ */
+const showMarkerNotification = (marker) => {
+  const canvas = markerToastCanvasRef.value
+  if (!canvas) {
+    console.warn('[打点标记] 未找到画面提示层画布，跳过提示')
+    return
+  }
+
+  // 画布尺寸跟随视频展示区域（CSS 像素 × devicePixelRatio）
+  const host = canvas.parentElement
+  const rect = host ? host.getBoundingClientRect() : null
+  if (rect && rect.width > 2 && rect.height > 2) {
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+    markerToastDpr = dpr
+    const w = Math.max(2, Math.round(rect.width * dpr))
+    const h = Math.max(2, Math.round(rect.height * dpr))
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+    }
+  }
+
+  // 🎯 timestamp_formatted 为 Rust 后端返回的 snake_case 字段名；label 形如「标记 1」
+  const label = marker?.label || '标记'
+  const timeStr = marker?.timestamp_formatted || marker?.timestampFormatted || ''
+
+  const { fadeIn, hold, fadeOut } = MARKER_TOAST_TIMING
+  const total = fadeIn + hold + fadeOut
+
+  stopMarkerToastLoop()
+  const startAt = performance.now()
+
+  const tick = (now) => {
+    const elapsed = now - startAt
+    let opacity = 1
+    if (elapsed < fadeIn) {
+      opacity = elapsed / fadeIn
+    } else if (elapsed > fadeIn + hold) {
+      opacity = 1 - (elapsed - fadeIn - hold) / fadeOut
+    }
+
+    if (elapsed >= total) {
+      clearMarkerToast()
+      markerToastRafId = null
+      return
+    }
+
+    paintMarkerToast(Math.max(0, Math.min(1, opacity)), label, timeStr)
+    markerToastRafId = requestAnimationFrame(tick)
+  }
+
+  // 立刻画一帧（避免窗口被遮挡时 rAF 被节流导致提示迟迟不出现）
+  paintMarkerToast(1, label, timeStr)
+  markerToastRafId = requestAnimationFrame(tick)
+
+  console.log('[打点标记] 画面提示已显示:', label, timeStr)
 }
 
 // 预览录制状态变更处理
@@ -1618,28 +1861,28 @@ const handleStartStream = async () => {
       const getCurrentFn = windowModule.getCurrentWindow || windowModule.WebviewWindow?.getCurrent
       if (!getCurrentFn) throw new Error('getCurrentWindow 不可用')
       const currentWindow = getCurrentFn()
-      const windowPos = await currentWindow.outerPosition()
-      console.log('[TeacherWindow] 窗口屏幕坐标:', windowPos)
+      // innerPosition 返回窗口内容区左上角的屏幕坐标（物理像素，主窗口无系统标题栏）
+      const innerPos = await currentWindow.innerPosition()
+      console.log('[TeacherWindow] 窗口内容区屏幕坐标(物理像素):', innerPos)
 
-      // 2. 获取视频区域的 DOM 坐标（相对于视口）
-      const videoArea = document.querySelector('.video-area, .video-grid, .render-overlay')
-        || document.querySelector('.main-content')
+      // 2. 获取视频展示区域的 DOM 坐标（CSS 像素，相对于 webview 视口）
+      const videoArea = resolveVideoDisplayArea()
       if (videoArea) {
         const rect = videoArea.getBoundingClientRect()
-        // 3. 计算屏幕绝对坐标 = 窗口位置 + 元素视口偏移 + 窗口装饰（标题栏等）修正
-        // outerPosition 包含标题栏和边框，innerPosition 不包含
-        const innerPos = await currentWindow.innerPosition()
-        // 标题栏高度 = outer.y - inner.y
-        const titleBarHeight = windowPos.y - innerPos.y
+        // 3. 计算屏幕绝对坐标（物理像素）
+        // getBoundingClientRect 返回 CSS 像素，必须乘 devicePixelRatio 换算成物理像素，
+        // 再叠加窗口内容区原点（innerPos，物理像素），才能与 d3d11screencapturesrc 的
+        // crop-x/crop-y/crop-width/crop-height（物理像素）对齐，否则 DPI≠100% 时画面错位/偏大。
+        const dpr = window.devicePixelRatio || 1
 
-        cropX = Math.round(rect.left + windowPos.x)
-        cropY = Math.round(rect.top + windowPos.y + titleBarHeight)
-        cropWidth = Math.round(rect.width)
-        cropHeight = Math.round(rect.height)
+        cropX = Math.round(rect.left * dpr + innerPos.x)
+        cropY = Math.round(rect.top * dpr + innerPos.y)
+        cropWidth = Math.round(rect.width * dpr)
+        cropHeight = Math.round(rect.height * dpr)
 
-        console.log('[TeacherWindow] 视频区域屏幕坐标:', {
+        console.log('[TeacherWindow] 视频区域屏幕坐标(物理像素):', {
           cropX, cropY, cropWidth, cropHeight,
-          windowPos, innerPos, titleBarHeight,
+          dpr, innerPos,
           rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
         })
       } else {
@@ -1666,6 +1909,8 @@ const handleStartStream = async () => {
       enable_system_audio: s.audioSource === 'system' || s.audioSource === 'mixed',
       enable_microphone: s.audioSource === 'mic' || s.audioSource === 'mixed',
       audio_bitrate_kbps: 128,
+      // 🎯 音画同步补偿(ms)：>0 声音延后，<0 声音提前；与"系统设置→RTMP推流"共用同一全局值
+      av_sync_ms: Number(s.avSyncMs ?? 0),
       // 🎯 传递视频区域屏幕坐标到后端
       crop_x: cropX,
       crop_y: cropY,
@@ -1711,9 +1956,8 @@ const handleStartRecording = async () => {
   try {
     console.log('[录制] SidePanel 触发开始画布录制, 音频源:', globalRecording.audioSources)
 
-    // 🎯 获取画布 DOM 元素（用于画布录制）
-    const canvasElement = document.querySelector('.video-area, .video-grid, .render-overlay')
-      || document.querySelector('.main-content')
+    // 🎯 录制区域 = 视频展示区域（.video-area）
+    const canvasElement = resolveVideoDisplayArea()
 
     // 组装水印配置
     const watermarkConfig = recordingConfig.enableWatermark ? {
@@ -3615,16 +3859,8 @@ const getSourceTypeIcon = (type) => {
 const playRecording = async (recording) => {
   try {
     console.log('[TeacherWindow] 播放录制:', recording)
-    playbackVideoUrl.value = recording.url || recording.path
-    showPlaybackDialog.value = true
-
-    await nextTick()
-    if (playbackVideoRef.value) {
-      playbackVideoRef.value.src = playbackVideoUrl.value
-      await playbackVideoRef.value.play().catch(err => {
-        console.warn('[TeacherWindow] 自动播放被阻止', err)
-      })
-    }
+    // 统一走 handleOpenPlayback：内部会把绝对路径转成 asset URL 并传给回放对话框
+    await handleOpenPlayback(recording.url || recording.filePath || recording.path)
   } catch (error) {
     console.error('[TeacherWindow] 播放录制文件失败:', error)
     ElMessage.error('播放失败')
@@ -3961,6 +4197,20 @@ const handleSaveSettings = async (newSettings) => {
     if (newSettings) {
       // 合并新设置到当前设置
       Object.assign(settings, newSettings)
+
+      // 🎯 同步录制模式到 recordingConfig（确保录制时使用正确的模式）
+      if (newSettings.recordingMode !== undefined) {
+        recordingConfig.recordingMode = newSettings.recordingMode;
+        console.log('[TeacherWindow] 同步录制模式到 recordingConfig:', newSettings.recordingMode);
+      }
+      if (newSettings.frameRecordingQuality !== undefined) {
+        recordingConfig.frameRecordingQuality = newSettings.frameRecordingQuality;
+        console.log('[TeacherWindow] 同步帧录制质量到 recordingConfig:', newSettings.frameRecordingQuality);
+      }
+      if (newSettings.videoBitrate !== undefined) {
+        recordingConfig.videoBitrate = newSettings.videoBitrate > 0 ? newSettings.videoBitrate : null;
+        console.log('[TeacherWindow] 同步视频码率到 recordingConfig:', recordingConfig.videoBitrate);
+      }
     }
     await saveSettings()
     ElMessage.success('设置已保存')
@@ -4459,9 +4709,19 @@ const processTouchStart = (event, source) => {
 // ============================================
 // 新增功能的事件处理函数
 // ============================================
-const handleOpenPlayback = (videoUrl) => {
-  playbackVideoUrl.value = videoUrl
-  showPlaybackDialog.value = true
+const handleOpenPlayback = async (videoPathOrUrl) => {
+  try {
+    // 传进来的可能是绝对路径（E:\视频录制\xxx.mp4）或已经是 URL，
+    // 统一转成 asset 协议 URL，否则 <video> 会按相对 http 路径请求而 404（黑屏 0:00）
+    const url = await toPlayableUrl(videoPathOrUrl)
+    playbackVideoPath.value = videoPathOrUrl || ''
+    playbackVideoUrl.value = url
+    showPlaybackDialog.value = true
+    console.log('[TeacherWindow] 打开回放:', videoPathOrUrl, '->', url)
+  } catch (error) {
+    console.error('[TeacherWindow] 打开回放失败:', error)
+    ElMessage.error('打开回放失败')
+  }
 }
 
 // 显示网络质量详情
@@ -5815,6 +6075,9 @@ onUnmounted(() => {
   window.removeEventListener('toggle-video-subtitle', handleToggleVideoSubtitle)
   window.removeEventListener('open-vision-analysis', handleOpenVisionAnalysis)
   window.removeEventListener('open-exam-evaluator', handleOpenExamEvaluator)
+
+  // 🎯 停止打点标记画面提示动画
+  stopMarkerToastLoop()
 })
 
 // ==================== 🎤 Whisper 语音识别处理 ====================
@@ -6104,6 +6367,20 @@ onUnmounted(() => {
   box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.4);
 }
 
+// 🎯 打点标记画面提示层
+// 必须是「常态存在、永不隐藏」的 canvas：regionStreamComposer 每秒才重新收集一次图层，
+// 若元素平时不存在/不可见，打点提示会出现 1 秒左右的延迟才被合成进录制。
+// 因此这里只做定位，不做透明度/显隐控制（显隐由画布内容自己控制）。
+.marker-toast-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 120;
+  pointer-events: none;
+}
+
 // 🆕 实时字幕显示条
 .video-subtitle-bar {
   position: absolute;
@@ -6357,70 +6634,7 @@ onUnmounted(() => {
   }
 }
 
-// 打点标记成功通知样式
-.marker-notification {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 9999;
-  pointer-events: none;
-  animation: marker-notification-in 0.3s ease-out;
-
-  &.fade-out {
-    animation: marker-notification-out 0.3s ease-in forwards;
-  }
-
-  .marker-notification-content {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px 24px;
-    background: rgba(245, 158, 11, 0.95);
-    border-radius: 8px;
-    box-shadow: 0 4px 20px rgba(245, 158, 11, 0.4);
-    backdrop-filter: blur(8px);
-
-    .marker-icon {
-      font-size: 24px;
-    }
-
-    .marker-text {
-      font-size: 16px;
-      font-weight: 600;
-      color: #fff;
-    }
-
-    .marker-time {
-      font-size: 14px;
-      font-family: 'Courier New', monospace;
-      color: rgba(255, 255, 255, 0.9);
-      background: rgba(0, 0, 0, 0.2);
-      padding: 4px 8px;
-      border-radius: 4px;
-    }
-  }
-}
-
-@keyframes marker-notification-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.8);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-}
-
-@keyframes marker-notification-out {
-  from {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.8);
-  }
-}
+// 原「body 挂载 DOM 提示框」的样式已删除：
+// scoped 样式管不到 document.createElement 出来的元素，那段提示一直是不生效的死代码，
+// 现在改为 canvas 覆盖层绘制（见 paintMarkerToast / .marker-toast-canvas）。
 </style>

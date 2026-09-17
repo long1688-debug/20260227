@@ -1,4 +1,3 @@
-use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::time::timeout;
@@ -46,6 +45,7 @@ pub async fn probe_rtsp_candidates(
     username: String,
     password: String,
 ) -> Result<String, String> {
+    let _ = (&host, &port);
     log::info!(
         "[RTSP探针] 开始验证候选地址，共 {} 个候选",
         candidates.len()
@@ -398,7 +398,7 @@ pub async fn resolve_rtsp(req: RtspResolveRequest) -> Result<RtspResolveResult, 
     let host_port = format!("{}:{}", req.host, req.port);
 
     // 🎯 扩展回退路径：增加天地伟业和更多通用路径
-    let mut candidates = vec![
+    let candidates = vec![
         // 通用路径
         format!("rtsp://{}{}/live/av0", creds_prefix, host_port),
         format!("rtsp://{}{}/live.sdp", creds_prefix, host_port),

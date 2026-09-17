@@ -20,8 +20,17 @@ import {
   stopRtmpStreaming as tauriStopRtmp,
   startVrRecording as tauriStartVr
 } from '@/utils/recording-api';
+// 导入帧录制 API（直接帧编码，参考备份项目）
+import {
+  startFrameRecording as tauriStartFrameRecording,
+  stopFrameRecording as tauriStopFrameRecording,
+  pushCanvasFrame as tauriPushCanvasFrame,
+  getActiveFrameSessions as tauriGetActiveFrameSessions
+} from '@/utils/frameRecordingApi';
+// 导入帧捕获模块
+import { createCanvasFrameRecording } from '@/utils/canvasFrameCapture';
 // 导入新的视频管理 API
-import { generateVideoFilename, finalizeVideo, getVideoDir, onVideoFinalized, onVideosCleaned, listRecordedVideos, deleteRecordedVideo } from '@/utils/video-management-api';
+import { generateVideoFilename, finalizeVideo, getVideoDir, onVideoFinalized, onVideosCleaned, listRecordedVideos, deleteRecordedVideo, toPlayableUrl } from '@/utils/video-management-api';
 // 导入 Tauri shell API 用于打开文件位置
 import { open } from '@tauri-apps/plugin-shell';
 // 导入 Tauri 文件写入 API（用于保存录制二进制文件）
@@ -53,7 +62,7 @@ export function useRecording() {
 
   // 录制配置
   const recordingConfig = reactive({
-    outputFormat: 'mp4', // mp4 或 mkv
+    outputFormat: 'mkv', // mkv 或 mp4 或 webm
     encoder: 'h264', // h264, h264_nvenc, h264_qsv, h264_amf
     preset: 'medium', // ultrafast, fast, medium, slow
     crf: 23, // 0-51, 质量因子
@@ -61,7 +70,12 @@ export function useRecording() {
     segmentDuration: 30, // 分钟
     enableAudioMix: true, // 是否启用音频混合
     noiseReduction: false, // 是否启用降噪
-    recordingMode: 'canvas', // 'canvas' 或 'preview'
+    recordingMode: 'canvas', // 'canvas' 或 'preview' 或 'frame'（直接帧编码）
+
+    // 帧录制配置（直接帧编码，参考备份项目）
+    frameRecordingQuality: 0.8, // JPEG 质量 (0-1)
+    frameRecordingFormat: 'image/jpeg', // 帧格式
+    videoBitrate: null, // 码率 (kbps)，null 时使用 CRF 模式。4K 推荐 8000-20000
 
     // 水印配置
     enableWatermark: false,
@@ -618,6 +632,12 @@ export function useRecording() {
       // 生成会话ID
       const sessionId = `canvas_${index}_${Date.now()}`;
 
+      // 检查是否使用帧录制模式（直接帧编码，参考备份项目）
+      if (recordingConfig.recordingMode === 'frame') {
+        console.log(`[录制] 使用帧录制模式（直接帧编码）: 画布 ${index}`);
+        return await startCanvasFrameRecording(index, videoElement, sourceName, sessionId);
+      }
+
       // 获取画布位置和尺寸（需要从DOM获取）
       const canvasElement = document.querySelector(`[data-index="${index}"]`);
       if (!canvasElement) {
@@ -676,6 +696,79 @@ export function useRecording() {
     } catch (error) {
       console.error(`[录制] 画布 ${index} 开始录制失败:`, error);
       ElMessage.error(`画布 ${index} 录制启动失败: ${error.message || error}`);
+    }
+  };
+
+  /**
+   * 开始画布帧录制（直接帧编码，参考备份项目）
+   */
+  const startCanvasFrameRecording = async (index, videoElement, sourceName, sessionId) => {
+    try {
+      console.log(`[帧录制] 开始画布帧录制: 画布 ${index}`);
+
+      // 获取 Canvas 元素
+      const canvasElement = document.querySelector(`canvas[data-index="${index}"]`);
+      if (!canvasElement) {
+        throw new Error(`找不到 Canvas 元素: ${index}`);
+      }
+
+      // 获取画布尺寸
+      const width = canvasElement.width;
+      const height = canvasElement.height;
+
+      // 生成输出路径
+      const outputPath = await generateVideoFilename(
+        'canvas',
+        sourceName,
+        recordingConfig.outputFormat
+      );
+
+      // 调用后端开始帧录制
+      const resultPath = await tauriStartFrameRecording({
+        sessionId,
+        outputPath,
+        width,
+        height,
+        frameRate: 30,
+        bitrate: recordingConfig.videoBitrate
+      });
+
+      // 创建帧录制会话
+      const frameRecording = createCanvasFrameRecording(canvasElement, {
+        sessionId,
+        frameRate: 30,
+        quality: recordingConfig.frameRecordingQuality,
+        format: recordingConfig.frameRecordingFormat,
+        onFrameCaptured: async (frameData) => {
+          try {
+            await tauriPushCanvasFrame(frameData);
+          } catch (error) {
+            console.error('[帧录制] 推送帧失败:', error);
+          }
+        }
+      });
+
+      // 开始帧捕获和推送
+      frameRecording.start();
+
+      // 更新状态
+      canvasRecordingStates.value.set(index, {
+        recording: true,
+        paused: false,
+        sessionId,
+        outputPath: resultPath,
+        mediaRecorder: null,
+        recordedChunks: [],
+        videoElement: videoElement,
+        sourceName: sourceName,
+        frameRecording: frameRecording // 保存帧录制会话引用
+      });
+
+      console.log(`[帧录制] 画布 ${index} 开始录制, 输出: ${resultPath}`);
+      ElMessage.success(`画布 ${index} 开始帧录制（直接编码）`);
+    } catch (error) {
+      console.error(`[帧录制] 画布 ${index} 开始录制失败:`, error);
+      ElMessage.error(`画布 ${index} 帧录制启动失败: ${error.message || error}`);
     }
   };
 
@@ -792,7 +885,7 @@ export function useRecording() {
   const formatFileSize = (bytes) => {
     if (bytes === 0) return '0 B';
     const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const sizes = ['B', 'KB', '兆', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
@@ -929,7 +1022,22 @@ export function useRecording() {
     try {
       const state = canvasRecordingStates.value.get(index);
       if (state && state.recording && state.sessionId) {
-        const outputPath = await tauriStopRecording(state.sessionId);
+        let outputPath;
+
+        // 检查是否是帧录制模式
+        if (state.frameRecording) {
+          console.log(`[帧录制] 停止画布 ${index} 帧录制`);
+
+          // 停止帧捕获和推送
+          state.frameRecording.stop();
+
+          // 调用后端停止帧录制
+          outputPath = await tauriStopFrameRecording(state.sessionId);
+        } else {
+          // 普通录制模式
+          outputPath = await tauriStopRecording(state.sessionId);
+        }
+
         state.recording = false;
         state.paused = false;
 
@@ -937,7 +1045,7 @@ export function useRecording() {
         recordings.value.unshift({
           id: Date.now().toString(),
           name: outputPath.split('\\').pop() || outputPath.split('/').pop(),
-          type: 'canvas',
+          type: state.frameRecording ? 'canvas_frame' : 'canvas',
           canvas: index,
           duration: formatDuration(state.duration || 0),
           size: '计算中...',
@@ -1249,19 +1357,25 @@ export function useRecording() {
       const videoList = await listRecordedVideos();
 
       // 转换为前端需要的格式
-      recordings.value = videoList.map(video => ({
-        id: video.id || video.filename,
-        name: video.filename,
-        context: video.context || 'main', // 录制上下文: "main" 画布录制 / "preview" 信号源录制
-        type: video.source_type || 'canvas',
-        canvas: video.canvas_index || 0,
-        duration: formatDuration(video.duration_sec || 0),
-        size: formatFileSize(video.file_size_bytes || 0),
-        createTime: video.created_at ? formatDateTime(video.created_at) : new Date().toLocaleString(),
-        sourceName: video.source_name || '未知来源',
-        path: video.file_path || video.filename,
-        timestamp: video.created_at || new Date().toISOString(),
-        url: video.file_path ? `file://${video.file_path}` : null
+      // url 必须是 asset 协议 URL（回放对话框直接把它赋给 <video>.src），
+      // 用 file_path 绝对路径经 convertFileSrc 转换，否则视频无法加载（黑屏 0:00）
+      recordings.value = await Promise.all(videoList.map(async video => {
+        const absPath = video.file_path || video.filename;
+        return {
+          id: video.id || video.filename,
+          name: video.filename,
+          context: video.context || 'main', // 录制上下文: "main" 画布录制 / "preview" 信号源录制
+          type: video.source_type || 'canvas',
+          canvas: video.canvas_index || 0,
+          duration: formatDuration(video.duration_sec || 0),
+          size: formatFileSize(video.file_size_bytes || 0),
+          createTime: video.created_at ? formatDateTime(video.created_at) : new Date().toLocaleString(),
+          sourceName: video.source_name || '未知来源',
+          path: absPath,
+          filePath: absPath,
+          timestamp: video.created_at || new Date().toISOString(),
+          url: await toPlayableUrl(absPath)
+        };
       }));
 
       console.log(`[录制] 加载了 ${recordings.value.length} 个录制文件`);
@@ -1522,7 +1636,7 @@ export function useRecording() {
       };
 
       const config = {
-        output_format: recordingConfig.outputFormat || 'mp4',
+        output_format: recordingConfig.outputFormat || 'mkv',
         encoder: recordingConfig.encoder || 'h264',
         preset: recordingConfig.preset || 'medium',
         crf: recordingConfig.crf || 23,
@@ -1593,7 +1707,7 @@ export function useRecording() {
 
       // 组装完整的 RecordingConfig
       const fullConfig = {
-        output_format: recordingConfig.outputFormat || 'mp4',
+        output_format: recordingConfig.outputFormat || 'mkv',
         encoder: recordingConfig.encoder || 'h264',
         preset: recordingConfig.preset || 'medium',
         crf: recordingConfig.crf || 23,

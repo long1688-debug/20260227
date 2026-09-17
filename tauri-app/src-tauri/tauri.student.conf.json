@@ -5,30 +5,34 @@
   "identifier": "com.training.teaching.student",
   "mainBinaryName": "training-teaching-student",
   "build": {
-    "frontendDist": "../dist",
-    "beforeBuildCommand": "npm run build",
-    "beforeDevCommand": "echo [Student] Skipping beforeDevCommand - Vite already running on 5181"
+    "frontendDist": "../dist/student",
+    "devUrl": "http://127.0.0.1:5181",
+    "beforeBuildCommand": "npm run build:web:student",
+    "beforeDevCommand": "npm run dev"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
+        "label": "main",
         "title": "实训教学系统 - 学生端",
-        "width": 1280,
-        "height": 720,
+        "width": 1920,
+        "height": 1080,
         "minWidth": 768,
         "minHeight": 480,
+        "maxWidth": 3840,
+        "maxHeight": 2160,
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
         "transparent": false,
         "center": true,
         "visible": true,
-        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist"
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {
-      "csp": "default-src 'self' http://127.0.0.1:* http://localhost:* rtsp://* rtsps://*; script-src 'self' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost https://cdn.jsdelivr.net; connect-src 'self' https://huggingface.co https://hf.co https://hf-mirror.com https://cdn.huggingface.co blob: asset: http://asset.localhost ws: wss: http://127.0.0.1:* http://localhost:* rtsp://* rtsps://*; frame-src 'self' http://127.0.0.1:* http://localhost:*; child-src 'self' http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; media-src 'self' blob: asset: http://asset.localhost mediastream: http://127.0.0.1:* http://localhost:* rtsp://* rtsps://* tauri://*;",
+      "csp": "default-src 'self' http://127.0.0.1:* http://localhost:* rtsp://* rtsps://*; script-src 'self' 'unsafe-eval' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; connect-src 'self' blob: asset: http://asset.localhost ws: wss: http://127.0.0.1:* http://localhost:* rtsp://* rtsps://*; frame-src 'self' http://127.0.0.1:* http://localhost:*; child-src 'self' http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; media-src 'self' blob: asset: http://asset.localhost mediastream: http://127.0.0.1:* http://localhost:* rtsp://* rtsps://* tauri://*;",
       "dangerousDisableAssetCspModification": false,
       "assetProtocol": {
         "enable": true,
@@ -43,8 +47,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": "msi",
-    "resources": {},
+    "targets": [
+      "nsis"
+    ],
+    "resources": [
+      "../models/yolov8n.onnx",
+      "../models/ggml-base.bin"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -67,6 +76,24 @@
           "English"
         ],
         "installerIcon": "icons/icon.ico"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libgtk-3-0",
+          "libwebkit2gtk-4.0-37",
+          "libappindicator3-1",
+          "libxcb-cursor0"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "gtk3",
+          "webkit2gtk4.0",
+          "libappindicator-gtk3",
+          "libxcb-cursor"
+        ]
       }
     }
   },

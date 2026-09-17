@@ -165,7 +165,7 @@ pub async fn stop_python_inference(app_handle: AppHandle) -> Result<(), String> 
 pub async fn check_python_inference_status(app_handle: AppHandle) -> Result<PythonInferenceStatus, String> {
     let state = app_handle.state::<PythonInferenceState>();
     
-    let mut process_alive = false;
+    let process_alive;
     {
         let mut process = state.process.lock().await;
         if let Some(ref mut child) = *process {

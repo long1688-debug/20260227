@@ -325,8 +325,10 @@ const calibrateSteps = [
   }
 
   // ========== 获取设备实际 zoom 范围 ==========
-  async function fetchDeviceZoomRange() {
+  async function fetchDeviceZoomRange(retryCount = 0) {
     if (!props.deviceId) return
+    const maxRetries = 5
+    const retryDelay = 1000 // 1秒间隔重试
     try {
       const result = await invoke('ptz_get_device_info', { deviceId: props.deviceId })
       if (result && result.zoom_max != null && result.zoom_min != null) {
@@ -354,6 +356,13 @@ const calibrateSteps = [
         console.warn('[PtzVideoControl] 设备未返回 zoom 范围，使用默认值 [1, 10]')
       }
     } catch (e) {
+      const errMsg = String(e)
+      // 🎯 设备未注册时重试：组件挂载可能早于设备注册完成
+      if (errMsg.includes('设备未注册') && retryCount < maxRetries) {
+        console.warn(`[PtzVideoControl] 设备未注册，${retryDelay}ms后重试 (${retryCount + 1}/${maxRetries}): ${props.deviceId}`)
+        setTimeout(() => fetchDeviceZoomRange(retryCount + 1), retryDelay)
+        return
+      }
       console.error('[PtzVideoControl] 获取zoom范围失败:', e)
       // 失败时使用安全的默认值
       deviceZoomMin.value = 1
@@ -390,7 +399,7 @@ async function fetchStatus() {
       //       会覆盖正确的 zoom 缓存值，导致连续放大失败、缩小变放大等问题。
       // 前端在 handleFrameZoom 成功后通过 currentStatus.value.zoom = deviceZoom 更新。
       let zoomVal = currentStatus.value.zoom // 永远保持当前值
-      
+
       currentStatus.value = {
         pan: result.pan ?? 0,
         tilt: result.tilt ?? 0,
@@ -610,7 +619,7 @@ async function handleFrameZoom() {
     isZoomOut.value = false
     return
   }
-  
+
   // 检查设备是否已初始化
   if (!deviceZoomInitialized.value) {
     showStatus('设备变焦范围未初始化，请稍候重试', true)
@@ -621,7 +630,7 @@ async function handleFrameZoom() {
     isZoomOut.value = false
     return
   }
-  
+
   isBusy.value = true
 
 // 🎯 锁定方向值，确保整个函数执行过程中不会改变
@@ -641,13 +650,13 @@ const H = displayRect.height
 
   // 在用户空间（倍数）中获取当前 zoom
   let curUserZoom = deviceZoomToUserZoom(currentStatus.value.zoom)
-  
+
   // 保护：确保当前 zoom 不小于 1.0（用户空间最小值）
   // 防止 0 * 1.5 = 0 的死循环
   if (curUserZoom < 1.0) {
     curUserZoom = 1.0
   }
-  
+
   // 保护：确保当前 zoom 不大于 userMaxZoom
   if (curUserZoom > userMaxZoom.value) {
     curUserZoom = userMaxZoom.value
@@ -705,7 +714,7 @@ const H = displayRect.height
 
   // 转换为设备空间值发送
   const deviceZoom = userZoomToDeviceZoom(targetUserZoom)
-  
+
   console.log('[PTZ框选] zoom计算:', {
     curUserZoom: curUserZoom,
     targetUserZoom: targetUserZoom,
@@ -722,7 +731,7 @@ const H = displayRect.height
     // 🎯 构造传给后端的参数
     const panParam = Math.max(-1, Math.min(1, offsetPan))
     const tiltParam = Math.max(-1, Math.min(1, offsetTilt))
-    
+
     console.log('[PTZ框选] 发送给后端:', {
       pan: panParam,
       tilt: tiltParam,
@@ -732,7 +741,7 @@ const H = displayRect.height
       curUserZoom: curUserZoom,
       targetUserZoom: targetUserZoom
     })
-    
+
     const result = await invoke('ptz_move_absolute', {
       deviceId: props.deviceId,
       pan: panParam,
@@ -742,7 +751,7 @@ const H = displayRect.height
       vfov: deviceVfov.value,
       isFrameZoom: true
     })
-    
+
     console.log('[PTZ框选] 后端返回:', result, '(isFrameZoom 确认:', result.isFrameZoom ?? 'undefined (参数未传递!)', ')')
 
     // 更新本地状态（使用设备空间值）

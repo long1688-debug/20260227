@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "mainBinaryName": "training-teaching-system",
   "build": {
-    "beforeDevCommand": "echo [License] Skipping beforeDevCommand - Vite already running on 5181"
+    "beforeDevCommand": "echo [License] Skipping beforeDevCommand - Vite already running on 5182"
   },
   "app": {
     "windows": [
@@ -18,7 +18,7 @@
         "transparent": false,
         "center": true,
         "visible": true,
-        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist"
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required"
       }
     ]
   }

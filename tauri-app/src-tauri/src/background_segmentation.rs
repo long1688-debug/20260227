@@ -737,7 +737,7 @@ fn find_project_model_path(model_file: &str) -> Option<std::path::PathBuf> {
 
 /// 预处理图像：RGBA -> RGB, [0,1] 归一化, NCHW
 /// BRIA RMBG-1.4 (IS-Net) 模型要求 ImageNet 标准化：
-/// (pixel/255 - mean) / std，mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]
+/// (pixel/255 - mean) / std，mean=[0.5,0.5,0.5], std=[1.0,1.0,1.0] (BRIA RMBG-1.4)
 /// 若只做 /255 会把未标准化的数据喂给模型，导致输出垃圾（整帧被判为前景，背景去不掉）
 /// 接受摄像机原始分辨率，内部 letterbox（保持宽高比）resize 到 MODEL_INPUT_SIZE x MODEL_INPUT_SIZE
 /// letterbox 避免人物变形导致分割精度下降
@@ -786,9 +786,9 @@ fn preprocess_image(
     let pixel_count = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
     let mut tensor_data = vec![0.0f32; 3 * pixel_count];
 
-    // BRIA RMBG-1.4 官方预处理：ImageNet mean/std 标准化
-    const IMAGENET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-    const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];
+    // BRIA RMBG-1.4 官方预处理：mean=[0.5,0.5,0.5], std=[1.0,1.0,1.0]（即 Scale_Neg05_05）
+    const MEAN: [f32; 3] = [0.5, 0.5, 0.5];
+    const STD: [f32; 3] = [1.0, 1.0, 1.0];
 
     for i in 0..pixel_count {
         let idx = i * 4;
@@ -796,9 +796,9 @@ fn preprocess_image(
             let r = processed_rgba[idx] as f32 / 255.0; // R channel
             let g = processed_rgba[idx + 1] as f32 / 255.0; // G channel
             let b = processed_rgba[idx + 2] as f32 / 255.0; // B channel
-            tensor_data[i] = (r - IMAGENET_MEAN[0]) / IMAGENET_STD[0];
-            tensor_data[pixel_count + i] = (g - IMAGENET_MEAN[1]) / IMAGENET_STD[1];
-            tensor_data[2 * pixel_count + i] = (b - IMAGENET_MEAN[2]) / IMAGENET_STD[2];
+            tensor_data[i] = (r - MEAN[0]) / STD[0];
+            tensor_data[pixel_count + i] = (g - MEAN[1]) / STD[1];
+            tensor_data[2 * pixel_count + i] = (b - MEAN[2]) / STD[2];
         }
     }
 
