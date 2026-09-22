@@ -382,6 +382,139 @@ async function handleActivationReport(req, res, body) {
     }
 }
 
+// 目标机（视频管理系统等）激活校验一站式接口：
+// 验签 → 产品匹配 → 过期检查 → 未绑定码自动绑定本机 → 写审计。
+// 与 /api/bind-license 的区别：bind 只处理"未绑定码→绑定"，本接口同时支持已绑定码的归属校验，
+// 供 VMS 服务端（licenseLimit.js）在激活时一次调用完成。
+// 每次激活在审计里只留一行：新绑定走 bind 审计（含学校名称），已绑定码走 activate 审计。
+async function handleActivateLicense(req, res, body) {
+    try {
+        const { code, machine_id, user_name, product } = body || {};
+        const targetMachine = machine_id ? String(machine_id).trim() : '';
+        const reqProduct = product ? String(product).trim() : '';
+        if (!targetMachine) {
+            return sendJSON(res, { success: false, error: 'MACHINE_ID_REQUIRED' });
+        }
+        if (!code || typeof code !== 'string') {
+            return sendJSON(res, { success: false, error: 'CODE_REQUIRED' }, 400);
+        }
+        const parsed = splitSignedCode(code);
+        if (!parsed) {
+            return sendJSON(res, { success: false, error: 'CODE_FORMAT_INVALID' }, 400);
+        }
+        const { headerPrefix, payloadBytes, signatureBytes, payload } = parsed;
+
+        let secretKey;
+        try {
+            secretKey = loadPrivateKey(payload.key_id);
+        } catch (e) {
+            return sendJSON(res, { success: false, error: 'KEY_ID_UNKNOWN', message: e.message }, 400);
+        }
+        const nacl = require('tweetnacl');
+        if (!nacl.sign.detached.verify(payloadBytes, signatureBytes, secretKey.slice(32))) {
+            return sendJSON(res, { success: false, error: 'CODE_SIGNATURE_INVALID' }, 403);
+        }
+
+        // 产品隔离：码绑定了 product 时必须与请求方一致；存量不带 product 的通用码任何产品可用
+        if (payload.product && reqProduct && payload.product !== reqProduct) {
+            const name = payload.product === 'teacher' ? '教师端' : '视频管理系统';
+            return sendJSON(res, {
+                success: false,
+                error: 'PRODUCT_MISMATCH',
+                message: `该授权码仅限${name}使用`
+            }, 403);
+        }
+        if (payload.expiry_date && new Date(payload.expiry_date) < new Date()) {
+            return sendJSON(res, { success: false, error: 'EXPIRED', message: '授权码已过期，请续期或重新申请' });
+        }
+
+        const school = user_name ? String(user_name).trim() : '';
+        let effectiveCode = code;
+        let effectivePayload = payload;
+        let signatureBase64 = parsed.signatureB64;
+        let justBound = false;
+
+        if (!payload.machine_id) {
+            // 未绑定码：绑定本机（与 /api/bind-license 相同的消耗检查与重签逻辑）
+            const bindings = readData(licenseFiles.bindings);
+            const consumed = bindings.find(b => b.code === code);
+            if (consumed) {
+                if (consumed.machine_id !== targetMachine) {
+                    return sendJSON(res, {
+                        success: false,
+                        error: 'ALREADY_BOUND',
+                        bound_machine_id: consumed.machine_id,
+                        message: '该授权码已绑定到其它设备，无法在本机激活'
+                    });
+                }
+                const again = splitSignedCode(consumed.bound_code);
+                if (!again) {
+                    return sendJSON(res, { success: false, error: 'CODE_FORMAT_INVALID' }, 500);
+                }
+                effectiveCode = consumed.bound_code;
+                effectivePayload = again.payload;
+                signatureBase64 = again.signatureB64;
+            } else {
+                const boundPayload = { ...payload, machine_id: targetMachine };
+                signatureBase64 = signPayload(boundPayload, secretKey);
+                effectiveCode = assembleSignedCode(headerPrefix, boundPayload, signatureBase64);
+                effectivePayload = boundPayload;
+                bindings.push({
+                    code,
+                    machine_id: targetMachine,
+                    bound_code: effectiveCode,
+                    bound_at: new Date().toISOString()
+                });
+                saveData(licenseFiles.bindings, bindings);
+                logBindAudit(boundPayload, effectiveCode, code, { school_name: school });
+                justBound = true;
+            }
+        } else if (payload.machine_id !== targetMachine) {
+            return sendJSON(res, {
+                success: false,
+                error: 'ALREADY_BOUND',
+                bound_machine_id: payload.machine_id,
+                message: '该授权码已绑定到其它设备，无法在本机激活'
+            });
+        }
+
+        // 已绑定码的激活审计（刚绑定的那条已由 bind 审计记录，避免一次激活写两行）
+        if (!justBound) {
+            const activations = readData(licenseFiles.activations);
+            activations.push({
+                id: Date.now(),
+                timestamp: new Date().toISOString(),
+                operator: targetMachine,
+                action: 'activate',
+                result: 'success',
+                license_type: effectivePayload.license_type,
+                expiry_date: effectivePayload.expiry_date,
+                max_devices: effectivePayload.max_devices,
+                target_machine_id: targetMachine,
+                key_id: effectivePayload.key_id,
+                product: effectivePayload.product,
+                code: effectiveCode,
+                code_prefix: effectiveCode.substring(0, 12),
+                ...(school ? { school_name: school } : {})
+            });
+            saveData(licenseFiles.activations, activations);
+        }
+
+        sendJSON(res, {
+            success: true,
+            code: effectiveCode,
+            payload: effectivePayload,
+            signature_base64: signatureBase64,
+            license_type: effectivePayload.license_type,
+            expiry_date: effectivePayload.expiry_date || null,
+            activated_at: new Date().toISOString()
+        });
+    } catch (e) {
+        console.error('激活校验失败:', e);
+        sendJSON(res, { success: false, error: 'ACTIVATE_FAILED', message: e.message }, 500);
+    }
+}
+
 // 确保数据目录存在
 if (!fs.existsSync(CONFIG.licenseDataDir)) {
     fs.mkdirSync(CONFIG.licenseDataDir, { recursive: true });
@@ -1004,6 +1137,9 @@ else if (pathname === '/license-manager') {
         } else if (pathname === '/api/activation-report' && req.method === 'POST') {
             const body = await parseBody(req);
             handleActivationReport(req, res, body);
+        } else if (pathname === '/api/activate-license' && req.method === 'POST') {
+            const body = await parseBody(req);
+            handleActivateLicense(req, res, body);
         } else if (pathname === '/api/verify-code' && req.method === 'POST') {
             const body = await parseBody(req);
             handleVerifyCode(req, res, body);
