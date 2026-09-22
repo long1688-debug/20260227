@@ -10,12 +10,377 @@ const CONFIG = {
     licenseDataDir: path.join(__dirname, 'license_data')
 };
 
+// 产品分类：teacher=教师端 / vms=视频管理系统
+// 签发时可写入签名 payload 做产品隔离；留空即通用码（存量码行为）
+const PRODUCTS = ['teacher', 'vms'];
+
 // 数据文件
 const licenseFiles = {
     admins: path.join(CONFIG.licenseDataDir, 'admins.json'),
     codes: path.join(CONFIG.licenseDataDir, 'codes.json'),
-    activations: path.join(CONFIG.licenseDataDir, 'activations.json')
+    activations: path.join(CONFIG.licenseDataDir, 'activations.json'),
+    // 未绑定码的消耗记录：code -> 绑定到的机器，防止同一张未绑定码被多台机器重复绑定
+    bindings: path.join(CONFIG.licenseDataDir, 'bindings.json')
 };
+
+function loadPrivateKey(keyId) {
+    const pemPath = path.join(CONFIG.licenseDataDir, 'keys', `license_private_key_${keyId}.pem`);
+    if (!fs.existsSync(pemPath)) {
+        throw new Error('LICENSE_PRIVATE_KEY_MISSING');
+    }
+    const pem = fs.readFileSync(pemPath, 'utf8');
+    const b64 = pem.replace(/-----BEGIN PRIVATE KEY-----/, '').replace(/-----END PRIVATE KEY-----/, '').replace(/\s/g, '');
+    const der = Buffer.from(b64, 'base64');
+    if (der.length < 48) {
+        throw new Error('LICENSE_PRIVATE_KEY_INVALID');
+    }
+    const seed = der.slice(der.length - 32);
+    const nacl = require('tweetnacl');
+    const keyPair = nacl.sign.keyPair.fromSeed(seed);
+    return keyPair.secretKey;
+}
+
+function signPayload(payload, secretKey) {
+    const nacl = require('tweetnacl');
+    const payloadJson = JSON.stringify(payload);
+    const payloadBytes = Buffer.from(payloadJson, 'utf8');
+    const signature = nacl.sign.detached(payloadBytes, secretKey);
+    return Buffer.from(signature).toString('base64');
+}
+
+function assembleSignedCode(header, payload, signatureBase64) {
+    const payloadBase64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64');
+    return `${header}-${payloadBase64}-${signatureBase64}`;
+}
+
+function logIssueAudit(payload, keyId, code, extra = {}) {
+    try {
+        const activations = readData(licenseFiles.activations);
+        const clean = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+        activations.push({
+            id: Date.now(),
+            timestamp: new Date().toISOString(),
+            operator: 'admin',
+            action: 'issue',
+            result: 'success',
+            license_type: payload.license_type,
+            expiry_date: payload.expiry_date,
+            max_devices: payload.max_devices,
+            target_machine_id: payload.machine_id,
+            key_id: keyId,
+            // 完整授权码：控制台可据此回溯/重新分发（激活审计 logActivation 也存明文，口径一致）
+            code,
+            code_prefix: code.substring(0, 12),
+            ...clean(extra)
+        });
+        saveData(licenseFiles.activations, activations);
+    } catch (e) {
+        console.error('审计日志写入失败:', e.message);
+    }
+}
+
+async function handleIssueSigned(req, res, body) {
+    try {
+        const {
+            license_type, expiry_date, max_devices, machine_id, key_id,
+            school_name, remark, receiver_cap, master_cap, count, product
+        } = body;
+        const kid = key_id || 'v1';
+
+        if (!['permanent', 'temporary', 'trial'].includes(license_type)) {
+            return sendJSON(res, { success: false, error: 'INVALID_LICENSE_TYPE' }, 400);
+        }
+        // 适用产品：写入签名 payload，客户端激活时比对产品；
+        // 留空即通用码，任何产品均可使用（与不带 product 的存量码一致）
+        const signedProduct = product === undefined || product === null ? '' : String(product).trim();
+        if (signedProduct && !PRODUCTS.includes(signedProduct)) {
+            return sendJSON(res, { success: false, error: 'INVALID_PRODUCT', message: `产品分类不合法，可选值：${PRODUCTS.join(' / ')}` }, 400);
+        }
+        // machine_id 可留空：留空即「未绑定码」，目标机激活时由 /api/bind-license 回填机器码并重签
+        const boundMachineId = machine_id ? String(machine_id).trim() : '';
+
+        // 批量签发数量（默认 1，上限 100）
+        const issueCount = Math.min(Math.max(parseInt(count, 10) || 1, 1), 100);
+
+        // 规范化为 RFC3339（带时区）：教师端用 DateTime<Utc>::from_str 解析，
+        // 原始的 "2026-09-27T11:38" 缺时区会解析失败，导致过期时间静默失效
+        let normalizedExpiry = null;
+        if (expiry_date) {
+            const d = new Date(expiry_date);
+            if (isNaN(d.getTime())) {
+                return sendJSON(res, { success: false, error: 'INVALID_EXPIRY_DATE' }, 400);
+            }
+            normalizedExpiry = d.toISOString();
+        }
+        if (license_type === 'permanent' && normalizedExpiry) {
+            return sendJSON(res, { success: false, error: 'PERMANENT_NO_EXPIRY' }, 400);
+        }
+        if (normalizedExpiry && new Date(normalizedExpiry) < new Date()) {
+            return sendJSON(res, { success: false, error: 'EXPIRY_IN_PAST' }, 400);
+        }
+
+        let secretKey;
+        try {
+            secretKey = loadPrivateKey(kid);
+        } catch (e) {
+            return sendJSON(res, { success: false, error: e.message }, 500);
+        }
+
+        const header = `TTS-${license_type === 'permanent' ? 'PRO' : license_type === 'temporary' ? 'TMP' : 'TRL'}`;
+        const issuedAtBase = Date.now();
+        const results = [];
+
+        for (let i = 0; i < issueCount; i++) {
+            const payload = {
+                machine_id: boundMachineId,
+                license_type: license_type,
+                expiry_date: license_type === 'permanent' ? null : normalizedExpiry,
+                max_devices: max_devices || 1,
+                // 毫秒级错开，保证同一批次每个码的 payload 互不相同（payload 即码的内容本身）
+                issued_at: new Date(issuedAtBase + i).toISOString(),
+                key_id: kid
+            };
+            // 产品分类进签名 payload（选了产品才写入，通用码保持原 6 字段结构）
+            if (signedProduct) payload.product = signedProduct;
+
+            const signatureBase64 = signPayload(payload, secretKey);
+            const code = assembleSignedCode(header, payload, signatureBase64);
+
+            // 其余业务附加信息只写进审计记录，不进签名 payload（payload 参与签名，客户端按固定结构验签）
+            logIssueAudit(payload, kid, code, { school_name, remark, receiver_cap, master_cap, product: signedProduct });
+
+            results.push({ code, payload, signature_base64: signatureBase64 });
+        }
+
+        sendJSON(res, {
+            success: true,
+            count: results.length,
+            bound: !!boundMachineId,
+            codes: results,
+            // 兼容旧调用方：单码字段
+            code: results[0].code,
+            payload: results[0].payload,
+            signature_base64: results[0].signature_base64
+        });
+    } catch (e) {
+        sendJSON(res, { success: false, error: e.message }, 500);
+    }
+}
+
+// 拆解签名码，返回公共部分；格式非法返回 null
+function splitSignedCode(code) {
+    const parts = code.split('-');
+    if (parts.length < 4) return null;
+    const payloadB64 = parts[parts.length - 2];
+    const signatureB64 = parts[parts.length - 1];
+    const payloadBytes = Buffer.from(payloadB64, 'base64');
+    const signatureBytes = Buffer.from(signatureB64, 'base64');
+    if (signatureBytes.length !== 64 || payloadBytes.length === 0) return null;
+    let payload;
+    try {
+        payload = JSON.parse(payloadBytes.toString('utf8'));
+    } catch (e) {
+        return null;
+    }
+    if (!payload || typeof payload !== 'object'
+        || typeof payload.machine_id !== 'string'
+        || typeof payload.key_id !== 'string' || !payload.key_id
+        || !payload.license_type) {
+        return null;
+    }
+    return {
+        headerPrefix: parts.slice(0, parts.length - 2).join('-'),
+        payloadB64,
+        signatureB64,
+        payloadBytes,
+        signatureBytes,
+        payload
+    };
+}
+
+// 绑定授权码：目标机激活未绑定码（machine_id 为空）时联网调用，
+// 服务器校验该码确为本服务器签发且尚未被占用，回填机器码后重新签发一张绑定码。
+// 业务拒绝统一返回 HTTP 200 + success:false，便于教师端把 error 码翻译成具体提示。
+async function handleBindLicense(req, res, body) {
+    try {
+        const { code, machine_id } = body || {};
+        const targetMachine = machine_id ? String(machine_id).trim() : '';
+        if (!targetMachine) {
+            return sendJSON(res, { success: false, error: 'MACHINE_ID_REQUIRED' });
+        }
+        if (!code || typeof code !== 'string') {
+            return sendJSON(res, { success: false, error: 'CODE_REQUIRED' });
+        }
+
+        const parsed = splitSignedCode(code);
+        if (!parsed) {
+            return sendJSON(res, { success: false, error: 'CODE_FORMAT_INVALID' });
+        }
+        const { headerPrefix, payloadBytes, signatureBytes, payload } = parsed;
+
+        let secretKey;
+        try {
+            secretKey = loadPrivateKey(payload.key_id);
+        } catch (e) {
+            return sendJSON(res, { success: false, error: e.message });
+        }
+
+        // 验签：确认该码确由本服务器签发（nacl secretKey 后 32 字节即公钥）
+        const nacl = require('tweetnacl');
+        const publicKey = secretKey.slice(32);
+        if (!nacl.sign.detached.verify(payloadBytes, signatureBytes, publicKey)) {
+            return sendJSON(res, { success: false, error: 'CODE_SIGNATURE_INVALID' });
+        }
+
+        if (payload.expiry_date && new Date(payload.expiry_date) < new Date()) {
+            return sendJSON(res, { success: false, error: 'EXPIRED' });
+        }
+
+        // 已是绑定码：只允许绑定码所属机器复用，其它机器一律拒绝
+        if (payload.machine_id) {
+            if (payload.machine_id === targetMachine) {
+                return sendJSON(res, { success: true, code, payload, signature_base64: parsed.signatureB64, already_bound: true });
+            }
+            return sendJSON(res, { success: false, error: 'ALREADY_BOUND', bound_machine_id: payload.machine_id });
+        }
+
+        // 未绑定码：查消耗记录，防止同一张码被不同机器重复绑定
+        // （未绑定码本身的 payload 里没有机器码，服务器必须靠这份记录判断是否已被领用）
+        const bindings = readData(licenseFiles.bindings);
+        const consumed = bindings.find(b => b.code === code);
+        if (consumed) {
+            if (consumed.machine_id === targetMachine) {
+                const again = splitSignedCode(consumed.bound_code);
+                if (again) {
+                    return sendJSON(res, {
+                        success: true,
+                        code: consumed.bound_code,
+                        payload: again.payload,
+                        signature_base64: again.signatureB64,
+                        already_bound: true
+                    });
+                }
+            }
+            return sendJSON(res, { success: false, error: 'ALREADY_BOUND', bound_machine_id: consumed.machine_id });
+        }
+
+        // 覆盖 machine_id 后重签。对象展开保持原字段顺序（machine_id 在首位）
+        const boundPayload = { ...payload, machine_id: targetMachine };
+        const signatureBase64 = signPayload(boundPayload, secretKey);
+        const boundCode = assembleSignedCode(headerPrefix, boundPayload, signatureBase64);
+
+        bindings.push({
+            code,
+            machine_id: targetMachine,
+            bound_code: boundCode,
+            bound_at: new Date().toISOString()
+        });
+        saveData(licenseFiles.bindings, bindings);
+
+        // 绑定时把激活页填写的用户名带进审计 → 控制台"学校"列自动同步
+        logBindAudit(boundPayload, boundCode, code, {
+            ...body,
+            school_name: String(body.user_name || '').trim()
+        });
+
+        sendJSON(res, {
+            success: true,
+            code: boundCode,
+            payload: boundPayload,
+            signature_base64: signatureBase64
+        });
+    } catch (e) {
+        sendJSON(res, { success: false, error: e.message });
+    }
+}
+
+function logBindAudit(payload, boundCode, originCode, extra = {}) {
+    try {
+        const activations = readData(licenseFiles.activations);
+        const clean = obj => Object.fromEntries(
+            Object.entries(obj).filter(([k, v]) => v !== undefined && v !== null && v !== '' && k !== 'code')
+        );
+        activations.push({
+            id: Date.now(),
+            timestamp: new Date().toISOString(),
+            operator: payload.machine_id || 'unknown-device',
+            action: 'bind',
+            result: 'success',
+            license_type: payload.license_type,
+            expiry_date: payload.expiry_date,
+            max_devices: payload.max_devices,
+            target_machine_id: payload.machine_id,
+            key_id: payload.key_id,
+            // 产品分类随绑定记录回传，控制台据此区分教师端/视频管理系统的码
+            product: payload.product,
+            code: boundCode,
+            code_prefix: boundCode.substring(0, 12),
+            // 绑定前的原始未绑定码，便于回溯是哪张码绑到了这台机器
+            origin_code: originCode,
+            origin_code_prefix: originCode.substring(0, 12),
+            ...clean(extra)
+        });
+        saveData(licenseFiles.activations, activations);
+    } catch (e) {
+        console.error('绑定审计写入失败:', e.message);
+    }
+}
+
+// 目标机激活结果回传：已绑定码可离线激活，联网时教师端把激活结果 POST 到这里，
+// 写一条 action:'activate' 审计；激活页填写的用户名映射为学校名称，控制台"学校"列自动同步
+// （用户名留空则不写 school_name，管理员之后可在控制台点"编辑"补充）
+async function handleActivationReport(req, res, body) {
+    try {
+        const { code, machine_code, user_name } = body || {};
+        if (!code || typeof code !== 'string') {
+            return sendJSON(res, { success: false, error: 'CODE_REQUIRED' }, 400);
+        }
+        const parsed = splitSignedCode(code);
+        if (!parsed) {
+            return sendJSON(res, { success: false, error: 'CODE_FORMAT_INVALID' }, 400);
+        }
+        const { payloadBytes, signatureBytes, payload } = parsed;
+
+        let secretKey;
+        try {
+            secretKey = loadPrivateKey(payload.key_id);
+        } catch (e) {
+            return sendJSON(res, { success: false, error: 'KEY_ID_UNKNOWN' }, 400);
+        }
+
+        // 验签：只记录确由本服务器签发的码，防止伪造回传污染审计
+        const nacl = require('tweetnacl');
+        if (!nacl.sign.detached.verify(payloadBytes, signatureBytes, secretKey.slice(32))) {
+            return sendJSON(res, { success: false, error: 'CODE_SIGNATURE_INVALID' }, 403);
+        }
+
+        const codeText = code;
+        const target = (machine_code ? String(machine_code).trim() : '') || payload.machine_id || '';
+        const school = user_name ? String(user_name).trim() : '';
+        const activations = readData(licenseFiles.activations);
+        activations.push({
+            id: Date.now(),
+            timestamp: new Date().toISOString(),
+            operator: target || 'unknown-device',
+            action: 'activate',
+            result: 'success',
+            license_type: payload.license_type,
+            expiry_date: payload.expiry_date,
+            max_devices: payload.max_devices,
+            target_machine_id: target,
+            key_id: payload.key_id,
+            product: payload.product,
+            code: codeText,
+            code_prefix: codeText.substring(0, 12),
+            ...(school ? { school_name: school } : {})
+        });
+        saveData(licenseFiles.activations, activations);
+        sendJSON(res, { success: true });
+    } catch (e) {
+        console.error('激活回传写入失败:', e);
+        sendJSON(res, { success: false, error: 'REPORT_FAILED' }, 500);
+    }
+}
 
 // 确保数据目录存在
 if (!fs.existsSync(CONFIG.licenseDataDir)) {
@@ -140,12 +505,30 @@ function handleAdminStats(req, res) {
         const codes = readData(licenseFiles.codes);
         const activations = readData(licenseFiles.activations);
         
+        // 按产品分类统计注册码（teacher=教师端 / vms=视频管理系统 / 通用=未绑定产品）
+        const byProduct = {};
+        for (const c of codes) {
+            const key = c.product || '通用';
+            if (!byProduct[key]) byProduct[key] = { total: 0, active: 0, used: 0 };
+            byProduct[key].total++;
+            if (c.status === 'active') byProduct[key].active++;
+            else if (c.status === 'used') byProduct[key].used++;
+        }
+        
+        const codesMap = new Map(codes.map(c => [c.code, c.product || null]));
+        const enrichedActs = activations.slice(-20).reverse().map(a => {
+            const codeStr = a.registrationCode || (a.details && a.details.registrationCode) || null;
+            // 签名码的 product 记在审计本身；旧短码体系才需要按码反查 codes.json
+            return { ...a, product: a.product || (codeStr ? (codesMap.get(codeStr) ?? null) : null) };
+        });
+        
         const stats = {
             total: codes.length,
             active: codes.filter(c => c.status === 'active').length,
             used: codes.filter(c => c.status === 'used').length,
             expired: codes.filter(c => c.status === 'expired').length,
-            activations: activations.slice(-20).reverse()
+            byProduct,
+            activations: enrichedActs
         };
         
         sendJSON(res, { success: true, data: stats });
@@ -158,12 +541,12 @@ function handleAdminStats(req, res) {
 // 获取注册码列表
 function handleAdminCodes(req, res) {
     try {
-        const urlObj = url.parse(req.url, true);
-        const search = urlObj.searchParams || {};
-        const page = parseInt(search.get('page')) || 1;
-        const limit = parseInt(search.get('limit')) || 20;
-        const status = search.get('status');
-        const type = search.get('type');
+const urlObj = url.parse(req.url, true);
+        const search = urlObj.query || {};
+        const page = parseInt(search.page) || 1;
+        const limit = parseInt(search.limit) || 20;
+        const status = search.status;
+        const type = search.type;
         
         let codes = readData(licenseFiles.codes);
         
@@ -193,7 +576,13 @@ function handleAdminCodes(req, res) {
 // 生成注册码
 async function handleGenerateCodes(req, res, body) {
     try {
-        const { count, licenseType, trialMonths, userName } = body;
+        const { count, licenseType, trialMonths, userName, product } = body;
+
+        // 产品分类：teacher=教师端，vms=视频管理系统；缺省视为通用（不限制产品）
+        if (product !== undefined && product !== null && product !== '' && !PRODUCTS.includes(product)) {
+            return sendJSON(res, { success: false, message: `产品分类不合法，可选值：${PRODUCTS.join(' / ')}` }, 400);
+        }
+        const effectiveProduct = product || null;
         
         if (!count || count < 1 || count > 100) {
             return sendJSON(res, { success: false, message: '生成数量必须在1-100之间' }, 400);
@@ -215,6 +604,7 @@ async function handleGenerateCodes(req, res, body) {
             const newCode = {
                 id: Date.now() + i,
                 code,
+                product: effectiveProduct,
                 licenseType,
                 trialMonths: licenseType === 'trial' ? (trialMonths || 3) : 0,
                 userName: userName || null,
@@ -249,20 +639,28 @@ async function handleGenerateCodes(req, res, body) {
 // 获取激活记录
 function handleAdminActivations(req, res) {
     try {
-        const urlObj = url.parse(req.url, true);
-        const search = urlObj.searchParams || {};
-        const page = parseInt(search.get('page')) || 1;
-        const limit = parseInt(search.get('limit')) || 20;
-        const result = search.get('result');
+const urlObj = url.parse(req.url, true);
+        const search = urlObj.query || {};
+        const page = parseInt(search.page) || 1;
+        const limit = parseInt(search.limit) || 20;
+        const result = search.result;
         
-        let activations = readData(licenseFiles.activations);
+let activations = readData(licenseFiles.activations);
         activations.reverse();
         
         if (result) activations = activations.filter(a => a.result === result);
         
+        // 关联注册码的产品分类（用于管理界面展示）
+        const codesMap = new Map(readData(licenseFiles.codes).map(c => [c.code, c.product || null]));
+        const enriched = activations.map(a => {
+            const codeStr = a.registrationCode || (a.details && a.details.registrationCode) || null;
+            // 签名码的 product 记在审计本身；旧短码体系才需要按码反查 codes.json
+            return { ...a, product: a.product || (codeStr ? (codesMap.get(codeStr) ?? null) : null) };
+        });
+        
         const start = (page - 1) * limit;
         const end = start + limit;
-        const paginatedActivations = activations.slice(start, end);
+        const paginatedActivations = enriched.slice(start, end);
         
         sendJSON(res, {
             success: true,
@@ -280,10 +678,40 @@ function handleAdminActivations(req, res) {
     }
 }
 
+// 更新签发/绑定记录的业务信息（目标机注册后补充学校名称、备注等）
+// 只改审计记录的附加字段，不改动授权码本身与签名
+function handleUpdateActivation(req, res, body) {
+    try {
+        const { id, school_name, remark } = body || {};
+        if (id === undefined || id === null || id === '') {
+            return sendJSON(res, { success: false, message: '缺少记录 id' }, 400);
+        }
+        const activations = readData(licenseFiles.activations);
+        const item = activations.find(a => String(a.id) === String(id));
+        if (!item) {
+            return sendJSON(res, { success: false, message: '签发记录不存在' }, 404);
+        }
+        const setField = (key, value) => {
+            if (value === undefined) return;
+            const v = String(value === null ? '' : value).trim();
+            if (v) item[key] = v;
+            else delete item[key];
+        };
+        setField('school_name', school_name);
+        setField('remark', remark);
+        saveData(licenseFiles.activations, activations);
+        sendJSON(res, { success: true, data: item });
+    } catch (error) {
+        console.error('更新签发记录错误:', error);
+        sendJSON(res, { success: false, message: '更新签发记录失败' }, 500);
+    }
+}
+
 // 验证注册码
 async function handleVerifyCode(req, res, body) {
     try {
-        const { registrationCode } = body;
+        const { registrationCode, product } = body;
+        // product：请求方产品分类（teacher=教师端 / vms=视频管理系统），用于校验该码是否允许本产品使用
         if (!registrationCode) {
             return sendJSON(res, { success: false, message: '缺少必要参数' }, 400);
         }
@@ -321,11 +749,20 @@ async function handleVerifyCode(req, res, body) {
             return sendJSON(res, { success: false, message: '注册码校验和必须是4位字母数字' }, 400);
         }
         
-        const codes = readData(licenseFiles.codes);
+const codes = readData(licenseFiles.codes);
         const record = codes.find(c => c.code === registrationCode);
         
         if (!record) {
             return sendJSON(res, { success: false, message: '注册码无效，请检查是否正确' }, 400);
+        }
+
+        // 产品分类匹配校验：注册码绑定了产品时，请求方产品必须一致
+        if (record.product) {
+            const reqProduct = (product || '').trim();
+            if (reqProduct !== record.product) {
+                const productName = record.product === 'teacher' ? '教师端' : '视频管理系统';
+                return sendJSON(res, { success: false, message: `该注册码仅限${productName}使用，请使用对应产品校验` }, 403);
+            }
         }
         
         if (record.status !== 'active') {
@@ -344,8 +781,9 @@ async function handleVerifyCode(req, res, body) {
             return sendJSON(res, { success: false, message: '注册码已过期' }, 400);
         }
         
-        sendJSON(res, {
+sendJSON(res, {
             success: true,
+            product: record.product || null,
             licenseType: record.licenseType,
             trialMonths: record.trialMonths,
             userName: record.userName,
@@ -362,9 +800,11 @@ async function handleVerifyCode(req, res, body) {
 // 激活注册码（绑定机器码）
 async function handleActivateCode(req, res, body) {
     try {
-        const { registrationCode, machineCode, userName, deviceInfo } = body;
+        const { registrationCode, machineCode, userName, deviceInfo, product } = body;
         // 移除机器码前缀验证，支持新格式
         // 新系统不要求注册码前缀匹配机器码，激活时才绑定设备
+        // product：激活方产品分类（teacher=教师端 / vms=视频管理系统）；注册码绑定产品时须匹配，
+        // 未绑定产品（存量码，product 为空）则任何产品均可激活
         
         const codes = readData(licenseFiles.codes);
         const codeIndex = codes.findIndex(c => c.code === registrationCode);
@@ -375,6 +815,16 @@ async function handleActivateCode(req, res, body) {
         }
         
         const record = codes[codeIndex];
+        
+        // 产品分类匹配校验：注册码绑定了产品时，请求方产品必须一致
+        if (record.product) {
+            const reqProduct = (product || '').trim();
+            if (reqProduct !== record.product) {
+                const productName = record.product === 'teacher' ? '教师端' : '视频管理系统';
+                logActivation(record.id, machineCode, registrationCode, 'activate', 'failed', `产品不匹配：该码仅限${productName}使用`);
+                return sendJSON(res, { success: false, message: `该注册码仅限${productName}使用，请使用对应产品激活` }, 403);
+            }
+        }
         
         if (record.status !== 'active') {
             if (record.status === 'used') {
@@ -423,8 +873,9 @@ async function handleActivateCode(req, res, body) {
             deviceInfo
         });
         
-        sendJSON(res, {
+sendJSON(res, {
             success: true,
+            product: record.product || null,
             licenseType: record.licenseType,
             trialMonths: record.trialMonths,
             userName: userName || record.userName,
@@ -484,10 +935,11 @@ function serveStaticFile(res, filePath) {
 // 启动服务器
 function startServer() {
     console.log('==========================================');
-    console.log('  🔐 软件授权管理系统 v2.0');
+    console.log('  🔐 注册码授权管理服务器 v3.0');
+    console.log('    （仅注册码激活/校验/管理，唯一授权服务）');
     console.log('==========================================');
     console.log();
-    console.log('✨ 新特性:');
+    console.log('✨ 功能:');
     console.log('  - 注册码生成不依赖机器码');
     console.log('  - 激活时自动绑定当前设备');
     console.log('  - 支持多设备授权管理');
@@ -497,9 +949,9 @@ function startServer() {
     initData();
     
     const server = http.createServer(async (req, res) => {
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Request-Signature, X-Request-Timestamp');
 
         if (req.method === 'OPTIONS') {
             res.writeHead(200);
@@ -507,7 +959,7 @@ function startServer() {
             return;
         }
 
-        const urlObj = url.parse(req.url, true);
+const urlObj = url.parse(req.url, true);
         const pathname = urlObj.pathname;
 
         // 健康检查端点
@@ -524,8 +976,10 @@ function startServer() {
                 }
             });
         }
-        else if (pathname === '/license-manager') {
+else if (pathname === '/license-manager') {
             serveStaticFile(res, path.join(__dirname, 'license-manager.html'));
+        } else if (pathname === '/admin' || pathname === '/') {
+            serveStaticFile(res, path.join(__dirname, 'admin.html'));
         } else if (pathname === '/api/admin/login' && req.method === 'POST') {
             const body = await parseBody(req);
             handleAdminLogin(req, res, body);
@@ -536,8 +990,20 @@ function startServer() {
         } else if (pathname === '/api/admin/generate-codes' && req.method === 'POST') {
             const body = await parseBody(req);
             handleGenerateCodes(req, res, body);
+        } else if (pathname === '/api/admin/issue-signed' && req.method === 'POST') {
+            const body = await parseBody(req);
+            handleIssueSigned(req, res, body);
         } else if (pathname === '/api/admin/activations' && req.method === 'GET') {
             handleAdminActivations(req, res);
+        } else if (pathname === '/api/admin/activation-update' && req.method === 'POST') {
+            const body = await parseBody(req);
+            handleUpdateActivation(req, res, body);
+        } else if (pathname === '/api/bind-license' && req.method === 'POST') {
+            const body = await parseBody(req);
+            handleBindLicense(req, res, body);
+        } else if (pathname === '/api/activation-report' && req.method === 'POST') {
+            const body = await parseBody(req);
+            handleActivationReport(req, res, body);
         } else if (pathname === '/api/verify-code' && req.method === 'POST') {
             const body = await parseBody(req);
             handleVerifyCode(req, res, body);
@@ -562,14 +1028,15 @@ function startServer() {
         }
     });
 
-    server.listen(CONFIG.httpPort, '::', () => {
+server.listen(CONFIG.httpPort, '::', () => {
         console.log(`✓ 服务器运行在 http://localhost:${CONFIG.httpPort}`);
         console.log(`✓ 授权管理页面: http://localhost:${CONFIG.httpPort}/license-manager`);
+        console.log(`✓ 注册码管理界面: http://localhost:${CONFIG.httpPort}/admin`);
         console.log(`✓ API 状态: http://localhost:${CONFIG.httpPort}/api`);
+        console.log(`✓ 激活接口: /api/activate-code | 校验接口: /api/verify-code`);
         console.log();
         console.log('默认管理员账户:');
-        console.log('  用户名: admin');
-        console.log('  密码: admin123');
+        console.log('  注册码管理: admin / admin123');
         console.log();
         console.log('按 Ctrl+C 停止服务器');
         console.log('==========================================');

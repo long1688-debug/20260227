@@ -30,10 +30,10 @@ export function setTrialExpiredHandler(handler) {
 }
 
 function _notifyExpired() {
-  if (expiredNotified) return
+  if (expiredNotified) {return}
   expiredNotified = true
   try {
-    if (expiredHandler) expiredHandler()
+    if (expiredHandler) {expiredHandler()}
   } catch (err) {
     console.error('[useTrial] 试用到期处理失败:', err)
   }
@@ -104,15 +104,15 @@ function _loadFromStorage() {
       warned.value = (endTime - Date.now()) / (60 * 1000) <= WARNING_MINUTES
       _startCountdown()
       return true
-    } else {
+    } 
       _clearStorage()
-    }
+    
   }
   return false
 }
 
 function initFromBackend(trialInfo) {
-  if (!trialInfo) return false
+  if (!trialInfo) {return false}
   const now = Date.now()
   const end = trialInfo.end_time || (now + trialInfo.remaining)
   if (end <= now) {
@@ -160,7 +160,7 @@ function restoreFromStorage() {
 
 const remainingFormatted = computed(() => {
   const ms = remainingMs.value
-  if (ms <= 0) return '00:00'
+  if (ms <= 0) {return '00:00'}
   const totalSec = Math.floor(ms / 1000)
   const min = Math.floor(totalSec / 60)
   const sec = totalSec % 60
@@ -172,7 +172,7 @@ const remainingMinutes = computed(() => {
 })
 
 const isWarning = computed(() => {
-  if (!trialActive.value) return false
+  if (!trialActive.value) {return false}
   return remainingMs.value > 0 && remainingMs.value / (60 * 1000) <= WARNING_MINUTES
 })
 

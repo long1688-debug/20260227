@@ -2,7 +2,9 @@
   <div class="license-management">
     <!-- 标题栏 -->
     <div class="title-bar">
-      <div class="title">实训教学实践系统 - 授权管理</div>
+      <div class="title">
+        LicenseService 控制台
+      </div>
       <div class="window-controls">
         <button class="control-btn" @click="minimize">－</button>
         <button class="control-btn" @click="maximize">□</button>
@@ -10,168 +12,246 @@
       </div>
     </div>
 
-    <!-- 主体 -->
+    <!-- 主体：左右分栏布局 -->
     <div class="main-content">
-      <div class="content-area">
-        <!-- 注册状态卡片 -->
-        <div class="status-hero" :class="registrationStatus.is_activated ? 'activated' : 'not-activated'">
-          <div class="hero-icon">{{ registrationStatus.is_activated ? '✅' : '⚠️' }}</div>
-          <div class="hero-text">
-            <div class="hero-title">{{ registrationStatus.is_activated ? '已激活' : '未激活' }}</div>
-            <div class="hero-desc" v-if="registrationStatus.is_activated">
-              {{ registrationStatus.user_name }} · 有效期至 {{ registrationStatus.expiry_date }}
+      <!-- 左侧：查询 + 签发记录 -->
+      <div class="left-panel">
+        <!-- 查询签发记录 -->
+        <div class="panel-card">
+          <div class="panel-title">签发记录</div>
+          <div class="query-form">
+            <div class="query-row">
+              <div class="query-item query-item-wide">
+                <label>关键字</label>
+                <input v-model="queryForm.keyword" class="query-input" placeholder="机器码 / 授权码 / 学校 / 备注" @keyup.enter="runQuery">
+              </div>
+              <div class="query-item">
+                <label>类型</label>
+                <select v-model="queryForm.type" class="query-select">
+                  <option value="">全部</option>
+                  <option value="permanent">永久</option>
+                  <option value="temporary">临时</option>
+                  <option value="trial">试用</option>
+                </select>
+              </div>
+              <div class="query-item">
+                <label>动作</label>
+                <select v-model="queryForm.action" class="query-select">
+                  <option value="">全部</option>
+                  <option value="issue">签发</option>
+                  <option value="bind">绑定</option>
+                  <option value="activate">激活</option>
+                </select>
+              </div>
+              <div class="query-item">
+                <label>产品</label>
+                <select v-model="queryForm.product" class="query-select">
+                  <option value="">全部</option>
+                  <option value="teacher">教师端</option>
+                  <option value="vms">视频管理系统</option>
+                  <option value="none">通用</option>
+                </select>
+              </div>
+              <div class="query-item query-actions">
+                <button class="btn-query" :disabled="recordsLoading" @click="loadRecords">
+                  {{ recordsLoading ? '加载中...' : '查询' }}
+                </button>
+              </div>
             </div>
-            <div class="hero-desc" v-else>请输入注册码激活系统</div>
+            <!-- 分页 -->
+            <div class="pagination">
+              <button class="btn-page" :disabled="currentPage <= 1" @click="currentPage--">上一页</button>
+              <span class="page-info">第 {{ currentPage }} 页 / 共 {{ filteredRecords.length }} 条</span>
+              <button class="btn-page" :disabled="currentPage >= totalPages" @click="currentPage++">下一页</button>
+            </div>
           </div>
         </div>
 
-        <!-- 机器码 -->
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">🔑 机器码</span>
-          </div>
-          <div class="machine-code-row">
-            <code class="machine-code">{{ machineCode || '加载中...' }}</code>
-            <button class="btn-action" @click="copyMachineCode">复制</button>
-          </div>
+        <!-- 签发记录表格 -->
+        <div class="panel-card table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>动作</th>
+                <th>类型</th>
+                <th>产品</th>
+                <th>到期</th>
+                <th>目标机器码</th>
+                <th>学校</th>
+                <th>授权码</th>
+                <th>密钥</th>
+                <th>结果</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in paginatedRecords" :key="item.id">
+                <td>{{ formatTime(item.time) }}</td>
+                <td>
+                  <span class="action-tag" :class="`action-${item.action}`">
+                    {{ actionText(item.action) }}
+                  </span>
+                </td>
+                <td>{{ typeText(item.licenseType) }}</td>
+                <td>{{ productText(item.product) }}</td>
+                <td>{{ item.licenseType === 'permanent' ? '永久' : (item.expiryDate ? formatTime(item.expiryDate) : '-') }}</td>
+                <td class="code-cell">{{ item.machineId || (item.action === 'issue' ? '未绑定' : '-') }}</td>
+                <td>{{ item.school || '-' }}</td>
+                <td class="code-cell code-ellipsis" :title="item.code || item.codePrefix">
+                  {{ shortCode(item) }}
+                </td>
+                <td>{{ item.keyId || '-' }}</td>
+                <td>
+                  <span class="status-tag" :class="`tag-${item.result}`">{{ resultText(item.result) }}</span>
+                </td>
+                <td>
+                  <div class="row-actions">
+                    <button class="btn-edit" :disabled="!item.code" :title="item.code ? '复制完整授权码' : '仅存有码前缀，无法复制'"
+                            @click="copyRecordCode(item)">复制</button>
+                    <button class="btn-edit" title="编辑学校名称/备注"
+                            @click="openEdit(item)">编辑</button>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="recordsError">
+                <td colspan="11" class="empty-row">{{ recordsError }}</td>
+              </tr>
+              <tr v-else-if="filteredRecords.length === 0">
+                <td colspan="11" class="empty-row">
+                  {{ recordsLoading ? '加载中...' : '暂无签发记录，点击右侧「创建授权」签发第一张授权码' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
+      </div>
 
-        <!-- 激活表单（未激活时显示） -->
-        <div v-if="!registrationStatus.is_activated" class="card">
-          <div class="card-header">
-            <span class="card-title">📝 激活注册</span>
-          </div>
-          <div class="form-group">
-            <label class="form-label">注册码</label>
-            <input
-              v-model="registrationCode"
-              class="form-input"
-              placeholder="请输入注册码"
-            />
-          </div>
-          <div class="form-group">
-            <label class="form-label">用户名</label>
-            <input
-              v-model="userName"
-              class="form-input"
-              placeholder="请输入用户名"
-            />
-          </div>
-          <div class="form-group">
-            <label class="form-label">服务器地址（留空则离线激活）</label>
-            <input
-              v-model="serverUrl"
-              class="form-input"
-              placeholder="如 http://localhost:3000/api"
-            />
-          </div>
-          <button class="btn-primary" @click="activateRegistration" :disabled="activating">
-            {{ activating ? '激活中...' : '激活' }}
-          </button>
-        </div>
-
-        <!-- 激活信息（已激活时显示） -->
-        <div v-if="registrationStatus.is_activated" class="card">
-          <div class="card-header">
-            <span class="card-title">📋 激活信息</span>
-          </div>
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="info-label">用户名</span>
-              <span class="info-value">{{ registrationStatus.user_name || '-' }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">许可证类型</span>
-              <span class="info-value">{{ registrationStatus.license_type === 'permanent' ? '永久版' : '临时版' }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">激活时间</span>
-              <span class="info-value">{{ formatDate(registrationStatus.activation_date) }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">到期时间</span>
-              <span class="info-value">{{ registrationStatus.expiry_date ? formatDate(registrationStatus.expiry_date) : '永久' }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">机器码</span>
-              <span class="info-value" style="font-size: 12px; word-break: break-all;">{{ registrationStatus.machine_code || '-' }}</span>
-            </div>
-          </div>
-          <div class="card-footer">
-            <button class="btn-danger" @click="deactivateRegistration" :disabled="deactivating">
-              {{ deactivating ? '停用中...' : '停用注册' }}
-            </button>
-          </div>
-        </div>
-
-        <!-- 注册码管理面板 -->
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">🎫 注册码管理</span>
-            <button class="btn-action" @click="loadCodeList">刷新</button>
-          </div>
-          <!-- 生成注册码 -->
-          <div class="form-group" style="padding-top: 16px;">
-            <label class="form-label">生成新注册码</label>
-            <div class="generate-row">
-              <select v-model="generateForm.licenseType" class="form-select">
-                <option value="permanent">永久版</option>
-                <option value="temporary">临时版</option>
+      <!-- 右侧：新增授权面板 -->
+      <div class="right-panel">
+        <div class="panel-card">
+          <div class="panel-title">新增授权</div>
+          <div class="form-panel">
+            <div class="form-row">
+              <label class="form-label">授权类型</label>
+              <select v-model="issueForm.licenseType" class="form-input">
+                <option value="permanent">永久（无到期时间）</option>
+                <option value="temporary">临时</option>
+                <option value="trial">试用</option>
               </select>
-              <input v-model.number="generateForm.count" type="number" class="form-input" placeholder="数量" min="1" max="100" style="width: 80px;" />
-              <input v-model.number="generateForm.trialMonths" type="number" class="form-input" placeholder="月数" min="1" v-if="generateForm.licenseType === 'temporary'" style="width: 80px;" />
-              <input v-model.number="generateForm.maxDevices" type="number" class="form-input" placeholder="设备数" min="1" max="10" style="width: 80px;" />
-              <button class="btn-action" @click="generateCodes" :disabled="generating">
-                {{ generating ? '生成中...' : '生成' }}
+            </div>
+            <div class="form-row">
+              <label class="form-label">适用产品</label>
+              <select v-model="issueForm.product" class="form-input">
+                <option value="teacher">教师端</option>
+                <option value="vms">视频管理系统</option>
+                <option value="">通用（不限产品）</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label class="form-label">生成数量</label>
+              <input v-model.number="issueForm.count" type="number" min="1" max="100" class="form-input" placeholder="默认 1 张，最多 100 张">
+            </div>
+            <div class="form-row">
+              <label class="form-label">到期时间</label>
+              <input v-model="issueForm.expiryDate" type="datetime-local" class="form-input" :disabled="isPermanent">
+            </div>
+            <div class="form-row">
+              <label class="form-label">学校名称</label>
+              <input v-model="issueForm.schoolName" class="form-input" placeholder="选填，记录在签发记录中">
+            </div>
+            <div class="form-row">
+              <label class="form-label">接收容量</label>
+              <input v-model="issueForm.receiverCap" class="form-input" placeholder="选填">
+            </div>
+            <div class="form-row">
+              <label class="form-label">主控容量</label>
+              <input v-model="issueForm.masterCap" class="form-input" placeholder="选填">
+            </div>
+            <div class="form-row">
+              <label class="form-label">备注</label>
+              <input v-model="issueForm.remark" class="form-input" placeholder="选填，记录在签发记录中">
+            </div>
+            <div class="form-row">
+              <label class="form-label">目标机器码</label>
+              <input v-model="issueForm.machineId" class="form-input" placeholder="选填：留空即未绑定码">
+              <button class="btn-mini" type="button" @click="issueForm.machineId = machineCode">本机</button>
+            </div>
+            <div class="form-row">
+              <label class="form-label">密钥ID</label>
+              <input v-model="issueForm.keyId" class="form-input" placeholder="密钥ID">
+            </div>
+            <p class="form-hint">
+              💡 机器码留空即可批量生成；目标机联网激活时自动绑定到该机器，绑定结果回传到左侧签发记录
+            </p>
+            <div class="form-actions">
+              <button class="btn-create" :disabled="issuing" @click="issueSignedCode">
+                {{ issuing ? '创建中...' : `创建授权 × ${issueForm.count || 1}` }}
               </button>
             </div>
+            <!-- 已签发结果 -->
+            <div v-if="issuedCodes.length" class="issued-result">
+              <p>已签发 {{ issuedCodes.length }} 张授权码：</p>
+              <textarea readonly rows="6" class="code-textarea">{{ issuedCodes.join('\n') }}</textarea>
+              <button class="btn-copy" @click="copyIssuedCodes">复制全部</button>
+            </div>
           </div>
-          <!-- 注册码列表 -->
-          <div class="code-list" v-if="codeList.length > 0">
-            <table class="code-table">
-              <thead>
-                <tr>
-                  <th>注册码</th>
-                  <th>类型</th>
-                  <th>状态</th>
-                  <th>设备</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in codeList" :key="item.code">
-                  <td class="code-cell">{{ item.code }}</td>
-                  <td>{{ item.license_type === 'permanent' ? '永久' : `${item.trial_months || 1}月` }}</td>
-                  <td>
-                    <span class="status-tag" :class="`tag-${item.status}`">{{ statusText(item.status) }}</span>
-                  </td>
-                  <td>{{ item.used_machine_codes.length }}/{{ item.max_devices }}</td>
-                  <td>
-                    <button v-if="item.status !== 'revoked'" class="btn-action btn-revoke" @click="revokeCode(item.code)">吊销</button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div v-else class="empty-hint">暂无注册码</div>
-          <!-- 导入导出 -->
-          <div class="card-footer">
-            <button class="btn-action" @click="exportCodes">导出</button>
-            <button class="btn-action" @click="triggerImport">导入</button>
-            <input ref="importFileInput" type="file" accept=".json" style="display:none" @change="importCodes" />
+        </div>
+
+        <!-- 当前机器信息 -->
+        <div class="panel-card">
+          <div class="panel-title">本机信息</div>
+          <div class="machine-info">
+            <div class="info-row">
+              <span class="info-label">机器码</span>
+              <code class="info-value">{{ machineCode || '加载中...' }}</code>
+              <button class="btn-copy-small" @click="copyMachineCode">复制</button>
+            </div>
+            <p class="info-hint">💡 机器码用于签发授权时绑定目标设备</p>
           </div>
         </div>
 
         <!-- 许可证服务器状态 -->
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">🌐 许可证服务器</span>
-            <button class="btn-action" @click="checkLicenseServer">刷新</button>
+        <div class="panel-card">
+          <div class="panel-title">许可证服务器</div>
+          <div class="server-info">
+            <div class="server-row">
+              <span class="status-dot" :class="serverStatusClass"></span>
+              <span class="status-text">{{ serverStatusText }}</span>
+            </div>
+            <div class="server-input-row">
+              <input v-model="serverAddress" class="server-input" placeholder="服务器地址（如 http://localhost:8083）" @change="checkLicenseServer" @keyup.enter="checkLicenseServer">
+              <button class="btn-refresh" @click="checkLicenseServer">刷新</button>
+            </div>
+            <p class="server-hint">💡 签发与记录查询均需该服务器在线（默认 http://localhost:8083）</p>
           </div>
-          <div class="server-status-row">
-            <span class="status-dot" :class="licenseServerStatus === 'online' ? 'dot-online' : 'dot-offline'"></span>
-            <span class="status-text">{{ licenseServerStatus === 'online' ? '在线' : '离线' }}</span>
-            <input v-model="serverAddress" class="server-addr-input" placeholder="服务器地址" @change="checkLicenseServer" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 编辑签发记录（目标机注册后补充学校名称等业务信息） -->
+    <div v-if="editingRecord" class="modal-mask" @click.self="closeEdit">
+      <div class="modal-card">
+        <div class="panel-title">编辑签发记录</div>
+        <div class="form-panel">
+          <p class="modal-meta">
+            {{ formatTime(editingRecord.time) }} · {{ actionText(editingRecord.action) }}
+            <span class="code-cell" :title="editingRecord.code || editingRecord.codePrefix">{{ shortCode(editingRecord) }}</span>
+          </p>
+          <div class="form-row">
+            <label class="form-label">学校名称</label>
+            <input v-model="editForm.school" class="form-input" placeholder="目标机注册后填写学校名称" @keyup.enter="saveEdit">
+          </div>
+          <div class="form-row">
+            <label class="form-label">备注</label>
+            <input v-model="editForm.remark" class="form-input" placeholder="选填" @keyup.enter="saveEdit">
+          </div>
+          <p class="form-hint">💡 仅更新签发记录中的业务信息，不影响授权码本身与签名</p>
+          <div class="form-actions modal-actions">
+            <button class="btn-mini" type="button" @click="closeEdit">取消</button>
+            <button class="btn-save" :disabled="editSaving" @click="saveEdit">
+              {{ editSaving ? '保存中...' : '保存' }}
+            </button>
           </div>
         </div>
       </div>
@@ -180,46 +260,114 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js'
 
+// 查询表单（作用于签发记录，本地过滤）
+const queryForm = ref({
+  keyword: '',
+  type: '',
+  action: '',
+  product: ''
+})
+
+// 分页
+const currentPage = ref(1)
+const pageSize = 10
+
+// 机器码
 const machineCode = ref('')
-const registrationCode = ref('')
-const userName = ref('')
-const serverUrl = ref('')
-const activating = ref(false)
-const deactivating = ref(false)
-const registrationStatus = ref({
-  is_activated: false,
-  user_name: '',
-  license_type: '',
-  activation_date: '',
-  expiry_date: '',
-  machine_code: ''
-})
-const licenseServerStatus = ref('offline')
-const serverAddress = ref('http://localhost:8082')
 
-// 注册码管理
-const codeList = ref([])
-const generating = ref(false)
-const generateForm = ref({
+// 服务器状态
+const licenseServerStatus = ref('unconfigured')
+// 许可证服务器默认地址（license-final-server.js 默认监听 8083）
+const DEFAULT_AUTH_SERVER_URL = 'http://localhost:8083'
+const SERVER_ADDR_STORAGE_KEY = 'license.serverAddress'
+const serverAddress = ref(localStorage.getItem(SERVER_ADDR_STORAGE_KEY) ?? DEFAULT_AUTH_SERVER_URL)
+
+function persistServerAddress() {
+  localStorage.setItem(SERVER_ADDR_STORAGE_KEY, serverAddress.value.trim())
+}
+
+const serverStatusClass = computed(() => {
+  return {
+    unconfigured: 'dot-unconfigured',
+    online: 'dot-online',
+    offline: 'dot-offline'
+  }[licenseServerStatus.value] || 'dot-offline'
+})
+
+const serverStatusText = computed(() => {
+  return {
+    unconfigured: '未配置',
+    online: '在线',
+    offline: '离线'
+  }[licenseServerStatus.value] || '未知'
+})
+
+// 签发记录（来自许可证服务器的审计日志）
+const recordList = ref([])
+const recordsLoading = ref(false)
+const recordsError = ref('')
+
+// 签发授权
+const issuing = ref(false)
+const issuedCodes = ref([])
+const isPermanent = computed(() => issueForm.value.licenseType === 'permanent')
+const issueForm = ref({
   licenseType: 'permanent',
+  // 适用产品：写入签名 payload；留空即通用码
+  product: 'teacher',
   count: 1,
-  trialMonths: 3,
-  maxDevices: 1
+  expiryDate: '',
+  maxDevices: 1,
+  machineId: '',
+  keyId: 'v1',
+  receiverCap: '',
+  masterCap: '',
+  schoolName: '',
+  remark: ''
 })
-const importFileInput = ref(null)
 
+// 过滤 + 分页计算
+const filteredRecords = computed(() => {
+  const kw = queryForm.value.keyword.trim().toLowerCase()
+  const { type, action, product } = queryForm.value
+  return recordList.value.filter(r => {
+    if (type && r.licenseType !== type) return false
+    if (action && r.action !== action) return false
+    if (product) {
+      // 'none' 表示通用码（审计里没有 product 字段）
+      const rp = r.product || ''
+      if (product === 'none' ? rp !== '' : rp !== product) return false
+    }
+    if (kw) {
+      const haystack = [r.machineId, r.code, r.codePrefix, r.school, r.remark, r.keyId, productText(r.product)]
+        .filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(kw)) return false
+    }
+    return true
+  })
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredRecords.value.length / pageSize)))
+const paginatedRecords = computed(() => {
+  const start = (currentPage.value - 1) * pageSize
+  return filteredRecords.value.slice(start, start + pageSize)
+})
+
+// 过滤条件变化时回到第一页
+watch(queryForm, () => { currentPage.value = 1 }, { deep: true })
+
+// 窗口控制
 const minimize = () => minimizeWindow()
 const maximize = () => maximizeWindow()
 const closeWindow = () => closeApp()
 
 onMounted(async () => {
   await loadMachineCode()
-  await loadRegistrationStatus()
   await checkLicenseServer()
-  await loadCodeList()
+  await loadRecords()
 })
 
 async function loadMachineCode() {
@@ -235,75 +383,19 @@ async function loadMachineCode() {
   }
 }
 
-async function loadRegistrationStatus() {
-  try {
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      const status = await invoke('get_registration_status')
-      // 映射后端 RegistrationStatus → 前端格式
-      registrationStatus.value = {
-        is_activated: status.activated || false,
-        user_name: status.info?.user_name || '',
-        license_type: status.info?.license_type || '',
-        activation_date: status.info?.register_date || '',
-        expiry_date: status.info?.expiry_date || '',
-        machine_code: status.info?.machine_code || status.machine_code || ''
-      }
-    }
-  } catch (error) {
-    console.error('Failed to load registration status:', error)
-  }
-}
-
 async function checkLicenseServer() {
+  const addr = serverAddress.value.trim().replace(/\/+$/, '')
+  serverAddress.value = addr
+  persistServerAddress()
+  if (!addr) {
+    licenseServerStatus.value = 'unconfigured'
+    return
+  }
   try {
-    const response = await fetch(`${serverAddress.value}/api/health`)
+    const response = await fetch(`${addr}/health`)
     licenseServerStatus.value = response.ok ? 'online' : 'offline'
   } catch {
     licenseServerStatus.value = 'offline'
-  }
-}
-
-async function activateRegistration() {
-  if (!registrationCode.value || !userName.value) return
-  activating.value = true
-  try {
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      const result = await invoke('activate_registration', {
-        request: {
-          registrationCode: registrationCode.value,
-          userName: userName.value,
-          serverUrl: serverUrl.value || null
-        }
-      })
-      if (result.success) {
-        await loadRegistrationStatus()
-      } else {
-        alert(result.message || '激活失败')
-      }
-    }
-  } catch (error) {
-    console.error('Failed to activate:', error)
-    alert('激活失败: ' + error)
-  } finally {
-    activating.value = false
-  }
-}
-
-async function deactivateRegistration() {
-  if (!confirm('确定要停用注册吗?')) return
-  deactivating.value = true
-  try {
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      await invoke('deactivate_registration')
-      await loadRegistrationStatus()
-    }
-  } catch (error) {
-    console.error('Failed to deactivate:', error)
-  } finally {
-    deactivating.value = false
   }
 }
 
@@ -311,111 +403,223 @@ function copyMachineCode() {
   navigator.clipboard.writeText(machineCode.value)
 }
 
-function formatDate(dateStr) {
+function formatTime(dateStr) {
   if (!dateStr) return '-'
-  try {
-    return new Date(dateStr).toLocaleString('zh-CN')
-  } catch {
-    return dateStr
+  const d = new Date(dateStr)
+  if (isNaN(d.getTime())) return dateStr
+  return d.toLocaleString('zh-CN', { hour12: false })
+}
+
+// ==================== 签发记录 ====================
+
+// 服务端审计记录有两套字段名：签发记录（issue）与激活记录（activate），统一成一种结构
+function normalizeRecord(r) {
+  return {
+    id: r.id,
+    time: r.timestamp || r.activatedAt || '',
+    action: ['issue', 'bind'].includes(r.action) ? r.action : 'activate',
+    licenseType: r.license_type || '',
+    product: r.product || '',
+    expiryDate: r.expiry_date || '',
+    machineId: r.target_machine_id || r.machineCode || '',
+    school: r.school_name || '',
+    remark: r.remark || '',
+    code: r.code || r.registrationCode || '',
+    codePrefix: r.code_prefix || '',
+    keyId: r.key_id || '',
+    result: r.result || 'success'
   }
 }
 
-// ==================== 注册码管理 ====================
+async function loadRecords() {
+  recordsError.value = ''
+  const base = serverAddress.value.trim().replace(/\/+$/, '')
+  if (!base) {
+    recordList.value = []
+    recordsError.value = '未配置许可证服务器地址，无法加载签发记录'
+    return
+  }
 
-async function loadCodeList() {
+  recordsLoading.value = true
   try {
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      codeList.value = await invoke('list_registration_codes')
+    const response = await fetch(`${base}/api/admin/activations?page=1&limit=500`)
+    const contentType = response.headers.get('content-type') || ''
+    if (!contentType.includes('application/json')) {
+      throw new Error(`HTTP ${response.status}（非 JSON 响应）`)
     }
+    const data = await response.json()
+    if (!data.success) throw new Error(data.message || '服务端返回失败')
+    recordList.value = (data.data || []).map(normalizeRecord)
+    currentPage.value = 1
   } catch (error) {
-    console.error('Failed to load code list:', error)
+    recordList.value = []
+    recordsError.value = `加载签发记录失败：${error.message}`
+  } finally {
+    recordsLoading.value = false
   }
 }
 
-async function generateCodes() {
-  generating.value = true
+function runQuery() {
+  currentPage.value = 1
+}
+
+const actionText = a => ({ issue: '签发', bind: '绑定' }[a] || '激活')
+
+// 产品分类（审计里 product 缺省即通用码）
+const productText = p => ({ teacher: '教师端', vms: '视频管理' }[p] || '通用')
+const typeText = t => ({ permanent: '永久', temporary: '临时', trial: '试用' }[t] || '-')
+const resultText = r => ({ success: '成功', failed: '失败', expired: '已过期' }[r] || r || '-')
+
+function shortCode(item) {
+  const code = item.code || item.codePrefix
+  if (!code) return '-'
+  return code.length > 28 ? `${code.slice(0, 28)}…` : code
+}
+
+async function copyRecordCode(item) {
+  if (!item.code) {
+    alert('该记录只保存了码前缀，无法复制完整授权码')
+    return
+  }
+  await navigator.clipboard.writeText(item.code)
+  alert('已复制授权码')
+}
+
+// ==================== 编辑记录（目标机注册后补充学校名称） ====================
+const editingRecord = ref(null)
+const editSaving = ref(false)
+const editForm = ref({ school: '', remark: '' })
+
+function openEdit(item) {
+  editingRecord.value = item
+  editForm.value = { school: item.school || '', remark: item.remark || '' }
+}
+
+function closeEdit() {
+  editingRecord.value = null
+}
+
+async function saveEdit() {
+  const record = editingRecord.value
+  if (!record) return
+  const base = serverAddress.value.trim().replace(/\/+$/, '')
+  if (!base) {
+    alert('保存失败: 未配置许可证服务器地址，请先在右下角"许可证服务器"中填写')
+    return
+  }
+  editSaving.value = true
   try {
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      const newCodes = await invoke('generate_registration_codes', {
-        request: {
-          count: generateForm.value.count,
-          licenseType: generateForm.value.licenseType,
-          trialMonths: generateForm.value.licenseType === 'temporary' ? generateForm.value.trialMonths : null,
-          maxDevices: generateForm.value.maxDevices
-        }
+    const response = await fetch(`${base}/api/admin/activation-update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: record.id,
+        school_name: editForm.value.school,
+        remark: editForm.value.remark
       })
-      await loadCodeList()
-      alert(`成功生成 ${newCodes.length} 个注册码`)
+    })
+    const contentType = response.headers.get('content-type') || ''
+    if (!contentType.includes('application/json')) throw new Error(`HTTP ${response.status}（非 JSON 响应）`)
+    const result = await response.json()
+    if (!response.ok || !result.success) throw new Error(result.message || '服务端返回失败')
+
+    const school = editForm.value.school.trim()
+    const remark = editForm.value.remark.trim()
+    const target = recordList.value.find(r => r.id === record.id)
+    if (target) {
+      target.school = school
+      target.remark = remark
     }
+    closeEdit()
   } catch (error) {
-    console.error('Failed to generate codes:', error)
-    alert('生成失败: ' + error)
+    alert(`保存失败：${error.message}`)
   } finally {
-    generating.value = false
+    editSaving.value = false
   }
 }
 
-async function revokeCode(code) {
-  if (!confirm(`确定要吊销注册码 ${code} 吗？`)) return
-  try {
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      await invoke('revoke_registration_code', { code })
-      await loadCodeList()
-    }
-  } catch (error) {
-    console.error('Failed to revoke code:', error)
-    alert('吊销失败: ' + error)
+// 服务端错误码 → 中文提示
+function issueErrorText(code) {
+  if (!code) return ''
+  const map = {
+    INVALID_LICENSE_TYPE: '授权类型无效',
+    INVALID_EXPIRY_DATE: '到期时间格式无效',
+    PERMANENT_NO_EXPIRY: '永久授权不能设置到期时间',
+    EXPIRY_IN_PAST: '到期时间不能早于当前时间',
+    LICENSE_PRIVATE_KEY_MISSING: '服务端缺少该密钥ID对应的私钥',
+    LICENSE_PRIVATE_KEY_INVALID: '服务端私钥无效'
   }
+  return map[code] || code
 }
 
-async function exportCodes() {
-  try {
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      const codes = await invoke('export_registration_codes')
-      const blob = new Blob([JSON.stringify(codes, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `registration-codes-${Date.now()}.json`
-      a.click()
-      URL.revokeObjectURL(url)
-    }
-  } catch (error) {
-    console.error('Failed to export codes:', error)
+async function copyIssuedCodes() {
+  if (!issuedCodes.value.length) return
+  await navigator.clipboard.writeText(issuedCodes.value.join('\n'))
+  alert(`已复制 ${issuedCodes.value.length} 张授权码`)
+}
+
+async function issueSignedCode() {
+  const base = serverAddress.value.trim().replace(/\/+$/, '')
+  if (!base) {
+    alert('签发失败: 未配置许可证服务器地址，请先在右下角"许可证服务器"中填写（如 http://localhost:8083）')
+    return
   }
-}
+  if (!isPermanent.value && !issueForm.value.expiryDate) {
+    alert('签发失败: 临时/试用授权必须选择到期时间')
+    return
+  }
+  const count = Math.min(Math.max(parseInt(issueForm.value.count, 10) || 1, 1), 100)
+  issueForm.value.count = count
 
-function triggerImport() {
-  importFileInput.value?.click()
-}
-
-async function importCodes(event) {
-  const file = event.target.files[0]
-  if (!file) return
+  issuing.value = true
   try {
-    const text = await file.text()
-    const codes = JSON.parse(text)
-    if (window.__TAURI__) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      const added = await invoke('import_registration_codes', { codes })
-      await loadCodeList()
-      alert(`成功导入 ${added} 个注册码`)
+    const response = await fetch(`${base}/api/admin/issue-signed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        license_type: issueForm.value.licenseType,
+        // 产品分类：进签名 payload，客户端激活时按此隔离（留空即通用码）
+        product: issueForm.value.product,
+        expiry_date: isPermanent.value ? null : issueForm.value.expiryDate,
+        max_devices: issueForm.value.maxDevices,
+        machine_id: issueForm.value.machineId.trim(),
+        key_id: issueForm.value.keyId,
+        count,
+        // 附加业务信息：仅写入签发审计记录，不参与签名 payload
+        school_name: issueForm.value.schoolName,
+        remark: issueForm.value.remark,
+        receiver_cap: issueForm.value.receiverCap,
+        master_cap: issueForm.value.masterCap
+      })
+    })
+
+    const contentType = response.headers.get('content-type') || ''
+    if (!contentType.includes('application/json')) {
+      const text = await response.text()
+      console.error('非 JSON 响应:', response.status, text)
+      alert(`签发失败: 服务器返回 HTTP ${response.status}（非 JSON）\n地址: ${base}\n请确认填写的是许可证服务器地址（默认 http://localhost:8083），而不是本页面的开发服务器。`)
+      licenseServerStatus.value = 'offline'
+      return
+    }
+
+    const result = await response.json()
+    if (response.ok && result.success) {
+      const list = Array.isArray(result.codes) && result.codes.length
+        ? result.codes.map(c => c.code)
+        : (result.code ? [result.code] : [])
+      issuedCodes.value = list
+      await loadRecords()
+    } else {
+      alert('签发失败: ' + (issueErrorText(result.error) || `HTTP ${response.status}`))
     }
   } catch (error) {
-    console.error('Failed to import codes:', error)
-    alert('导入失败: ' + error)
+    alert(`签发失败: ${error}\n地址: ${base}\n请确认许可证服务器已启动（默认 http://localhost:8083）。`)
+    licenseServerStatus.value = 'offline'
   } finally {
-    event.target.value = ''
+    issuing.value = false
   }
 }
 
-function statusText(status) {
-  return { active: '可用', used: '已用完', revoked: '已吊销' }[status] || status
-}
 </script>
 
 <style lang="scss" scoped>
@@ -433,8 +637,8 @@ $border-light: #21262D;
 $success: #4ade80;
 $warning: #facc15;
 $danger: #ef4444;
-$radius-card: 8px;
-$radius-btn: 6px;
+$radius-card: 4px;
+$radius-btn: 3px;
 
 .license-management {
   width: 100vw;
@@ -447,19 +651,21 @@ $radius-btn: 6px;
   overflow: hidden;
 }
 
+// 标题栏
 .title-bar {
-  height: 50px;
+  height: 40px;
   background: #0A1525;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 15px;
+  padding: 0 12px;
   -webkit-app-region: drag;
   flex-shrink: 0;
+  border-bottom: 1px solid $border-default;
 
   .title {
-    font-size: 16px;
-    font-weight: bold;
+    font-size: 14px;
+    font-weight: 600;
     color: #FFFFFF;
   }
 
@@ -469,12 +675,12 @@ $radius-btn: 6px;
   }
 
   .control-btn {
-    width: 46px;
-    height: 50px;
+    width: 40px;
+    height: 40px;
     border: none;
     background: transparent;
     color: #FFFFFF;
-    font-size: 18px;
+    font-size: 16px;
     cursor: pointer;
     transition: all 0.2s;
 
@@ -490,155 +696,342 @@ $radius-btn: 6px;
   }
 }
 
+// 主体布局：左右分栏
 .main-content {
   flex: 1;
-  overflow-y: auto;
-  padding: 24px;
   display: flex;
-  justify-content: center;
+  gap: 16px;
+  padding: 16px;
+  overflow: hidden;
 }
 
-.content-area {
-  max-width: 680px;
-  width: 100%;
+.left-panel {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+
+  // 查询卡片不参与压缩（同右侧面板，避免 overflow:hidden 导致内容被裁剪）
+  > .panel-card:first-child {
+    flex: 0 0 auto;
+  }
 }
 
-.status-hero {
-  border-radius: $radius-card;
-  padding: 28px 32px;
+.right-panel {
+  width: 320px;
+  flex-shrink: 0;
   display: flex;
-  align-items: center;
-  gap: 20px;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
 
-  &.activated {
-    background: linear-gradient(135deg, rgba(74,222,128,0.12) 0%, rgba(74,222,128,0.04) 100%);
-    border: 1px solid rgba(74,222,128,0.3);
-  }
-
-  &.not-activated {
-    background: linear-gradient(135deg, rgba(250,204,21,0.12) 0%, rgba(250,204,21,0.04) 100%);
-    border: 1px solid rgba(250,204,21,0.3);
-  }
-
-  .hero-icon {
-    font-size: 40px;
-    flex-shrink: 0;
-  }
-
-  .hero-text {
-    .hero-title {
-      font-size: 24px;
-      font-weight: bold;
-      color: $text-primary;
-    }
-
-    .hero-desc {
-      font-size: 14px;
-      color: $text-secondary;
-      margin-top: 4px;
-    }
+  // 卡片不能被压缩：.panel-card 带 overflow:hidden 会让 flex 的 min-height 归零，
+  // 内容超高时卡片被裁剪（底部的“创建授权”按钮会被切掉）。改为保持固有高度，由面板滚动。
+  > .panel-card {
+    flex: 0 0 auto;
   }
 }
 
-.card {
+// 面板卡片
+.panel-card {
   background: $bg-mid;
   border: 1px solid $border-default;
   border-radius: $radius-card;
   overflow: hidden;
 
-  &:hover {
-    border-color: rgba(76,201,240,0.2);
-  }
-
-  .card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 16px 20px;
-    border-bottom: 1px solid $border-default;
-
-    .card-title {
-      font-size: 15px;
-      font-weight: 600;
-      color: $text-primary;
-    }
-  }
-
-  .card-footer {
-    padding: 16px 20px;
-    border-top: 1px solid $border-default;
-    display: flex;
-    justify-content: flex-end;
-  }
-}
-
-.machine-code-row {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-
-  .machine-code {
-    flex: 1;
-    background: $bg-deep;
-    color: $accent;
+  .panel-title {
     padding: 10px 14px;
-    border-radius: $radius-btn;
-    font-family: 'Courier New', monospace;
     font-size: 14px;
-    word-break: break-all;
+    font-weight: 600;
+    color: $text-primary;
+    border-bottom: 1px solid $border-default;
+    background: rgba(0, 0, 0, 0.15);
   }
 }
 
-.form-group {
-  padding: 12px 20px 0;
+// 查询表单
+.query-form {
+  padding: 12px 14px;
+}
 
-  &:first-of-type {
-    padding-top: 16px;
+.query-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.query-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  &.query-item-wide {
+    flex: 1;
+    min-width: 220px;
   }
 
-  .form-label {
-    display: block;
-    font-size: 13px;
+  label {
+    font-size: 12px;
     color: $text-secondary;
-    margin-bottom: 6px;
   }
 
-  .form-input {
-    width: 100%;
+  .query-input,
+  .query-select {
     background: $bg-deep;
     color: $text-primary;
     border: 1px solid $border-light;
     border-radius: $radius-btn;
-    padding: 10px 14px;
-    font-size: 14px;
+    padding: 5px 8px;
+    font-size: 12px;
     outline: none;
-    transition: border-color 0.2s;
-    box-sizing: border-box;
-
-    &::placeholder {
-      color: $text-muted;
-    }
+    min-width: 100px;
 
     &:focus {
       border-color: $accent;
     }
   }
+
+  .query-select {
+    cursor: pointer;
+  }
+
+  &.query-actions {
+    align-self: flex-end;
+  }
 }
 
-.btn-primary {
-  display: block;
-  width: calc(100% - 40px);
-  margin: 20px;
-  padding: 12px;
+.btn-query {
+  background: $bg-elevated;
+  color: $text-regular;
+  border: 1px solid $border-light;
+  border-radius: $radius-btn;
+  padding: 5px 16px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  &:hover {
+    background: $bg-hover;
+    border-color: $accent;
+    color: $accent;
+  }
+}
+
+// 分页
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid $border-default;
+
+  .btn-page {
+    background: $bg-elevated;
+    color: $text-regular;
+    border: 1px solid $border-light;
+    border-radius: $radius-btn;
+    padding: 3px 10px;
+    font-size: 11px;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: $bg-hover;
+      border-color: $accent;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+
+  .page-info {
+    font-size: 12px;
+    color: $text-secondary;
+  }
+}
+
+// 数据表格
+.table-card {
+  flex: 1;
+  overflow: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+
+  th {
+    text-align: left;
+    padding: 8px 10px;
+    color: $text-secondary;
+    font-weight: 600;
+    border-bottom: 1px solid $border-default;
+    background: rgba(0, 0, 0, 0.1);
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+  }
+
+  td {
+    padding: 7px 10px;
+    color: $text-regular;
+    border-bottom: 1px solid $border-light;
+    white-space: nowrap;
+  }
+
+  .code-cell {
+    font-family: 'Courier New', monospace;
+    color: $accent;
+    font-size: 11px;
+  }
+
+  .empty-row {
+    text-align: center;
+    color: $text-muted;
+    padding: 30px;
+  }
+}
+
+// 状态标签
+.status-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+
+  &.tag-active,
+  &.tag-used,
+  &.tag-success { background: rgba(76,201,240,0.15); color: $accent; }
+  &.tag-failed,
+  &.tag-revoked { background: rgba(239,68,68,0.15); color: $danger; }
+  &.tag-expired { background: rgba(250,204,21,0.15); color: $warning; }
+}
+
+// 动作标签（签发 / 绑定 / 激活）
+.action-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+
+  &.action-issue { background: rgba(76,201,240,0.15); color: $accent; }
+  &.action-bind { background: rgba(163,230,53,0.15); color: #A3E635; }
+  &.action-activate { background: rgba(250,204,21,0.15); color: $warning; }
+}
+
+// 长码单元格
+.code-ellipsis {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 「本机」快捷按钮
+.btn-mini {
+  background: $bg-elevated;
+  color: $text-regular;
+  border: 1px solid $border-light;
+  border-radius: $radius-btn;
+  padding: 0 10px;
+  font-size: 12px;
+  cursor: pointer;
+  align-self: center;
+
+  &:hover {
+    background: $bg-hover;
+    border-color: $accent;
+    color: $accent;
+  }
+}
+
+// 复制按钮
+.btn-edit {
+  background: $bg-elevated;
+  color: $text-regular;
+  border: 1px solid $border-light;
+  border-radius: $radius-btn;
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: $bg-hover;
+    border-color: $accent;
+    color: $accent;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+// 操作列按钮组
+.row-actions {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+// 编辑记录弹窗
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal-card {
+  width: 460px;
+  max-width: calc(100vw - 40px);
+  background: $bg-mid;
+  border: 1px solid $border-default;
+  border-radius: $radius-card;
+  overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.modal-meta {
+  margin: 0;
+  font-size: 11px;
+  color: $text-muted;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .code-cell {
+    color: $accent;
+  }
+}
+
+.modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+
+  .btn-mini {
+    align-self: auto;
+  }
+}
+
+.btn-save {
   background: $accent;
   color: $bg-deep;
   border: none;
   border-radius: $radius-btn;
-  font-size: 15px;
+  padding: 6px 20px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
@@ -653,37 +1046,74 @@ $radius-btn: 6px;
   }
 }
 
-.btn-action {
-  background: $bg-elevated;
-  color: $text-regular;
-  border: 1px solid $border-light;
-  border-radius: $radius-btn;
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-  white-space: nowrap;
+// 右侧表单面板
+.form-panel {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 
-  &:hover {
-    background: $bg-hover;
-    border-color: $accent;
-    color: $accent;
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .form-label {
+    width: 80px;
+    font-size: 12px;
+    color: $text-secondary;
+    flex-shrink: 0;
+  }
+
+  .form-input {
+    flex: 1;
+    background: $bg-deep;
+    color: $text-primary;
+    border: 1px solid $border-light;
+    border-radius: $radius-btn;
+    padding: 5px 8px;
+    font-size: 12px;
+    outline: none;
+    min-width: 0;
+
+    &:focus {
+      border-color: $accent;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
   }
 }
 
-.btn-danger {
-  background: transparent;
-  color: $danger;
-  border: 1px solid rgba(239,68,68,0.3);
+.form-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: $text-muted;
+}
+
+.form-actions {
+  padding-top: 8px;
+  border-top: 1px solid $border-default;
+}
+
+.btn-create {
+  width: 100%;
+  background: $accent;
+  color: $bg-deep;
+  border: none;
   border-radius: $radius-btn;
-  padding: 8px 20px;
-  font-size: 14px;
+  padding: 7px 16px;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
 
   &:hover:not(:disabled) {
-    background: rgba(239,68,68,0.1);
-    border-color: $danger;
+    background: lighten(#4CC9F0, 8%);
   }
 
   &:disabled {
@@ -692,153 +1122,195 @@ $radius-btn: 6px;
   }
 }
 
-.info-grid {
-  padding: 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+// 已签发结果
+.issued-result {
+  margin-top: 10px;
+  padding: 10px;
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: $radius-card;
 
-  .info-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+  p {
+    font-size: 11px;
+    color: $text-secondary;
+    margin-bottom: 6px;
+  }
 
-    .info-label {
-      color: $text-secondary;
-      font-size: 14px;
-    }
+  .code-textarea {
+    width: 100%;
+    background: $bg-deep;
+    color: $accent;
+    border: 1px solid $border-light;
+    border-radius: $radius-btn;
+    padding: 6px 8px;
+    font-size: 10px;
+    font-family: 'Courier New', monospace;
+    resize: vertical;
+    outline: none;
+    box-sizing: border-box;
+    margin-bottom: 6px;
+  }
 
-    .info-value {
-      color: $text-primary;
-      font-size: 14px;
-      font-weight: 500;
+  .btn-copy {
+    background: $bg-elevated;
+    color: $text-regular;
+    border: 1px solid $border-light;
+    border-radius: $radius-btn;
+    padding: 3px 10px;
+    font-size: 11px;
+    cursor: pointer;
+
+    &:hover {
+      background: $bg-hover;
+      border-color: $accent;
     }
   }
 }
 
-.server-status-row {
-  padding: 16px 20px;
+// 本机信息
+.machine-info {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.info-row {
   display: flex;
   align-items: center;
+  gap: 8px;
+
+  .info-label {
+    width: 60px;
+    font-size: 12px;
+    color: $text-secondary;
+    flex-shrink: 0;
+  }
+
+  .info-value {
+    flex: 1;
+    font-size: 12px;
+    color: $text-primary;
+    word-break: break-all;
+  }
+
+  code {
+    font-family: 'Courier New', monospace;
+    color: $accent;
+    font-size: 11px;
+  }
+}
+
+.info-hint {
+  font-size: 11px;
+  color: $text-muted;
+  margin: 4px 0 0;
+  padding-left: 68px;
+  line-height: 1.5;
+}
+
+.btn-copy-small {
+  background: $bg-elevated;
+  color: $text-regular;
+  border: 1px solid $border-light;
+  border-radius: $radius-btn;
+  padding: 2px 8px;
+  font-size: 10px;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    background: $bg-hover;
+    border-color: $accent;
+  }
+}
+
+// 服务器信息
+.server-info {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
+}
+
+.server-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 
   .status-dot {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
 
     &.dot-online { background: $success; }
     &.dot-offline { background: $text-muted; }
+    &.dot-unconfigured { background: $warning; }
   }
 
   .status-text {
-    font-size: 14px;
-    font-weight: 500;
+    font-size: 12px;
     color: $text-primary;
   }
+}
 
-  .server-addr {
-    font-size: 13px;
-    color: $text-secondary;
-    font-family: 'Courier New', monospace;
-  }
+.server-input-row {
+  display: flex;
+  gap: 6px;
 
-  .server-addr-input {
+  .server-input {
     flex: 1;
     background: $bg-deep;
     color: $text-primary;
     border: 1px solid $border-light;
     border-radius: $radius-btn;
-    padding: 6px 12px;
-    font-size: 13px;
-    font-family: 'Courier New', monospace;
+    padding: 5px 8px;
+    font-size: 11px;
     outline: none;
 
-    &:focus { border-color: $accent; }
-  }
-}
-
-.generate-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.form-select {
-  background: $bg-deep;
-  color: $text-primary;
-  border: 1px solid $border-light;
-  border-radius: $radius-btn;
-  padding: 10px 14px;
-  font-size: 14px;
-  outline: none;
-  cursor: pointer;
-
-  &:focus { border-color: $accent; }
-}
-
-.code-list {
-  padding: 12px 20px;
-  overflow-x: auto;
-}
-
-.code-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-
-  th {
-    text-align: left;
-    padding: 8px 10px;
-    color: $text-secondary;
-    font-weight: 600;
-    border-bottom: 1px solid $border-default;
+    &:focus {
+      border-color: $accent;
+    }
   }
 
-  td {
-    padding: 8px 10px;
+  .btn-refresh {
+    background: $bg-elevated;
     color: $text-regular;
-    border-bottom: 1px solid $border-light;
-  }
-
-  .code-cell {
-    font-family: 'Courier New', monospace;
-    color: $accent;
+    border: 1px solid $border-light;
+    border-radius: $radius-btn;
+    padding: 5px 10px;
+    font-size: 11px;
+    cursor: pointer;
     white-space: nowrap;
+
+    &:hover {
+      background: $bg-hover;
+      border-color: $accent;
+    }
   }
 }
 
-.status-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-
-  &.tag-active { background: rgba(74,222,128,0.15); color: $success; }
-  &.tag-used { background: rgba(250,204,21,0.15); color: $warning; }
-  &.tag-revoked { background: rgba(239,68,68,0.15); color: $danger; }
-}
-
-.btn-revoke {
-  color: $danger !important;
-  border-color: rgba(239,68,68,0.3) !important;
-
-  &:hover {
-    background: rgba(239,68,68,0.1) !important;
-  }
-}
-
-.empty-hint {
-  padding: 24px 20px;
-  text-align: center;
+.server-hint {
+  font-size: 11px;
   color: $text-muted;
-  font-size: 14px;
+  margin: 0;
 }
 
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: $bg-hover; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: $text-muted; }
+// 滚动条
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: $bg-deep;
+}
+
+::-webkit-scrollbar-thumb {
+  background: $bg-hover;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: $text-muted;
+}
 </style>

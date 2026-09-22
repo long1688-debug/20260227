@@ -5,6 +5,206 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::Manager;
 
+const PUBKEY_V1: &[u8; 32] = include_bytes!("../keys/license_pubkey_v1.bin");
+
+static LICENSE_PUBLIC_KEYS: &[(&str, &[u8; 32])] = &[("v1", PUBKEY_V1)];
+
+fn lookup_public_key(key_id: &str) -> Option<&'static [u8; 32]> {
+    LICENSE_PUBLIC_KEYS
+        .iter()
+        .find(|(id, _)| *id == key_id)
+        .map(|(_, pk)| *pk)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum LicenseType {
+    Permanent,
+    Temporary,
+    Trial,
+}
+
+impl LicenseType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LicenseType::Permanent => "permanent",
+            LicenseType::Temporary => "temporary",
+            LicenseType::Trial => "trial",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "permanent" => Some(LicenseType::Permanent),
+            "temporary" => Some(LicenseType::Temporary),
+            "trial" => Some(LicenseType::Trial),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LicenseHeader {
+    pub prefix: String,
+    pub license_type_tag: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Payload {
+    pub machine_id: String,
+    pub license_type: String,
+    pub expiry_date: Option<String>,
+    pub max_devices: u32,
+    pub issued_at: String,
+    pub key_id: String,
+    // 适用产品（teacher=教师端 / vms=视频管理系统）；缺省为通用码，任何产品可用
+    #[serde(default)]
+    pub product: Option<String>,
+}
+
+impl Payload {
+    pub fn to_json_bytes(&self) -> Vec<u8> {
+        let mut ordered = serde_json::json!({
+            "machine_id": self.machine_id,
+            "license_type": self.license_type,
+            "expiry_date": self.expiry_date,
+            "max_devices": self.max_devices,
+            "issued_at": self.issued_at,
+            "key_id": self.key_id,
+        });
+        // 与服务端一致：通用码不带 product 字段
+        if let Some(p) = &self.product {
+            ordered["product"] = serde_json::Value::String(p.clone());
+        }
+        serde_json::to_vec(&ordered).unwrap_or_default()
+    }
+
+    pub fn to_base64(&self) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(self.to_json_bytes())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SignatureBytes(pub [u8; 64]);
+
+impl SignatureBytes {
+    pub fn to_base64(&self) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(self.0)
+    }
+
+    pub fn from_base64(s: &str) -> Option<Self> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(s).ok()?;
+        if bytes.len() != 64 {
+            return None;
+        }
+        let mut arr = [0u8; 64];
+        arr.copy_from_slice(&bytes);
+        Some(SignatureBytes(arr))
+    }
+}
+
+#[derive(Debug)]
+pub enum ParseError {
+    InvalidFormat,
+    InvalidBase64,
+    InvalidJson,
+    InvalidSignatureLength,
+    LegacyCode,
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ParseError::InvalidFormat => write!(f, "授权码格式无效"),
+            ParseError::InvalidBase64 => write!(f, "Base64 解码失败"),
+            ParseError::InvalidJson => write!(f, "载荷 JSON 解析失败"),
+            ParseError::InvalidSignatureLength => write!(f, "签名长度无效"),
+            ParseError::LegacyCode => write!(f, "旧版授权码格式"),
+        }
+    }
+}
+
+pub fn parse_license_code(code: &str) -> Result<(LicenseHeader, Payload, Vec<u8>), ParseError> {
+    use base64::Engine;
+    let parts: Vec<&str> = code.split('-').collect();
+    if parts.len() < 4 {
+        return Err(ParseError::InvalidFormat);
+    }
+
+    let prefix = parts[0].to_string();
+    let license_type_tag = parts[1].to_string();
+    let payload_b64 = parts[parts.len() - 2];
+    let signature_b64 = parts[parts.len() - 1];
+
+    let payload_bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload_b64)
+        .map_err(|_| ParseError::InvalidBase64)?;
+
+    let payload: Payload = serde_json::from_slice(&payload_bytes)
+        .map_err(|_| ParseError::InvalidJson)?;
+
+    let signature_bytes = base64::engine::general_purpose::STANDARD
+        .decode(signature_b64)
+        .map_err(|_| ParseError::InvalidBase64)?;
+    if signature_bytes.len() != 64 {
+        return Err(ParseError::InvalidSignatureLength);
+    }
+
+    Ok((
+        LicenseHeader { prefix, license_type_tag },
+        payload,
+        signature_bytes,
+    ))
+}
+
+/// 取授权码内 payload 的原始 Base64 文本。
+/// 验签必须针对签发时的原始字节：serde_json 默认按键名排序输出字段，
+/// 与服务端 JSON.stringify 的字段顺序不同，重新序列化后再验签必然失败。
+pub fn payload_raw_b64(code: &str) -> Option<&str> {
+    let parts: Vec<&str> = code.split('-').collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    Some(parts[parts.len() - 2])
+}
+
+pub fn is_legacy_code(code: &str) -> bool {
+    let parts: Vec<&str> = code.split('-').collect();
+    if parts.len() != 4 && parts.len() != 5 {
+        return false;
+    }
+    if parts[1] != "PRO" && parts[1] != "TRL" {
+        return false;
+    }
+    for (i, part) in parts.iter().enumerate() {
+        if i == 1 {
+            continue;
+        }
+        if !part.chars().all(|c| c.is_alphanumeric()) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn verify_signature(payload_bytes: &[u8], signature: &[u8], public_key: &[u8; 32]) -> bool {
+    use ed25519_dalek::{VerifyingKey, Signature};
+    let pk = match VerifyingKey::from_bytes(public_key) {
+        Ok(pk) => pk,
+        Err(_) => return false,
+    };
+    if signature.len() != 64 {
+        return false;
+    }
+    let sig = match Signature::from_slice(signature) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    pk.verify_strict(payload_bytes, &sig).is_ok()
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RegistrationInfo {
     pub activated: bool,
@@ -16,6 +216,12 @@ pub struct RegistrationInfo {
     pub register_date: Option<String>,
     pub expiry_date: Option<String>,
     pub device_count: u32,
+    #[serde(default)]
+    pub signature: Option<String>,
+    #[serde(default)]
+    pub payload: Option<String>,
+    #[serde(default)]
+    pub key_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,33 +241,58 @@ pub struct TrialInfo {
 
 const TRIAL_MINUTES: u64 = 30;
 
-// 生成机器码
+// ==================== 授权服务器配置 ====================
+// 授权服务器默认地址（本地开发/单机部署默认值）
+// 【预留】上线部署后替换为公网授权服务器地址，例如 "https://license.example.com"
+// 教师端激活注册码时若未显式填写服务器地址，将使用此默认值
+pub const DEFAULT_AUTH_SERVER_URL: &str = "http://localhost:8083";
+
 pub fn generate_machine_code() -> String {
-    use sysinfo::System;
-
-    let sys = System::new_all();
-
-    // 优先使用 MAC 地址
-    let mac = get_mac_address();
-    if !mac.is_empty() {
-        let machine_data = format!(
-            "{}|{}|{}",
-            mac,
-            std::env::consts::OS,
-            std::env::consts::ARCH
-        );
+    if let Some(serial) = get_baseboard_serial() {
+        let machine_data = format!("{}|{}|{}", serial, std::env::consts::OS, std::env::consts::ARCH);
         return hash_to_machine_code(&machine_data);
     }
 
-    // 备用方案：使用 CPU + 主机名
-    let cpu_info = sys
-        .cpus()
-        .first()
-        .map(|cpu| cpu.brand())
-        .unwrap_or("unknown");
+    let mac = get_mac_address();
+    if !mac.is_empty() {
+        let machine_data = format!("{}|{}|{}", mac, std::env::consts::OS, std::env::consts::ARCH);
+        return hash_to_machine_code(&machine_data);
+    }
+
+    use sysinfo::System;
+    let sys = System::new_all();
+    let cpu_info = sys.cpus().first().map(|cpu| cpu.brand()).unwrap_or("unknown");
     let hostname = System::host_name().unwrap_or_default();
     let fallback_data = format!("{}|{}|{}", cpu_info, hostname, std::env::consts::ARCH);
     hash_to_machine_code(&fallback_data)
+}
+
+#[cfg(target_os = "windows")]
+fn get_baseboard_serial() -> Option<String> {
+    let output = std::process::Command::new("wmic")
+        .args(["baseboard", "get", "serialnumber", "/value"])
+        .output()
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
+        if let Some(value) = line.strip_prefix("SerialNumber=") {
+            let serial = value.trim();
+            if !serial.is_empty()
+                && !serial.contains("To be filled")
+                && !serial.contains("O.E.M")
+                && serial != "0"
+                && serial != "1"
+            {
+                return Some(serial.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+fn get_baseboard_serial() -> Option<String> {
+    None
 }
 
 fn get_mac_address() -> String {
@@ -201,6 +432,40 @@ pub fn get_registration_status(app_handle: tauri::AppHandle) -> Result<Registrat
     // 尝试加载注册信息
     if let Some(registration) = read_json_file::<RegistrationInfo>(&registration_file) {
         if registration.activated {
+            if let (Some(sig_b64), Some(payload_b64), Some(key_id)) =
+                (&registration.signature, &registration.payload, &registration.key_id)
+            {
+                use base64::Engine;
+                let revalid = (|| -> Option<bool> {
+                    let public_key = lookup_public_key(key_id)?;
+                    let sig_bytes = base64::engine::general_purpose::STANDARD.decode(sig_b64).ok()?;
+                    let payload_bytes = base64::engine::general_purpose::STANDARD.decode(payload_b64).ok()?;
+                    if !verify_signature(&payload_bytes, &sig_bytes, public_key) {
+                        return Some(false);
+                    }
+                    let payload: Payload = serde_json::from_slice(&payload_bytes).ok()?;
+                    // machine_id 为空 = 未绑定码（激活时未回填机器码的历史数据），不做机器匹配
+                    if !payload.machine_id.is_empty() && payload.machine_id != machine_code {
+                        return Some(false);
+                    }
+                    if let Some(ref expiry_str) = payload.expiry_date {
+                        if let Ok(expiry_date) = expiry_str.parse::<DateTime<Utc>>() {
+                            if expiry_date < Utc::now() {
+                                return Some(false);
+                            }
+                        }
+                    }
+                    Some(true)
+                })();
+                if revalid != Some(true) {
+                    let _ = fs::remove_file(&registration_file);
+                    return start_trial(&registration_file);
+                }
+            } else {
+                let _ = fs::remove_file(&registration_file);
+                return start_trial(&registration_file);
+            }
+
             // 检查是否过期
             if registration.license_type == "temporary" || registration.license_type == "trial" {
                 if let Some(expiry_str) = &registration.expiry_date {
@@ -221,8 +486,9 @@ pub fn get_registration_status(app_handle: tauri::AppHandle) -> Result<Registrat
                 trial: None,
             });
         } else if registration.license_type == "trial" {
-            // 已有试用记录，复用而非重新生成
-            return resume_trial(&registration_file, &registration);
+            // 未激活的试用记录：每次启动教师端都重新发放 30 分钟试用
+            // （产品策略：不因上次到期而锁死；激活后走 activated 分支，不受影响）
+            return start_trial(&registration_file);
         }
     }
 
@@ -253,6 +519,9 @@ fn start_trial(registration_file: &PathBuf) -> Result<RegistrationStatus, String
         register_date: Some(now.to_rfc3339()),
         expiry_date: Some(trial_end.to_rfc3339()),
         device_count: 1,
+        signature: None,
+        payload: None,
+        key_id: None,
     };
 
     let _ = write_json_file(registration_file, &trial_registration);
@@ -265,57 +534,34 @@ fn start_trial(registration_file: &PathBuf) -> Result<RegistrationStatus, String
     })
 }
 
-/// 复用已有试用记录，计算剩余时间
-fn resume_trial(
-    registration_file: &PathBuf,
-    registration: &RegistrationInfo,
-) -> Result<RegistrationStatus, String> {
-    let now = Utc::now();
-    let now_millis = now.timestamp_millis() as u64;
-
-    // 从 expiry_date 解析试用结束时间
-    if let Some(expiry_str) = &registration.expiry_date {
-        if let Ok(expiry_date) = expiry_str.parse::<DateTime<Utc>>() {
-            let end_millis = expiry_date.timestamp_millis() as u64;
-
-            if end_millis <= now_millis {
-                // 试用已过期，删除旧记录并开始新试用
-                let _ = fs::remove_file(registration_file);
-                return start_trial(registration_file);
-            }
-
-            // 从 register_date 解析开始时间
-            let start_millis = registration
-                .register_date
-                .as_ref()
-                .and_then(|s| s.parse::<DateTime<Utc>>().ok())
-                .map(|d| d.timestamp_millis() as u64)
-                .unwrap_or(now_millis);
-
-            let trial_info = TrialInfo {
-                start_time: start_millis,
-                end_time: end_millis,
-                remaining: end_millis - now_millis,
-            };
-
-            return Ok(RegistrationStatus {
-                activated: false,
-                info: None,
-                machine_code: generate_machine_code(),
-                trial: Some(trial_info),
-            });
-        }
-    }
-
-    // 无法解析过期时间，重新开始试用
-    start_trial(registration_file)
-}
+// 说明：试用状态由 check_registration_status 决定——未激活时每次启动都重新发放
+// TRIAL_MINUTES 分钟试用，不再复用或锁死旧试用记录。
 
 #[derive(Debug, Deserialize)]
 pub struct ActivateRequest {
     pub registration_code: String,
     pub user_name: String,
     pub server_url: Option<String>,
+    // 产品分类（teacher=教师端 / vms=视频管理系统），缺省按教师端处理
+    pub product: Option<String>,
+}
+
+// 教师端激活默认绑定的产品分类
+const DEFAULT_ACTIVATE_PRODUCT: &str = "teacher";
+
+// 产品名称（用于提示文案）
+fn product_display_name(product: &str) -> &'static str {
+    match product {
+        "teacher" => "教师端",
+        "vms" => "视频管理系统",
+        _ => "指定产品",
+    }
+}
+
+// 码内 product 与本客户端不符时拒绝激活/校验
+// （product 进签名 payload 即按产品隔离；不带 product 的存量码任何产品可用）
+fn product_mismatch(product: &Option<String>) -> bool {
+    matches!(product.as_deref(), Some(p) if p != DEFAULT_ACTIVATE_PRODUCT)
 }
 
 #[tauri::command]
@@ -333,6 +579,206 @@ pub async fn activate_registration(
     let _ = init_codes_db(&app_data_dir);
 
     let machine_code = generate_machine_code();
+    use base64::Engine;
+
+    // 服务器地址：未绑定码必须联网完成绑定；旧格式码的在线验证复用同一地址
+    // （兼容用户按旧格式填写 http://host:8083/api 的情况，剥离尾部 /api）
+    let server_url = request
+        .server_url
+        .clone()
+        .unwrap_or_else(|| DEFAULT_AUTH_SERVER_URL.to_string());
+    let server_url = server_url.trim_end_matches('/').to_string();
+    let server_url = if server_url.ends_with("/api") {
+        server_url[..server_url.len() - "/api".len()].to_string()
+    } else {
+        server_url
+    };
+
+    if let Ok((_header, payload, signature)) = parse_license_code(&request.registration_code) {
+        let public_key = match lookup_public_key(&payload.key_id) {
+            Some(pk) => pk,
+            None => {
+                return Ok(ActivationResult {
+                    success: false,
+                    message: "授权码使用的密钥版本未知，请更新教师端或联系销售".to_string(),
+                    info: None,
+                    error_code: Some("LICENSE_KEY_ID_UNKNOWN".to_string()),
+                });
+            }
+        };
+        // 按码内原始字节验签：serde_json 重新序列化会按字段名排序，与签发时的字节不一致
+        let payload_b64 = payload_raw_b64(&request.registration_code)
+            .unwrap_or_default()
+            .to_string();
+        let payload_bytes = match base64::engine::general_purpose::STANDARD.decode(&payload_b64) {
+            Ok(bytes) => bytes,
+            Err(_) => payload.to_json_bytes(),
+        };
+        if !verify_signature(&payload_bytes, &signature, public_key) {
+            return Ok(ActivationResult {
+                success: false,
+                message: "授权码无效或已被篡改".to_string(),
+                info: None,
+                error_code: Some("LICENSE_SIGNATURE_INVALID".to_string()),
+            });
+        }
+        // 产品隔离：签名有效后比对码内 product，非教师端的码不得在本产品激活
+        if product_mismatch(&payload.product) {
+            let name = product_display_name(payload.product.as_deref().unwrap_or_default());
+            return Ok(ActivationResult {
+                success: false,
+                message: format!("该授权码仅限{}使用，无法在教师端激活", name),
+                info: None,
+                error_code: Some("LICENSE_PRODUCT_MISMATCH".to_string()),
+            });
+        }
+
+        // 未绑定码（签发时机器码留空）：必须联网到许可证服务器完成绑定。
+        // 服务器校验该码尚未被占用后回填本机机器码并重签一张绑定码，
+        // 绑定结果同时写入服务器审计，控制台的签发记录里可以看到绑定到了哪台机器。
+        // 记录该码是否本就是绑定码：未绑定码在下方联网绑定时已写入服务器审计，
+        // 已绑定码（可离线激活）则靠 report_activation_online 回传控制台
+        let was_already_bound = !payload.machine_id.is_empty();
+        let (payload, signature, payload_b64, effective_code) = if payload.machine_id.is_empty() {
+            let bound_code = match bind_license_online(
+                &request.registration_code,
+                &machine_code,
+                &server_url,
+                &request.user_name,
+            )
+            .await
+            {
+                Ok(code) => code,
+                Err((msg, code)) => {
+                    return Ok(ActivationResult {
+                        success: false,
+                        message: msg,
+                        info: None,
+                        error_code: Some(code),
+                    });
+                }
+            };
+            match parse_license_code(&bound_code) {
+                Ok((_header, bound_payload, bound_signature)) => {
+                    let bound_b64 = payload_raw_b64(&bound_code).unwrap_or_default().to_string();
+                    let bound_pk = match lookup_public_key(&bound_payload.key_id) {
+                        Some(pk) => pk,
+                        None => {
+                            return Ok(ActivationResult {
+                                success: false,
+                                message: "授权码使用的密钥版本未知，请更新教师端或联系销售".to_string(),
+                                info: None,
+                                error_code: Some("LICENSE_KEY_ID_UNKNOWN".to_string()),
+                            });
+                        }
+                    };
+                    let bound_bytes = match base64::engine::general_purpose::STANDARD.decode(&bound_b64)
+                    {
+                        Ok(bytes) => bytes,
+                        Err(_) => bound_payload.to_json_bytes(),
+                    };
+                    if !verify_signature(&bound_bytes, &bound_signature, bound_pk) {
+                        return Ok(ActivationResult {
+                            success: false,
+                            message: "服务器返回的绑定码校验失败，请重试或联系管理员".to_string(),
+                            info: None,
+                            error_code: Some("LICENSE_SIGNATURE_INVALID".to_string()),
+                        });
+                    }
+                    if bound_payload.machine_id != machine_code {
+                        return Ok(ActivationResult {
+                            success: false,
+                            message: "服务器返回的绑定码与本机不符，请重试或联系管理员".to_string(),
+                            info: None,
+                            error_code: Some("LICENSE_MACHINE_MISMATCH".to_string()),
+                        });
+                    }
+                    (bound_payload, bound_signature, bound_b64, bound_code)
+                }
+                Err(_) => {
+                    return Ok(ActivationResult {
+                        success: false,
+                        message: "服务器返回的绑定码格式无效，请重试或联系管理员".to_string(),
+                        info: None,
+                        error_code: Some("LICENSE_SIGNATURE_INVALID".to_string()),
+                    });
+                }
+            }
+        } else {
+            (payload, signature, payload_b64, request.registration_code.clone())
+        };
+
+        if payload.machine_id != machine_code {
+            return Ok(ActivationResult {
+                success: false,
+                message: "授权码与当前机器不匹配，请使用本机机器码重新申请".to_string(),
+                info: None,
+                error_code: Some("LICENSE_MACHINE_MISMATCH".to_string()),
+            });
+        }
+        if let Some(ref expiry_str) = payload.expiry_date {
+            if let Ok(expiry_date) = expiry_str.parse::<DateTime<Utc>>() {
+                if expiry_date < Utc::now() {
+                    return Ok(ActivationResult {
+                        success: false,
+                        message: "授权码已过期，请续期或重新申请".to_string(),
+                        info: None,
+                        error_code: Some("LICENSE_EXPIRED".to_string()),
+                    });
+                }
+            }
+        }
+        let now = Utc::now();
+        let registration_info = RegistrationInfo {
+            activated: true,
+            machine_code: machine_code.clone(),
+            registration_code: Some(effective_code),
+            user_name: request.user_name.clone(),
+            license_type: payload.license_type.clone(),
+            trial_months: None,
+            register_date: Some(now.to_rfc3339()),
+            expiry_date: payload.expiry_date.clone(),
+            device_count: payload.max_devices,
+            signature: Some(base64::engine::general_purpose::STANDARD.encode(&signature)),
+            // 保存码内原始 payload 字节，启动复核时按同样的字节验签
+            payload: Some(payload_b64),
+            key_id: Some(payload.key_id.clone()),
+        };
+        let registration_file = get_registration_file(app_data_dir.clone());
+        if write_json_file(&registration_file, &registration_info).is_err() {
+            return Ok(ActivationResult {
+                success: false,
+                message: "授权信息缓存写入失败".to_string(),
+                info: None,
+                error_code: Some("LICENSE_CACHE_WRITE_FAILED".to_string()),
+            });
+        }
+        // 已绑定码：激活成功后尽力回传控制台（写激活审计、同步激活页填的用户名为学校名称）。
+        // 离线或失败一律不影响本地激活结果
+        if was_already_bound {
+            let report_code = registration_info
+                .registration_code
+                .clone()
+                .unwrap_or_default();
+            report_activation_online(&server_url, &report_code, &machine_code, &request.user_name)
+                .await;
+        }
+        return Ok(ActivationResult {
+            success: true,
+            message: "激活成功".to_string(),
+            info: Some(registration_info),
+            error_code: None,
+        });
+    }
+
+    if is_legacy_code(&request.registration_code) {
+        return Ok(ActivationResult {
+            success: false,
+            message: "该授权码为旧格式，请联系销售换取新版授权码".to_string(),
+            info: None,
+            error_code: Some("LICENSE_LEGACY_CODE".to_string()),
+        });
+    }
 
     // 验证注册码格式
     if !is_valid_registration_code(&request.registration_code) {
@@ -340,6 +786,7 @@ pub async fn activate_registration(
             success: false,
             message: "注册码格式不正确".to_string(),
             info: None,
+            error_code: None,
         });
     }
 
@@ -367,6 +814,7 @@ pub async fn activate_registration(
                                         success: false,
                                         message: "该注册码已被吊销".to_string(),
                                         info: None,
+                                        error_code: None,
                                     });
                                 }
                             }
@@ -377,24 +825,25 @@ pub async fn activate_registration(
         }
     }
 
-    // 尝试在线验证
-    let server_url = request
-        .server_url
+    // 尝试在线验证（统一授权管理端，地址已在函数开头统一解析）
+    let product = request
+        .product
         .clone()
-        .unwrap_or_else(|| "http://localhost:3000/api".to_string());
+        .unwrap_or_else(|| DEFAULT_ACTIVATE_PRODUCT.to_string());
     activate_online(
         &request.registration_code,
         &request.user_name,
         &machine_code,
+        &product,
         &server_url,
     )
     .await
 }
 
 fn is_valid_registration_code(code: &str) -> bool {
-    // 格式：XXXX-XXXX-XXXX-XXXX
+    // 格式：兼容服务端生成的 5 段码（XXXX-PRO/TRL-XXXX-XXXX-XXXX）与历史 4 段码（XXXX-PRO/TRL-XXXX-XXXX）
     let parts: Vec<&str> = code.split('-').collect();
-    if parts.len() != 4 {
+    if parts.len() != 4 && parts.len() != 5 {
         return false;
     }
 
@@ -449,6 +898,7 @@ async fn activate_locally(
                 success: false,
                 message: "该注册码已被吊销".to_string(),
                 info: None,
+                error_code: None,
             });
         }
 
@@ -462,6 +912,7 @@ async fn activate_locally(
                         entry.max_devices
                     ),
                     info: None,
+                    error_code: None,
                 });
             }
             entry.used_machine_codes.push(machine_code.to_string());
@@ -493,6 +944,9 @@ async fn activate_locally(
         register_date: Some(Utc::now().to_rfc3339()),
         expiry_date,
         device_count: max_devices,
+        signature: None,
+        payload: None,
+        key_id: None,
     };
 
     // 保存注册信息
@@ -503,13 +957,94 @@ async fn activate_locally(
         success: true,
         message: "激活成功".to_string(),
         info: Some(registration_info),
+        error_code: None,
     })
+}
+
+/// 未绑定码（签发时机器码留空）必须联网绑定：
+/// 把本机机器码回传许可证服务器，由服务器校验该码未被占用后回填并重签一张绑定码。
+/// 返回 (提示语, 错误码)
+async fn bind_license_online(
+    registration_code: &str,
+    machine_code: &str,
+    server_url: &str,
+    user_name: &str,
+) -> Result<String, (String, String)> {
+    if server_url.trim().is_empty() {
+        return Err((
+            "该授权码为未绑定码，必须联网激活：请填写许可证服务器地址".to_string(),
+            "LICENSE_BIND_REQUIRED".to_string(),
+        ));
+    }
+
+    let body = serde_json::json!({
+        "code": registration_code,
+        "machine_id": machine_code,
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        // 激活页填写的用户名（选填）：服务器写入绑定审计，控制台"学校"列自动同步
+        "user_name": user_name,
+    });
+
+    match send_online_request(server_url, "/api/bind-license", &body).await {
+        Ok(response) => {
+            if response.get("success").and_then(|v| v.as_bool()) == Some(true) {
+                if let Some(bound_code) = response.get("code").and_then(|v| v.as_str()) {
+                    return Ok(bound_code.to_string());
+                }
+                return Err((
+                    "服务器未返回绑定后的授权码，请重试或联系管理员".to_string(),
+                    "LICENSE_BIND_REQUIRED".to_string(),
+                ));
+            }
+
+            let err = response
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            match err {
+                "ALREADY_BOUND" => Err((
+                    "该授权码已绑定到其它设备，无法在本机重复激活".to_string(),
+                    "LICENSE_ALREADY_BOUND".to_string(),
+                )),
+                "EXPIRED" => Err((
+                    "授权码已过期，请续期或重新申请".to_string(),
+                    "LICENSE_EXPIRED".to_string(),
+                )),
+                "CODE_SIGNATURE_INVALID" | "CODE_FORMAT_INVALID" | "CODE_PAYLOAD_INVALID" => Err((
+                    "授权码无效或已被篡改".to_string(),
+                    "LICENSE_SIGNATURE_INVALID".to_string(),
+                )),
+                "MACHINE_ID_REQUIRED" | "CODE_REQUIRED" => Err((
+                    "服务器拒绝绑定：缺少机器码".to_string(),
+                    "LICENSE_BIND_REQUIRED".to_string(),
+                )),
+                other if !other.is_empty() => Err((
+                    format!("服务器拒绝绑定：{}", other),
+                    "LICENSE_BIND_REQUIRED".to_string(),
+                )),
+                _ => Err((
+                    response
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("绑定失败")
+                        .to_string(),
+                    "LICENSE_BIND_REQUIRED".to_string(),
+                )),
+            }
+        }
+        Err(e) => Err((
+            format!("该授权码需联网激活，无法连接许可证服务器（{}）", e),
+            "LICENSE_BIND_REQUIRED".to_string(),
+        )),
+    }
 }
 
 async fn activate_online(
     registration_code: &str,
     user_name: &str,
     machine_code: &str,
+    product: &str,
     server_url: &str,
 ) -> Result<ActivationResult, String> {
     // 在线验证逻辑
@@ -520,13 +1055,14 @@ async fn activate_online(
         "registrationCode": registration_code,
         "machineCode": machine_code,
         "userName": user_name,
+        "product": product,
         "platform": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "timestamp": chrono::Utc::now().timestamp()
     });
 
-    // 发送在线验证请求
-    match send_online_request(server_url, "/activate", &request_body).await {
+    // 发送在线验证请求（授权管理端激活端点）
+    match send_online_request(server_url, "/api/activate-code", &request_body).await {
         Ok(response) => {
             // 解析服务器响应
             if let Some(success) = response.get("success").and_then(|v| v.as_bool()) {
@@ -571,6 +1107,9 @@ async fn activate_online(
                         register_date: Some(chrono::Utc::now().to_rfc3339()),
                         expiry_date,
                         device_count: 1,
+                        signature: None,
+                        payload: None,
+                        key_id: None,
                     };
 
                     return Ok(ActivationResult {
@@ -581,6 +1120,7 @@ async fn activate_online(
                             .unwrap_or("激活成功")
                             .to_string(),
                         info: Some(registration_info),
+                        error_code: None,
                     });
                 } else {
                     // 激活失败
@@ -592,6 +1132,7 @@ async fn activate_online(
                             .unwrap_or("激活失败")
                             .to_string(),
                         info: None,
+                        error_code: None,
                     });
                 }
             }
@@ -601,6 +1142,7 @@ async fn activate_online(
                 success: false,
                 message: "服务器响应格式错误".to_string(),
                 info: None,
+                error_code: None,
             })
         }
         Err(e) => {
@@ -609,8 +1151,30 @@ async fn activate_online(
                 success: false,
                 message: format!("网络连接失败: {} - 请检查网络或使用离线注册码", e),
                 info: None,
+                error_code: None,
             })
         }
+    }
+}
+
+/// 激活成功后尽力把激活结果回传许可证服务器，写入控制台审计（action:'activate'）。
+/// 激活页填写的用户名作为学校名称同步过去；离线或失败一律静默忽略，不影响本地激活结果。
+async fn report_activation_online(
+    server_url: &str,
+    code: &str,
+    machine_code: &str,
+    user_name: &str,
+) {
+    if server_url.trim().is_empty() || code.trim().is_empty() {
+        return;
+    }
+    let body = serde_json::json!({
+        "code": code,
+        "machine_code": machine_code,
+        "user_name": user_name,
+    });
+    if let Err(e) = send_online_request(server_url, "/api/activation-report", &body).await {
+        println!("[License] 激活结果回传未成功（不影响本地激活）: {}", e);
     }
 }
 
@@ -655,6 +1219,7 @@ pub struct ActivationResult {
     pub success: bool,
     pub message: String,
     pub info: Option<RegistrationInfo>,
+    pub error_code: Option<String>,
 }
 
 #[tauri::command]
@@ -672,6 +1237,88 @@ pub fn deactivate_registration(app_handle: tauri::AppHandle) -> Result<bool, Str
     }
 
     Ok(true)
+}
+
+#[derive(Debug, Serialize)]
+pub struct PayloadSummary {
+    pub license_type: String,
+    pub expiry_date: Option<String>,
+    pub max_devices: u32,
+    pub key_id: String,
+    pub machine_id_bound: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VerifyResult {
+    pub valid: bool,
+    pub error_code: Option<String>,
+    pub payload: Option<PayloadSummary>,
+}
+
+#[tauri::command]
+pub fn verify_license_offline(registration_code: String) -> Result<VerifyResult, String> {
+    use base64::Engine;
+    match parse_license_code(&registration_code) {
+        Ok((_header, payload, signature)) => {
+            let public_key = match lookup_public_key(&payload.key_id) {
+                Some(pk) => pk,
+                None => {
+                    return Ok(VerifyResult {
+                        valid: false,
+                        error_code: Some("LICENSE_KEY_ID_UNKNOWN".to_string()),
+                        payload: None,
+                    });
+                }
+            };
+            let payload_bytes = match payload_raw_b64(&registration_code)
+                .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64).ok())
+            {
+                Some(bytes) => bytes,
+                None => payload.to_json_bytes(),
+            };
+            if !verify_signature(&payload_bytes, &signature, public_key) {
+                return Ok(VerifyResult {
+                    valid: false,
+                    error_code: Some("LICENSE_SIGNATURE_INVALID".to_string()),
+                    payload: None,
+                });
+            }
+            // 产品隔离：非教师端的码在本产品同样判为无效
+            if product_mismatch(&payload.product) {
+                return Ok(VerifyResult {
+                    valid: false,
+                    error_code: Some("LICENSE_PRODUCT_MISMATCH".to_string()),
+                    payload: None,
+                });
+            }
+            Ok(VerifyResult {
+                valid: true,
+                error_code: None,
+                payload: Some(PayloadSummary {
+                    license_type: payload.license_type,
+                    expiry_date: payload.expiry_date,
+                    max_devices: payload.max_devices,
+                    key_id: payload.key_id,
+                    machine_id_bound: payload.machine_id,
+                }),
+            })
+        }
+        Err(_) => {
+            if is_legacy_code(&registration_code) {
+                Ok(VerifyResult {
+                    valid: false,
+                    error_code: Some("LICENSE_LEGACY_CODE".to_string()),
+                    payload: None,
+                })
+            } else {
+                Ok(VerifyResult {
+                    valid: false,
+                    error_code: Some("LICENSE_INVALID_FORMAT".to_string()),
+                    payload: None,
+                })
+            }
+        }
+    }
 }
 
 // ==================== 注册码管理 ====================
@@ -853,4 +1500,70 @@ pub fn export_registration_codes(
     app_handle: tauri::AppHandle,
 ) -> Result<Vec<RegistrationCodeEntry>, String> {
     list_registration_codes(app_handle)
+}
+
+
+#[cfg(test)]
+mod signed_code_tests {
+    use super::*;
+    use base64::Engine;
+
+    // 由 server/license-final-server.js 实际签发：machine_id 为空的未绑定码
+    const UNBOUND_CODE: &str = "TTS-TRL-eyJtYWNoaW5lX2lkIjoiIiwibGljZW5zZV90eXBlIjoidHJpYWwiLCJleHBpcnlfZGF0ZSI6IjIwMjYtMTItMzFUMTA6MDA6MDAuMDAwWiIsIm1heF9kZXZpY2VzIjoxLCJpc3N1ZWRfYXQiOiIyMDI2LTA5LTIyVDA0OjQ5OjAzLjM1MloiLCJrZXlfaWQiOiJ2MSJ9-LpTwZjgXXUJ48f7hCx5gcRsvoMzhATLmvEvPUuoJ3LFb36oU8r6HGeuZ5exLSln2aZ1zcQXYKclLvX3npcALDA==";
+    // 同一张码经 /api/bind-license 绑定到 TEST-BIND-MACHINE-01 后服务器重签的绑定码
+    const BOUND_CODE: &str = "TTS-TRL-eyJtYWNoaW5lX2lkIjoiVEVTVC1CSU5ELU1BQ0hJTkUtMDEiLCJsaWNlbnNlX3R5cGUiOiJ0cmlhbCIsImV4cGlyeV9kYXRlIjoiMjAyNi0xMi0zMVQxMDowMDowMC4wMDBaIiwibWF4X2RldmljZXMiOjEsImlzc3VlZF9hdCI6IjIwMjYtMDktMjJUMDQ6NDk6MDMuMzUyWiIsImtleV9pZCI6InYxIn0=-mvmGcNWJEtyEXRJpodWS35GPD1rZ8NPRqEKe74qwDoLSkyXjcXWHHVqgp9pILRl2E/5mSQPAXIQddvlf8A4BCA==";
+    // /api/admin/issue-signed 签发时指定 product='vms'：产品分类进签名 payload
+    const VMS_CODE: &str = "TTS-TRL-eyJtYWNoaW5lX2lkIjoiIiwibGljZW5zZV90eXBlIjoidHJpYWwiLCJleHBpcnlfZGF0ZSI6IjIwMjYtMTAtMjJUMDc6MTE6MzkuOTg0WiIsIm1heF9kZXZpY2VzIjoxLCJpc3N1ZWRfYXQiOiIyMDI2LTA5LTIyVDA3OjExOjQwLjUzMVoiLCJrZXlfaWQiOiJ2MSIsInByb2R1Y3QiOiJ2bXMifQ==-rUBC3R9LaQd4R3w6L3WJ5BarNyFTykxQ7Xw0iLNP8wKDJ1XyFqugqCfegMq/stYc1h/reGdYj2ettXF/pluNDg==";
+
+    fn verify_code(code: &str) -> Payload {
+        let (_header, payload, signature) = parse_license_code(code).expect("授权码解析失败");
+        let public_key = lookup_public_key(&payload.key_id).expect("未知密钥");
+        let raw_b64 = payload_raw_b64(code).expect("缺少 payload 段");
+        let raw_bytes = base64::engine::general_purpose::STANDARD
+            .decode(raw_b64)
+            .expect("payload 解码失败");
+        assert!(
+            verify_signature(&raw_bytes, &signature, public_key),
+            "按码内原始字节验签必须通过"
+        );
+        payload
+    }
+
+    #[test]
+    fn server_issued_codes_verify_with_raw_payload_bytes() {
+        let unbound = verify_code(UNBOUND_CODE);
+        assert!(unbound.machine_id.is_empty(), "签发时机器码留空即未绑定码");
+        assert_eq!(unbound.license_type, "trial");
+
+        let bound = verify_code(BOUND_CODE);
+        assert_eq!(bound.machine_id, "TEST-BIND-MACHINE-01", "绑定后机器码被回填");
+    }
+
+    #[test]
+    fn product_is_signed_and_gates_the_client() {
+        // 产品隔离：product 进签名 payload，教师端拒收 vms 码
+        let vms = verify_code(VMS_CODE);
+        assert_eq!(vms.product.as_deref(), Some("vms"), "码内 product 必须参与签名并被解析");
+        assert!(product_mismatch(&vms.product), "教师端必须拒收 vms 码");
+
+        // 不带 product 的存量码仍是通用码，任何产品可用
+        let generic = verify_code(UNBOUND_CODE);
+        assert!(generic.product.is_none(), "通用码不带 product 字段");
+        assert!(!product_mismatch(&generic.product), "通用码不触发产品隔离");
+    }
+
+    #[test]
+    fn re_serialized_payload_differs_from_signed_bytes() {
+        // 回归防线：serde_json 不带 preserve_order 时按键名排序输出，
+        // 与服务端 JSON.stringify 的字段顺序不同。历史上曾用重新序列化的字节验签，
+        // 导致所有签名码验签失败，因此这里断言两者必须不相等（验签只能用原始字节）。
+        let (_h, payload, _sig) = parse_license_code(BOUND_CODE).expect("解析失败");
+        let raw = payload_raw_b64(BOUND_CODE).expect("缺少 payload 段");
+        let raw_bytes = base64::engine::general_purpose::STANDARD.decode(raw).expect("解码失败");
+        assert_ne!(
+            payload.to_json_bytes(),
+            raw_bytes,
+            "重新序列化的字节与签发字节不同，验签必须使用原始字节"
+        );
+    }
 }

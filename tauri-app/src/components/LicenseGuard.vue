@@ -1,7 +1,10 @@
 <template>
   <div class="license-guard">
     <!-- 许可证未激活状态 -->
-    <div v-if="!isActivated" class="license-activation">
+    <div
+      v-if="!isActivated"
+      class="license-activation"
+    >
       <div class="activation-header">
         <h2>软件许可证激活</h2>
         <p>请激活软件许可证以继续使用教师端功能</p>
@@ -18,22 +21,32 @@
               size="large"
             >
               <template #append>
-                <el-button @click="copyMachineCode" icon="CopyDocument">
+                <el-button
+                  icon="CopyDocument"
+                  @click="copyMachineCode"
+                >
                   复制
                 </el-button>
               </template>
             </el-input>
           </div>
           <p class="machine-code-hint">
-            请将此机器码提供给管理员获取许可证密钥
+            请将此机器码提供给管理员获取许可证密钥（也可先获取未绑定授权码，激活时联网自动绑定本机）
           </p>
         </div>
 
         <!-- 许可证激活输入 -->
         <div class="license-activation-section">
           <h3>许可证激活</h3>
-          <el-form @submit.prevent="activateLicense" :model="activationForm" :rules="activationRules">
-            <el-form-item label="许可证密钥" prop="registrationCode">
+          <el-form
+            :model="activationForm"
+            :rules="activationRules"
+            @submit.prevent="activateLicense"
+          >
+            <el-form-item
+              label="许可证密钥"
+              prop="registrationCode"
+            >
               <el-input
                 v-model="activationForm.registrationCode"
                 placeholder="请输入许可证密钥"
@@ -41,10 +54,13 @@
                 :disabled="activating"
               />
             </el-form-item>
-            <el-form-item label="用户名" prop="userName">
+            <el-form-item
+              label="用户名（选填）"
+              prop="userName"
+            >
               <el-input
                 v-model="activationForm.userName"
-                placeholder="请输入用户名"
+                placeholder="选填，如学校名称；留空可在控制台补充"
                 size="large"
                 :disabled="activating"
               />
@@ -52,18 +68,20 @@
             <el-form-item label="服务器地址">
               <el-input
                 v-model="activationForm.serverUrl"
-                placeholder="留空则使用离线激活"
+                placeholder="留空使用默认授权服务"
                 size="large"
                 :disabled="activating"
+                @change="checkServerStatus"
+                @keyup.enter="checkServerStatus"
               />
             </el-form-item>
             <el-form-item>
               <el-button
                 type="primary"
                 size="large"
-                @click="activateLicense"
                 :loading="activating"
                 style="width: 100%;"
+                @click="activateLicense"
               >
                 {{ activating ? '激活中...' : '激活许可证' }}
               </el-button>
@@ -72,7 +90,10 @@
         </div>
 
         <!-- 试用信息 -->
-        <div class="trial-info" v-if="trialActive && !isActivated">
+        <div
+          v-if="trialActive && !isActivated"
+          class="trial-info"
+        >
           <el-alert
             title="试用版"
             type="warning"
@@ -82,7 +103,10 @@
             <template #default>
               <div class="trial-countdown">
                 <span>剩余试用时间：</span>
-                <span class="countdown-time" :class="{ 'countdown-warning': isWarning }">
+                <span
+                  class="countdown-time"
+                  :class="{ 'countdown-warning': isWarning }"
+                >
                   {{ remainingFormatted }}
                 </span>
               </div>
@@ -92,31 +116,59 @@
 
         <!-- 服务器状态 -->
         <div class="server-status">
-          <el-descriptions :column="1" border size="small">
+          <el-descriptions
+            :column="1"
+            border
+            size="small"
+          >
             <el-descriptions-item label="许可证服务器">
               <el-tag :type="serverOnline ? 'success' : 'danger'">
                 {{ serverOnline ? '在线' : '离线' }}
               </el-tag>
             </el-descriptions-item>
             <el-descriptions-item label="服务器地址">
-              http://localhost:8080
+              {{ activationForm.serverUrl || DEFAULT_AUTH_SERVER_URL }}
             </el-descriptions-item>
           </el-descriptions>
         </div>
 
+        <!-- 试用已用完提示（30 分钟试用到期后不再发放新试用） -->
+        <div
+          v-if="trialExhausted"
+          class="trial-exhausted-section"
+        >
+          <el-alert
+            title="30 分钟试用已结束"
+            type="error"
+            show-icon
+            :closable="false"
+          >
+            <template #default>
+              <p class="trial-exhausted-hint">
+                您的 30 分钟试用次数已用完，请激活许可证后才能继续使用软件。
+              </p>
+            </template>
+          </el-alert>
+        </div>
+
         <!-- 试用按钮 -->
-        <div class="trial-button-section">
+        <div
+          v-if="!trialExhausted"
+          class="trial-button-section"
+        >
           <el-button
             type="warning"
             size="large"
             plain
-            @click="startTrial"
             :loading="startingTrial"
             style="width: 100%;"
+            @click="startTrial"
           >
             ⏳ 未注册试用30分钟
           </el-button>
-          <p class="trial-hint">试用期间可体验全部功能，到期后需激活许可证才能继续使用</p>
+          <p class="trial-hint">
+            试用期间可体验全部功能，到期后需激活许可证才能继续使用
+          </p>
         </div>
 
         <!-- 退出应用按钮 -->
@@ -125,8 +177,8 @@
             type="info"
             size="large"
             plain
-            @click="exitApplication"
             style="width: 100%;"
+            @click="exitApplication"
           >
             退出应用
           </el-button>
@@ -135,7 +187,10 @@
     </div>
 
     <!-- 许可证已激活状态 -->
-    <div v-else class="license-activated">
+    <div
+      v-else
+      class="license-activated"
+    >
       <div class="activation-success">
         <el-result
           icon="success"
@@ -143,7 +198,10 @@
           :sub-title="`欢迎使用 ${registrationInfo?.user_name || '用户'}`"
         >
           <template #extra>
-            <el-button type="primary" @click="$emit('license-verified')">
+            <el-button
+              type="primary"
+              @click="$emit('license-verified')"
+            >
               进入系统
             </el-button>
             <el-button @click="showLicenseDetails = true">
@@ -160,9 +218,14 @@
       title="许可证信息"
       width="500px"
     >
-      <el-descriptions :column="1" border>
+      <el-descriptions
+        :column="1"
+        border
+      >
         <el-descriptions-item label="激活状态">
-          <el-tag type="success">已激活</el-tag>
+          <el-tag type="success">
+            已激活
+          </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="用户名">
           {{ registrationInfo?.user_name }}
@@ -179,17 +242,26 @@
         <el-descriptions-item label="激活时间">
           {{ formatDate(registrationInfo?.register_date) }}
         </el-descriptions-item>
-        <el-descriptions-item v-if="registrationInfo?.expiry_date" label="到期时间">
+        <el-descriptions-item
+          v-if="registrationInfo?.expiry_date"
+          label="到期时间"
+        >
           {{ formatDate(registrationInfo?.expiry_date) }}
         </el-descriptions-item>
       </el-descriptions>
 
       <template #footer>
-        <el-button @click="showLicenseDetails = false">关闭</el-button>
-        <el-button type="danger" @click="deactivateLicense">停用许可证</el-button>
+        <el-button @click="showLicenseDetails = false">
+          关闭
+        </el-button>
+        <el-button
+          type="danger"
+          @click="deactivateLicense"
+        >
+          停用许可证
+        </el-button>
       </template>
     </el-dialog>
-
   </div>
 </template>
 
@@ -200,6 +272,12 @@ import { useTrial } from '../composables/useTrial';
 import { exitApplication } from '../utils/tauri-api';
 
 // Props
+// 授权服务器默认地址（与 license.rs 的 DEFAULT_AUTH_SERVER_URL 保持一致）
+// 【预留】上线部署后替换为公网授权服务器地址，例如 "https://license.example.com"
+// 激活表单中的服务器地址留空时即使用此默认值
+// 注意：未绑定授权码（签发时机器码留空）必须联网激活，地址不可用时无法完成绑定
+const DEFAULT_AUTH_SERVER_URL = 'http://localhost:8083';
+
 const props = defineProps({
   autoCheck: {
     type: Boolean,
@@ -226,12 +304,21 @@ const activationForm = ref({
 
 const activationRules = {
   registrationCode: [
-    { required: true, message: '请输入注册码', trigger: 'blur' },
-    { min: 20, message: '注册码格式不正确', trigger: 'blur' }
+    { required: true, message: '请输入许可证密钥', trigger: 'blur' },
+    { min: 20, message: '授权码格式不正确', trigger: 'blur' }
   ],
+  // 用户名选填：填了会同步到控制台的学校名称，留空由管理员在控制台后期编辑补充
   userName: [
-    { required: true, message: '请输入用户名', trigger: 'blur' },
-    { min: 2, message: '用户名至少2个字符', trigger: 'blur' }
+    {
+      validator: (rule, value, callback) => {
+        if (!value || value.trim().length >= 2) {
+          callback();
+        } else {
+          callback(new Error('填写时至少 2 个字符，可留空'));
+        }
+      },
+      trigger: 'blur'
+    }
   ]
 };
 
@@ -244,9 +331,12 @@ const {
   isWarning,
   startTrial: trialStart,
   stopTrial,
-  initFromBackend,
-  restoreFromStorage
+  // 试用信息以后端为准（见 onMounted 注释），localStorage 仅由 useTrial 内部做倒计时容灾
+  initFromBackend
 } = useTrial();
+
+// 试用已用完（过期后后端不再发放新试用）：true 时隐藏"开始试用"按钮，强制激活
+const trialExhausted = ref(false);
 
 const startingTrial = ref(false);
 
@@ -260,14 +350,12 @@ watch(expired, (isExpired) => {
 
 // 方法
 onMounted(async () => {
-  // 先尝试从 localStorage 恢复试用状态（刷新不丢失）
-  const restored = restoreFromStorage();
-  if (restored) {
-    emit('license-verified');
-  }
-
+  // 每次启动都显示激活页：试用状态以后端为准（未激活时后端每次启动发放 30 分钟），
+  // 不再用 localStorage 倒计时静默进入——激活表单必须始终可见、可操作
   if (props.autoCheck) {
     await checkLicenseStatus();
+    // 总是检测服务器状态：不填地址时也要按默认地址检测，
+    // 否则 serverOnline 停留在初始 false，明明通着也显示"离线"
     await checkServerStatus();
   }
 });
@@ -291,7 +379,11 @@ async function checkLicenseStatus() {
 
       // 从后端同步试用状态
       if (status.trial && !status.activated) {
-        initFromBackend(status.trial);
+        const ok = initFromBackend(status.trial);
+        // 后端返回的试用已过期（remaining=0）：标记试用已用完，禁用再次开始试用
+        if (!ok) {
+          trialExhausted.value = true;
+        }
       }
     } else {
       // 浏览器模式下无法获取真实机器码，提示使用桌面应用
@@ -307,7 +399,8 @@ async function checkLicenseStatus() {
 
 async function checkServerStatus() {
   try {
-    const response = await fetch('http://localhost:8080/api/health');
+    const base = (activationForm.value.serverUrl || DEFAULT_AUTH_SERVER_URL).replace(/\/+$/, '');
+    const response = await fetch(`${base}/health`);
     serverOnline.value = response.ok;
   } catch (error) {
     serverOnline.value = false;
@@ -326,12 +419,18 @@ async function startTrial() {
 
       if (result.trial) {
         // 使用后端返回的试用信息初始化倒计时
-        initFromBackend(result.trial);
-        emit('license-verified');
+        const ok = initFromBackend(result.trial);
+        if (ok) {
+          emit('license-verified');
+        } else {
+          // 试用已用完（后端不再发放新试用）
+          trialExhausted.value = true;
+          ElMessage.error('30 分钟试用次数已用完，请激活许可证后使用');
+        }
       } else if (result.activated) {
         // 已激活，无需试用
         isActivated.value = true;
-        if (result.info) registrationInfo.value = result.info;
+        if (result.info) {registrationInfo.value = result.info;}
         emit('license-verified');
       }
     } else {
@@ -351,8 +450,15 @@ async function startTrial() {
 
 
 async function activateLicense() {
-  if (!activationForm.value.registrationCode || !activationForm.value.userName) {
-    ElMessage.warning('请填写完整信息');
+  const code = (activationForm.value.registrationCode || '').trim();
+  const userName = (activationForm.value.userName || '').trim();
+  if (!code) {
+    ElMessage.warning('请填写许可证密钥');
+    return;
+  }
+  // 用户名选填：填了同步到控制台学校名称，留空由控制台后期编辑补充
+  if (userName && userName.length < 2) {
+    ElMessage.warning('用户名至少 2 个字符，或留空');
     return;
   }
 
@@ -363,8 +469,8 @@ async function activateLicense() {
       const { invoke } = await import('@tauri-apps/api/core');
       const result = await invoke('activate_registration', {
         request: {
-          registrationCode: activationForm.value.registrationCode,
-          userName: activationForm.value.userName,
+          registrationCode: code,
+          userName,
           serverUrl: activationForm.value.serverUrl || null
         }
       });
@@ -374,7 +480,18 @@ async function activateLicense() {
         await checkLicenseStatus(); // 重新检查状态
         emit('license-verified');
       } else {
-        ElMessage.error(result.message || '激活失败');
+        const errorMessages = {
+          LICENSE_LEGACY_CODE: '该授权码为旧格式，请联系销售换取新版授权码',
+          LICENSE_MACHINE_MISMATCH: '授权码与当前机器不匹配，请使用本机机器码重新申请',
+          LICENSE_PRODUCT_MISMATCH: '该授权码仅限视频管理系统使用，无法在教师端激活',
+          LICENSE_KEY_ID_UNKNOWN: '授权码使用的密钥版本未知，请更新教师端或联系销售',
+          LICENSE_SIGNATURE_INVALID: '授权码无效或已被篡改',
+          LICENSE_EXPIRED: '授权码已过期，请续期或重新申请',
+          LICENSE_ALREADY_BOUND: '该授权码已绑定到其它设备，无法在本机激活',
+          LICENSE_BIND_REQUIRED: '该授权码为未绑定码，需联网激活：请检查网络与服务器地址',
+        };
+        const msg = (result.error_code && errorMessages[result.error_code]) || result.message || '激活失败';
+        ElMessage.error(msg);
       }
     } else {
       ElMessage.info('浏览器模式下无法执行激活操作');
@@ -435,7 +552,7 @@ function copyMachineCode() {
 }
 
 function formatDate(dateStr) {
-  if (!dateStr) return '未知';
+  if (!dateStr) {return '未知';}
   try {
     const date = new Date(dateStr);
     return date.toLocaleString('zh-CN');
@@ -597,6 +714,17 @@ defineExpose({
   margin-top: 4px;
   font-size: 10px; /* 进一步缩小提示文字 */
   color: #909399;
+  line-height: 1.3;
+}
+
+.trial-exhausted-section {
+  margin-top: 0;
+}
+
+.trial-exhausted-hint {
+  margin: 4px 0 0 0;
+  font-size: 12px;
+  color: #f56c6c;
   line-height: 1.3;
 }
 

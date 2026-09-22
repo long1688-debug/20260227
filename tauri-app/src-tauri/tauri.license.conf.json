@@ -67,6 +67,7 @@
         "language": "zh-CN"
       },
       "nsis": {
+        "installMode": "perMachine",
         "displayLanguageSelector": true,
         "languages": [
           "SimpChinese",
