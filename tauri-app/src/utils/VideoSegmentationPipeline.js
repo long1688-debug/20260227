@@ -61,6 +61,13 @@ export class VideoSegmentationPipeline {
     this.lastMaskCache = null
     this.currentResolution = { width: 0, height: 0 }
 
+    // mask 层：只在新的推理结果到达时重绘一次，之后每一帧由 GPU 合成复用
+    this.maskCanvas = document.createElement('canvas')
+    this.maskCtx = this.maskCanvas.getContext('2d')
+    this.hasMask = false
+    // 是否有推理在飞行中：推理期间渲染循环继续跑，不阻塞输出
+    this.isInferring = false
+
     console.log('[VideoSegmentationPipeline] 已创建')
   }
 
@@ -91,10 +98,10 @@ export class VideoSegmentationPipeline {
    * 计算最佳分辨率
    */
   calculateOptimalResolution() {
-    if (!this.videoElement) return { width: 512, height: 512 }
+    if (!this.videoElement) {return { width: 512, height: 512 }}
 
     const { videoWidth, videoHeight } = this.videoElement
-    if (videoWidth === 0 || videoHeight === 0) return { width: 512, height: 512 }
+    if (videoWidth === 0 || videoHeight === 0) {return { width: 512, height: 512 }}
 
     // 根据视频元素的显示尺寸计算分辨率
     const displayWidth = this.videoElement.clientWidth || videoWidth
@@ -117,7 +124,7 @@ export class VideoSegmentationPipeline {
    * 处理单帧
    */
   async processFrame(timestamp) {
-    if (!this.enabled || !this.visible || !this.videoElement) return
+    if (!this.enabled || !this.visible || !this.videoElement) {return}
 
     // 控制帧率
     if (timestamp - this.lastProcessTime < this.frameInterval) {
@@ -141,32 +148,35 @@ export class VideoSegmentationPipeline {
       if (this.canvas.width !== resolution.width || this.canvas.height !== resolution.height) {
         this.canvas.width = resolution.width
         this.canvas.height = resolution.height
+        this.maskCanvas.width = resolution.width
+        this.maskCanvas.height = resolution.height
+        this.outputCanvas.width = resolution.width
+        this.outputCanvas.height = resolution.height
         this.currentResolution = resolution
+        this.hasMask = false // 尺寸变化后旧 mask 不再匹配，等待下一次推理结果
       }
 
-      // 绘制视频帧到画布
+      // 绘制视频帧到中转画布
       const ctx = this.canvas.getContext('2d')
       ctx.drawImage(this.videoElement, 0, 0, resolution.width, resolution.height)
 
-      // 获取图像数据
-      const imageData = ctx.getImageData(0, 0, resolution.width, resolution.height)
+      // 输出：当前帧 × 最新 mask，全部走 GPU 合成，每一帧都更新。
+      // 关键修复：旧实现只有在推理返回时才写输出画布，而单次推理要 700ms+，
+      // 输出长期静止在 ~1fps，看上去画面严重卡顿；改成每帧合成后人物保持流畅，
+      // mask 滞后只影响边缘贴合度。
+      this.renderOutput()
 
-      // 获取GPU信号量
-      await gpuSemaphore.acquire()
-
-      try {
-        // 调用分割算法
-        const maskImageData = await segmentPerson(imageData)
-
-        if (maskImageData) {
-          this.lastMaskCache = maskImageData
-
-          // 应用mask到原始视频帧
-          this.applyMaskToVideo(imageData, maskImageData)
-        }
-      } finally {
-        // 释放GPU信号量
-        await gpuSemaphore.release()
+      // 只在上一次推理结束后才做 GPU→CPU 读回（最贵的一步），且推理不阻塞渲染循环
+      if (!this.isInferring) {
+        const imageData = ctx.getImageData(0, 0, resolution.width, resolution.height)
+        this.isInferring = true
+        this.runInference(imageData)
+          .catch((error) => {
+            console.error('[VideoSegmentationPipeline] 推理失败:', error)
+          })
+          .finally(() => {
+            this.isInferring = false
+          })
       }
 
     } catch (error) {
@@ -180,41 +190,87 @@ export class VideoSegmentationPipeline {
   }
 
   /**
-   * 将mask应用到视频帧
+   * 执行一次推理：写入 mask 层供后续每一帧复用。
+   * 以 Promise 方式运行，不阻塞 requestAnimationFrame 渲染循环。
+   * @param {ImageData} imageData - 待分割的帧
    */
-  applyMaskToVideo(imageData, maskImageData) {
-    if (!this.outputCanvas) return
+  async runInference(imageData) {
+    if (!gpuSemaphore) {return} // 信号量尚未初始化，下一帧再试
 
-    // 确保输出画布尺寸正确
-    if (this.outputCanvas.width !== imageData.width || this.outputCanvas.height !== imageData.height) {
-      this.outputCanvas.width = imageData.width
-      this.outputCanvas.height = imageData.height
+    // 获取GPU信号量
+    await gpuSemaphore.acquire()
+    try {
+      // 调用分割算法
+      const maskImageData = await segmentPerson(imageData)
+
+      if (maskImageData) {
+        this.lastMaskCache = maskImageData
+        // 目标尺寸取「当前」mask 层尺寸：推理期间若分辨率变了，
+        // 尺寸不匹配会直接放弃这次结果，避免旧 mask 错位写入新画布
+        this.writeMaskLayer(maskImageData, this.maskCanvas.width, this.maskCanvas.height, 30)
+      }
+    } finally {
+      // 释放GPU信号量
+      await gpuSemaphore.release()
     }
+  }
+
+  /**
+   * 把最新一次推理得到的 mask 写入 mask 层（阈值在写入时一次性完成）
+   * @param {ImageData} maskImageData
+   * @param {number} targetW
+   * @param {number} targetH
+   * @param {number} threshold - 不大于该值的像素视为背景
+   * @returns {boolean} 是否成功写入（尺寸不匹配时返回 false）
+   */
+  writeMaskLayer(maskImageData, targetW, targetH, threshold = 30) {
+    if (!maskImageData || maskImageData.width !== targetW || maskImageData.height !== targetH) {
+      return false
+    }
+
+    const pixelCount = targetW * targetH
+    const src = maskImageData.data
+    const layer = this.maskCtx.createImageData(targetW, targetH)
+    const dst = layer.data
+
+    for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+      const alpha = src[p + 3]
+      if (alpha > threshold) {
+        dst[p] = 255
+        dst[p + 1] = 255
+        dst[p + 2] = 255
+        dst[p + 3] = alpha
+      }
+    }
+
+    this.maskCtx.putImageData(layer, 0, 0)
+    this.hasMask = true
+    return true
+  }
+
+  /**
+   * 输出一帧：中转画布上的当前视频帧按 mask 裁剪，全部由 GPU 完成
+   * （替代旧的每帧 23 万像素 CPU 循环）
+   */
+  renderOutput() {
+    if (!this.outputCanvas) {return}
 
     const outputCtx = this.outputCanvas.getContext('2d')
-    const outputData = outputCtx.createImageData(imageData.width, imageData.height)
+    outputCtx.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    outputCtx.drawImage(this.canvas, 0, 0)
 
-    // 合并原始图像和mask
-    for (let i = 0; i < imageData.data.length; i += 4) {
-      const maskAlpha = maskImageData.data[i + 3]
-
-      // 复制RGB通道
-      outputData.data[i] = imageData.data[i]
-      outputData.data[i + 1] = imageData.data[i + 1]
-      outputData.data[i + 2] = imageData.data[i + 2]
-
-      // 应用alpha通道
-      outputData.data[i + 3] = maskAlpha > 30 ? maskAlpha : 0
+    if (this.hasMask) {
+      outputCtx.globalCompositeOperation = 'destination-in'
+      outputCtx.drawImage(this.maskCanvas, 0, 0)
+      outputCtx.globalCompositeOperation = 'source-over'
     }
-
-    outputCtx.putImageData(outputData, 0, 0)
   }
 
   /**
    * 启动抠像
    */
   start() {
-    if (this.enabled || this.animationId) return
+    if (this.enabled || this.animationId) {return}
 
     this.enabled = true
     if (this.visible) {
@@ -262,6 +318,10 @@ export class VideoSegmentationPipeline {
     this.videoElement = null
     this.canvas = null
     this.outputCanvas = null
+    this.maskCanvas = null
+    this.maskCtx = null
+    this.hasMask = false
+    this.isInferring = false
     this.lastMaskCache = null
 
     console.log('[VideoSegmentationPipeline] 已释放资源')

@@ -69,7 +69,7 @@ export class RenderSourceMindMap extends RenderSource {
    * 计算树形布局
    */
   _calculateTreeLayout() {
-    if (!this._mindmapData.root) return;
+    if (!this._mindmapData.root) {return;}
     
     const nodeSpacing = 80;
     const levelSpacing = 120;
@@ -78,7 +78,7 @@ export class RenderSourceMindMap extends RenderSource {
       node.x = x;
       node.y = y;
       
-      if (!node.children || node.children.length === 0) return;
+      if (!node.children || node.children.length === 0) {return;}
       
       const childrenCount = node.children.length;
       const totalWidth = (childrenCount - 1) * nodeSpacing;
@@ -96,7 +96,7 @@ export class RenderSourceMindMap extends RenderSource {
    * 计算径向布局
    */
   _calculateRadialLayout() {
-    if (!this._mindmapData.root) return;
+    if (!this._mindmapData.root) {return;}
     
     const radius = 100;
     const levels = this._getMaxDepth(this._mindmapData.root);
@@ -106,7 +106,7 @@ export class RenderSourceMindMap extends RenderSource {
       node.x = Math.cos(angle) * currentRadius;
       node.y = Math.sin(angle) * currentRadius;
       
-      if (!node.children || node.children.length === 0) return;
+      if (!node.children || node.children.length === 0) {return;}
       
       const angleStep = (Math.PI * 2) / node.children.length;
       node.children.forEach((child, index) => {
@@ -130,7 +130,7 @@ export class RenderSourceMindMap extends RenderSource {
    * 计算思维导图布局
    */
   _calculateMindMapLayout() {
-    if (!this._mindmapData.root) return;
+    if (!this._mindmapData.root) {return;}
     
     const nodeSpacing = 100;
     const levelSpacing = 140;
@@ -139,7 +139,7 @@ export class RenderSourceMindMap extends RenderSource {
       node.x = x;
       node.y = y;
       
-      if (!node.children || node.children.length === 0) return;
+      if (!node.children || node.children.length === 0) {return;}
       
       const childrenCount = node.children.length;
       const halfCount = Math.ceil(childrenCount / 2);
@@ -233,7 +233,7 @@ export class RenderSourceMindMap extends RenderSource {
    * 递归删除节点
    */
   _removeNodeRecursive(parent, nodeId) {
-    if (!parent || !parent.children) return;
+    if (!parent || !parent.children) {return;}
     
     const index = parent.children.findIndex(child => child.id === nodeId);
     if (index !== -1) {
@@ -248,13 +248,13 @@ export class RenderSourceMindMap extends RenderSource {
    * 查找节点
    */
   _findNode(node, nodeId) {
-    if (!node) return null;
-    if (node.id === nodeId) return node;
+    if (!node) {return null;}
+    if (node.id === nodeId) {return node;}
     
     if (node.children) {
       for (const child of node.children) {
         const found = this._findNode(child, nodeId);
-        if (found) return found;
+        if (found) {return found;}
       }
     }
     

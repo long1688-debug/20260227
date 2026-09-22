@@ -1,7 +1,10 @@
 <template>
   <div class="multi-view-manager">
     <!-- 信号源选择按钮 -->
-    <el-button type="primary" @click="showSourceSelector = true">
+    <el-button
+      type="primary"
+      @click="showSourceSelector = true"
+    >
       <el-icon><Plus /></el-icon>
       添加信号源
     </el-button>

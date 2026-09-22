@@ -10,8 +10,13 @@
       class="video-element"
       @loadedmetadata="applyVideoState"
     />
-    <div v-else class="placeholder">
-      <el-icon :size="48"><VideoPlay /></el-icon>
+    <div
+      v-else
+      class="placeholder"
+    >
+      <el-icon :size="48">
+        <VideoPlay />
+      </el-icon>
       <p>未配置视频源</p>
     </div>
   </div>
@@ -29,7 +34,7 @@ const videoRef = ref(null);
 
 // 🎯 应用从预览区域克隆的视频状态
 const applyVideoState = () => {
-  if (!videoRef.value || !props.source.properties?.videoState) return;
+  if (!videoRef.value || !props.source.properties?.videoState) {return;}
   
   const { currentTime, paused, volume, muted, playbackRate } = props.source.properties.videoState;
   

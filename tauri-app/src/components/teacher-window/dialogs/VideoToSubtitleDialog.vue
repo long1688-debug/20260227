@@ -20,7 +20,10 @@
         将实时监听预览区域中视频的音频流并转换为字幕
       </el-alert>
 
-      <div v-if="previewVideos.length > 0" class="video-list">
+      <div
+        v-if="previewVideos.length > 0"
+        class="video-list"
+      >
         <h4>可用视频</h4>
         <el-radio-group v-model="selectedVideoIndex">
           <el-radio
@@ -34,7 +37,10 @@
         </el-radio-group>
       </div>
 
-      <div v-else class="no-video">
+      <div
+        v-else
+        class="no-video"
+      >
         <el-empty description="预览区域没有可用的视频" />
       </div>
 
@@ -43,26 +49,61 @@
         <el-form label-width="120px">
           <el-form-item label="语言">
             <el-select v-model="subtitleLanguage">
-              <el-option label="中文" value="zh" />
-              <el-option label="英文" value="en" />
-              <el-option label="日文" value="ja" />
-              <el-option label="韩文" value="ko" />
+              <el-option
+                label="中文"
+                value="zh"
+              />
+              <el-option
+                label="英文"
+                value="en"
+              />
+              <el-option
+                label="日文"
+                value="ja"
+              />
+              <el-option
+                label="韩文"
+                value="ko"
+              />
             </el-select>
           </el-form-item>
           <el-form-item label="模型">
             <el-select v-model="subtitleModel">
-              <el-option label="Tiny (最快)" value="tiny" />
-              <el-option label="Base (平衡)" value="base" />
-              <el-option label="Small (准确)" value="small" />
-              <el-option label="Medium (更准确)" value="medium" />
-              <el-option label="Large (最准确)" value="large" />
+              <el-option
+                label="Tiny (最快)"
+                value="tiny"
+              />
+              <el-option
+                label="Base (平衡)"
+                value="small"
+              />
+              <el-option
+                label="Small (准确)"
+                value="small"
+              />
+              <el-option
+                label="Medium (更准确)"
+                value="medium"
+              />
+              <el-option
+                label="Large (最准确)"
+                value="large"
+              />
             </el-select>
           </el-form-item>
         </el-form>
       </div>
 
-      <div v-if="isRunning" class="status-section">
-        <el-tag type="success" size="large">正在识别中...</el-tag>
+      <div
+        v-if="isRunning"
+        class="status-section"
+      >
+        <el-tag
+          type="success"
+          size="large"
+        >
+          正在识别中...
+        </el-tag>
         <div class="subtitle-preview">
           {{ subtitleText || '等待语音输入...' }}
         </div>
@@ -70,11 +111,13 @@
     </div>
 
     <template #footer>
-      <el-button @click="handleClose">关闭</el-button>
+      <el-button @click="handleClose">
+        关闭
+      </el-button>
       <el-button
         :type="isRunning ? 'danger' : 'primary'"
-        @click="handleToggle"
         :disabled="selectedVideoIndex === -1"
+        @click="handleToggle"
       >
         {{ isRunning ? '停止识别' : '开始识别' }}
       </el-button>
@@ -109,7 +152,7 @@ const visible = computed({
 // 状态管理
 const selectedVideoIndex = ref(-1)
 const subtitleLanguage = ref('zh')
-const subtitleModel = ref('base')
+const subtitleModel = ref('small')
 const isRunning = ref(false)
 const subtitleText = ref('')
 

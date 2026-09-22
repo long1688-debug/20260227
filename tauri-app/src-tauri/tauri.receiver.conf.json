@@ -50,10 +50,13 @@
     "targets": [
       "nsis"
     ],
-    "resources": [
-      "../models/yolov8n.onnx",
-      "../models/ggml-base.bin"
-    ],
+    "resources": {
+      "../models/yolox_s.onnx": "./models/yolox_s.onnx",
+      "../models/ggml-small.bin": "./models/ggml-small.bin",
+      "*.dll": "./",
+      "gstreamer_dlls/bin/*": "./",
+      "gstreamer_dlls/lib/gstreamer-1.0/*": "lib/gstreamer-1.0/"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -70,6 +73,7 @@
         "language": "zh-CN"
       },
       "nsis": {
+        "installMode": "perMachine",
         "displayLanguageSelector": true,
         "languages": [
           "SimpChinese",

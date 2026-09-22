@@ -7,41 +7,63 @@
         :src="url"
         :sandbox="sandboxAttributes"
         class="webpage-iframe"
-        @load="onIframeLoad"
-        @error="onIframeError"
         referrerpolicy="no-referrer"
         loading="lazy"
-      ></iframe>
+        @load="onIframeLoad"
+        @error="onIframeError"
+      />
 
       <!-- 加载状态 -->
-      <div v-else-if="loading && validUrl" class="loading-state">
-        <el-icon class="is-loading"><Loading /></el-icon>
+      <div
+        v-else-if="loading && validUrl"
+        class="loading-state"
+      >
+        <el-icon class="is-loading">
+          <Loading />
+        </el-icon>
         <span>加载中...</span>
       </div>
 
       <!-- 错误状态 -->
-      <div v-else-if="error" class="error-state">
+      <div
+        v-else-if="error"
+        class="error-state"
+      >
         <el-icon><WarningFilled /></el-icon>
         <span>{{ errorMessage }}</span>
-        <el-button size="small" type="primary" @click="reload">重新加载</el-button>
+        <el-button
+          size="small"
+          type="primary"
+          @click="reload"
+        >
+          重新加载
+        </el-button>
       </div>
 
       <!-- 空状态（URL无效或未配置） -->
-      <div v-else class="empty-state">
+      <div
+        v-else
+        class="empty-state"
+      >
         <el-icon><Link /></el-icon>
         <span>未配置网页地址</span>
-        <p class="hint">请在信号源配置中设置有效的URL（http:// 或 https://）</p>
+        <p class="hint">
+          请在信号源配置中设置有效的URL（http:// 或 https://）
+        </p>
       </div>
     </div>
 
     <!-- 工具栏 -->
-    <div class="toolbar" v-if="showToolbar">
+    <div
+      v-if="showToolbar"
+      class="toolbar"
+    >
       <el-button-group>
         <el-button
           size="small"
           :icon="Refresh"
-          @click="reload"
           :disabled="!validUrl"
+          @click="reload"
         >
           刷新
         </el-button>
@@ -49,8 +71,8 @@
         <el-button
           size="small"
           :icon="Back"
-          @click="goBack"
           :disabled="!canGoBack"
+          @click="goBack"
         >
           后退
         </el-button>
@@ -58,8 +80,8 @@
         <el-button
           size="small"
           :icon="Right"
-          @click="goForward"
           :disabled="!canGoForward"
+          @click="goForward"
         >
           前进
         </el-button>
@@ -67,24 +89,51 @@
         <el-button
           size="small"
           :icon="FullScreen"
-          @click="toggleFullscreen"
           :disabled="!validUrl"
+          @click="toggleFullscreen"
         >
           全屏
         </el-button>
       </el-button-group>
 
       <div class="zoom-controls">
-        <el-button size="small" :icon="Minus" @click="zoomOut" :disabled="zoom <= 50">-</el-button>
+        <el-button
+          size="small"
+          :icon="Minus"
+          :disabled="zoom <= 50"
+          @click="zoomOut"
+        >
+          -
+        </el-button>
         <span class="zoom-level">{{ zoom }}%</span>
-        <el-button size="small" :icon="Plus" @click="zoomIn" :disabled="zoom >= 200">+</el-button>
-        <el-button size="small" @click="resetZoom">重置</el-button>
+        <el-button
+          size="small"
+          :icon="Plus"
+          :disabled="zoom >= 200"
+          @click="zoomIn"
+        >
+          +
+        </el-button>
+        <el-button
+          size="small"
+          @click="resetZoom"
+        >
+          重置
+        </el-button>
       </div>
     </div>
 
     <!-- 信息栏 -->
-    <div class="info-bar" v-if="showInfo && validUrl">
-      <el-link :href="url" target="_blank" type="primary" :underline="false">
+    <div
+      v-if="showInfo && validUrl"
+      class="info-bar"
+    >
+      <el-link
+        :href="url"
+        target="_blank"
+        type="primary"
+        :underline="false"
+      >
         {{ displayUrl }}
       </el-link>
     </div>
@@ -135,7 +184,7 @@ const historyIndex = ref(-1); // 当前历史位置
 
 // 验证URL（严格模式）
 const validUrl = computed(() => {
-  if (!props.url || props.url.trim() === '') return false;
+  if (!props.url || props.url.trim() === '') {return false;}
   
   // 只允许 http:// 和 https:// 协议
   const urlPattern = /^https?:\/\/.+/i;
@@ -144,7 +193,7 @@ const validUrl = computed(() => {
 
 // 显示URL（截断过长部分）
 const displayUrl = computed(() => {
-  if (!props.url) return '';
+  if (!props.url) {return '';}
   return props.url.length > 60 ? props.url.substring(0, 57) + '...' : props.url;
 });
 
@@ -196,7 +245,7 @@ const onIframeError = () => {
 
 // 重新加载
 const reload = () => {
-  if (!validUrl.value) return;
+  if (!validUrl.value) {return;}
   
   loading.value = true;
   error.value = false;
@@ -210,7 +259,7 @@ const reload = () => {
 
 // 后退
 const goBack = () => {
-  if (!canGoBack.value) return;
+  if (!canGoBack.value) {return;}
   
   historyIndex.value--;
   const previousUrl = historyStack.value[historyIndex.value];
@@ -230,7 +279,7 @@ const goBack = () => {
 
 // 前进
 const goForward = () => {
-  if (!canGoForward.value) return;
+  if (!canGoForward.value) {return;}
   
   historyIndex.value++;
   const nextUrl = historyStack.value[historyIndex.value];
@@ -251,7 +300,7 @@ const goForward = () => {
 // 全屏
 const toggleFullscreen = () => {
   const container = document.querySelector('.iframe-container');
-  if (!container) return;
+  if (!container) {return;}
 
   if (!document.fullscreenElement) {
     container.requestFullscreen().catch(err => {

@@ -11,15 +11,24 @@
     <div class="screen-share-dialog">
       <p>选择要共享的屏幕或窗口：</p>
       <div class="share-options">
-        <el-button type="primary" @click="handleStartShare('screen')">
+        <el-button
+          type="primary"
+          @click="handleStartShare('screen')"
+        >
           <el-icon><Monitor /></el-icon>
           共享整个屏幕
         </el-button>
-        <el-button type="success" @click="handleStartShare('window')">
+        <el-button
+          type="success"
+          @click="handleStartShare('window')"
+        >
           <el-icon><VideoCamera /></el-icon>
           共享窗口
         </el-button>
-        <el-button type="info" @click="handleStartShare('tab')">
+        <el-button
+          type="info"
+          @click="handleStartShare('tab')"
+        >
           <el-icon><Document /></el-icon>
           共享浏览器标签页
         </el-button>

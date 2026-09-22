@@ -6,14 +6,19 @@
     top="2vh"
     :close-on-click-modal="false"
     class="virtual-bg-dialog"
-    @close="handleClose"
     :z-index="2000"
     append-to-body
+    @close="handleClose"
   >
     <!-- 步骤1: 抠像模式 -->
     <div class="section">
-      <h4 class="section-title">1. 抠像模式</h4>
-      <el-radio-group v-model="keyingMode" @change="onKeyingModeChange">
+      <h4 class="section-title">
+        1. 抠像模式
+      </h4>
+      <el-radio-group
+        v-model="keyingMode"
+        @change="onKeyingModeChange"
+      >
         <el-radio value="ai">
           <div class="radio-content">
             <span>🤖</span>
@@ -32,30 +37,59 @@
     </div>
 
     <!-- AI 模式设置 -->
-    <div v-if="keyingMode === 'ai'" class="section">
-      <h4 class="section-title">AI 设置</h4>
+    <div
+      v-if="keyingMode === 'ai'"
+      class="section"
+    >
+      <h4 class="section-title">
+        AI 设置
+      </h4>
       <div class="settings-grid">
         <el-form-item label="AI 模型">
-          <el-select v-model="aiModel" style="width: 200px">
-            <el-option label="IS-Net (高精度)" value="isnet" />
-            <el-option label="MobileNet (快速)" value="mobilenet" />
+          <el-select
+            v-model="aiModel"
+            style="width: 200px"
+          >
+            <el-option
+              label="IS-Net (高精度)"
+              value="isnet"
+            />
+            <el-option
+              label="MobileNet (快速)"
+              value="mobilenet"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="处理帧率">
-          <el-select v-model="aiFps" style="width: 120px">
-            <el-option label="15 FPS" :value="15" />
-            <el-option label="20 FPS" :value="20" />
-            <el-option label="30 FPS" :value="30" />
+          <el-select
+            v-model="aiFps"
+            style="width: 120px"
+          >
+            <el-option
+              label="15 FPS"
+              :value="15"
+            />
+            <el-option
+              label="20 FPS"
+              :value="20"
+            />
+            <el-option
+              label="30 FPS"
+              :value="30"
+            />
           </el-select>
         </el-form-item>
       </div>
 
       <!-- 模型状态 -->
-      <div v-if="modelStatus !== 'completed'" class="model-section">
+      <div
+        v-if="modelStatus !== 'completed'"
+        class="model-section"
+      >
         <el-button
           type="primary"
-          @click="handleDownloadModel"
           :loading="isDownloading"
+          @click="handleDownloadModel"
         >
           <el-icon><Download /></el-icon>
           下载 AI 模型
@@ -68,44 +102,72 @@
           style="margin-top: 8px"
         />
       </div>
-      <div v-else class="model-ready">
-        <el-icon color="#67c23a"><CircleCheck /></el-icon>
+      <div
+        v-else
+        class="model-ready"
+      >
+        <el-icon color="#67c23a">
+          <CircleCheck />
+        </el-icon>
         <span>AI 模型已就绪</span>
       </div>
     </div>
 
     <!-- 绿幕模式设置 -->
-    <div v-if="keyingMode === 'chroma'" class="section">
-      <h4 class="section-title">绿幕设置</h4>
+    <div
+      v-if="keyingMode === 'chroma'"
+      class="section"
+    >
+      <h4 class="section-title">
+        绿幕设置
+      </h4>
       <div class="settings-grid">
         <el-form-item label="抠像颜色">
-          <el-radio-group v-model="chromaColor" @change="onChromaColorChange">
+          <el-radio-group
+            v-model="chromaColor"
+            @change="onChromaColorChange"
+          >
             <el-radio value="green">
               <div style="display:flex;align-items:center;gap:6px">
-                <div style="width:18px;height:18px;background:#00FF00;border-radius:3px;border:1px solid #ccc"></div>
+                <div style="width:18px;height:18px;background:#00FF00;border-radius:3px;border:1px solid #ccc" />
                 <span>绿色</span>
               </div>
             </el-radio>
             <el-radio value="blue">
               <div style="display:flex;align-items:center;gap:6px">
-                <div style="width:18px;height:18px;background:#0000FF;border-radius:3px;border:1px solid #ccc"></div>
+                <div style="width:18px;height:18px;background:#0000FF;border-radius:3px;border:1px solid #ccc" />
                 <span>蓝色</span>
               </div>
             </el-radio>
             <el-radio value="custom">
               <div style="display:flex;align-items:center;gap:6px">
-                <el-color-picker v-model="customChromaColor" size="small" />
+                <el-color-picker
+                  v-model="customChromaColor"
+                  size="small"
+                />
                 <span>自定义</span>
               </div>
             </el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="相似度">
-          <el-slider v-model="chromaSimilarity" :min="10" :max="70" :step="5" style="width: 200px" />
+          <el-slider
+            v-model="chromaSimilarity"
+            :min="10"
+            :max="70"
+            :step="5"
+            style="width: 200px"
+          />
           <span class="slider-val">{{ chromaSimilarity }}%</span>
         </el-form-item>
         <el-form-item label="边缘混合">
-          <el-slider v-model="chromaBlend" :min="0" :max="30" :step="1" style="width: 200px" />
+          <el-slider
+            v-model="chromaBlend"
+            :min="0"
+            :max="30"
+            :step="1"
+            style="width: 200px"
+          />
           <span class="slider-val">{{ chromaBlend }}%</span>
         </el-form-item>
       </div>
@@ -115,8 +177,13 @@
 
     <!-- 步骤2: 虚拟背景 -->
     <div class="section">
-      <h4 class="section-title">2. 虚拟背景</h4>
-      <el-radio-group v-model="bgType" @change="onBgTypeChange">
+      <h4 class="section-title">
+        2. 虚拟背景
+      </h4>
+      <el-radio-group
+        v-model="bgType"
+        @change="onBgTypeChange"
+      >
         <el-radio value="none">
           <div class="radio-content">
             <span>🚫</span>
@@ -155,18 +222,36 @@
       </el-radio-group>
 
       <!-- 模糊设置 -->
-      <div v-if="bgType === 'blur'" class="bg-settings">
+      <div
+        v-if="bgType === 'blur'"
+        class="bg-settings"
+      >
         <el-form-item label="模糊强度">
-          <el-slider v-model="blurIntensity" :min="5" :max="30" :step="1" style="width: 300px" />
+          <el-slider
+            v-model="blurIntensity"
+            :min="5"
+            :max="30"
+            :step="1"
+            style="width: 300px"
+          />
           <span class="slider-val">{{ blurIntensity }}px</span>
         </el-form-item>
       </div>
 
       <!-- 纯色设置 -->
-      <div v-if="bgType === 'color'" class="bg-settings">
+      <div
+        v-if="bgType === 'color'"
+        class="bg-settings"
+      >
         <el-form-item label="背景颜色">
-          <el-color-picker v-model="bgColor" show-alpha />
-          <span class="color-preview" :style="{ backgroundColor: bgColor }"></span>
+          <el-color-picker
+            v-model="bgColor"
+            show-alpha
+          />
+          <span
+            class="color-preview"
+            :style="{ backgroundColor: bgColor }"
+          />
         </el-form-item>
         <!-- 预设颜色 -->
         <div class="color-presets">
@@ -177,38 +262,74 @@
             :style="{ backgroundColor: c }"
             :class="{ active: bgColor === c }"
             @click="bgColor = c"
-          ></div>
+          />
         </div>
       </div>
 
       <!-- 图片背景 -->
-      <div v-if="bgType === 'image'" class="bg-settings">
+      <div
+        v-if="bgType === 'image'"
+        class="bg-settings"
+      >
         <el-form-item label="背景图片">
           <div class="file-input">
-            <el-input v-model="bgImagePath" placeholder="选择背景图片..." readonly />
-            <el-button @click="selectBgImage">浏览</el-button>
+            <el-input
+              v-model="bgImagePath"
+              placeholder="选择背景图片..."
+              readonly
+            />
+            <el-button @click="selectBgImage">
+              浏览
+            </el-button>
           </div>
         </el-form-item>
-        <div v-if="bgImagePreview" class="bg-preview">
-          <img :src="bgImagePreview" alt="背景预览" />
+        <div
+          v-if="bgImagePreview"
+          class="bg-preview"
+        >
+          <img
+            :src="bgImagePreview"
+            alt="背景预览"
+          >
         </div>
       </div>
 
       <!-- 视频背景 -->
-      <div v-if="bgType === 'video'" class="bg-settings">
+      <div
+        v-if="bgType === 'video'"
+        class="bg-settings"
+      >
         <el-form-item label="背景视频">
           <div class="file-input">
-            <el-input v-model="bgVideoPath" placeholder="选择背景视频..." readonly />
-            <el-button @click="selectBgVideo">浏览</el-button>
+            <el-input
+              v-model="bgVideoPath"
+              placeholder="选择背景视频..."
+              readonly
+            />
+            <el-button @click="selectBgVideo">
+              浏览
+            </el-button>
           </div>
         </el-form-item>
         <el-form-item label="循环播放">
           <el-switch v-model="bgVideoLoop" />
         </el-form-item>
-        <div v-if="bgVideoPreview" class="bg-preview">
-          <video :src="bgVideoPreview" muted loop style="max-width: 100%; max-height: 200px; border-radius: 8px" />
+        <div
+          v-if="bgVideoPreview"
+          class="bg-preview"
+        >
+          <video
+            :src="bgVideoPreview"
+            muted
+            loop
+            style="max-width: 100%; max-height: 200px; border-radius: 8px"
+          />
         </div>
-        <el-alert type="info" :closable="false" style="margin-top: 8px">
+        <el-alert
+          type="info"
+          :closable="false"
+          style="margin-top: 8px"
+        >
           <template #title>
             支持 MP4、WebM 格式视频。视频将自动适配画面尺寸。
           </template>
@@ -220,12 +341,14 @@
 
     <!-- 步骤3: 视频录制 -->
     <div class="section">
-      <h4 class="section-title">3. 视频录制</h4>
+      <h4 class="section-title">
+        3. 视频录制
+      </h4>
       <div class="record-controls">
         <el-button
           :type="isRecording ? 'danger' : 'success'"
-          @click="toggleRecording"
           :disabled="!canRecord"
+          @click="toggleRecording"
         >
           <el-icon><VideoCamera /></el-icon>
           {{ isRecording ? '停止录制' : '开始录制' }}
@@ -240,7 +363,10 @@
         </el-button>
 
         <!-- 录制信息 -->
-        <div v-if="isRecording || recordDuration > 0" class="record-info">
+        <div
+          v-if="isRecording || recordDuration > 0"
+          class="record-info"
+        >
           <span class="record-time">{{ formatDuration(recordDuration) }}</span>
           <span class="record-size">{{ recordSizeMB }} MB</span>
           <span class="record-format">{{ recordFormat }}</span>
@@ -249,24 +375,60 @@
 
       <div class="record-settings">
         <el-form-item label="输出格式">
-          <el-select v-model="recordFormatType" style="width: 120px">
-            <el-option label="WebM" value="webm" />
-            <el-option label="MP4" value="mp4" />
+          <el-select
+            v-model="recordFormatType"
+            style="width: 120px"
+          >
+            <el-option
+              label="WebM"
+              value="webm"
+            />
+            <el-option
+              label="MP4"
+              value="mp4"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="视频码率">
-          <el-select v-model="recordBitrate" style="width: 160px">
-            <el-option label="2 Mbps (省空间)" :value="2000000" />
-            <el-option label="5 Mbps (推荐)" :value="5000000" />
-            <el-option label="8 Mbps (高清)" :value="8000000" />
-            <el-option label="15 Mbps (超清)" :value="15000000" />
+          <el-select
+            v-model="recordBitrate"
+            style="width: 160px"
+          >
+            <el-option
+              label="2 Mbps (省空间)"
+              :value="2000000"
+            />
+            <el-option
+              label="5 Mbps (推荐)"
+              :value="5000000"
+            />
+            <el-option
+              label="8 Mbps (高清)"
+              :value="8000000"
+            />
+            <el-option
+              label="15 Mbps (超清)"
+              :value="15000000"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="录制帧率">
-          <el-select v-model="recordFps" style="width: 120px">
-            <el-option label="15 FPS" :value="15" />
-            <el-option label="24 FPS" :value="24" />
-            <el-option label="30 FPS" :value="30" />
+          <el-select
+            v-model="recordFps"
+            style="width: 120px"
+          >
+            <el-option
+              label="15 FPS"
+              :value="15"
+            />
+            <el-option
+              label="24 FPS"
+              :value="24"
+            />
+            <el-option
+              label="30 FPS"
+              :value="30"
+            />
           </el-select>
         </el-form-item>
       </div>
@@ -274,8 +436,15 @@
 
     <template #footer>
       <div class="dialog-footer">
-        <el-button @click="handleReset">重置</el-button>
-        <el-button type="primary" @click="handleApply">应用</el-button>
+        <el-button @click="handleReset">
+          重置
+        </el-button>
+        <el-button
+          type="primary"
+          @click="handleApply"
+        >
+          应用
+        </el-button>
       </div>
     </template>
   </el-dialog>
@@ -479,7 +648,7 @@ const toggleRecording = () => {
 }
 
 const togglePause = () => {
-  if (!videoRecorder) return
+  if (!videoRecorder) {return}
   if (isPaused.value) {
     videoRecorder.resume()
     isPaused.value = false
@@ -525,7 +694,7 @@ const startRecording = () => {
 }
 
 const stopRecording = async () => {
-  if (!videoRecorder) return
+  if (!videoRecorder) {return}
 
   try {
     const blob = await videoRecorder.stop()
@@ -674,7 +843,7 @@ const buildConfig = () => {
 }
 
 const hexToRgb = (hex) => {
-  if (!hex || !hex.startsWith('#')) return '0x00FF00'
+  if (!hex || !hex.startsWith('#')) {return '0x00FF00'}
   const r = parseInt(hex.slice(1, 3), 16).toString(16).padStart(2, '0')
   const g = parseInt(hex.slice(3, 5), 16).toString(16).padStart(2, '0')
   const b = parseInt(hex.slice(5, 7), 16).toString(16).padStart(2, '0')

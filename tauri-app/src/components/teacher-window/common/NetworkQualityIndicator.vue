@@ -1,5 +1,9 @@
 <template>
-  <div class="network-quality" :class="qualityClass" :title="qualityText">
+  <div
+    class="network-quality"
+    :class="qualityClass"
+    :title="qualityText"
+  >
     {{ qualityIcon }}
   </div>
 </template>

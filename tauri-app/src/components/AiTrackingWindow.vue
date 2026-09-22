@@ -3,9 +3,16 @@
     <div class="window-header">
       <div class="title-section">
         <h1>🤖 AI 跟踪控制</h1>
-        <p class="subtitle">智能目标跟踪与云台控制</p>
+        <p class="subtitle">
+          智能目标跟踪与云台控制
+        </p>
       </div>
-      <button class="close-btn" @click="$emit('close')">✕</button>
+      <button
+        class="close-btn"
+        @click="$emit('close')"
+      >
+        ✕
+      </button>
     </div>
 
     <div class="window-content">
@@ -26,12 +33,23 @@
             :class="{ active: device.id === selectedDeviceId }"
             @click="selectDevice(device.id)"
           >
-            <div class="device-icon">📷</div>
-            <div class="device-info">
-              <div class="device-name">{{ device.name }}</div>
-              <div class="device-type">{{ device.type }}</div>
+            <div class="device-icon">
+              📷
             </div>
-            <div v-if="device.id === selectedDeviceId" class="selected-indicator">✓</div>
+            <div class="device-info">
+              <div class="device-name">
+                {{ device.name }}
+              </div>
+              <div class="device-type">
+                {{ device.type }}
+              </div>
+            </div>
+            <div
+              v-if="device.id === selectedDeviceId"
+              class="selected-indicator"
+            >
+              ✓
+            </div>
           </div>
         </div>
       </div>
@@ -80,13 +98,13 @@ const cameraDevices = computed(() => {
     // 🎯 多维度去重：PTZ ID / streamUrl / name 任一匹配则跳过
     const streamUrl = s.streamUrl || s.rtspUrl || s.url || ''
     const name = s.name || ''
-    if (ptzId && seenPtzIds.has(ptzId)) continue
-    if (streamUrl && seenStreamUrls.has(streamUrl)) continue
-    if (name && seenNames.has(name)) continue
+    if (ptzId && seenPtzIds.has(ptzId)) {continue}
+    if (streamUrl && seenStreamUrls.has(streamUrl)) {continue}
+    if (name && seenNames.has(name)) {continue}
 
     seenPtzIds.add(ptzId)
-    if (streamUrl) seenStreamUrls.add(streamUrl)
-    if (name) seenNames.add(name)
+    if (streamUrl) {seenStreamUrls.add(streamUrl)}
+    if (name) {seenNames.add(name)}
 
     devices.push({
       id: s.id,  // 使用原始source ID作为列表项ID

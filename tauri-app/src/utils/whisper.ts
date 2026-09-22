@@ -11,7 +11,7 @@ import { invoke } from '@tauri-apps/api/core'
  */
 export interface WhisperConfig {
   /** 模型类型: tiny, base, small, medium, large */
-  modelType?: 'tiny' | 'base' | 'small' | 'medium' | 'large'
+  modelType?: 'tiny' | 'small' | 'small' | 'medium' | 'large'
   /** 语言代码: zh, en, ja, ko 等 */
   language?: string
   /** 是否翻译为英文 */
@@ -41,9 +41,9 @@ export interface WhisperResult {
   /** 所有片段 */
   segments: WhisperSegment[]
   /** 完整文本 */
-  fullText: string
+  full_text: string
   /** 处理耗时（毫秒） */
-  processingTimeMs: number
+  processing_time_ms: number
 }
 
 /**
@@ -67,7 +67,7 @@ export interface WhisperStatus {
  * @example
  * ```typescript
  * await initWhisper({
- *   modelType: 'base',
+ *   modelType: 'small',
  *   language: 'zh'
  * })
  * ```
@@ -78,7 +78,7 @@ export async function initWhisper(config: WhisperConfig = {}): Promise<void> {
 
     await invoke('init_whisper', {
       config: {
-        model_type: config.modelType || 'base',
+        model_type: config.modelType || 'small',
         language: config.language || 'zh',
         translate: config.translate || false,
         sample_rate: config.sampleRate || 16000
@@ -101,7 +101,7 @@ export async function initWhisper(config: WhisperConfig = {}): Promise<void> {
  * @example
  * ```typescript
  * const result = await recognizeAudio(audioBuffer)
- * console.log('识别文本:', result.fullText)
+ * console.log('识别文本:', result.full_text)
  * console.log('片段数:', result.segments.length)
  * ```
  */
@@ -117,9 +117,9 @@ export async function recognizeAudio(audioData: Float32Array): Promise<WhisperRe
     })
 
     console.log('[Whisper] ✅ 识别完成', {
-      text: result.fullText,
+      text: result.full_text,
       segments: result.segments.length,
-      time: result.processingTimeMs + 'ms'
+      time: result.processing_time_ms + 'ms'
     })
 
     return result
@@ -170,7 +170,7 @@ export async function getWhisperStatus(): Promise<WhisperStatus> {
  * ```typescript
  * const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
  * const result = await recordAndRecognize(stream, 5)
- * console.log('识别结果:', result.fullText)
+ * console.log('识别结果:', result.full_text)
  * ```
  */
 export async function recordAndRecognize(
@@ -243,7 +243,7 @@ export async function testWhisper() {
   console.log('📝 测试 2: 初始化 Whisper')
   try {
     await initWhisper({
-      modelType: 'base',
+      modelType: 'small',
       language: 'zh'
     })
     console.log('✅ 初始化成功')

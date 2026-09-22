@@ -10,7 +10,11 @@
           @change="handleEnableChange"
         />
       </div>
-      <div v-if="isEnabled" class="status-badge" :class="{ active: isDetecting }">
+      <div
+        v-if="isEnabled"
+        class="status-badge"
+        :class="{ active: isDetecting }"
+      >
         {{ isDetecting ? '检测中' : '等待手势' }}
       </div>
     </div>
@@ -33,20 +37,32 @@
       </el-select>
     </div>
 
-    <div v-if="selectedCameraId && isEnabled" class="camera-preview">
+    <div
+      v-if="selectedCameraId && isEnabled"
+      class="camera-preview"
+    >
       <video
         ref="previewVideoRef"
         autoplay
         muted
         playsinline
         class="preview-video"
-      ></video>
-      <canvas ref="overlayCanvasRef" class="overlay-canvas"></canvas>
-      <div v-if="lastGesture" class="gesture-overlay">
+      />
+      <canvas
+        ref="overlayCanvasRef"
+        class="overlay-canvas"
+      />
+      <div
+        v-if="lastGesture"
+        class="gesture-overlay"
+      >
         <span class="gesture-name">{{ lastGesture.name }}</span>
         <span class="gesture-confidence">{{ (lastGesture.confidence * 100).toFixed(0) }}%</span>
       </div>
-      <div v-if="!handDetectorAvailable && isEnabled" class="warn-overlay">
+      <div
+        v-if="!handDetectorAvailable && isEnabled"
+        class="warn-overlay"
+      >
         MediaPipe Hands模型加载中...
       </div>
     </div>
@@ -85,36 +101,64 @@
               :value="scene.id"
             />
           </el-select>
-          <span v-if="gesture.type === 'zoom'" class="zoom-badge">摄像头变倍</span>
+          <span
+            v-if="gesture.type === 'zoom'"
+            class="zoom-badge"
+          >摄像头变倍</span>
         </div>
       </div>
     </div>
 
-    <div v-if="isEnabled" class="params-section">
+    <div
+      v-if="isEnabled"
+      class="params-section"
+    >
       <div class="param-row">
         <label>检测间隔</label>
-        <el-slider v-model="detectIntervalMs" :min="100" :max="500" :step="50" />
+        <el-slider
+          v-model="detectIntervalMs"
+          :min="100"
+          :max="500"
+          :step="50"
+        />
         <span class="param-value">{{ detectIntervalMs }}ms</span>
       </div>
       <div class="param-row">
         <label>手掌移动灵敏度</label>
-        <el-slider v-model="handMoveSensitivity" :min="0.02" :max="0.15" :step="0.01" />
+        <el-slider
+          v-model="handMoveSensitivity"
+          :min="0.02"
+          :max="0.15"
+          :step="0.01"
+        />
         <span class="param-value">{{ handMoveSensitivity.toFixed(2) }}</span>
       </div>
       <div class="param-row">
         <label>双指缩放灵敏度</label>
-        <el-slider v-model="pinchSensitivity" :min="0.02" :max="0.1" :step="0.01" />
+        <el-slider
+          v-model="pinchSensitivity"
+          :min="0.02"
+          :max="0.1"
+          :step="0.01"
+        />
         <span class="param-value">{{ pinchSensitivity.toFixed(2) }}</span>
       </div>
       <div class="param-row">
         <label>手势冷却</label>
-        <el-slider v-model="gestureCooldown" :min="500" :max="5000" :step="100" />
+        <el-slider
+          v-model="gestureCooldown"
+          :min="500"
+          :max="5000"
+          :step="100"
+        />
         <span class="param-value">{{ (gestureCooldown / 1000).toFixed(1) }}s</span>
       </div>
     </div>
 
     <div class="tips-section">
-      <div class="section-label">使用说明</div>
+      <div class="section-label">
+        使用说明
+      </div>
       <div class="tip-item">
         <span class="tip-num">1</span>
         <span class="tip-text">选择用于手势识别的摄像头</span>
@@ -186,7 +230,7 @@ const cameraSources = computed(() => {
 
 // 获取选中摄像头的显示名称
 const selectedCameraName = computed(() => {
-  if (!selectedCameraId.value) return ''
+  if (!selectedCameraId.value) {return ''}
   const cam = cameraSources.value.find(c => c.id === selectedCameraId.value)
   return cam ? cam.name : selectedCameraId.value
 })
@@ -194,8 +238,8 @@ const selectedCameraName = computed(() => {
 let detectTimer = null
 let userStream = null
 let handsInstance = null
-let cameraUtils = null
-let drawingUtils = null
+const cameraUtils = null
+const drawingUtils = null
 let isMediaPipeLoading = false
 let mediaPipeLoadPromise = null
 let currentOverlayCanvas = null // 存储当前使用的叠加canvas
@@ -609,7 +653,7 @@ const handleCameraZoom = (gestureId) => {
 
 const applyCameraZoom = (zoomLevel) => {
   const video = previewVideoRef.value
-  if (!video) return
+  if (!video) {return}
 
   video.style.transform = `scaleX(-1) scale(${zoomLevel})`
   video.style.transformOrigin = 'center center'

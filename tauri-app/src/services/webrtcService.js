@@ -10,13 +10,25 @@ class WebRTCService {
     this.remoteStreams = new Map() // peerId -> MediaStream
     this.socket = null
 
-    // 动态确定WebSocket服务器地址
+    // 动态确定WebSocket服务器地址（启动后由统一配置更新端口，默认 8082）
     const SOCKET_BASE_URL =
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ?
-        `ws://${window.location.hostname}:8080` :
-        `ws${window.location.protocol === 'https:' ? 's' : ''}://${window.location.hostname}:${window.location.port || 8080}`);
+        `ws://${window.location.hostname}:8082` :
+        `ws${window.location.protocol === 'https:' ? 's' : ''}://${window.location.hostname}:${window.location.port || 8082}`);
 
     this.socketUrl = SOCKET_BASE_URL + '/webrtc'
+    // 从统一配置（config/network.ini）异步更新地址，不阻塞初始化
+    import('../utils/networkConfig.js').then(async ({ getServiceUrl }) => {
+      try {
+        const base = await getServiceUrl('websocket')
+        if (base) {
+          this.socketUrl = base + '/webrtc'
+          console.log('[WebRTC] 信令地址已从配置更新:', this.socketUrl)
+        }
+      } catch (e) {
+        console.warn('[WebRTC] 从配置更新信令地址失败:', e?.message)
+      }
+    }).catch(() => {})
     this.connected = false
     this.participantId = null
     this.onParticipantJoin = null
@@ -58,7 +70,8 @@ class WebRTCService {
 
         this.socket.onerror = (error) => {
           console.error('[WebRTC] WebSocket错误:', error)
-          reject(error)
+          const err = new Error('WebSocket连接失败，请检查网络或服务端是否运行')
+          reject(err)
         }
 
         this.socket.onclose = () => {
@@ -276,8 +289,8 @@ class WebRTCService {
       try {
         // 使用 SDP 规整，避免不合法候选导致浏览器抛错
         const { sanitizeSdp } = require('@/services/sdp-utils');
-        let sdpObj = message.offer || message.sdp || message;
-        let sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
+        const sdpObj = message.offer || message.sdp || message;
+        const sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
         const sanitized = sanitizeSdp(sdpText);
         await pc.setRemoteDescription(new RTCSessionDescription({ type: sdpObj.type || 'offer', sdp: sanitized }))
 
@@ -305,8 +318,8 @@ class WebRTCService {
     if (peerConnection) {
       try {
         const { sanitizeSdp } = require('@/services/sdp-utils');
-        let sdpObj = message.answer || message.sdp || message;
-        let sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
+        const sdpObj = message.answer || message.sdp || message;
+        const sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
         const sanitized = sanitizeSdp(sdpText);
         await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: sdpObj.type || 'answer', sdp: sanitized }))
       } catch (error) {

@@ -4,27 +4,27 @@
 
 ## 模型文件
 
-### YOLO 模型
+### YOLOX 目标检测模型（Apache 2.0, Megvii）
 
 1. **下载模型**：
    ```bash
    # 在 tauri-app 目录下执行
    mkdir -p src-tauri/resources/models
-   npx transformers-cli download-model Xenova/yolov8n-quantized ./src-tauri/resources/models/yolov8n.onnx
+   # 从 OpenCV Zoo 下载 YOLOX-s ONNX 模型
+   curl -L -o src-tauri/resources/models/yolox_s.onnx \
+     "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx"
    ```
 
 2. **Windows 下载方式**：
    ```powershell
    cd tauri-app
    mkdir src-tauri\resources\models
-   # 使用 PowerShell 下载量化模型
-   Invoke-WebRequest -Uri "https://huggingface.co/Xenova/yolov8n-quantized/resolve/main/onnx/model.onnx" -OutFile "src-tauri\resources\models\yolov8n.onnx"
+   Invoke-WebRequest -Uri "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx" -OutFile "src-tauri\resources\models\yolox_s.onnx"
    ```
 
 3. **手动下载**：
-   - 访问 https://huggingface.co/Xenova/yolov8n-quantized
-   - 下载 `onnx/model.onnx` 文件
-   - 重命名为 `yolov8n.onnx`
+   - 访问 https://github.com/Megvii-BaseDetection/YOLOX/releases
+   - 下载 `yolox_s.onnx` 文件
    - 放到 `src-tauri/resources/models/` 目录
 
 ## 构建说明
@@ -39,8 +39,8 @@
 在 WebView 中访问：
 ```javascript
 // Tauri 环境
-'resource:///models/yolov8n.onnx'
+'resource:///models/yolox_s.onnx'
 
 // 开发环境
-'/models/yolov8n.onnx'
+'/models/yolox_s.onnx'
 ```

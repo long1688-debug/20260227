@@ -127,7 +127,7 @@ export function usePanelBroadcast(options = {}) {
    * 发送当前帧到学生端
    */
   const sendCurrentFrame = () => {
-    if (!isBroadcasting.value || !canvasElement) return
+    if (!isBroadcasting.value || !canvasElement) {return}
 
     try {
       // 将 canvas 转换为 base64 图像
@@ -151,7 +151,7 @@ export function usePanelBroadcast(options = {}) {
     const frameInterval = 1000 / fps // 每帧间隔
 
     const broadcastFrame = () => {
-      if (!isBroadcasting.value) return
+      if (!isBroadcasting.value) {return}
       
       sendCurrentFrame()
       animationFrameId = setTimeout(broadcastFrame, frameInterval)

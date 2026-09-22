@@ -1,9 +1,12 @@
 <template>
-  <div class="receiver-view" :class="{ 'disconnected': !isConnected }">
+  <div
+    class="receiver-view"
+    :class="{ 'disconnected': !isConnected }"
+  >
     <!-- 全屏直播画面 -->
     <div
-      class="video-container"
       ref="videoContainer"
+      class="video-container"
       @click="onContainerClick"
       @touchstart="onTouchStart"
       @touchmove="onTouchMove"
@@ -17,11 +20,14 @@
         @error="onVideoError"
         @waiting="onVideoWaiting"
         @playing="onVideoPlaying"
-      ></video>
+      />
 
       <!-- 举手状态指示器（举手时显示在左上角） -->
       <transition name="fade">
-        <div v-if="handRaised" class="hand-indicator">
+        <div
+          v-if="handRaised"
+          class="hand-indicator"
+        >
           <span class="hand-icon">✋</span>
           <span class="hand-text">已举手</span>
         </div>
@@ -29,35 +35,54 @@
 
       <!-- 连接状态指示器（左上角，几秒后淡出） -->
       <transition name="fade">
-        <div v-if="showStatus" class="status-indicator">
-          <span :class="['status-dot', isConnected ? 'online' : 'offline']"></span>
+        <div
+          v-if="showStatus"
+          class="status-indicator"
+        >
+          <span :class="['status-dot', isConnected ? 'online' : 'offline']" />
           <span class="status-text">{{ statusText }}</span>
         </div>
       </transition>
 
       <!-- 未连接时的加载动画 -->
-      <div v-if="!isConnected && !connecting" class="disconnected-overlay">
-        <div class="loading-spinner"></div>
-        <div class="loading-text">等待教师直播...</div>
-        <div class="loading-detail">{{ disconnectReason || '正在尝试连接服务器' }}</div>
+      <div
+        v-if="!isConnected && !connecting"
+        class="disconnected-overlay"
+      >
+        <div class="loading-spinner" />
+        <div class="loading-text">
+          等待教师直播...
+        </div>
+        <div class="loading-detail">
+          {{ disconnectReason || '正在尝试连接服务器' }}
+        </div>
       </div>
 
       <!-- 连接中动画 -->
-      <div v-if="connecting" class="connecting-overlay">
-        <div class="connecting-spinner"></div>
-        <div class="connecting-text">正在连接...</div>
+      <div
+        v-if="connecting"
+        class="connecting-overlay"
+      >
+        <div class="connecting-spinner" />
+        <div class="connecting-text">
+          正在连接...
+        </div>
       </div>
     </div>
 
     <!-- 浮动操作按钮栏（点击画面时出现） -->
     <transition name="slide-up">
-      <div v-if="showFloatBar" class="float-toolbar" @click.stop>
+      <div
+        v-if="showFloatBar"
+        class="float-toolbar"
+        @click.stop
+      >
         <!-- 举手按钮（最突出） -->
         <button
           class="float-btn float-btn--primary"
           :class="{ active: handRaised }"
-          @click="toggleHand"
           title="举手 (H)"
+          @click="toggleHand"
         >
           <span class="float-btn-icon">✋</span>
           <span class="float-btn-label">{{ handRaised ? '已举手' : '举手' }}</span>
@@ -68,8 +93,8 @@
           <button
             class="float-btn float-btn--secondary"
             :class="{ active: remoteDesktopActive }"
-            @click="toggleRemoteDesktop"
             title="远程桌面"
+            @click="toggleRemoteDesktop"
           >
             <span class="float-btn-icon">🖥️</span>
             <span class="float-btn-label">桌面</span>
@@ -78,8 +103,8 @@
           <button
             class="float-btn float-btn--secondary"
             :class="{ active: cameraActive }"
-            @click="toggleCamera"
             title="摄像头"
+            @click="toggleCamera"
           >
             <span class="float-btn-icon">📷</span>
             <span class="float-btn-label">摄像头</span>
@@ -88,8 +113,8 @@
           <button
             class="float-btn float-btn--secondary"
             :class="{ active: audioActive }"
-            @click="toggleAudio"
             title="音频"
+            @click="toggleAudio"
           >
             <span class="float-btn-icon">🔊</span>
             <span class="float-btn-label">音频</span>
@@ -97,8 +122,8 @@
 
           <button
             class="float-btn float-btn--secondary"
-            @click="toggleFullscreen"
             title="全屏 (F11)"
+            @click="toggleFullscreen"
           >
             <span class="float-btn-icon">⛶</span>
             <span class="float-btn-label">全屏</span>
@@ -106,8 +131,8 @@
 
           <button
             class="float-btn float-btn--secondary"
-            @click="requestReconnect"
             title="重新连接"
+            @click="requestReconnect"
           >
             <span class="float-btn-icon">↻</span>
             <span class="float-btn-label">重连</span>
@@ -115,8 +140,8 @@
 
           <button
             class="float-btn float-btn--danger"
-            @click="confirmExit"
             title="退出"
+            @click="confirmExit"
           >
             <span class="float-btn-icon">✕</span>
             <span class="float-btn-label">退出</span>
@@ -162,7 +187,7 @@ const FLOAT_BAR_HIDE_DELAY = 3000; // 3秒后自动隐藏
 
 // 连接配置（从Tauri后端获取，字段名与后端 ReceiverConfig 对齐）
 const config = reactive({
-  server_ip: '127.0.0.1',
+  server_ip: window.location.hostname || '127.0.0.1',
   server_port: 8080,
   receiver_id: 'R001',
   auto_start: false,
@@ -194,7 +219,7 @@ const RECONNECT_INTERVAL = 5000;
 
 // ==================== 计算属性 ====================
 const statusText = computed(() => {
-  if (connecting.value) return '连接中...';
+  if (connecting.value) {return '连接中...';}
   return isConnected.value ? '已连接' : '未连接';
 });
 
@@ -280,10 +305,10 @@ const loadConfig = async () => {
 
 // ==================== 自动发现 ====================
 let discoveryTimeout = null;
-let isDiscovering = ref(false);
+const isDiscovering = ref(false);
 
 const startDiscovery = async () => {
-  if (isDiscovering.value) return;
+  if (isDiscovering.value) {return;}
   isDiscovering.value = true;
 
   console.log('[ReceiverView] 启动自动发现...');
@@ -312,7 +337,7 @@ const startDiscovery = async () => {
           config.discovered_server_port = data.port || 8080;
           // 停止发现
           invoke('stop_auto_discovery').catch(() => {});
-          if (discoveryUnlisten) discoveryUnlisten();
+          if (discoveryUnlisten) {discoveryUnlisten();}
           // 清除超时
           if (discoveryTimeout) {
             clearTimeout(discoveryTimeout);
@@ -331,7 +356,7 @@ const startDiscovery = async () => {
           console.log('[ReceiverView] 自动发现超时，回退到手动配置');
           isDiscovering.value = false;
           invoke('stop_auto_discovery').catch(() => {});
-          if (discoveryUnlisten) discoveryUnlisten();
+          if (discoveryUnlisten) {discoveryUnlisten();}
           showStatusBriefly('未自动发现，使用手动配置');
           connect();
         }
@@ -348,24 +373,22 @@ const startDiscovery = async () => {
 };
 
 const connect = async () => {
-  if (connecting.value || isConnected.value) return;
+  if (connecting.value || isConnected.value) {return;}
   connecting.value = true;
 
   try {
-    const serverBaseUrl = `http://${config.server_ip}:${config.server_port}`;
+    // 🎯 通过 Tauri 事件监听直播流信息（替代不存在的 /api/live/status 路由）
+    const { listen } = await import('@tauri-apps/api/event');
     let streamInfo = null;
 
-    try {
-      const resp = await fetch(`${serverBaseUrl}/api/live/status`, {
-        signal: AbortSignal.timeout(8000)
-      });
-      const data = await resp.json();
-      if (data.isLive && data.streamInfo) {
-        streamInfo = data.streamInfo;
-      }
-    } catch (e) {
-      console.warn('[ReceiverView] 无法获取流状态:', e.message);
-    }
+    // 等待教师端广播流信息（超时 3 秒）
+    const unlisten = await listen('live-stream-started', (event) => {
+      streamInfo = event.payload.streamInfo;
+      console.log('[ReceiverView] 接收到直播流信息:', streamInfo);
+    });
+
+    // 超时后自动取消监听
+    setTimeout(() => { unlisten(); }, 3000);
 
     isConnected.value = true;
     showForcedLive.value = true;
@@ -467,7 +490,7 @@ const capabilities = computed(() => ({
 }));
 
 const connectSignaling = () => {
-  if (signalingWs) return;
+  if (signalingWs) {return;}
 
   try {
     const wsUrl = `ws://${config.server_ip}:${config.server_port}/ws`;
@@ -498,13 +521,16 @@ const connectSignaling = () => {
 
         if (data.type === 'live_stream_started' && data.streamInfo) {
           const mode = data.mode || data.streamInfo.mode || '';
+          console.log('[H264] 收到直播开始广播: mode=' + mode, 'teacher_ip=' + data.streamInfo.teacher_ip, 'port=' + data.streamInfo.port, 'tcp_url=' + data.streamInfo.tcp_url);
           liveMode.value = mode;
           liveFlvUrl.value = data.streamInfo.flv_url || '';
           liveWsFlvUrl.value = data.streamInfo.ws_flv_url || '';
           liveWebrtcUrl.value = data.streamInfo.webrtc_url || '';
           liveMjpegUrl.value = data.streamInfo.mjpeg_url || '';
 
-          if (mode === 'tcp' && data.streamInfo.teacher_ip && data.streamInfo.port) {
+          if (mode === 'h264_tcp' && data.streamInfo.teacher_ip && data.streamInfo.port) {
+            startH264TcpClient(data.streamInfo.teacher_ip, data.streamInfo.port);
+          } else if (mode === 'tcp' && data.streamInfo.teacher_ip && data.streamInfo.port) {
             liveMjpegUrl.value = `http://${data.streamInfo.teacher_ip}:${data.streamInfo.port}/live/canvas.mjpeg`;
           }
 
@@ -513,6 +539,7 @@ const connectSignaling = () => {
           }
           showStatusBriefly('直播开始');
         } else if (data.type === 'live_stream_stopped') {
+          stopH264TcpClient();
           showForcedLive.value = false;
           isConnected.value = false;
           disconnectReason.value = '直播已停止';
@@ -633,7 +660,7 @@ const handleCapabilityChange = (capability, enabled) => {
 
 const getNetworkQuality = () => {
   // 简单判断：信令连接存活即为 good
-  if (signalingWs && signalingWs.readyState === WebSocket.OPEN) return 'good';
+  if (signalingWs && signalingWs.readyState === WebSocket.OPEN) {return 'good';}
   return 'offline';
 };
 
@@ -646,7 +673,7 @@ let desktopCtx = null;
 let desktopTimer = null;
 
 const startRemoteDesktop = async () => {
-  if (remoteDesktopActive.value) return;
+  if (remoteDesktopActive.value) {return;}
   try {
     // 获取屏幕画面流
     if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
@@ -692,7 +719,7 @@ const startRemoteDesktop = async () => {
 };
 
 const startDesktopCapture = () => {
-  if (desktopTimer) clearInterval(desktopTimer);
+  if (desktopTimer) {clearInterval(desktopTimer);}
   const video = document.createElement('video');
   if (desktopStream) {
     video.srcObject = desktopStream;
@@ -705,7 +732,7 @@ const startDesktopCapture = () => {
   desktopCtx = desktopCanvas.getContext('2d');
 
   desktopTimer = setInterval(async () => {
-    if (!desktopWs || desktopWs.readyState !== WebSocket.OPEN) return;
+    if (!desktopWs || desktopWs.readyState !== WebSocket.OPEN) {return;}
     try {
       if (desktopStream && video.readyState >= 2) {
         desktopCtx.drawImage(video, 0, 0, 1280, 720);
@@ -749,7 +776,7 @@ let cameraCtx = null;
 let cameraTimer = null;
 
 const startCamera = async () => {
-  if (cameraActive.value) return;
+  if (cameraActive.value) {return;}
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: 15 },
@@ -776,7 +803,7 @@ const startCamera = async () => {
 };
 
 const startCameraCapture = () => {
-  if (cameraTimer) clearInterval(cameraTimer);
+  if (cameraTimer) {clearInterval(cameraTimer);}
   const video = document.createElement('video');
   video.srcObject = cameraStream;
   video.play();
@@ -787,7 +814,7 @@ const startCameraCapture = () => {
   cameraCtx = cameraCanvas.getContext('2d');
 
   cameraTimer = setInterval(async () => {
-    if (!cameraWs || cameraWs.readyState !== WebSocket.OPEN) return;
+    if (!cameraWs || cameraWs.readyState !== WebSocket.OPEN) {return;}
     try {
       if (video.readyState >= 2) {
         cameraCtx.drawImage(video, 0, 0, 640, 480);
@@ -822,7 +849,7 @@ let audioContext = null;
 let audioProcessor = null;
 
 const startAudio = async () => {
-  if (audioActive.value) return;
+  if (audioActive.value) {return;}
   try {
     audioStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
@@ -855,7 +882,7 @@ const startAudioProcessing = () => {
   const processor = audioContext.createScriptProcessor(4096, 1, 1);
 
   processor.onaudioprocess = (e) => {
-    if (!audioWs || audioWs.readyState !== WebSocket.OPEN) return;
+    if (!audioWs || audioWs.readyState !== WebSocket.OPEN) {return;}
     const data = e.inputBuffer.getChannelData(0);
     // 转为 16bit PCM
     const pcm = new Int16Array(data.length);
@@ -961,7 +988,7 @@ const toggleHand = () => {
   // 显示举手状态提示
   if (handRaised.value) {
     showStatus.value = true;
-    if (handTimer) clearTimeout(handTimer);
+    if (handTimer) {clearTimeout(handTimer);}
     handTimer = setTimeout(() => {
       showStatus.value = false;
     }, 2000);
@@ -982,7 +1009,7 @@ const toggleRemoteDesktop = () => {
   } else {
     startRemoteDesktop();
   }
-  if (showFloatBar.value) startFloatBarTimer();
+  if (showFloatBar.value) {startFloatBarTimer();}
 };
 
 const toggleCamera = () => {
@@ -991,7 +1018,7 @@ const toggleCamera = () => {
   } else {
     startCamera();
   }
-  if (showFloatBar.value) startFloatBarTimer();
+  if (showFloatBar.value) {startFloatBarTimer();}
 };
 
 const toggleAudio = () => {
@@ -1000,7 +1027,7 @@ const toggleAudio = () => {
   } else {
     startAudio();
   }
-  if (showFloatBar.value) startFloatBarTimer();
+  if (showFloatBar.value) {startFloatBarTimer();}
 };
 
 // ==================== 全屏功能 ====================
@@ -1029,11 +1056,9 @@ const confirmExit = async () => {
       const { invoke } = await import('@tauri-apps/api/core');
       await invoke('receiver_exit');
     }
-  } else {
-    if (confirm('确定要退出接收端吗？')) {
+  } else if (confirm('确定要退出接收端吗？')) {
       window.close();
     }
-  }
 };
 
 // ==================== 键盘快捷键 ====================
@@ -1106,14 +1131,189 @@ onMounted(async () => {
   }
 });
 
+// ==================== H.264 TCP 客户端 ====================
+let h264Decoder = null;
+let h264Canvas = null;
+let h264Img = null;
+let h264Unlisten = null;
+let h264KeyFramePending = true;
+
+async function startH264TcpClient(host, port) {
+  console.log('[H264] 启动 TCP 客户端:', host, port);
+  stopH264TcpClient();
+
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const { listen } = await import('@tauri-apps/api/event');
+
+    // 创建 canvas 和 img 用于渲染
+    const videoContainer = document.querySelector('.video-element');
+    if (videoContainer) {
+      h264Canvas = document.createElement('canvas');
+      h264Img = document.createElement('img');
+      h264Img.style.cssText = 'width:100%;height:100%;object-fit:contain;position:absolute;top:0;left:0;';
+      videoContainer.appendChild(h264Img);
+    }
+
+    // 初始化 WebCodecs 解码器
+    console.log('[H264] WebCodecs 检查: VideoDecoder ' + ('VideoDecoder' in window ? '可用' : '不可用') + ', isConfigSupported=' + (typeof VideoDecoder?.isConfigSupported === 'function' ? 'yes' : 'no'));
+    if ('VideoDecoder' in window) {
+      h264Decoder = new VideoDecoder({
+        output: (frame) => {
+          if (h264Canvas && h264Img) {
+            if (h264Canvas.width !== frame.width) h264Canvas.width = frame.width;
+            if (h264Canvas.height !== frame.height) h264Canvas.height = frame.height;
+            h264Canvas.getContext('2d').drawImage(frame, 0, 0);
+            h264Canvas.toBlob((blob) => {
+              if (blob && h264Img) {
+                h264Img.src = URL.createObjectURL(blob);
+              }
+            }, 'image/jpeg', 0.7);
+          }
+          decodedCount++;
+          if (decodedCount === 1) {
+            console.log('[H264] 解码输出首帧:', frame.displayWidth + 'x' + frame.displayHeight);
+          } else if (decodedCount % 30 === 0) {
+            console.log('[H264] 已解码输出', decodedCount, '帧, 尺寸', frame.displayWidth + 'x' + frame.displayHeight);
+          }
+          frame.close();
+        },
+        error: (e) => console.error('[H264] 解码错误:', e)
+      });
+      console.log('[H264] WebCodecs VideoDecoder 已创建');
+    } else {
+      console.warn('[H264] WebCodecs 不可用，无法解码');
+    }
+
+    // 监听 H.264 数据事件（未配置时也送入，以便在首帧 SPS 处初始化解码器）
+    h264Unlisten = await listen('h264-video-data', (event) => {
+      if (!h264Decoder) return;
+      const data = new Uint8Array(event.payload.data);
+      feedH264Decoder(data);
+    });
+
+    await listen('h264-client-first-frame', () => {
+      console.log('[H264] 已收到首帧数据 (等待解码配置...)');
+      showStatusBriefly('H.264 直播已连接');
+    });
+
+    await listen('h264-client-connected', (e) => {
+      console.log('[H264] 已连接教师端 TCP 服务:', e.payload?.host, e.payload?.port);
+    });
+
+    await listen('h264-client-error', (e) => {
+      console.error('[H264] TCP 客户端错误:', e.payload?.message || '');
+    });
+
+    await invoke('start_h264_tcp_client', { host, port });
+    console.log('[H264] start_h264_tcp_client 调用成功');
+  } catch (e) {
+    console.error('[H264] 启动失败:', e);
+  }
+}
+
+let h264DecoderConfigured = false;
+let h264FrameCount = 0;
+let decodedCount = 0;
+let h264DropCount = 0;
+
+function feedH264Decoder(data) {
+  // WebCodecs VideoDecoder 需要完整的 Annex-B Access Unit（包含所有 NALU + start code）
+  if (!h264Decoder) return;
+
+  // 扫描本帧中的所有 NALU：判断关键帧，并寻找 SPS(7) 用于配置解码器
+  let isKeyFrame = false;
+  let spsOffset = -1;
+  let offset = 0;
+  while (offset < data.length - 4) {
+    if (data[offset] === 0 && data[offset + 1] === 0 && data[offset + 2] === 0 && data[offset + 3] === 1) {
+      const naluType = data[offset + 4] & 0x1F;
+      if (naluType === 5) { isKeyFrame = true; }
+      if (naluType === 7 && spsOffset === -1) { spsOffset = offset; }
+    }
+    offset++;
+  }
+
+  // 解码器尚未配置：必须等到 SPS 才能配置（SPS 之前的增量帧直接丢弃）
+  if (!h264DecoderConfigured) {
+    if (spsOffset < 0) {
+      h264DropCount++;
+      if (h264DropCount <= 5) {
+        console.log('[H264] 解码器未配置且本帧无 SPS, 丢弃', data.length, 'bytes, key=', isKeyFrame);
+      }
+      return;
+    }
+    try {
+      const spsStart = spsOffset + 4;
+      const profileIdc = data[spsStart + 1];
+      const levelIdc = data[spsStart + 3];
+      const profile = profileIdc === 100 ? '6400' : profileIdc === 77 ? '4D00' : '4200';
+      const level = levelIdc.toString(16).toUpperCase().padStart(2, '0');
+      const codecString = `avc1.${profile}${level}`;
+      h264Decoder.configure({
+        codec: codecString,
+        optimizeForLatency: true,
+      });
+      h264DecoderConfigured = true;
+      console.log('[H264] 解码器已配置:', codecString, '(profile_idc=' + profileIdc + ', level_idc=' + levelIdc + ')');
+    } catch (e) {
+      // 降级到默认配置
+      try {
+        h264Decoder.configure({
+          codec: 'avc1.64001E',
+          optimizeForLatency: true,
+        });
+        h264DecoderConfigured = true;
+        console.log('[H264] 解码器已配置(降级): avc1.64001E, 原因:', e?.message || e);
+      } catch (e2) {
+        console.error('[H264] 解码器配置失败:', e2);
+        return;
+      }
+    }
+  }
+
+  // 将整个 Annex-B 数据作为一帧传入
+  const chunk = new EncodedVideoChunk({
+    type: isKeyFrame ? 'key' : 'delta',
+    timestamp: performance.now() * 1000,
+    data: data,
+  });
+  try {
+    h264Decoder.decode(chunk);
+    h264FrameCount++;
+    if (h264FrameCount === 1) {
+      console.log('[H264] 首帧已送入解码器:', data.length, 'bytes, key=', isKeyFrame, ', 解码器状态=', h264Decoder.state);
+    } else if (h264FrameCount % 30 === 0) {
+      console.log('[H264] 已送入解码器', h264FrameCount, '帧 (最近一帧', data.length + 'B, key=' + isKeyFrame + ')');
+    }
+  } catch (e) {
+    console.error('[H264] 解码失败:', e);
+  }
+}
+
+async function stopH264TcpClient() {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('stop_h264_tcp_client');
+  } catch {}
+  if (h264Unlisten) { h264Unlisten(); h264Unlisten = null; }
+  if (h264Decoder) { try { h264Decoder.close(); } catch {} h264Decoder = null; }
+  h264DecoderConfigured = false;
+  h264FrameCount = 0;
+  decodedCount = 0;
+  if (h264Img) { h264Img.remove(); h264Img = null; }
+  if (h264Canvas) { h264Canvas = null; }
+}
+
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeyDown);
   disconnect();
   stopAllPushStreams();
-  if (statusTimer) clearTimeout(statusTimer);
-  if (reconnectTimer) clearTimeout(reconnectTimer);
-  if (handTimer) clearTimeout(handTimer);
-  if (floatBarTimer) clearTimeout(floatBarTimer);
+  stopH264TcpClient();
+  if (statusTimer) {clearTimeout(statusTimer);}
+  if (reconnectTimer) {clearTimeout(reconnectTimer);}
+  if (handTimer) {clearTimeout(handTimer);}
+  if (floatBarTimer) {clearTimeout(floatBarTimer);}
 });
 </script>
 

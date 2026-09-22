@@ -41,9 +41,16 @@ const DEFAULT_PREVIEW_HEIGHT: i32 = 480;
 const DEFAULT_FRAME_RATE_NUM: i32 = 15;
 const DEFAULT_FRAME_RATE_DEN: i32 = 1;
 
-// MJPEG HTTP 服务端口范围
-const MJPEG_PORT_START: u16 = 18200;
-const MJPEG_PORT_END: u16 = 18299;
+// MJPEG HTTP 服务端口范围（起始端口从全局配置读取，见 mjpeg_port_range）
+const MJPEG_PORT_END_OFFSET: u16 = 99;
+
+/// MJPEG 端口范围：起始端口取 config/network.ini 的 [low_latency_player] http_port
+fn mjpeg_port_range() -> (u16, u16) {
+    let start = crate::network_config::get_config()
+        .low_latency_player
+        .http_port;
+    (start, start + MJPEG_PORT_END_OFFSET)
+}
 
 fn init_gst_debug() {
     if env::var("GST_DEBUG").is_ok() {
@@ -249,7 +256,8 @@ impl LowLatencyPlayer {
 
     /// 分配一个可用的 MJPEG 端口
     fn allocate_port(&self) -> Result<u16, String> {
-        for port in MJPEG_PORT_START..=MJPEG_PORT_END {
+        let (start, end) = mjpeg_port_range();
+        for port in start..=end {
             if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
                 return Ok(port);
             }
@@ -259,7 +267,8 @@ impl LowLatencyPlayer {
 
     /// 绑定 MJPEG HTTP 端口并返回 Listener（避免竞态条件）
     fn bind_mjpeg_port() -> Result<std::net::TcpListener, String> {
-        for port in MJPEG_PORT_START..=MJPEG_PORT_END {
+        let (start, end) = mjpeg_port_range();
+        for port in start..=end {
             if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) {
                 eprintln!("[LowLatencyPlayer] 预绑定 MJPEG 端口: {}", port);
                 return Ok(listener);

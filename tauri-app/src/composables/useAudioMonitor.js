@@ -32,15 +32,15 @@ export function useAudioMonitor() {
   // 输出设备（扬声器）相关
   const speakers = ref([]);
   const selectedSpeaker = ref('');
-  let audioDestination = null;
+  const audioDestination = null;
 
   // 本地视频音频相关（🎯 已弃用：现在直接从 allSources 获取）
   const selectedVideoAudio = ref('all'); // 当前选择的视频音频源
   const videoAudioEnabled = ref(true); // 本地视频音频是否启用
   const videoAudioVolume = ref(100); // 本地视频音频音量
   const videoAudioLevel = ref(0); // 本地视频音频级别
-  let videoAudioAnalyser = null;
-  let videoAudioLevelInterval = null;
+  const videoAudioAnalyser = null;
+  const videoAudioLevelInterval = null;
 
   // 系统音频相关
   const systemAudioEnabled = ref(true);
@@ -191,7 +191,7 @@ export function useAudioMonitor() {
       }
 
       microphoneLevelInterval = setInterval(() => {
-        if (!microphoneAnalyser) return;
+        if (!microphoneAnalyser) {return;}
 
         microphoneAnalyser.getByteFrequencyData(dataArray);
         const average = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;

@@ -15,10 +15,13 @@
           autoplay
           @timeupdate="onTimeUpdate"
           @error="onVideoError"
-        ></video>
+        />
 
         <!-- 标记点列表 -->
-        <div v-if="markers.length > 0" class="markers-panel">
+        <div
+          v-if="markers.length > 0"
+          class="markers-panel"
+        >
           <div class="markers-header">
             <span class="markers-title">打点标记 ({{ markers.length }})</span>
           </div>
@@ -132,7 +135,7 @@ const markerPath = () => props.videoPath || props.videoUrl
 // 把当前 URL 应用到 <video>
 const applyVideoSrc = () => {
   const el = videoRef.value
-  if (!el) return
+  if (!el) {return}
   if (!props.videoUrl) {
     el.removeAttribute('src')
     el.load()
@@ -148,7 +151,7 @@ const applyVideoSrc = () => {
 
 // 监听视频URL变化，加载对应标记
 watch(() => props.videoUrl, async () => {
-  if (!visible.value) return
+  if (!visible.value) {return}
   applyVideoSrc()
   await loadMarkersForVideo(markerPath())
 })
@@ -209,7 +212,7 @@ const jumpToMarker = (marker) => {
 
 // 点击标记行：编辑中不跳转，避免输入时画面乱跳
 const handleMarkerClick = (marker) => {
-  if (editingId.value) return
+  if (editingId.value) {return}
   jumpToMarker(marker)
 }
 
@@ -220,7 +223,7 @@ const startEditMarker = (marker) => {
   nextTick(() => {
     if (labelInputEl && labelInputEl.focus) {
       labelInputEl.focus()
-      if (labelInputEl.select) labelInputEl.select()
+      if (labelInputEl.select) {labelInputEl.select()}
     }
   })
 }
@@ -232,10 +235,10 @@ const cancelEditMarker = () => {
 
 // 保存新名称（Enter 或失焦），同步到后端旁车文件
 const saveMarkerLabel = async (marker) => {
-  if (editingId.value !== marker.id) return // 已经保存/取消过，忽略重复触发
+  if (editingId.value !== marker.id) {return} // 已经保存/取消过，忽略重复触发
   const next = (editingLabel.value || '').trim()
   editingId.value = ''
-  if (!next || next === marker.label) return
+  if (!next || next === marker.label) {return}
 
   try {
     await invoke('update_recording_marker_label', { markerId: marker.id, label: next })

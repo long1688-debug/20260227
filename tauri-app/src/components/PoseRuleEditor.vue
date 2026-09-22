@@ -2,7 +2,9 @@
   <div class="pose-rule-editor">
     <div class="rule-editor-header">
       <h3>姿态规则配置</h3>
-      <p class="hint">新增场景只需：取名字 → 选关节 → 拖滑块，无需改代码或重训模型</p>
+      <p class="hint">
+        新增场景只需：取名字 → 选关节 → 拖滑块，无需改代码或重训模型
+      </p>
     </div>
 
     <div class="rule-list">
@@ -18,12 +20,21 @@
             class="rule-name-input"
             placeholder="场景名称"
             @change="emitChange"
-          />
+          >
           <label class="toggle">
-            <input type="checkbox" v-model="rule.enabled" @change="emitChange" />
+            <input
+              v-model="rule.enabled"
+              type="checkbox"
+              @change="emitChange"
+            >
             <span>{{ rule.enabled ? '启用' : '禁用' }}</span>
           </label>
-          <button class="btn-delete" @click="removeRule(ri)">删除</button>
+          <button
+            class="btn-delete"
+            @click="removeRule(ri)"
+          >
+            删除
+          </button>
         </div>
 
         <input
@@ -31,12 +42,22 @@
           class="rule-desc-input"
           placeholder="描述（可选）"
           @change="emitChange"
-        />
+        >
 
         <div class="logic-toggle">
           <span>逻辑：</span>
-          <label><input type="radio" v-model="rule.logic" value="all" @change="emitChange" /> 全部满足 (AND)</label>
-          <label><input type="radio" v-model="rule.logic" value="any" @change="emitChange" /> 任一满足 (OR)</label>
+          <label><input
+            v-model="rule.logic"
+            type="radio"
+            value="all"
+            @change="emitChange"
+          > 全部满足 (AND)</label>
+          <label><input
+            v-model="rule.logic"
+            type="radio"
+            value="any"
+            @change="emitChange"
+          > 任一满足 (OR)</label>
         </div>
 
         <div
@@ -46,12 +67,26 @@
         >
           <div class="sub-rule-header">
             <span class="sub-rule-index">#{{ si + 1 }}</span>
-            <select v-model="subRule.type" @change="emitChange">
-              <option value="angle">角度判定（三点夹角）</option>
-              <option value="distance">距离判定（两点距离）</option>
-              <option value="visibility">可见度判定（置信度）</option>
+            <select
+              v-model="subRule.type"
+              @change="emitChange"
+            >
+              <option value="angle">
+                角度判定（三点夹角）
+              </option>
+              <option value="distance">
+                距离判定（两点距离）
+              </option>
+              <option value="visibility">
+                可见度判定（置信度）
+              </option>
             </select>
-            <button class="btn-mini" @click="removeSubRule(ri, si)">删除</button>
+            <button
+              class="btn-mini"
+              @click="removeSubRule(ri, si)"
+            >
+              删除
+            </button>
           </div>
 
           <!-- 关键点选择器 -->
@@ -62,7 +97,10 @@
               :key="ki"
               class="keypoint-selector"
             >
-              <select v-model="subRule.points[ki]" @change="emitChange">
+              <select
+                v-model="subRule.points[ki]"
+                @change="emitChange"
+              >
                 <option
                   v-for="kp in cocoKeypoints"
                   :key="kp.index"
@@ -75,42 +113,67 @@
                 v-if="subRule.points.length > getMinPoints(subRule.type)"
                 class="btn-mini"
                 @click="removePoint(ri, si, ki)"
-              >×</button>
+              >
+                ×
+              </button>
             </div>
             <button
               v-if="subRule.points.length < getMaxPoints(subRule.type)"
               class="btn-add-point"
               @click="addPoint(ri, si)"
-            >+ 添加点</button>
+            >
+              + 添加点
+            </button>
           </div>
 
           <!-- 操作符和阈值 -->
           <div class="threshold-row">
-            <select v-model="subRule.operator" @change="emitChange">
-              <option v-for="(label, op) in operators" :key="op" :value="op">{{ label }}</option>
+            <select
+              v-model="subRule.operator"
+              @change="emitChange"
+            >
+              <option
+                v-for="(label, op) in operators"
+                :key="op"
+                :value="op"
+              >
+                {{ label }}
+              </option>
             </select>
 
             <div class="slider-group">
               <input
-                type="range"
                 v-model.number="subRule.threshold"
+                type="range"
                 :min="getThresholdMin(subRule.type)"
                 :max="getThresholdMax(subRule.type)"
                 :step="getThresholdStep(subRule.type)"
                 @input="emitChange"
-              />
+              >
               <span class="threshold-value">{{ subRule.threshold }}</span>
               <span class="threshold-unit">{{ getThresholdUnit(subRule.type) }}</span>
             </div>
           </div>
 
           <!-- 归一化参考（仅 distance 类型） -->
-          <div v-if="subRule.type === 'distance'" class="normalize-row">
+          <div
+            v-if="subRule.type === 'distance'"
+            class="normalize-row"
+          >
             <span class="label">归一化：</span>
-            <select v-model="subRule.normalizeBy" @change="emitChange">
-              <option value="none">不归一化</option>
-              <option value="shoulder">按肩宽归一化</option>
-              <option value="torso">按躯干长度归一化</option>
+            <select
+              v-model="subRule.normalizeBy"
+              @change="emitChange"
+            >
+              <option value="none">
+                不归一化
+              </option>
+              <option value="shoulder">
+                按肩宽归一化
+              </option>
+              <option value="torso">
+                按躯干长度归一化
+              </option>
             </select>
           </div>
 
@@ -120,10 +183,13 @@
             class="label-input"
             placeholder="判定标签（如：举手）"
             @change="emitChange"
-          />
+          >
 
           <!-- 实时评估结果 -->
-          <div v-if="results[ri]?.details?.[si]" class="sub-rule-result">
+          <div
+            v-if="results[ri]?.details?.[si]"
+            class="sub-rule-result"
+          >
             <span :class="{ pass: results[ri].details[si].matched, fail: !results[ri].details[si].matched }">
               {{ results[ri].details[si].matched ? '✓' : '✗' }}
             </span>
@@ -132,10 +198,19 @@
           </div>
         </div>
 
-        <button class="btn-add-sub" @click="addSubRule(ri)">+ 添加子规则</button>
+        <button
+          class="btn-add-sub"
+          @click="addSubRule(ri)"
+        >
+          + 添加子规则
+        </button>
 
         <!-- 整体结果 -->
-        <div v-if="results[ri]" class="rule-result" :class="{ matched: results[ri].matched }">
+        <div
+          v-if="results[ri]"
+          class="rule-result"
+          :class="{ matched: results[ri].matched }"
+        >
           <span class="result-icon">{{ results[ri].matched ? '✓ 匹配' : '✗ 未匹配' }}</span>
           <span class="result-score">得分: {{ results[ri].score.toFixed(0) }}%</span>
         </div>
@@ -143,11 +218,37 @@
     </div>
 
     <div class="rule-editor-footer">
-      <button class="btn-add" @click="addRule">+ 新建规则</button>
-      <button class="btn-preset" @click="resetToPresets">重置为预设模板</button>
-      <button class="btn-export" @click="exportRules">导出 JSON</button>
-      <button class="btn-import" @click="triggerImport">导入 JSON</button>
-      <input ref="importFile" type="file" accept=".json" style="display:none" @change="handleImport" />
+      <button
+        class="btn-add"
+        @click="addRule"
+      >
+        + 新建规则
+      </button>
+      <button
+        class="btn-preset"
+        @click="resetToPresets"
+      >
+        重置为预设模板
+      </button>
+      <button
+        class="btn-export"
+        @click="exportRules"
+      >
+        导出 JSON
+      </button>
+      <button
+        class="btn-import"
+        @click="triggerImport"
+      >
+        导入 JSON
+      </button>
+      <input
+        ref="importFile"
+        type="file"
+        accept=".json"
+        style="display:none"
+        @change="handleImport"
+      >
     </div>
   </div>
 </template>
@@ -177,7 +278,7 @@ const cocoKeypoints = COCO_KEYPOINTS
 const operators = OPERATORS
 
 const results = computed(() => {
-  if (!props.keypoints || props.keypoints.length < 17) return []
+  if (!props.keypoints || props.keypoints.length < 17) {return []}
   return evaluateAllRules(localRules.value, props.keypoints)
 })
 
@@ -245,38 +346,38 @@ function removePoint(ri, si, ki) {
 }
 
 function getMinPoints(type) {
-  if (type === 'angle') return 3
-  if (type === 'distance') return 2
+  if (type === 'angle') {return 3}
+  if (type === 'distance') {return 2}
   return 1
 }
 
 function getMaxPoints(type) {
-  if (type === 'angle') return 3
-  if (type === 'distance') return 2
+  if (type === 'angle') {return 3}
+  if (type === 'distance') {return 2}
   return 1
 }
 
 function getThresholdMin(type) {
-  if (type === 'angle') return 0
-  if (type === 'distance') return 0
+  if (type === 'angle') {return 0}
+  if (type === 'distance') {return 0}
   return 0
 }
 
 function getThresholdMax(type) {
-  if (type === 'angle') return 180
-  if (type === 'distance') return 5
+  if (type === 'angle') {return 180}
+  if (type === 'distance') {return 5}
   return 1
 }
 
 function getThresholdStep(type) {
-  if (type === 'angle') return 1
-  if (type === 'distance') return 0.05
+  if (type === 'angle') {return 1}
+  if (type === 'distance') {return 0.05}
   return 0.05
 }
 
 function getThresholdUnit(type) {
-  if (type === 'angle') return '度'
-  if (type === 'distance') return ''
+  if (type === 'angle') {return '度'}
+  if (type === 'distance') {return ''}
   return ''
 }
 
@@ -305,7 +406,7 @@ function triggerImport() {
 
 function handleImport(e) {
   const file = e.target.files[0]
-  if (!file) return
+  if (!file) {return}
   const reader = new FileReader()
   reader.onload = (ev) => {
     try {

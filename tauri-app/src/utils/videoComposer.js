@@ -252,7 +252,7 @@ export function createVideoComposer(source, options = {}) {
    * 已产出的数据总大小（分片落盘模式下也能正确统计）
    */
   function getTotalSize() {
-    if (!retainChunks) return streamedBytes
+    if (!retainChunks) {return streamedBytes}
     return chunks.reduce((sum, chunk) => sum + chunk.size, 0)
   }
 
@@ -340,9 +340,9 @@ export function createVideoComposer(source, options = {}) {
    * 启动进度定时器
    */
   function startProgressTimer() {
-    if (progressTimer) clearInterval(progressTimer)
+    if (progressTimer) {clearInterval(progressTimer)}
     progressTimer = setInterval(() => {
-      if (!isRecording || isPaused) return
+      if (!isRecording || isPaused) {return}
 
       const elapsed = (Date.now() - startTime - pausedDuration) / 1000
       const totalSize = getTotalSize()

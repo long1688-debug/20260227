@@ -3,19 +3,30 @@
     <!-- PDF 预览容器 -->
     <div class="pdf-container">
       <!-- 加载状态 -->
-      <div v-if="loading" class="loading-state">
-        <el-icon class="is-loading"><Loading /></el-icon>
+      <div
+        v-if="loading"
+        class="loading-state"
+      >
+        <el-icon class="is-loading">
+          <Loading />
+        </el-icon>
         <p>正在加载 PDF...</p>
       </div>
 
       <!-- 错误状态 -->
-      <div v-else-if="error" class="error-state">
+      <div
+        v-else-if="error"
+        class="error-state"
+      >
         <el-icon><Warning /></el-icon>
         <p>{{ error }}</p>
       </div>
 
       <!-- PDF 内容 -->
-      <div v-else-if="pdfPages.length > 0" class="pdf-viewer">
+      <div
+        v-else-if="pdfPages.length > 0"
+        class="pdf-viewer"
+      >
         <!-- 当前页面 -->
         <div
           class="page-viewer"
@@ -27,7 +38,10 @@
             class="pdf-page"
             :class="{ active: currentPage === index }"
           >
-            <canvas :data-page-index="index" class="pdf-canvas"></canvas>
+            <canvas
+              :data-page-index="index"
+              class="pdf-canvas"
+            />
             <div class="page-overlay">
               <span class="page-number">{{ index + 1 }}</span>
             </div>
@@ -40,16 +54,16 @@
             <el-button
               size="small"
               :disabled="currentPage === 0"
-              @click="firstPage"
               :icon="ChevronDoubleLeft"
               title="第一页"
+              @click="firstPage"
             />
             <el-button
               size="small"
               :disabled="currentPage === 0"
-              @click="prevPage"
               :icon="ArrowLeft"
               title="上一页"
+              @click="prevPage"
             />
           </div>
 
@@ -71,7 +85,7 @@
               <div
                 class="progress-fill"
                 :style="{ width: progressPercent + '%' }"
-              ></div>
+              />
             </div>
           </div>
 
@@ -79,16 +93,16 @@
             <el-button
               size="small"
               :disabled="currentPage >= totalPages - 1"
-              @click="nextPage"
               :icon="ChevronRight"
               title="下一页"
+              @click="nextPage"
             />
             <el-button
               size="small"
               :disabled="currentPage >= totalPages - 1"
-              @click="lastPage"
               :icon="ArrowRight"
               title="最后一页"
+              @click="lastPage"
             />
           </div>
         </div>
@@ -98,39 +112,47 @@
           <div class="zoom-controls">
             <el-button
               size="small"
-              @click="zoomOut"
               :icon="ZoomOut"
               title="缩小"
+              @click="zoomOut"
             />
             <span class="zoom-value">{{ Math.round(zoom * 100) }}%</span>
             <el-button
               size="small"
-              @click="zoomIn"
               :icon="ZoomIn"
               title="放大"
+              @click="zoomIn"
             />
             <el-button
               size="small"
-              @click="resetZoom"
               :icon="Refresh"
               title="重置"
+              @click="resetZoom"
             />
           </div>
         </div>
       </div>
 
       <!-- 备用 iframe 加载 -->
-      <div v-else-if="sourceUrl" class="pdf-fallback">
+      <div
+        v-else-if="sourceUrl"
+        class="pdf-fallback"
+      >
         <iframe
           :src="sourceUrl"
           class="pdf-iframe"
           frameborder="0"
-        ></iframe>
+        />
       </div>
 
       <!-- 空状态 -->
-      <div v-else class="empty-state">
-        <el-icon :size="64"><Document /></el-icon>
+      <div
+        v-else
+        class="empty-state"
+      >
+        <el-icon :size="64">
+          <Document />
+        </el-icon>
         <p>暂无 PDF 内容</p>
       </div>
     </div>
@@ -165,7 +187,7 @@ const pdfDoc = ref(null);
 // 计算属性
 const totalPages = computed(() => pdfPages.value.length || 1);
 const progressPercent = computed(() => {
-  if (totalPages.value <= 1) return 100;
+  if (totalPages.value <= 1) {return 100;}
   return ((currentPage.value + 1) / totalPages.value) * 100;
 });
 
@@ -279,7 +301,7 @@ const handleKeydown = (e) => {
 
 // 渲染当前页面到 canvas
 const renderCurrentPage = async () => {
-  if (!pdfDoc.value || pdfPages.value.length === 0) return;
+  if (!pdfDoc.value || pdfPages.value.length === 0) {return;}
 
   await nextTick();
 
@@ -287,7 +309,7 @@ const renderCurrentPage = async () => {
   try {
     const page = await pdfDoc.value.getPage(pageNum);
     const canvas = document.querySelector(`[data-page-index="${currentPage.value}"]`);
-    if (!canvas) return;
+    if (!canvas) {return;}
 
     const context = canvas.getContext('2d');
     const viewport = page.getViewport({ scale: zoom.value });
@@ -306,7 +328,7 @@ const renderCurrentPage = async () => {
 
 // 加载 PDF
 const loadPdf = async () => {
-  if (!props.source) return;
+  if (!props.source) {return;}
 
   loading.value = true;
   error.value = '';

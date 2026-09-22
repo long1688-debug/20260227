@@ -3,8 +3,16 @@
     <!-- 标题栏 -->
     <div class="settings-header">
       <h2>设置</h2>
-      <button class="close-btn" @click="closeSettings" title="关闭">
-        <svg viewBox="0 0 24 24" width="18" height="18">
+      <button
+        class="close-btn"
+        title="关闭"
+        @click="closeSettings"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+        >
           <path
             fill="currentColor"
             d="M18.36 19.78L12 13.41l-6.36 6.37-1.42-1.42L10.59 12 4.22 5.64l1.42-1.42L12 10.59l6.36-6.36 1.41 1.41L13.41 12l6.36 6.36-1.41 1.42z"
@@ -27,24 +35,35 @@
         </el-checkbox>
       </div>
 
-      <div class="form-group" v-if="config.auto_discover">
-        <label></label>
+      <div
+        v-if="config.auto_discover"
+        class="form-group"
+      >
+        <label />
         <button
           class="discovery-btn"
           :class="{ 'is-discovering': isDiscovering }"
-          @click="triggerDiscovery"
           :disabled="isDiscovering"
+          @click="triggerDiscovery"
         >
           <span class="btn-icon">{{ isDiscovering ? '⏳' : '🔍' }}</span>
           <span>{{ isDiscovering ? '正在搜索...' : '立即搜索教师端' }}</span>
         </button>
       </div>
 
-      <div class="form-group discovered-info" v-if="config.discovered_server_ip">
+      <div
+        v-if="config.discovered_server_ip"
+        class="form-group discovered-info"
+      >
         <label>已发现:</label>
         <div class="info-value">
           {{ config.discovered_server_ip }}:{{ config.discovered_server_port || 8080 }}
-          <button class="btn-clear" @click="clearDiscovered">清除</button>
+          <button
+            class="btn-clear"
+            @click="clearDiscovered"
+          >
+            清除
+          </button>
         </div>
       </div>
 
@@ -54,8 +73,8 @@
           v-model="config.server_ip"
           placeholder="如: 192.168.1.100"
           class="dark-input"
-          @blur="saveConfig"
           :disabled="config.auto_discover && config.discovered_server_ip"
+          @blur="saveConfig"
         />
       </div>
 
@@ -110,12 +129,30 @@
             class="dark-select"
             @change="saveConfig"
           >
-            <el-option label="自动检测" value="auto" />
-            <el-option label="DXVA2" value="dxva2" />
-            <el-option label="D3D11VA" value="d3d11va" />
-            <el-option label="NVDEC" value="nvdec" />
-            <el-option label="QSV" value="qsv" />
-            <el-option label="禁用" value="none" />
+            <el-option
+              label="自动检测"
+              value="auto"
+            />
+            <el-option
+              label="DXVA2"
+              value="dxva2"
+            />
+            <el-option
+              label="D3D11VA"
+              value="d3d11va"
+            />
+            <el-option
+              label="NVDEC"
+              value="nvdec"
+            />
+            <el-option
+              label="QSV"
+              value="qsv"
+            />
+            <el-option
+              label="禁用"
+              value="none"
+            />
           </el-select>
         </div>
 
@@ -126,11 +163,26 @@
             class="dark-select"
             @change="saveConfig"
           >
-            <el-option label="自动检测" value="auto" />
-            <el-option label="NVENC" value="nvenc" />
-            <el-option label="QSV" value="qsv" />
-            <el-option label="AMF" value="amf" />
-            <el-option label="禁用" value="none" />
+            <el-option
+              label="自动检测"
+              value="auto"
+            />
+            <el-option
+              label="NVENC"
+              value="nvenc"
+            />
+            <el-option
+              label="QSV"
+              value="qsv"
+            />
+            <el-option
+              label="AMF"
+              value="amf"
+            />
+            <el-option
+              label="禁用"
+              value="none"
+            />
           </el-select>
         </div>
       </div>
@@ -159,7 +211,7 @@ const emit = defineEmits(['close', 'config-changed']);
 
 // ==================== 配置状态（字段名与后端 ReceiverConfig 对齐） ====================
 const config = reactive({
-  server_ip: '127.0.0.1',
+  server_ip: window.location.hostname || '127.0.0.1',
   server_port: 8080,
   receiver_id: 'R001',
   auto_start: false,
@@ -190,7 +242,7 @@ let discoveryUnlisten = null;
 let discoveryTimeout = null;
 
 const triggerDiscovery = async () => {
-  if (isDiscovering.value) return;
+  if (isDiscovering.value) {return;}
   isDiscovering.value = true;
 
   try {
@@ -214,7 +266,7 @@ const triggerDiscovery = async () => {
           config.server_port = data.port || 8080;
           saveConfig();
           invoke('stop_auto_discovery').catch(() => {});
-          if (discoveryUnlisten) discoveryUnlisten();
+          if (discoveryUnlisten) {discoveryUnlisten();}
           if (discoveryTimeout) {
             clearTimeout(discoveryTimeout);
             discoveryTimeout = null;
@@ -230,7 +282,7 @@ const triggerDiscovery = async () => {
           resolved = true;
           isDiscovering.value = false;
           invoke('stop_auto_discovery').catch(() => {});
-          if (discoveryUnlisten) discoveryUnlisten();
+          if (discoveryUnlisten) {discoveryUnlisten();}
           ElMessage.warning('未发现教师端，请确认教师端已启动且在同一网络');
         }
       }, 10000);
@@ -308,8 +360,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  if (discoveryUnlisten) discoveryUnlisten();
-  if (discoveryTimeout) clearTimeout(discoveryTimeout);
+  if (discoveryUnlisten) {discoveryUnlisten();}
+  if (discoveryTimeout) {clearTimeout(discoveryTimeout);}
 });
 </script>
 

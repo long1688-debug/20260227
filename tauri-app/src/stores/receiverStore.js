@@ -47,7 +47,7 @@ export const useReceiverStore = defineStore('receiver', () => {
 
     // 学生接收端
     for (const student of studentStore.students) {
-      if (!student.online) continue;
+      if (!student.online) {continue;}
 
       const rid = `student-${student.id}`;
       const ss = streamingStates[rid] || {};
@@ -162,7 +162,7 @@ export const useReceiverStore = defineStore('receiver', () => {
 
   function removeGenericReceiver(id) {
     const idx = genericReceivers.value.findIndex(r => r.id === id);
-    if (idx === -1) return false;
+    if (idx === -1) {return false;}
     // 断开连接
     disconnectReceiver(id);
     // 清理推流状态
@@ -175,7 +175,7 @@ export const useReceiverStore = defineStore('receiver', () => {
 
   function updateGenericReceiver(id, updates) {
     const receiver = genericReceivers.value.find(r => r.id === id);
-    if (!receiver) return false;
+    if (!receiver) {return false;}
     Object.assign(receiver, updates);
     saveToStorage();
     return true;
@@ -188,7 +188,7 @@ export const useReceiverStore = defineStore('receiver', () => {
    */
   function setCapability(id, capability, enabled) {
     const gr = genericReceivers.value.find(r => r.id === id);
-    if (!gr) return false;
+    if (!gr) {return false;}
 
     const fieldMap = {
       camera: 'cameraEnabled',
@@ -197,7 +197,7 @@ export const useReceiverStore = defineStore('receiver', () => {
       handRaise: 'handRaised'
     };
     const field = fieldMap[capability];
-    if (!field) return false;
+    if (!field) {return false;}
 
     gr[field] = enabled;
 
@@ -217,7 +217,7 @@ export const useReceiverStore = defineStore('receiver', () => {
    */
   function reportCapability(id, capability, enabled) {
     const gr = genericReceivers.value.find(r => r.id === id);
-    if (!gr) return false;
+    if (!gr) {return false;}
 
     const fieldMap = {
       camera: 'cameraEnabled',
@@ -354,15 +354,15 @@ export const useReceiverStore = defineStore('receiver', () => {
    */
   function handleIncomingMessage(receiverId, message) {
     const receiver = genericReceivers.value.find(r => r.id === receiverId);
-    if (!receiver) return;
+    if (!receiver) {return;}
 
     switch (message.type) {
       case 'capability-report':
         // 接收端上报自身能力状态
-        if (message.cameraEnabled !== undefined) receiver.cameraEnabled = message.cameraEnabled;
-        if (message.remoteDesktopEnabled !== undefined) receiver.remoteDesktopEnabled = message.remoteDesktopEnabled;
-        if (message.audioEnabled !== undefined) receiver.audioEnabled = message.audioEnabled;
-        if (message.handRaised !== undefined) receiver.handRaised = message.handRaised;
+        if (message.cameraEnabled !== undefined) {receiver.cameraEnabled = message.cameraEnabled;}
+        if (message.remoteDesktopEnabled !== undefined) {receiver.remoteDesktopEnabled = message.remoteDesktopEnabled;}
+        if (message.audioEnabled !== undefined) {receiver.audioEnabled = message.audioEnabled;}
+        if (message.handRaised !== undefined) {receiver.handRaised = message.handRaised;}
         break;
 
       case 'hand_raise':
@@ -389,7 +389,7 @@ export const useReceiverStore = defineStore('receiver', () => {
     let count = 0;
     for (const receiver of genericReceivers.value) {
       if (receiver.teacherIP && !receiver.connected && !receiver.connecting) {
-        if (connectReceiver(receiver.id)) count++;
+        if (connectReceiver(receiver.id)) {count++;}
       }
     }
     console.log(`[ReceiverStore] 批量连接 ${count} 个接收端`);
@@ -413,7 +413,7 @@ export const useReceiverStore = defineStore('receiver', () => {
   let heartbeatTimer = null;
 
   function startHeartbeat() {
-    if (heartbeatTimer) return;
+    if (heartbeatTimer) {return;}
     heartbeatTimer = setInterval(() => {
       for (const [id, ws] of Object.entries(connections)) {
         if (ws.readyState === WebSocket.OPEN) {
@@ -433,21 +433,21 @@ export const useReceiverStore = defineStore('receiver', () => {
   // ==================== 推流状态管理 ====================
 
   function setReceiverStreaming(id, isStreaming) {
-    if (!streamingStates[id]) streamingStates[id] = {};
+    if (!streamingStates[id]) {streamingStates[id] = {};}
     streamingStates[id].isStreaming = isStreaming;
-    if (!isStreaming) streamingStates[id].stats = null;
+    if (!isStreaming) {streamingStates[id].stats = null;}
   }
 
   function setReceiverSource(id, sourceId) {
-    if (!streamingStates[id]) streamingStates[id] = {};
+    if (!streamingStates[id]) {streamingStates[id] = {};}
     streamingStates[id].sourceId = sourceId;
     // 同步到通用接收端持久化字段
     const gr = genericReceivers.value.find(r => r.id === id);
-    if (gr) gr.sourceId = sourceId;
+    if (gr) {gr.sourceId = sourceId;}
   }
 
   function setReceiverStats(id, stats) {
-    if (!streamingStates[id]) streamingStates[id] = {};
+    if (!streamingStates[id]) {streamingStates[id] = {};}
     streamingStates[id].stats = stats;
   }
 

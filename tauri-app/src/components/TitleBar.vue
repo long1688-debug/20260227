@@ -1,11 +1,17 @@
 <template>
   <div class="title-bar">
-    <div class="title">实训教学实践系统 - 教师端</div>
+    <div class="title">
+      实训教学实践系统 - 教师端
+    </div>
     <div class="toolbar-container">
-      <slot name="toolbar"></slot>
+      <slot name="toolbar" />
     </div>
     <div class="title-info">
-      <span v-if="localIp" class="info-ip" title="本机IP">{{ localIp }}</span>
+      <span
+        v-if="localIp"
+        class="info-ip"
+        title="本机IP"
+      >{{ localIp }}</span>
       <span class="info-sys">
         <span class="info-cpu">CPU: {{ cpuUsage }}%</span>
         <span class="info-mem">内存: {{ memoryUsage }} / {{ memoryTotal }}</span>
@@ -13,13 +19,22 @@
       <span class="info-time">{{ currentTime }}</span>
     </div>
     <div class="window-controls">
-      <button class="control-btn" @click="minimize">
+      <button
+        class="control-btn"
+        @click="minimize"
+      >
         <span>－</span>
       </button>
-      <button class="control-btn" @click="maximize">
+      <button
+        class="control-btn"
+        @click="maximize"
+      >
         <span>□</span>
       </button>
-      <button class="control-btn close" @click="close">
+      <button
+        class="control-btn close"
+        @click="close"
+      >
         <span>×</span>
       </button>
     </div>
@@ -47,7 +62,7 @@ const updateTime = () => {
 const fetchLocalIp = async () => {
   try {
     const ip = await invoke('get_local_ip')
-    if (ip) localIp.value = ip
+    if (ip) {localIp.value = ip}
   } catch (e) {
     console.warn('[TitleBar] 获取本机IP失败:', e)
   }
@@ -75,8 +90,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (timeTimer) clearInterval(timeTimer)
-  if (sysTimer) clearInterval(sysTimer)
+  if (timeTimer) {clearInterval(timeTimer)}
+  if (sysTimer) {clearInterval(sysTimer)}
 })
 
 const minimize = () => {

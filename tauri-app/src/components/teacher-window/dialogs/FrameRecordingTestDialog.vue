@@ -7,13 +7,25 @@
   >
     <el-form label-width="120px">
       <el-form-item label="录制模式">
-        <el-select v-model="recordingMode" placeholder="选择录制模式">
-          <el-option label="屏幕捕获录制" value="canvas" />
-          <el-option label="直接帧编码录制" value="frame" />
+        <el-select
+          v-model="recordingMode"
+          placeholder="选择录制模式"
+        >
+          <el-option
+            label="屏幕捕获录制"
+            value="canvas"
+          />
+          <el-option
+            label="直接帧编码录制"
+            value="frame"
+          />
         </el-select>
       </el-form-item>
 
-      <el-form-item label="帧质量" v-if="recordingMode === 'frame'">
+      <el-form-item
+        v-if="recordingMode === 'frame'"
+        label="帧质量"
+      >
         <el-slider
           v-model="frameQuality"
           :min="0.1"
@@ -25,17 +37,35 @@
 
       <el-form-item label="帧率">
         <el-select v-model="frameRate">
-          <el-option label="15 fps" :value="15" />
-          <el-option label="24 fps" :value="24" />
-          <el-option label="30 fps" :value="30" />
-          <el-option label="60 fps" :value="60" />
+          <el-option
+            label="15 fps"
+            :value="15"
+          />
+          <el-option
+            label="24 fps"
+            :value="24"
+          />
+          <el-option
+            label="30 fps"
+            :value="30"
+          />
+          <el-option
+            label="60 fps"
+            :value="60"
+          />
         </el-select>
       </el-form-item>
 
       <el-form-item label="输出格式">
         <el-select v-model="outputFormat">
-          <el-option label="MP4" value="mp4" />
-          <el-option label="MKV" value="mkv" />
+          <el-option
+            label="MP4"
+            value="mp4"
+          />
+          <el-option
+            label="MKV"
+            value="mkv"
+          />
         </el-select>
       </el-form-item>
 
@@ -45,17 +75,31 @@
         </el-tag>
       </el-form-item>
 
-      <el-form-item label="会话ID" v-if="currentSessionId">
-        <el-input v-model="currentSessionId" readonly />
+      <el-form-item
+        v-if="currentSessionId"
+        label="会话ID"
+      >
+        <el-input
+          v-model="currentSessionId"
+          readonly
+        />
       </el-form-item>
 
-      <el-form-item label="输出路径" v-if="outputPath">
-        <el-input v-model="outputPath" readonly />
+      <el-form-item
+        v-if="outputPath"
+        label="输出路径"
+      >
+        <el-input
+          v-model="outputPath"
+          readonly
+        />
       </el-form-item>
     </el-form>
 
     <template #footer>
-      <el-button @click="handleClose">关闭</el-button>
+      <el-button @click="handleClose">
+        关闭
+      </el-button>
       <el-button
         v-if="!isRecording"
         type="primary"

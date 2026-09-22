@@ -10,21 +10,44 @@
     />
 
     <!-- 加载状态 -->
-    <div v-else-if="status === 'loading'" class="state-container loading">
-      <el-icon class="is-loading" :size="48"><Loading /></el-icon>
+    <div
+      v-else-if="status === 'loading'"
+      class="state-container loading"
+    >
+      <el-icon
+        class="is-loading"
+        :size="48"
+      >
+        <Loading />
+      </el-icon>
       <p>正在连接视频流...</p>
     </div>
 
     <!-- 错误状态 -->
-    <div v-else-if="status === 'error'" class="state-container error">
-      <el-icon :size="48"><Warning /></el-icon>
+    <div
+      v-else-if="status === 'error'"
+      class="state-container error"
+    >
+      <el-icon :size="48">
+        <Warning />
+      </el-icon>
       <p>{{ errorMessage }}</p>
-      <el-button size="small" @click="connectStream">重新连接</el-button>
+      <el-button
+        size="small"
+        @click="connectStream"
+      >
+        重新连接
+      </el-button>
     </div>
 
     <!-- 空状态 -->
-    <div v-else class="state-container empty">
-      <el-icon :size="48"><VideoPlay /></el-icon>
+    <div
+      v-else
+      class="state-container empty"
+    >
+      <el-icon :size="48">
+        <VideoPlay />
+      </el-icon>
       <p>网络视频流</p>
       <small>请配置视频流地址</small>
     </div>
@@ -47,7 +70,7 @@ const flvPlayer = ref<flvjs.Player | null>(null);
 // 连接视频流
 const connectStream = async () => {
  if (!videoRef.value || !props.source.url)
- return;
+ {return;}
  status.value = 'loading';
  errorMessage.value = '';
  try {

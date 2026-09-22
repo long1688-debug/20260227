@@ -2,23 +2,38 @@
   <div class="video-header">
     <div class="video-actions">
       <!-- 第一组：摄像头操作 -->
-      <button class="action-btn" @click="enableAnnotationForAll" title="启用批注">
+      <button
+        class="action-btn"
+        title="启用批注"
+        @click="enableAnnotationForAll"
+      >
         <el-icon><EditPen /></el-icon>
         <span>批注</span>
       </button>
 
       <!-- 第二组：录制功能 -->
-      <el-dropdown trigger="click" @command="handleRecordingCommand">
+      <el-dropdown
+        trigger="click"
+        @command="handleRecordingCommand"
+      >
         <button class="action-btn">
           <el-icon><VideoCamera /></el-icon>
           <span>一键录制</span>
-          <el-icon class="dropdown-icon"><ArrowDown /></el-icon>
+          <el-icon class="dropdown-icon">
+            <ArrowDown />
+          </el-icon>
         </button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="multicam">📹 多路摄像头录制</el-dropdown-item>
-            <el-dropdown-item command="chromakey">🪄 虚拟抠像</el-dropdown-item>
-            <el-dropdown-item command="vr">🌐 VR/360°录制</el-dropdown-item>
+            <el-dropdown-item command="multicam">
+              📹 多路摄像头录制
+            </el-dropdown-item>
+            <el-dropdown-item command="chromakey">
+              🪄 虚拟抠像
+            </el-dropdown-item>
+            <el-dropdown-item command="vr">
+              🌐 VR/360°录制
+            </el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
@@ -26,8 +41,8 @@
       <button
         class="action-btn"
         :class="{ active: isRecordingPaused }"
-        @click="pauseAllCanvasRecording"
         title="暂停录制"
+        @click="pauseAllCanvasRecording"
       >
         <el-icon><VideoPause /></el-icon>
         <span>暂停录制</span>
@@ -35,23 +50,35 @@
       <button
         class="action-btn"
         :class="{ active: isRecording }"
-        @click="stopAllCanvasRecording"
         title="停止录制"
+        @click="stopAllCanvasRecording"
       >
         <el-icon><VideoStop /></el-icon>
         <span>停止录制</span>
       </button>
 
       <!-- 第四组：推流和管理 -->
-      <button class="action-btn" @click="$emit('show-rtmp-dialog')" title="RTMP推流">
+      <button
+        class="action-btn"
+        title="RTMP推流"
+        @click="$emit('show-rtmp-dialog')"
+      >
         <el-icon><Connection /></el-icon>
         <span>RTMP推流</span>
       </button>
-      <button class="action-btn" @click="$emit('show-recording-dialog')" title="录制管理">
+      <button
+        class="action-btn"
+        title="录制管理"
+        @click="$emit('show-recording-dialog')"
+      >
         <el-icon><FolderOpened /></el-icon>
         <span>录制管理</span>
       </button>
-      <button class="action-btn" @click="$emit('show-settings-dialog')" title="设置">
+      <button
+        class="action-btn"
+        title="设置"
+        @click="$emit('show-settings-dialog')"
+      >
         <el-icon><Setting /></el-icon>
         <span>设置</span>
       </button>

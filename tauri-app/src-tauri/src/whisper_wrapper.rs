@@ -25,7 +25,7 @@ pub struct WhisperConfig {
 }
 
 fn default_model_type() -> String {
-    "base".to_string()
+    "small".to_string()
 }
 fn default_language() -> String {
     "zh".to_string()
@@ -37,7 +37,7 @@ fn default_sample_rate() -> u32 {
 impl Default for WhisperConfig {
     fn default() -> Self {
         Self {
-            model_type: "base".to_string(),
+            model_type: "small".to_string(),
             language: "zh".to_string(),
             translate: false,
             sample_rate: 16000,
@@ -85,6 +85,19 @@ mod real_whisper {
         config: WhisperConfig,
     }
 
+    // 繁体转简体（覆盖常见字）并清理括号标记
+    fn traditional_to_simplified(input: &str) -> String {
+        const TRAD: &str = "龍裡請這個為說對從還麼問樣經過錄製開關點擊鍵盤網絡設備訊號碼區塊歷紀動態應預義務環驗於間節麥聲識別語機體軟腦電統檔資視頻轉換簡結錯誤載連線斷閉狀運敗須繼續執處產異實際參數傳遞時週導構頭尾協議規則違權絕無解析符合類型限約條件要求操作支援現暫試擾耐將後消確認刪復匯複貼剪尋篩排序庫單欄位標籤頁面視窗對話框提示警告詢問詳細更多定偏置進階關說明使用方法功能介紹更新記錄版本開發者授權隱私利政策服務款聯絡我意見反饋題報幫助常指南快門階所系統外觀主切語言區日期格式貨幣單位音量亮度比度大小行距畫效濾鏡效背景樂影直推拉率度幀取元組色空域階透明模銳噪降增益縮裁旋翻放齊分佈層筆刷高邊界圓角陰影光暈漸變長遲重複方向速度位移略覽螢幕擷出品質壓比精平滑抗鋸齒差澤暗亮曝焦深野光白衡快門測閃燈紅眼除臉部偵測笑場物體作勢緒姿為交車牌文條碼維據收發票份證護照名印章浮水印防偽版嵌寫可靜態圖片件D全星銀河宙洋脈泊流城市築道橋樑隧機場港口站園廣館書博覽會中心超便餐咖酒民宿旅度假題遊樂水上動植溫農牧漁風太陽能板力廠核火地熱潮汐波浪生質潮波";
+        const SIMP: &str = "龙里请这个为说对从还么问样经过录制开关点击键盘网络设备讯号码区块历纪动态应预义务环验于间节麦声识别语机体软脑电统档资视频转换简结错误载连线断闭状运败须继续执行处理产生异实际参数传递时周导构头尾协议规则违权绝无解析符合类型限约条件要求操作支援现暂试扰耐将后消确认删复汇复贴剪寻筛排序库单栏位标签页面视窗对话框框提示警告错误询问详细更多设定偏置进阶关于说明使用方法功能介绍更新记录版本开发者授权隐私利政策服务款联系我意见反馈题报告帮助常指南快门阶所有系统外观主题切换语言区日期格式货币单位音量亮度对比度大小行距动画效果滤镜效果背景音乐录音影视直播推流拉流率度帧率取样元组色彩空间色域色阶透明模糊锐利噪点降噪增益压缩裁剪旋转翻转放齐分布图层笔刷行高边界圆角阴影光晕渐变动画时长延迟重复方向速度位移缩略预览萤幕截出品质压比精度平滑抗锯齿色差泽暗亮曝光焦距景深视野感光白平衡快门测光闪光灯红眼消除脸部侦测笑脸场景物体动作手势情绪姿态行为交通车牌文字条码维数据收发票份证护照签名印章水印防伪版权嵌入写可见静态图片文件D全景星空银河宇宙海洋山脉湖泊河流城市建筑道路桥梁隧道机场港口车站公园广场馆图书博物馆展览会议中心超市便利店餐厅咖啡厅酒吧夜店民宿度假主题游乐园水上动植物园温室农场牧场渔港码头灯塔风车太阳能板力厂核火地热潮汐波浪生物质潮波";
+
+        let map: std::collections::HashMap<char, char> = TRAD.chars().zip(SIMP.chars()).collect();
+        let result: String = input.chars().map(|c| *map.get(&c).unwrap_or(&c)).collect();
+        result
+            .trim_matches(|c: char| c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}')
+            .trim()
+            .to_string()
+    }
+
     impl RealWhisperRecognizer {
         /// 创建 Whisper 识别器
         pub fn new(config: WhisperConfig) -> Result<Self, String> {
@@ -122,6 +135,9 @@ mod real_whisper {
             let candidates = vec![
                 exe_parent.join("models").join(format!("ggml-{}.bin", config.model_type)),
                 exe_parent.join(format!("ggml-{}.bin", config.model_type)),
+                // Tauri 打包后资源目录（Windows NSIS 安装到 exe 同级目录下的 resources）
+                exe_parent.join("resources").join("models").join(format!("ggml-{}.bin", config.model_type)),
+                exe_parent.join("resources").join(format!("ggml-{}.bin", config.model_type)),
                 // 开发模式路径
                 PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .parent()
@@ -134,6 +150,29 @@ mod real_whisper {
             for candidate in &candidates {
                 if candidate.exists() {
                     return Ok(candidate.to_string_lossy().to_string());
+                }
+            }
+
+            // 回退到 base 模型（离线模式只预装 base 的情况）
+            if config.model_type != "small" {
+                println!("[Whisper] ⚠️ 找不到 ggml-{}.bin，回退到 ggml-small.bin", config.model_type);
+                let base_candidates = vec![
+                    exe_parent.join("models").join("ggml-small.bin"),
+                    exe_parent.join("ggml-small.bin"),
+                    exe_parent.join("resources").join("models").join("ggml-small.bin"),
+                    exe_parent.join("resources").join("ggml-small.bin"),
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .parent()
+                        .unwrap_or(&std::path::Path::new("."))
+                        .join("models")
+                        .join("ggml-small.bin"),
+                    PathBuf::from("models").join("ggml-small.bin"),
+                ];
+                for candidate in &base_candidates {
+                    if candidate.exists() {
+                        println!("[Whisper] ✅ 回退成功: {}", candidate.display());
+                        return Ok(candidate.to_string_lossy().to_string());
+                    }
                 }
             }
 
@@ -164,6 +203,10 @@ mod real_whisper {
             params.set_single_segment(false);
             params.set_max_len(1); // 最大文本长度（0=无限）
 
+            // 设置 initial_prompt 引导简体中文输出和特定词汇识别
+            let prompt = "以下是简体中文的语音转写。小何小何，开始录制，停止录制，暂停录制，开始直播，停止直播。";
+            params.set_initial_prompt(prompt);
+
             // 执行识别
             state
                 .full(params, audio_data)
@@ -183,7 +226,8 @@ mod real_whisper {
                 let start = (segment.start_timestamp() as f32) / 100.0;
                 let end = (segment.end_timestamp() as f32) / 100.0;
 
-                let text_trimmed = text.trim().to_string();
+                // 繁体转简体 + 清理括号
+                let text_trimmed = traditional_to_simplified(text.trim());
                 if !text_trimmed.is_empty() {
                     segments.push(WhisperResultSegment {
                         text: text_trimmed.clone(),
@@ -278,24 +322,58 @@ pub async fn reinit_with_config(state: &WhisperState, config: WhisperConfig) -> 
 #[tauri::command]
 pub async fn init_whisper(
     config: WhisperConfig,
+    app_handle: tauri::AppHandle,
     state: tauri::State<'_, WhisperState>,
 ) -> Result<(), String> {
+    println!("[Whisper] 🚀 开始初始化 Whisper 识别器...");
+    println!("[Whisper] 📋 配置信息: 模型类型={}, 语言={}, 采样率={}",
+        config.model_type, config.language, config.sample_rate);
+
     let mut recognizer_guard = state.recognizer.lock().await;
 
     // 如果已经初始化，先释放旧的
     if recognizer_guard.is_some() {
+        println!("[Whisper] 🔄 检测到旧实例，正在释放...");
         *recognizer_guard = None;
+        println!("[Whisper] ✅ 旧实例已释放");
     }
 
-    let recognizer = RealWhisperRecognizer::new(config.clone())?;
+    // 若前端未显式提供模型路径，尝试从打包资源目录定位预装模型
+    let mut resolved_config = config.clone();
+
+    if resolved_config.model_path.is_none() || !PathBuf::from(resolved_config.model_path.clone().unwrap_or_default()).exists() {
+        println!("[Whisper] 🔍 未提供模型路径或路径无效，尝试自动定位...");
+
+        // 优先检查打包资源目录
+        if let Some(p) = find_model_in_resource_dir(&app_handle, &resolved_config.model_type) {
+            println!("[Whisper] ✅ 从打包资源目录定位到模型: {}", p);
+            resolved_config.model_path = Some(p);
+        } else {
+            println!("[Whisper] ⚠️ 打包资源目录中未找到模型，将使用 RealWhisperRecognizer 的内置路径解析逻辑");
+        }
+    } else {
+        println!("[Whisper] 📁 使用提供的模型路径: {:?}", resolved_config.model_path);
+    }
+
+    println!("[Whisper] 🎯 正在创建 Whisper 识别器...");
+    let recognizer = match RealWhisperRecognizer::new(resolved_config.clone()) {
+        Ok(r) => {
+            println!("[Whisper] ✅ Whisper 识别器创建成功");
+            r
+        }
+        Err(e) => {
+            println!("[Whisper] ❌ Whisper 识别器创建失败: {}", e);
+            return Err(e);
+        }
+    };
 
     *recognizer_guard = Some(recognizer);
 
     // 保存配置
     let mut config_guard = state.config.lock().await;
-    *config_guard = Some(config);
+    *config_guard = Some(resolved_config.clone());
 
-    println!("[Whisper] ✅ 初始化成功");
+    println!("[Whisper] 🎉 Whisper 初始化完成！配置: {:?}", resolved_config);
     Ok(())
 }
 
@@ -348,6 +426,27 @@ pub async fn download_whisper_model(
     model_id: String,
     app_handle: tauri::AppHandle,
 ) -> Result<DownloadProgress, String> {
+    // 优先检查打包资源目录（随包预装模型，全新电脑无需下载）
+    if let Some(p) = find_model_in_resource_dir(&app_handle, &model_id) {
+        if let Ok(metadata) = std::fs::metadata(&p) {
+            println!(
+                "[Whisper] ✅ 打包资源目录中已有模型: {} ({} bytes)",
+                p,
+                metadata.len()
+            );
+            return Ok(DownloadProgress {
+                model_id: model_id.clone(),
+                progress: 100,
+                downloaded_bytes: metadata.len(),
+                total_bytes: metadata.len(),
+                speed_kbps: 0.0,
+                eta_seconds: 0,
+                status: "completed".to_string(),
+                error: None,
+            });
+        }
+    }
+
     let models_dir = get_models_dir(&app_handle)?;
     let filename = format!("ggml-{}.bin", model_id);
     let file_path = models_dir.join(&filename);
@@ -405,13 +504,21 @@ pub async fn delete_whisper_model(model_id: String) -> Result<String, String> {
 
 /// 检查 Whisper 模型是否存在
 #[tauri::command]
-pub async fn check_whisper_model_exists(model_id: String) -> Result<serde_json::Value, String> {
+pub async fn check_whisper_model_exists(
+    model_id: String,
+    app_handle: tauri::AppHandle,
+) -> Result<serde_json::Value, String> {
     let filename = format!("ggml-{}.bin", model_id);
 
-    let candidates = vec![
+    let mut candidates = vec![
         PathBuf::from("models").join(&filename),
         PathBuf::from(&filename),
     ];
+
+    // 打包资源目录（随包预装模型）
+    if let Some(p) = find_model_in_resource_dir(&app_handle, &model_id) {
+        candidates.insert(0, PathBuf::from(p));
+    }
 
     for path in &candidates {
         if path.exists() {
@@ -430,6 +537,31 @@ pub async fn check_whisper_model_exists(model_id: String) -> Result<serde_json::
 }
 
 // ==================== 辅助函数 ====================
+
+/// 在 Tauri 打包资源目录中查找预装的 Whisper 模型
+/// 安装包资源的 `../models/ggml-{type}.bin` 会被解包到 resource_dir/models/ 下
+fn find_model_in_resource_dir(
+    app_handle: &tauri::AppHandle,
+    model_type: &str,
+) -> Option<String> {
+    let filename = format!("ggml-{}.bin", model_type);
+
+    // resource_dir() 是打包后资源根目录
+    if let Ok(resource_dir) = app_handle.path().resource_dir() {
+        let candidates = [
+            resource_dir.join("models").join(&filename),
+            resource_dir.join("resources").join("models").join(&filename),
+            resource_dir.join(&filename),
+        ];
+        for p in &candidates {
+            if p.exists() {
+                return Some(p.to_string_lossy().to_string());
+            }
+        }
+    }
+
+    None
+}
 
 fn get_models_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
     // 优先使用应用数据目录

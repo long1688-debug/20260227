@@ -6,23 +6,41 @@
     <div class="device-selector">
       <label>选择设备：</label>
       <select v-model="selectedDevice">
-        <option value="">-- 请选择 --</option>
-        <option v-for="dev in devices" :key="dev" :value="dev">
+        <option value="">
+          -- 请选择 --
+        </option>
+        <option
+          v-for="dev in devices"
+          :key="dev"
+          :value="dev"
+        >
           {{ dev }}
         </option>
       </select>
-      <button @click="discoverDevices" :disabled="scanning">
+      <button
+        :disabled="scanning"
+        @click="discoverDevices"
+      >
         {{ scanning ? '扫描中...' : '扫描局域网设备' }}
       </button>
     </div>
 
     <!-- 发现的设备列表 -->
-    <div v-if="discoveredDevices.length > 0" class="discovered-list">
+    <div
+      v-if="discoveredDevices.length > 0"
+      class="discovered-list"
+    >
       <h4>发现的设备：</h4>
       <ul>
-        <li v-for="dev in discoveredDevices" :key="dev.ip">
+        <li
+          v-for="dev in discoveredDevices"
+          :key="dev.ip"
+        >
           <span>{{ dev.name }} ({{ dev.ip }})</span>
-          <button @click="registerDevice(dev)" :disabled="registering">
+          <button
+            :disabled="registering"
+            @click="registerDevice(dev)"
+          >
             注册
           </button>
         </li>
@@ -32,165 +50,331 @@
     
 
     <!-- 云台速度调节 -->
-    <div class="speed-control" :class="{ disabled: !selectedDevice }" style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
+    <div
+      class="speed-control"
+      :class="{ disabled: !selectedDevice }"
+      style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+    >
       <h4>云台速度：</h4>
       <div style="display: flex; gap: 8px; align-items: center; font-size: 12px; color: #AAAAAA;">
         <label>速度：</label>
         <input
-          type="range"
           v-model="ptzSpeed"
+          type="range"
           min="0.1"
           max="1.0"
           step="0.1"
           :disabled="!selectedDevice"
           style="flex: 1;"
-        />
+        >
         <span>{{ Number(ptzSpeed).toFixed(1) }}</span>
       </div>
     </div>
 
     <!-- 方向控制面板 -->
-    <div class="direction-controls" :class="{ disabled: !selectedDevice }">
+    <div
+      class="direction-controls"
+      :class="{ disabled: !selectedDevice }"
+    >
       <div class="control-row">
-        <button @mousedown="startMove('up_left')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('up_left')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('up_left')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('up_left')"
+          @touchend.prevent="stopMove"
+        >
           ↖
         </button>
-        <button @mousedown="startMove('up')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('up')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('up')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('up')"
+          @touchend.prevent="stopMove"
+        >
           ↑
         </button>
-        <button @mousedown="startMove('up_right')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('up_right')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('up_right')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('up_right')"
+          @touchend.prevent="stopMove"
+        >
           ↗
         </button>
       </div>
       <div class="control-row">
-        <button @mousedown="startMove('left')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('left')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('left')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('left')"
+          @touchend.prevent="stopMove"
+        >
           ←
         </button>
-        <button class="home-btn" @click="resetToHome" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : '复位到初始位置'">
+        <button
+          class="home-btn"
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : '复位到初始位置'"
+          @click="resetToHome"
+        >
           ⌂
         </button>
-        <button @mousedown="startMove('right')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('right')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('right')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('right')"
+          @touchend.prevent="stopMove"
+        >
           →
         </button>
       </div>
       <div class="control-row">
-        <button @mousedown="startMove('down_left')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('down_left')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('down_left')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('down_left')"
+          @touchend.prevent="stopMove"
+        >
           ↙
         </button>
-        <button @mousedown="startMove('down')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('down')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('down')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('down')"
+          @touchend.prevent="stopMove"
+        >
           ↓
         </button>
-        <button @mousedown="startMove('down_right')" @mouseup="stopMove" @mouseleave="stopMove" @touchstart.prevent="startMove('down_right')" @touchend.prevent="stopMove" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @mousedown="startMove('down_right')"
+          @mouseup="stopMove"
+          @mouseleave="stopMove"
+          @touchstart.prevent="startMove('down_right')"
+          @touchend.prevent="stopMove"
+        >
           ↘
         </button>
       </div>
     </div>
 
     <!-- 变焦控制 -->
-    <div class="zoom-controls" :class="{ disabled: !selectedDevice }">
+    <div
+      class="zoom-controls"
+      :class="{ disabled: !selectedDevice }"
+    >
       <label>变焦：</label>
       <input
-        type="range"
         v-model="zoomLevel"
+        type="range"
         min="1"
         max="10"
         step="0.5"
-        @input="onZoomChange"
         :disabled="!selectedDevice"
-      />
+        @input="onZoomChange"
+      >
       <span>{{ zoomLevel }}x</span>
     </div>
 
     <!-- 聚焦控制 -->
-    <div class="focus-controls" :class="{ disabled: !selectedDevice }" style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
+    <div
+      class="focus-controls"
+      :class="{ disabled: !selectedDevice }"
+      style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+    >
       <h4>聚焦控制：</h4>
       <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
         <button
+          :disabled="!selectedDevice"
+          style="padding: 6px 12px; font-size: 14px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;"
+          title="近焦"
           @mousedown="startFocus(-ptzSpeed)"
           @mouseup="stopFocus"
           @mouseleave="stopFocus"
           @touchstart.prevent="startFocus(-ptzSpeed)"
           @touchend.prevent="stopFocus"
+        >
+          近焦
+        </button>
+        <button
           :disabled="!selectedDevice"
           style="padding: 6px 12px; font-size: 14px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;"
-          title="近焦"
-        >近焦</button>
-        <button
+          title="远焦"
           @mousedown="startFocus(ptzSpeed)"
           @mouseup="stopFocus"
           @mouseleave="stopFocus"
           @touchstart.prevent="startFocus(ptzSpeed)"
           @touchend.prevent="stopFocus"
-          :disabled="!selectedDevice"
-          style="padding: 6px 12px; font-size: 14px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;"
-          title="远焦"
-        >远焦</button>
+        >
+          远焦
+        </button>
         <button
-          @click="toggleAutoFocus"
           :disabled="!selectedDevice"
           :style="{ padding: '6px 12px', fontSize: '14px', background: autoFocusEnabled ? '#67c23a' : '#909399', color: '#fff', border: '1px solid', borderRadius: '4px', cursor: 'pointer' }"
           :title="!selectedDevice ? '请先选择设备' : (autoFocusEnabled ? '当前自动聚焦，点击切换为手动' : '当前手动聚焦，点击切换为自动')"
-        >{{ autoFocusEnabled ? '自动聚焦 ON' : '手动聚焦' }}</button>
+          @click="toggleAutoFocus"
+        >
+          {{ autoFocusEnabled ? '自动聚焦 ON' : '手动聚焦' }}
+        </button>
       </div>
     </div>
 
     <!-- 预置位控制 -->
-    <div class="preset-controls" :class="{ disabled: !selectedDevice }">
+    <div
+      class="preset-controls"
+      :class="{ disabled: !selectedDevice }"
+    >
       <h4>预置位：</h4>
       <div class="preset-buttons">
-        <button v-for="i in 8" :key="i" @click="gotoPreset(i.toString())" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          v-for="i in 8"
+          :key="i"
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="gotoPreset(i.toString())"
+        >
           预置位 {{ i }}
         </button>
       </div>
-      <div class="preset-actions" style="margin-top: 8px; display: flex; gap: 6px;">
-        <input v-model="newPresetName" placeholder="输入预置位名称" :disabled="!selectedDevice" style="flex: 1; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;">
-        <button @click="setPreset" :disabled="!selectedDevice" style="padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;" :title="!selectedDevice ? '请先选择设备' : ''">
+      <div
+        class="preset-actions"
+        style="margin-top: 8px; display: flex; gap: 6px;"
+      >
+        <input
+          v-model="newPresetName"
+          placeholder="输入预置位名称"
+          :disabled="!selectedDevice"
+          style="flex: 1; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+        >
+        <button
+          :disabled="!selectedDevice"
+          style="padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="setPreset"
+        >
           保存当前位置
         </button>
-        <button @click="deletePreset" :disabled="!selectedDevice" style="padding: 4px 10px; font-size: 12px; background: #f56c6c; color: #fff; border: 1px solid #f56c6c; border-radius: 4px; cursor: pointer;" :title="!selectedDevice ? '请先选择设备' : ''">
+        <button
+          :disabled="!selectedDevice"
+          style="padding: 4px 10px; font-size: 12px; background: #f56c6c; color: #fff; border: 1px solid #f56c6c; border-radius: 4px; cursor: pointer;"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="deletePreset"
+        >
           删除选中预置位
         </button>
       </div>
     </div>
 
     <!-- 相对移动微调 -->
-    <div class="fine-tune" :class="{ disabled: !selectedDevice }">
+    <div
+      class="fine-tune"
+      :class="{ disabled: !selectedDevice }"
+    >
       <h4>微调：</h4>
       <div style="margin-bottom: 8px; display: flex; gap: 8px; align-items: center; font-size: 12px; color: #AAAAAA;">
         <label>微调步长：</label>
         <input
-          type="range"
           v-model="fineTuneStep"
+          type="range"
           min="0.05"
           max="0.5"
           step="0.05"
           :disabled="!selectedDevice"
           style="flex: 1;"
-        />
+        >
         <span>{{ fineTuneStep.toFixed(2) }}</span>
       </div>
       <div class="tune-buttons">
-        <button @click="relativeMove(fineTuneStep, 0, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">右移</button>
-        <button @click="relativeMove(-fineTuneStep, 0, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">左移</button>
-        <button @click="relativeMove(0, -fineTuneStep, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">上移</button>
-        <button @click="relativeMove(0, fineTuneStep, 0)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">下移</button>
-        <button @click="relativeMove(0, 0, fineTuneStep)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">放大</button>
-        <button @click="relativeMove(0, 0, -fineTuneStep)" :disabled="!selectedDevice" :title="!selectedDevice ? '请先选择设备' : ''">缩小</button>
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="relativeMove(fineTuneStep, 0, 0)"
+        >
+          右移
+        </button>
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="relativeMove(-fineTuneStep, 0, 0)"
+        >
+          左移
+        </button>
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="relativeMove(0, -fineTuneStep, 0)"
+        >
+          上移
+        </button>
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="relativeMove(0, fineTuneStep, 0)"
+        >
+          下移
+        </button>
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="relativeMove(0, 0, fineTuneStep)"
+        >
+          放大
+        </button>
+        <button
+          :disabled="!selectedDevice"
+          :title="!selectedDevice ? '请先选择设备' : ''"
+          @click="relativeMove(0, 0, -fineTuneStep)"
+        >
+          缩小
+        </button>
       </div>
     </div>
 
     <!-- 未选择设备提示 -->
-    <div class="no-device-hint" v-if="!selectedDevice">
+    <div
+      v-if="!selectedDevice"
+      class="no-device-hint"
+    >
       <p>👆 请先选择或注册云台摄像机设备</p>
     </div>
 
     <!-- 状态信息 -->
-    <div class="status-info" v-if="statusMessage">
-      <p :class="{ error: isError }">{{ statusMessage }}</p>
+    <div
+      v-if="statusMessage"
+      class="status-info"
+    >
+      <p :class="{ error: isError }">
+        {{ statusMessage }}
+      </p>
     </div>
 
     <!-- 设备能力信息 -->
-    <div class="device-capabilities" v-if="selectedDevice && deviceCapabilities">
+    <div
+      v-if="selectedDevice && deviceCapabilities"
+      class="device-capabilities"
+    >
       <h4>设备能力：</h4>
       <div style="font-size: 12px; color: #AAAAAA; line-height: 1.6;">
         <p>支持云台控制：{{ deviceCapabilities.supportsPtz ? '是' : '否' }}</p>
@@ -204,26 +388,41 @@
     </div>
 
     <!-- 巡航路径设置 -->
-    <div class="cruise-control" v-if="selectedDevice && deviceCapabilities?.supportsCruise">
+    <div
+      v-if="selectedDevice && deviceCapabilities?.supportsCruise"
+      class="cruise-control"
+    >
       <h4>巡航路径：</h4>
       <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
         <input
           v-model="cruiseName"
           placeholder="输入巡航名称"
           style="flex: 1; min-width: 200px; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-        />
-        <button @click="startCruise" style="padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;">
+        >
+        <button
+          style="padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;"
+          @click="startCruise"
+        >
           开始巡航
         </button>
-        <button @click="stopCruise" style="padding: 4px 10px; font-size: 12px; background: #f56c6c; color: #fff; border: 1px solid #f56c6c; border-radius: 4px; cursor: pointer;">
+        <button
+          style="padding: 4px 10px; font-size: 12px; background: #f56c6c; color: #fff; border: 1px solid #f56c6c; border-radius: 4px; cursor: pointer;"
+          @click="stopCruise"
+        >
           停止巡航
         </button>
       </div>
       <div style="margin-bottom: 8px;">
-        <button @click="addPresetToCruise" style="padding: 4px 10px; font-size: 12px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;">
+        <button
+          style="padding: 4px 10px; font-size: 12px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;"
+          @click="addPresetToCruise"
+        >
           添加当前位置到巡航
         </button>
-        <button @click="clearCruisePath" style="padding: 4px 10px; font-size: 12px; background: #909399; color: #fff; border: 1px solid #909399; border-radius: 4px; cursor: pointer;">
+        <button
+          style="padding: 4px 10px; font-size: 12px; background: #909399; color: #fff; border: 1px solid #909399; border-radius: 4px; cursor: pointer;"
+          @click="clearCruisePath"
+        >
           清空巡航路径
         </button>
       </div>
@@ -235,7 +434,11 @@
     
 
     <!-- 设备自定义配置 -->
-    <div class="device-custom-config" v-if="selectedDevice" style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
+    <div
+      v-if="selectedDevice"
+      class="device-custom-config"
+      style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+    >
       <h4>自定义ONVIF配置：</h4>
       <div style="display: flex; gap: 12px; flex-wrap: wrap;">
         <div style="flex: 1; min-width: 200px;">
@@ -245,7 +448,7 @@
             type="number"
             placeholder="默认: 80"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
         <div style="flex: 1; min-width: 200px;">
           <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">ONVIF路径：</label>
@@ -254,19 +457,23 @@
             type="text"
             placeholder="默认: /onvif/device_service"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
       </div>
       <button
-        @click="saveCustomConfig"
         style="margin-top: 8px; padding: 4px 10px; font-size: 12px; background: #409eff; color: #fff; border: 1px solid #409eff; border-radius: 4px; cursor: pointer;"
+        @click="saveCustomConfig"
       >
         保存配置
       </button>
     </div>
 
     <!-- PTZ 坐标系范围配置 -->
-    <div class="ptz-ranges-config" v-if="selectedDevice" style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;">
+    <div
+      v-if="selectedDevice"
+      class="ptz-ranges-config"
+      style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+    >
       <h4>PTZ 坐标系范围：</h4>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <div style="flex: 1; min-width: 150px;">
@@ -277,7 +484,7 @@
             :step="1"
             placeholder="-170"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
         <div style="flex: 1; min-width: 150px;">
           <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">水平最大 (pan_max):</label>
@@ -287,7 +494,7 @@
             :step="1"
             placeholder="170"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
         <div style="flex: 1; min-width: 150px;">
           <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">垂直最小 (tilt_min):</label>
@@ -297,7 +504,7 @@
             :step="1"
             placeholder="-60"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
         <div style="flex: 1; min-width: 150px;">
           <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">垂直最大 (tilt_max):</label>
@@ -307,7 +514,7 @@
             :step="1"
             placeholder="60"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
         <div style="flex: 1; min-width: 150px;">
           <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">变焦最小 (zoom_min):</label>
@@ -317,7 +524,7 @@
             :step="1"
             placeholder="1"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
         <div style="flex: 1; min-width: 150px;">
           <label style="display: block; margin-bottom: 4px; font-size: 12px; color: #AAAAAA;">变焦最大 (zoom_max):</label>
@@ -327,12 +534,12 @@
             :step="1"
             placeholder="20"
             style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
-          />
+          >
         </div>
       </div>
       <button
-        @click="savePtzRanges"
         style="margin-top: 8px; padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;"
+        @click="savePtzRanges"
       >
         保存 PTZ 范围
       </button>
@@ -497,7 +704,7 @@ async function registerDevice(dev) {
 
 // 开始连续移动
 async function startMove(direction) {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   const baseSpeed = ptzSpeed.value
   const moves = {
@@ -529,13 +736,13 @@ async function startMove(direction) {
 let stopMoveTimer = null
 let lastStopTime = 0
 async function stopMove() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   // 防抖：300ms 内只发送一次停止命令
   const now = Date.now()
   if (now - lastStopTime < 300) {
     // 清除之前的定时器
-    if (stopMoveTimer) clearTimeout(stopMoveTimer)
+    if (stopMoveTimer) {clearTimeout(stopMoveTimer)}
     // 延迟到最近一次调用 300ms 后执行
     stopMoveTimer = setTimeout(() => doStopMove(), 300)
     return
@@ -545,7 +752,7 @@ async function stopMove() {
 }
 
 async function doStopMove() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
   lastStopTime = Date.now()
 
   try {
@@ -561,7 +768,7 @@ async function doStopMove() {
 
 // 开始连续聚焦
 async function startFocus(speed) {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     await invoke('ptz_start_focus', {
@@ -575,7 +782,7 @@ async function startFocus(speed) {
 
 // 停止聚焦
 async function stopFocus() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     await invoke('ptz_stop_focus', {
@@ -588,7 +795,7 @@ async function stopFocus() {
 
 // 切换自动/手动聚焦
 async function toggleAutoFocus() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   const newMode = !autoFocusEnabled.value
 
@@ -606,7 +813,7 @@ async function toggleAutoFocus() {
 
 // 复位到初始位置 (优先使用标准 GotoHomePosition)
 async function resetToHome() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     const result = await invoke('ptz_goto_home', {
@@ -622,7 +829,7 @@ async function resetToHome() {
 
 // 变焦控制
 async function onZoomChange() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     await invoke('ptz_absolute_zoom', {
@@ -638,7 +845,7 @@ async function onZoomChange() {
 
 // 预置位调用
 async function gotoPreset(token) {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
   selectedPresetToken.value = token
 
   try {
@@ -692,7 +899,7 @@ async function deletePreset() {
 
 // 相对移动
 async function relativeMove(pan, tilt, zoom) {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     await invoke('ptz_relative_move', {
@@ -709,7 +916,7 @@ async function relativeMove(pan, tilt, zoom) {
 
 // 获取设备能力
 async function getDeviceCapabilities(deviceId) {
-  if (!deviceId) return null
+  if (!deviceId) {return null}
 
   try {
     const result = await invoke('check_ptz_capability', {
@@ -748,7 +955,7 @@ async function getDeviceCapabilities(deviceId) {
 
 // 保存自定义ONVIF配置
 async function saveCustomConfig() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     await invoke('set_device_onvif_config', {
@@ -763,7 +970,7 @@ async function saveCustomConfig() {
 }
 
 async function savePtzRanges() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     await invoke('ptz_set_ptz_ranges', {
@@ -783,7 +990,7 @@ async function savePtzRanges() {
 
 // 添加当前位置到巡航路径
 async function addPresetToCruise() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     // 获取当前位置
@@ -819,7 +1026,7 @@ async function startCruise() {
 
 // 停止巡航
 async function stopCruise() {
-  if (!selectedDevice.value) return
+  if (!selectedDevice.value) {return}
 
   try {
     await invoke('ptz_stop_cruise', {

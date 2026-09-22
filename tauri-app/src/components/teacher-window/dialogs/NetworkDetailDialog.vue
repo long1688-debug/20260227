@@ -8,7 +8,10 @@
     :z-index="2000"
     append-to-body
   >
-    <div v-if="networkDetail" class="network-detail">
+    <div
+      v-if="networkDetail"
+      class="network-detail"
+    >
       <div class="detail-item">
         <span class="label">画布编号:</span>
         <span class="value">{{ networkDetail.canvas }}</span>
@@ -32,7 +35,10 @@
         </el-tag>
       </div>
     </div>
-    <div v-else class="empty-state">
+    <div
+      v-else
+      class="empty-state"
+    >
       <p>暂无网络质量数据</p>
     </div>
   </el-dialog>

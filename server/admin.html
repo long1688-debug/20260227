@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>注册码管理端</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --border: #e3e8f0; --text: #1f2937;
+    --muted: #6b7280; --primary: #2563eb; --primary-dark: #1d4ed8;
+    --danger: #dc2626; --success: #16a34a; --warn: #d97706;
+    --radius: 10px; --shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+  .hidden { display: none !important; }
+
+  /* 登录 */
+  #loginView { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .login-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); width: 360px; padding: 34px 30px; }
+  .login-card h1 { font-size: 20px; text-align: center; margin-bottom: 6px; }
+  .login-card .sub { text-align: center; color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+  .login-card label { display: block; margin: 12px 0 5px; color: var(--muted); font-size: 13px; }
+  .login-card input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+  .login-card input:focus { outline: 2px solid var(--primary); border-color: transparent; }
+  .btn { display: inline-block; border: none; border-radius: 8px; padding: 9px 16px; font-size: 14px; cursor: pointer; background: var(--primary); color: #fff; }
+  .btn:hover { background: var(--primary-dark); }
+  .btn:disabled { opacity: .6; cursor: not-allowed; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
+  .btn-ghost { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+  .btn-danger { background: var(--danger); }
+  .btn-danger:hover { background: #b91c1c; }
+  .btn-success { background: var(--success); }
+  .btn-success:hover { background: #15803d; }
+  .login-card .btn { width: 100%; margin-top: 20px; padding: 10px; }
+  .login-msg { color: var(--danger); font-size: 13px; margin-top: 12px; text-align: center; min-height: 18px; }
+
+  /* 主框架 */
+  #mainView { display: none; }
+  header { background: #111827; color: #fff; padding: 0 20px; height: 54px; display: flex; align-items: center; justify-content: space-between; }
+  header .brand { font-size: 16px; font-weight: 600; }
+  header .brand small { color: #9ca3af; font-weight: 400; margin-left: 8px; }
+  header .user-area { display: flex; align-items: center; gap: 14px; color: #d1d5db; font-size: 13px; }
+  header .user-area .svc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; margin-right: 5px; }
+  header .user-area .svc-dot.off { background: var(--danger); }
+  nav { background: var(--card); border-bottom: 1px solid var(--border); display: flex; padding: 0 16px; gap: 4px; }
+  nav button { border: none; background: none; padding: 12px 18px; font-size: 14px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+  main { max-width: 1180px; margin: 20px auto; padding: 0 20px; }
+
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; margin-bottom: 18px; }
+  .panel h2 { font-size: 15px; margin-bottom: 14px; }
+  .panel .desc { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  .form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .form-row .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .form-row .field input, .form-row .field select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; min-width: 130px; }
+  .form-row .field input:focus, .form-row .field select:focus { outline: 2px solid var(--primary); border-color: transparent; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #eef1f6; font-size: 13px; vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; background: #fafbfc; white-space: nowrap; }
+  tr:hover td { background: #f8fafc; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 12px; }
+  .badge.active { background: #dcfce7; color: var(--success); }
+  .badge.disabled { background: #fee2e2; color: var(--danger); }
+  .badge.used, .badge.expired { background: #fef3c7; color: var(--warn); }
+  .badge.info { background: #dbeafe; color: var(--primary); }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .stat-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: #fafbfc; }
+  .stat-card .num { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .stat-card .lbl { color: var(--muted); font-size: 12px; }
+  .pager { display: flex; gap: 10px; align-items: center; margin-top: 12px; color: var(--muted); font-size: 13px; }
+  .toast { position: fixed; top: 66px; right: 20px; background: #111827; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px; z-index: 99; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .toast.err { background: var(--danger); }
+  .empty { color: var(--muted); text-align: center; padding: 26px 0; font-size: 13px; }
+  .mono { font-family: Consolas, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div id="loginView">
+  <div class="login-card">
+    <h1>注册码管理端</h1>
+    <div class="sub">注册码 生成 / 激活 / 校验 管理</div>
+    <label>用户名</label>
+    <input id="loginUsername" autocomplete="username" placeholder="请输入管理员账号">
+    <label>密码</label>
+    <input id="loginPassword" type="password" autocomplete="current-password" placeholder="请输入密码">
+    <button class="btn" id="loginBtn">登 录</button>
+    <div class="login-msg" id="loginMsg"></div>
+  </div>
+</div>
+
+<div id="mainView">
+  <header>
+    <div class="brand">注册码管理端<small>唯一授权服务 · 端口 8083</small></div>
+    <div class="user-area">
+      <span><span class="svc-dot" id="svcDot"></span><span id="svcText">检测中</span></span>
+      <span id="curUser"></span>
+      <button class="btn btn-sm btn-ghost" id="logoutBtn" style="color:#fff;border-color:#6b7280;">退出登录</button>
+    </div>
+  </header>
+  <nav>
+    <button data-tab="overview" class="active">概览</button>
+    <button data-tab="codes">注册码</button>
+  </nav>
+
+  <main>
+    <!-- 概览 -->
+    <section id="tab-overview">
+      <div class="panel">
+        <h2>注册码统计</h2>
+        <div class="stat-grid" id="statsGrid"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="panel">
+        <h2>按产品分类</h2>
+        <div class="stat-grid" id="statsByProduct"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="panel">
+        <h2>最近激活记录</h2>
+        <table id="recentActsTable"><tbody class="empty"><tr><td>暂无数据</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <!-- 注册码 -->
+    <section id="tab-codes" class="hidden">
+      <div class="panel">
+        <h2>生成注册码</h2>
+        <div class="form-row">
+          <div class="field"><label>产品分类</label>
+            <select id="genProduct">
+              <option value="teacher">教师端</option>
+              <option value="vms">视频管理系统</option>
+              <option value="">通用（不限制产品）</option>
+            </select>
+          </div>
+          <div class="field"><label>数量（1-100）</label><input id="genCount" type="number" value="1" min="1" max="100"></div>
+          <div class="field"><label>类型</label>
+            <select id="genType"><option value="permanent">永久</option><option value="trial">试用</option></select>
+          </div>
+          <div class="field" id="genMonthField"><label>试用月数</label><input id="genMonths" type="number" value="3" min="1" max="60"></div>
+          <div class="field"><label>备注用户名（可选）</label><input id="genUser" placeholder="如：学校A"></div>
+          <button class="btn btn-success" id="genBtn">生成</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>注册码列表</h2>
+        <div class="form-row" style="margin-bottom:12px;">
+          <div class="field"><label>状态</label>
+            <select id="filterCodeStatus"><option value="">全部</option><option value="active">active</option><option value="used">used</option><option value="expired">expired</option></select>
+          </div>
+          <div class="field"><label>类型</label>
+            <select id="filterCodeType"><option value="">全部</option><option value="permanent">permanent</option><option value="trial">trial</option></select>
+          </div>
+          <div class="field"><label>每页</label>
+            <select id="codePageSize"><option>20</option><option>50</option></select>
+          </div>
+          <button class="btn btn-sm" id="refreshCodesBtn">刷新</button>
+        </div>
+        <table id="codesTable">
+          <thead><tr><th>注册码</th><th>产品</th><th>类型</th><th>状态</th><th>用户名</th><th>绑定机器</th><th>创建时间</th><th>到期时间</th></tr></thead>
+          <tbody><tr><td colspan="8" class="empty">加载中…</td></tr></tbody>
+        </table>
+        <div class="pager">
+          <button class="btn btn-sm btn-ghost" id="codesPrev">上一页</button>
+          <span id="codesPageInfo">-</span>
+          <button class="btn btn-sm btn-ghost" id="codesNext">下一页</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>激活记录</h2>
+        <table id="actsTable">
+          <thead><tr><th>注册码</th><th>产品</th><th>机器码</th><th>用户名</th><th>激活时间</th><th>平台</th></tr></thead>
+          <tbody><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+// ==================== 会话（纯 UI 门，凭 admins.json 登录） ====================
+const auth = { admin: null };
+function loadAuth() {
+  try {
+    const raw = localStorage.getItem('umadmin');
+    if (raw) { const o = JSON.parse(raw); if (o && o.username) auth.admin = o; }
+  } catch (_) {}
+}
+function saveAuth() { localStorage.setItem('umadmin', JSON.stringify(auth.admin)); }
+function clearAuth() { auth.admin = null; localStorage.removeItem('umadmin'); }
+
+// ==================== API 封装 ====================
+async function api(path, opts) {
+  const method = (opts && opts.method) || 'GET';
+  const body = opts && opts.body !== undefined ? opts.body : undefined;
+  const headers = { 'Content-Type': 'application/json' };
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch (e) {
+    throw new Error('无法连接授权服务（' + e.message + '）');
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) throw new Error((data && (data.message || data.error)) || ('HTTP ' + res.status));
+  return data;
+}
+
+// ==================== 通用 UI ====================
+let toastTimer = null;
+function toast(msg, isErr) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, 3200);
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtTime(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return esc(iso);
+  return d.toLocaleString('zh-CN', { hour12: false });
+}
+function productName(p) {
+  if (p === 'teacher') return '教师端';
+  if (p === 'vms') return '视频管理系统';
+  return '通用';
+}
+function setActiveTab(name) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+  const sec = document.getElementById('tab-' + name);
+  if (sec) sec.classList.remove('hidden');
+}
+
+// ==================== 登录 / 会话 ====================
+async function doLogin() {
+  const username = document.getElementById('loginUsername').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  const msg = document.getElementById('loginMsg');
+  msg.textContent = '';
+  if (!username || !password) { msg.textContent = '请输入用户名和密码'; return; }
+  const btn = document.getElementById('loginBtn');
+  btn.disabled = true; btn.textContent = '登录中…';
+  try {
+    const res = await api('/api/admin/login', { method: 'POST', body: { username, password } });
+    auth.admin = res.admin;
+    saveAuth();
+    enterMain();
+  } catch (e) {
+    msg.textContent = '登录失败：' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = '登 录';
+  }
+}
+function doLogout() {
+  clearAuth();
+  showLogin();
+}
+function showLogin() {
+  document.getElementById('mainView').style.display = 'none';
+  document.getElementById('loginView').style.display = 'flex';
+  document.getElementById('loginPassword').value = '';
+}
+function enterMain() {
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('mainView').style.display = 'block';
+  document.getElementById('curUser').textContent = auth.admin ? (auth.admin.username || '') : '';
+  checkServerHealth();
+  loadOverview();
+  setActiveTab('overview');
+}
+
+// ==================== 服务健康 ====================
+async function checkServerHealth() {
+  const dot = document.getElementById('svcDot'), txt = document.getElementById('svcText');
+  try {
+    const res = await fetch('/health');
+    if (res.ok) { dot.classList.remove('off'); txt.textContent = '授权服务正常'; }
+    else { dot.classList.add('off'); txt.textContent = '服务异常(' + res.status + ')'; }
+  } catch (_) { dot.classList.add('off'); txt.textContent = '服务离线'; }
+}
+
+// ==================== 概览 ====================
+async function loadOverview() {
+  try {
+    const stats = await api('/api/admin/stats');
+    const d = stats.data || {};
+    const cards = [
+      ['注册码总数', d.total || 0, ''], ['可用', d.active || 0, 'active'],
+      ['已使用', d.used || 0, 'used'], ['已过期', d.expired || 0, 'expired']
+    ];
+    document.getElementById('statsGrid').innerHTML = cards.map(c =>
+      '<div class="stat-card"><div class="lbl">' + c[0] + '</div><div class="num" style="color:' +
+      ({ active: 'var(--success)', used: 'var(--warn)', '': '' }[c[2]]) + '">' + c[1] + '</div></div>').join('');
+
+    // 按产品分类统计
+    const byProduct = d.byProduct || {};
+    const prodPanel = document.getElementById('statsByProduct');
+    const prodKeys = Object.keys(byProduct);
+    if (prodKeys.length) {
+      prodPanel.innerHTML = prodKeys.map(k => {
+        const v = byProduct[k] || {};
+        return '<div class="stat-card"><div class="lbl">' + esc(k) + '</div>' +
+          '<div class="num" style="font-size:16px;margin-top:6px;">共 ' + (v.total || 0) + ' 个（可用 ' + (v.active || 0) + ' / 已用 ' + (v.used || 0) + '）</div></div>';
+      }).join('');
+    } else {
+      prodPanel.innerHTML = '<div class="empty">暂无数据</div>';
+    }
+
+    const acts = d.activations || [];
+    if (acts.length) {
+      document.getElementById('recentActsTable').innerHTML =
+        '<thead><tr><th>注册码</th><th>产品</th><th>机器码</th><th>用户名</th><th>激活时间</th></tr></thead>' +
+        '<tbody>' + acts.slice(0, 10).map(a =>
+          '<tr><td class="mono">' + esc(a.code || a.registrationCode) + '</td><td>' + productName(a.product) +
+          '</td><td class="mono">' + esc(a.machineCode || '-') +
+          '</td><td>' + esc(a.userName || '-') + '</td><td>' + fmtTime(a.activatedAt || a.activationTime) + '</td></tr>').join('') + '</tbody>';
+    } else {
+      document.getElementById('recentActsTable').innerHTML = '<tbody><tr><td class="empty">暂无激活记录</td></tr></tbody>';
+    }
+  } catch (e) { toast('加载统计失败：' + e.message, true); }
+}
+
+// ==================== 注册码 ====================
+let codesPage = 1, codesPages = 1;
+async function loadCodes() {
+  const status = document.getElementById('filterCodeStatus').value;
+  const type = document.getElementById('filterCodeType').value;
+  const limit = document.getElementById('codePageSize').value;
+  const qs = '?page=' + codesPage + '&limit=' + limit + (status ? '&status=' + status : '') + (type ? '&type=' + type : '');
+  const tbody = document.querySelector('#codesTable tbody');
+  try {
+    const res = await api('/api/admin/codes' + qs);
+    const rows = res.data || [];
+    codesPages = (res.pagination && res.pagination.pages) || 1;
+    if (codesPage > codesPages) codesPage = Math.max(1, codesPages);
+    if (!rows.length) { tbody.innerHTML = '<tr><td colspan="8" class="empty">暂无注册码</td></tr>'; }
+    else {
+      tbody.innerHTML = rows.map(c =>
+        '<tr><td class="mono">' + esc(c.code) + '</td><td>' + productName(c.product) + '</td><td>' + esc(c.licenseType) + '</td><td>' +
+        badge(c.status) + '</td><td>' + esc(c.userName || '-') + '</td><td class="mono">' + esc(c.boundMachineCode || '-') +
+        '</td><td>' + fmtTime(c.createdAt) + '</td><td>' + fmtTime(c.expiresAt) + '</td></tr>').join('');
+    }
+    document.getElementById('codesPageInfo').textContent = '第 ' + codesPage + ' / ' + codesPages + ' 页';
+  } catch (e) { tbody.innerHTML = '<tr><td colspan="8" class="empty">加载失败：' + esc(e.message) + '</td></tr>'; }
+}
+function badge(status, map) {
+  const cls = (map && map[status]) || 'info';
+  return '<span class="badge ' + cls + '">' + esc(status || '-') + '</span>';
+}
+async function generateCodes() {
+  const count = parseInt(document.getElementById('genCount').value, 10);
+  const type = document.getElementById('genType').value;
+  const months = parseInt(document.getElementById('genMonths').value, 10) || 3;
+  const userName = document.getElementById('genUser').value.trim() || null;
+  const product = document.getElementById('genProduct').value;
+  const body = { count, licenseType: type, userName };
+  if (product) body.product = product;
+  if (type === 'trial') body.trialMonths = months;
+  try {
+    const res = await api('/api/admin/generate-codes', { method: 'POST', body });
+    const list = res.codes || (res.data && res.data.codes) || [];
+    toast('已生成 ' + list.length + ' 个注册码（' + productName(product) + '）');
+    document.getElementById('genUser').value = '';
+    codesPage = 1;
+    loadCodes();
+  } catch (e) { toast('生成失败：' + e.message, true); }
+}
+async function loadActivations() {
+  const tbody = document.querySelector('#actsTable tbody');
+  try {
+    const res = await api('/api/admin/activations');
+    const rows = res.data || [];
+    if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6" class="empty">暂无激活记录</td></tr>'; return; }
+    tbody.innerHTML = rows.map(a =>
+      '<tr><td class="mono">' + esc(a.code || a.registrationCode) + '</td><td>' + productName(a.product) +
+      '</td><td class="mono">' + esc(a.machineCode || '-') +
+      '</td><td>' + esc(a.userName || '-') + '</td><td>' + fmtTime(a.activatedAt || a.activationTime) +
+      '</td><td>' + esc(a.platform || '-') + '</td></tr>').join('');
+  } catch (e) { tbody.innerHTML = '<tr><td colspan="6" class="empty">加载失败：' + esc(e.message) + '</td></tr>'; }
+}
+
+// ==================== 事件绑定 ====================
+document.getElementById('loginBtn').onclick = doLogin;
+document.getElementById('loginPassword').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+document.getElementById('loginUsername').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+document.getElementById('logoutBtn').onclick = doLogout;
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  setActiveTab(b.dataset.tab);
+  if (b.dataset.tab === 'codes') { loadCodes(); loadActivations(); }
+  else if (b.dataset.tab === 'overview') { loadOverview(); checkServerHealth(); }
+}));
+document.getElementById('genBtn').onclick = generateCodes;
+document.getElementById('genType').addEventListener('change', () => {
+  document.getElementById('genMonthField').style.display = document.getElementById('genType').value === 'trial' ? '' : 'none';
+});
+document.getElementById('refreshCodesBtn').onclick = () => { codesPage = 1; loadCodes(); };
+document.getElementById('codesPrev').onclick = () => { if (codesPage > 1) { codesPage--; loadCodes(); } };
+document.getElementById('codesNext').onclick = () => { if (codesPage < codesPages) { codesPage++; loadCodes(); } };
+document.getElementById('codePageSize').addEventListener('change', () => { codesPage = 1; loadCodes(); });
+document.getElementById('filterCodeStatus').addEventListener('change', () => { codesPage = 1; loadCodes(); });
+document.getElementById('filterCodeType').addEventListener('change', () => { codesPage = 1; loadCodes(); });
+
+// ==================== 启动 ====================
+(function init() {
+  loadAuth();
+  if (auth.admin) { enterMain(); return; }
+  showLogin();
+})();
+</script>
+</body>
+</html>

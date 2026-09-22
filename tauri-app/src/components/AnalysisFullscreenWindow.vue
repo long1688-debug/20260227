@@ -5,7 +5,10 @@
       <div class="header-title">
         <span class="title-icon">📊</span>
         <span>分析全屏模式</span>
-        <el-tag type="info" size="small">
+        <el-tag
+          type="info"
+          size="small"
+        >
           分析面板
         </el-tag>
       </div>
@@ -17,10 +20,19 @@
         >
           {{ isBroadcasting ? '⏹️ 停止直播' : '📡 开始直播' }}
         </el-button>
-        <el-tag v-if="isBroadcasting" type="success" size="small" effect="dark">
+        <el-tag
+          v-if="isBroadcasting"
+          type="success"
+          size="small"
+          effect="dark"
+        >
           🔴 直播中 {{ formattedDuration }}
         </el-tag>
-        <el-button size="small" type="danger" @click="$emit('close')">
+        <el-button
+          size="small"
+          type="danger"
+          @click="$emit('close')"
+        >
           ✕ 关闭
         </el-button>
       </div>
@@ -29,12 +41,19 @@
     <!-- 主内容区 -->
     <div class="window-content">
       <div class="analysis-placeholder">
-        <div class="placeholder-icon">📊</div>
-        <div class="placeholder-text">分析全屏模式</div>
+        <div class="placeholder-icon">
+          📊
+        </div>
+        <div class="placeholder-text">
+          分析全屏模式
+        </div>
         <div class="placeholder-hint">
           点击下方按钮切换到分析面板进行详细操作
         </div>
-        <el-button type="primary" @click="$emit('close')">
+        <el-button
+          type="primary"
+          @click="$emit('close')"
+        >
           返回分析面板
         </el-button>
       </div>

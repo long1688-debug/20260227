@@ -7,7 +7,7 @@ const isTauriEnv = typeof window !== 'undefined' && window.__TAURI__ !== undefin
 let invoke = undefined
 
 async function initTauriInvoke() {
-  if (invoke || !isTauriEnv) return
+  if (invoke || !isTauriEnv) {return}
 
   try {
     const core = await import('@tauri-apps/api/core')
@@ -60,7 +60,7 @@ export function useRtspPlayer() {
   const overlayContainers = new Map()
 
   const cleanUrl = (url) => {
-    if (!url) return url
+    if (!url) {return url}
     return url.trim().replace(/^`\s*/, '').replace(/\s*`$/, '')
   }
 
@@ -156,9 +156,9 @@ export function useRtspPlayer() {
   }
 
   const destroyPlayer = async (videoEl) => {
-    if (!videoEl) return
+    if (!videoEl) {return}
 
-    if (!videoEl._lowLatencyPlayer) return
+    if (!videoEl._lowLatencyPlayer) {return}
 
     videoEl._isDestroying = true
     videoEl._playInterrupted = true
@@ -342,10 +342,10 @@ export function useRtspPlayer() {
       if (result.success) {
         console.log(`[useRtspPlayer] ✅ RTSP URL 测试通过`)
         return { success: true, latency: result.latency }
-      } else {
+      } 
         console.log(`[useRtspPlayer] ❌ RTSP URL 测试失败: ${result.error}`)
         return { success: false, error: result.error }
-      }
+      
     } catch (error) {
       console.log(`[useRtspPlayer] ❌ RTSP URL 测试异常:`, error.message)
       return { success: false, error: error.message }
@@ -398,10 +398,10 @@ export function useRtspPlayer() {
         const aPriority = priorityPaths.findIndex(p => a.url.includes(p))
         const bPriority = priorityPaths.findIndex(p => b.url.includes(p))
 
-        if (aPriority >= 0 && bPriority < 0) return -1
-        if (bPriority >= 0 && aPriority < 0) return 1
+        if (aPriority >= 0 && bPriority < 0) {return -1}
+        if (bPriority >= 0 && aPriority < 0) {return 1}
 
-        if (aPriority >= 0 && bPriority >= 0) return aPriority - bPriority
+        if (aPriority >= 0 && bPriority >= 0) {return aPriority - bPriority}
 
         return (a.latency || Infinity) - (b.latency || Infinity)
       })
@@ -468,9 +468,9 @@ export function useRtspPlayer() {
         if (uriResult?.uri) {
           console.log('[useRtspPlayer] ✅ ONVIF→RTSP解析成功:', uriResult.uri)
           return uriResult.uri
-        } else {
+        } 
           console.log(`[useRtspPlayer] ⚠️ ONVIF端口 ${port} 返回空结果或无uri字段`)
-        }
+        
       } catch (e) {
         console.warn(`[useRtspPlayer] ONVIF端口 ${port} GetStreamUri失败:`, e.message || e)
         console.warn(`[useRtspPlayer] 错误详情:`, e)
@@ -485,7 +485,7 @@ export function useRtspPlayer() {
     const { onPlaying, onError } = callbacks
 
     try {
-      if (!videoEl || !source) return
+      if (!videoEl || !source) {return}
 
       const sourceId = source.id
       const streamId = source.streamId || sourceId
@@ -665,7 +665,7 @@ export function useRtspPlayer() {
         lowLatencyPlayer.on('firstFrame', () => {
           console.log('[useRtspPlayer] ✅ LowLatencyPlayer 第一帧到达')
           hideOverlay(sourceId)
-          if (onPlaying) onPlaying(source)
+          if (onPlaying) {onPlaying(source)}
         })
 
         lowLatencyPlayer.on('ready', () => {
@@ -690,7 +690,7 @@ export function useRtspPlayer() {
           // 🎯 不立即显示失败，给自动重连机会
           // 仅显示"重连中"提示而非永久错误覆盖
           showLoadingOverlay(sourceId)
-          if (onError) onError(source, error)
+          if (onError) {onError(source, error)}
         })
 
         lowLatencyPlayer.on('reconnecting', (info) => {
@@ -701,7 +701,7 @@ export function useRtspPlayer() {
             const overlay = previewCard.querySelector('.source-loading-overlay')
             if (overlay) {
               const textDiv = overlay.querySelector('div')
-              if (textDiv) textDiv.textContent = `正在重连 (${info.attempt}/${lowLatencyPlayer._maxReconnectAttempts})...`
+              if (textDiv) {textDiv.textContent = `正在重连 (${info.attempt}/${lowLatencyPlayer._maxReconnectAttempts})...`}
             }
           }
         })
@@ -709,7 +709,7 @@ export function useRtspPlayer() {
         lowLatencyPlayer.on('reconnected', () => {
           console.log('[useRtspPlayer] ✅ LowLatencyPlayer 重连成功')
           hideOverlay(sourceId)
-          if (onPlaying) onPlaying(source)
+          if (onPlaying) {onPlaying(source)}
         })
 
         const sessionId = await lowLatencyPlayer.startPlayback({
@@ -748,13 +748,13 @@ export function useRtspPlayer() {
       } catch (error) {
         console.error('[useRtspPlayer] ❌ LowLatencyPlayer 播放失败:', error)
         showFailedOverlay(sourceId, '播放失败')
-        if (onError) onError(source, error)
+        if (onError) {onError(source, error)}
       }
 
     } catch (error) {
       console.error('[useRtspPlayer] 初始化网络摄像头失败:', error)
       showFailedOverlay(source.id, '初始化失败')
-      if (onError) onError(source)
+      if (onError) {onError(source)}
     } finally {
       if (source?.id) {
         initializingSources.delete(source.id)
@@ -764,7 +764,7 @@ export function useRtspPlayer() {
 
   const playSource = (sourceId) => {
     const player = players.value[sourceId]
-    if (!player || !player.videoEl) return
+    if (!player || !player.videoEl) {return}
 
     const videoEl = player.videoEl
 
@@ -777,7 +777,7 @@ export function useRtspPlayer() {
 
   const pauseSource = async (sourceId) => {
     const player = players.value[sourceId]
-    if (!player || !player.videoEl) return
+    if (!player || !player.videoEl) {return}
 
     const videoEl = player.videoEl
 
@@ -793,7 +793,7 @@ export function useRtspPlayer() {
 
   const resumeSource = async (sourceId) => {
     const player = players.value[sourceId]
-    if (!player || !player.videoEl) return
+    if (!player || !player.videoEl) {return}
 
     const videoEl = player.videoEl
 
@@ -809,7 +809,7 @@ export function useRtspPlayer() {
 
   const togglePlayPause = async (sourceId) => {
     const player = players.value[sourceId]
-    if (!player || !player.videoEl) return
+    if (!player || !player.videoEl) {return}
 
     const videoEl = player.videoEl
 

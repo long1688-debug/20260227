@@ -11,27 +11,50 @@
           @change="handleEnableChange"
         />
       </div>
-      <div v-if="isEnabled" class="status-badge" :class="{ active: isOutputting }">
+      <div
+        v-if="isEnabled"
+        class="status-badge"
+        :class="{ active: isOutputting }"
+      >
         {{ isOutputting ? '输出中' : '就绪' }}
       </div>
     </div>
 
     <!-- 预览区域 -->
     <div class="preview-section">
-      <div class="section-label">输出预览<span v-if="horizontalFlip" class="flip-tag">镜像</span></div>
+      <div class="section-label">
+        输出预览<span
+          v-if="horizontalFlip"
+          class="flip-tag"
+        >镜像</span>
+      </div>
       <div class="preview-container">
-        <canvas ref="previewCanvas" class="preview-canvas"></canvas>
-        <div v-if="!isEnabled" class="preview-overlay">
+        <canvas
+          ref="previewCanvas"
+          class="preview-canvas"
+        />
+        <div
+          v-if="!isEnabled"
+          class="preview-overlay"
+        >
           <span>点击上方开关启用虚拟输出</span>
         </div>
-        <div v-if="isRecording" class="recording-badge">REC</div>
+        <div
+          v-if="isRecording"
+          class="recording-badge"
+        >
+          REC
+        </div>
       </div>
     </div>
 
     <!-- 水平翻转 -->
     <div class="flip-section">
       <div class="flip-control">
-        <el-checkbox v-model="horizontalFlip" :disabled="!isEnabled">
+        <el-checkbox
+          v-model="horizontalFlip"
+          :disabled="!isEnabled"
+        >
           水平翻转画面
         </el-checkbox>
         <span class="flip-hint">（腾讯会议等软件中显示正常）</span>
@@ -40,7 +63,9 @@
 
     <!-- 输出设置 -->
     <div class="settings-section">
-      <div class="section-label">输出设置</div>
+      <div class="section-label">
+        输出设置
+      </div>
 
       <div class="setting-row">
         <label>虚拟信号名称</label>
@@ -56,8 +81,16 @@
 
       <div class="setting-row">
         <label>信号源</label>
-        <el-select v-model="selectedSourceId" size="small" :disabled="!isEnabled" placeholder="自动跟随主画面">
-          <el-option label="自动跟随主画面" value="" />
+        <el-select
+          v-model="selectedSourceId"
+          size="small"
+          :disabled="!isEnabled"
+          placeholder="自动跟随主画面"
+        >
+          <el-option
+            label="自动跟随主画面"
+            value=""
+          />
           <el-option
             v-for="src in availableSources"
             :key="src.id"
@@ -69,22 +102,57 @@
 
       <div class="setting-row">
         <label>输出分辨率</label>
-        <el-select v-model="outputResolution" size="small" :disabled="!isEnabled">
-          <el-option label="3840x2160 (4K UHD)" value="3840x2160" />
-          <el-option label="2560x1440 (2K QHD)" value="2560x1440" />
-          <el-option label="1920x1080 (FHD)" value="1920x1080" />
-          <el-option label="1280x720 (HD)" value="1280x720" />
-          <el-option label="854x480 (SD)" value="854x480" />
+        <el-select
+          v-model="outputResolution"
+          size="small"
+          :disabled="!isEnabled"
+        >
+          <el-option
+            label="3840x2160 (4K UHD)"
+            value="3840x2160"
+          />
+          <el-option
+            label="2560x1440 (2K QHD)"
+            value="2560x1440"
+          />
+          <el-option
+            label="1920x1080 (FHD)"
+            value="1920x1080"
+          />
+          <el-option
+            label="1280x720 (HD)"
+            value="1280x720"
+          />
+          <el-option
+            label="854x480 (SD)"
+            value="854x480"
+          />
         </el-select>
       </div>
 
       <div class="setting-row">
         <label>帧率</label>
-        <el-select v-model="outputFps" size="small" :disabled="!isEnabled">
-          <el-option label="60 fps" value="60" />
-          <el-option label="30 fps" value="30" />
-          <el-option label="25 fps" value="25" />
-          <el-option label="15 fps" value="15" />
+        <el-select
+          v-model="outputFps"
+          size="small"
+          :disabled="!isEnabled"
+        >
+          <el-option
+            label="60 fps"
+            value="60"
+          />
+          <el-option
+            label="30 fps"
+            value="30"
+          />
+          <el-option
+            label="25 fps"
+            value="25"
+          />
+          <el-option
+            label="15 fps"
+            value="15"
+          />
         </el-select>
       </div>
 
@@ -117,7 +185,9 @@
 
     <!-- 录制兜底 -->
     <div class="record-section">
-      <div class="section-label">录制输出（兜底）</div>
+      <div class="section-label">
+        录制输出（兜底）
+      </div>
       <div class="record-controls">
         <el-button
           size="small"
@@ -127,7 +197,10 @@
         >
           {{ isRecording ? '停止录制' : '开始录制' }}
         </el-button>
-        <span v-if="recordedSize > 0" class="record-info">
+        <span
+          v-if="recordedSize > 0"
+          class="record-info"
+        >
           {{ formatSize(recordedSize) }}
         </span>
       </div>
@@ -135,7 +208,9 @@
 
     <!-- 使用说明 -->
     <div class="help-section">
-      <div class="section-label">接入第三方会议软件</div>
+      <div class="section-label">
+        接入第三方会议软件
+      </div>
       <div class="help-steps">
         <div class="step-item">
           <span class="step-num">1</span>
@@ -157,9 +232,15 @@
       <div class="help-note">
         提示：虚拟输出画面与RTMP推流画面一致（含音频），分辨率固定为 1280x720@30fps。
       </div>
-      <div class="help-note" style="margin-top: 8px; padding: 8px; background: rgba(59, 130, 246, 0.1); border-radius: 4px;">
-        <b>虚拟摄像头驱动：</b>使用共享内存 IPC 方案，需注册 VCAM_x64.dll 为 DirectShow 设备。<br/>
-        • 下载：<a href="https://github.com/schellingb/UnityCapture" target="_blank">UnityCapture</a> 或使用项目内置 DLL<br/>
+      <div
+        class="help-note"
+        style="margin-top: 8px; padding: 8px; background: rgba(59, 130, 246, 0.1); border-radius: 4px;"
+      >
+        <b>虚拟摄像头驱动：</b>使用共享内存 IPC 方案，需注册 VCAM_x64.dll 为 DirectShow 设备。<br>
+        • 下载：<a
+          href="https://github.com/schellingb/UnityCapture"
+          target="_blank"
+        >UnityCapture</a> 或使用项目内置 DLL<br>
         • 注册：以管理员运行 <code>regsvr32 VCAM_x64.dll</code>
       </div>
     </div>
@@ -167,19 +248,36 @@
     <!-- 高级选项 -->
     <div class="advanced-section">
       <el-collapse v-model="advancedOpen">
-        <el-collapse-item title="高级选项" name="advanced">
+        <el-collapse-item
+          title="高级选项"
+          name="advanced"
+        >
           <div class="advanced-content">
             <div class="setting-row">
               <label>画面填充模式</label>
-              <el-radio-group v-model="fillMode" size="small" :disabled="!isEnabled">
-                <el-radio-button value="contain">适应</el-radio-button>
-                <el-radio-button value="cover">填满</el-radio-button>
-                <el-radio-button value="stretch">拉伸</el-radio-button>
+              <el-radio-group
+                v-model="fillMode"
+                size="small"
+                :disabled="!isEnabled"
+              >
+                <el-radio-button value="contain">
+                  适应
+                </el-radio-button>
+                <el-radio-button value="cover">
+                  填满
+                </el-radio-button>
+                <el-radio-button value="stretch">
+                  拉伸
+                </el-radio-button>
               </el-radio-group>
             </div>
             <div class="setting-row">
               <label>背景色</label>
-              <el-color-picker v-model="bgColor" size="small" :disabled="!isEnabled" />
+              <el-color-picker
+                v-model="bgColor"
+                size="small"
+                :disabled="!isEnabled"
+              />
             </div>
           </div>
         </el-collapse-item>
@@ -239,7 +337,7 @@ const getMainVideoElement = () => {
       const item = grid.querySelector(`.video-item[data-source-id="${selectedSourceId.value}"]`)
       if (item) {
         const video = item.querySelector('video')
-        if (video && video.readyState >= 2) return video
+        if (video && video.readyState >= 2) {return video}
       }
     }
   }
@@ -258,11 +356,11 @@ const getMainVideoElement = () => {
 
   // 方案3：获取渲染引擎画布
   const renderCanvas = document.querySelector('.render-overlay canvas')
-  if (renderCanvas && renderCanvas.width > 0) return renderCanvas
+  if (renderCanvas && renderCanvas.width > 0) {return renderCanvas}
 
   // 方案4：任何可见的video元素
   const anyVideo = document.querySelector('.video-area video, .video-grid video, video-preview video')
-  if (anyVideo && anyVideo.readyState >= 2) return anyVideo
+  if (anyVideo && anyVideo.readyState >= 2) {return anyVideo}
 
   return null
 }
@@ -425,7 +523,7 @@ const stopVirtualOutput = async () => {
  */
 const renderFrame = async (canvas, width, height) => {
   const ctx = canvas.getContext('2d')
-  if (!ctx) return
+  if (!ctx) {return}
 
   // 背景
   ctx.fillStyle = bgColor.value || '#000000'
@@ -444,7 +542,7 @@ const renderFrame = async (canvas, width, height) => {
   // 计算绘制参数（根据填充模式）
   const srcW = source.videoWidth || source.width
   const srcH = source.videoHeight || source.height
-  if (!srcW || !srcH) return
+  if (!srcW || !srcH) {return}
 
   let dx = 0, dy = 0, dw = width, dh = height
 
@@ -586,8 +684,8 @@ const stopRecording = () => {
  * 格式化文件大小
  */
 const formatSize = (bytes) => {
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  if (bytes < 1024) {return bytes + ' B'}
+  if (bytes < 1024 * 1024) {return (bytes / 1024).toFixed(1) + ' KB'}
   return (bytes / 1024 / 1024).toFixed(1) + ' MB'
 }
 

@@ -1,13 +1,17 @@
 <template>
   <div class="audio-panel">
     <div class="panel-header">
-      <h3 class="panel-title">音频管理</h3>
+      <h3 class="panel-title">
+        音频管理
+      </h3>
     </div>
 
     <div class="panel-content">
       <!-- 🎯 录制音频源选择 -->
       <div class="audio-section">
-        <h4 class="section-title">录制音频源</h4>
+        <h4 class="section-title">
+          录制音频源
+        </h4>
         <div class="audio-section-description">
           <span class="description-text">选择全局画布录制时使用的音频源</span>
         </div>
@@ -15,21 +19,29 @@
           <el-checkbox
             v-model="recordAudioSources.microphone"
             @change="handleRecordAudioSourceChange"
-          >麦克风</el-checkbox>
+          >
+            麦克风
+          </el-checkbox>
           <el-checkbox
             v-model="recordAudioSources.videoAudio"
             @change="handleRecordAudioSourceChange"
-          >视频声音</el-checkbox>
+          >
+            视频声音
+          </el-checkbox>
           <el-checkbox
             v-model="recordAudioSources.mixedAudio"
             @change="handleRecordAudioSourceChange"
-          >混合音频</el-checkbox>
+          >
+            混合音频
+          </el-checkbox>
         </div>
       </div>
 
       <!-- 麦克风设置 -->
       <div class="audio-section">
-        <h4 class="section-title">麦克风</h4>
+        <h4 class="section-title">
+          麦克风
+        </h4>
         <div class="device-selector">
           <span class="selector-label">设备:</span>
           <el-select
@@ -38,7 +50,10 @@
             style="width: 180px"
             @change="handleMicrophoneChange"
           >
-            <el-option label="禁用麦克风" value="" />
+            <el-option
+              label="禁用麦克风"
+              value=""
+            />
             <el-option
               v-for="mic in microphones"
               :key="mic.deviceId"
@@ -47,7 +62,10 @@
             />
           </el-select>
         </div>
-        <div class="volume-control" v-if="audioSettings.microphone">
+        <div
+          v-if="audioSettings.microphone"
+          class="volume-control"
+        >
           <span class="volume-label">麦克风音量:</span>
           <el-slider
             v-model="audioSettings.microphoneVolume"
@@ -58,7 +76,10 @@
           />
           <span class="volume-value">{{ audioSettings.microphoneVolume }}%</span>
         </div>
-        <div class="audio-toggle" v-if="audioSettings.microphone">
+        <div
+          v-if="audioSettings.microphone"
+          class="audio-toggle"
+        >
           <el-switch
             v-model="isMicrophoneEnabled"
             :disabled="!audioSettings.microphone"
@@ -70,11 +91,20 @@
 
       <!-- 本地视频音频 -->
       <div class="audio-section">
-        <h4 class="section-title">本地视频音频</h4>
-        <div v-if="localVideoSources.length === 0" class="empty-state">
+        <h4 class="section-title">
+          本地视频音频
+        </h4>
+        <div
+          v-if="localVideoSources.length === 0"
+          class="empty-state"
+        >
           <span>暂无本地视频</span>
         </div>
-        <div v-for="source in localVideoSources" :key="source.id" class="video-audio-item">
+        <div
+          v-for="source in localVideoSources"
+          :key="source.id"
+          class="video-audio-item"
+        >
           <div class="audio-toggle">
             <el-checkbox
               :model-value="getAudioEnabled(source)"
@@ -83,7 +113,10 @@
               {{ source.name }}
             </el-checkbox>
           </div>
-          <div class="volume-control" v-if="getAudioEnabled(source)">
+          <div
+            v-if="getAudioEnabled(source)"
+            class="volume-control"
+          >
             <el-slider
               :model-value="getVolume(source)"
               :min="0"
@@ -100,7 +133,9 @@
 
       <!-- 系统音频 -->
       <div class="audio-section">
-        <h4 class="section-title">系统音频</h4>
+        <h4 class="section-title">
+          系统音频
+        </h4>
         <div class="audio-toggle">
           <el-switch
             v-model="audioSettings.systemAudioEnabled"
@@ -108,7 +143,10 @@
           />
           <span>{{ audioSettings.systemAudioEnabled ? '开启系统音频' : '关闭系统音频' }}</span>
         </div>
-        <div class="volume-control" v-if="audioSettings.systemAudioEnabled">
+        <div
+          v-if="audioSettings.systemAudioEnabled"
+          class="volume-control"
+        >
           <span class="volume-label">系统音频音量:</span>
           <el-slider
             v-model="audioSettings.systemAudioVolume"
@@ -123,7 +161,9 @@
 
       <!-- 扬声器设置 -->
       <div class="audio-section">
-        <h4 class="section-title">扬声器</h4>
+        <h4 class="section-title">
+          扬声器
+        </h4>
         <div class="device-selector">
           <span class="selector-label">设备:</span>
           <el-select
@@ -155,7 +195,9 @@
 
       <!-- 音频电平 -->
       <div class="audio-section">
-        <h4 class="section-title">音频电平</h4>
+        <h4 class="section-title">
+          音频电平
+        </h4>
         <div class="level-display">
           <div class="level-indicator">
             <span class="level-label">麦克风:</span>
@@ -170,20 +212,28 @@
 
       <!-- 高级选项 -->
       <div class="audio-section">
-        <h4 class="section-title">音频效果</h4>
+        <h4 class="section-title">
+          音频效果
+        </h4>
         <div class="options-list">
           <el-checkbox
             v-model="audioSettings.noiseReduction"
             @change="handleAudioEffectChange"
-          >降噪</el-checkbox>
+          >
+            降噪
+          </el-checkbox>
           <el-checkbox
             v-model="audioSettings.echoCancellation"
             @change="handleAudioEffectChange"
-          >回声消除</el-checkbox>
+          >
+            回声消除
+          </el-checkbox>
           <el-checkbox
             v-model="audioSettings.autoGain"
             @change="handleAudioEffectChange"
-          >自动增益</el-checkbox>
+          >
+            自动增益
+          </el-checkbox>
         </div>
       </div>
     </div>
@@ -238,15 +288,15 @@ const localVideoSources = computed(() => {
   const seenNames = new Set()
   return allSources.filter(source => {
     // 按 id 去重
-    if (seenIds.has(source.id)) return false
+    if (seenIds.has(source.id)) {return false}
     // 按 url 去重（同一文件 url 视为同一视频）
     const url = source.url || source.filePath || source.objectUrl
-    if (url && seenUrls.has(url)) return false
+    if (url && seenUrls.has(url)) {return false}
     // 按 name 去重（同一文件名视为同一视频）
-    if (source.name && seenNames.has(source.name)) return false
+    if (source.name && seenNames.has(source.name)) {return false}
     seenIds.add(source.id)
-    if (url) seenUrls.add(url)
-    if (source.name) seenNames.add(source.name)
+    if (url) {seenUrls.add(url)}
+    if (source.name) {seenNames.add(source.name)}
     return true
   })
 })
@@ -323,6 +373,7 @@ const isMicrophoneEnabled = ref(true)
 
 // 定时器
 let levelInterval = null
+let statusRefreshInterval = null
 let audioContext = null
 let microphoneStream = null
 let analyser = null
@@ -690,8 +741,11 @@ onMounted(async () => {
   // 初始化音频状态
   updateAudioStatus()
 
-  // 定时更新音频状态（每秒更新一次）
-  setInterval(() => {
+// 定时更新音频状态（每秒更新一次）
+  if (statusRefreshInterval) {
+    clearInterval(statusRefreshInterval)
+  }
+  statusRefreshInterval = setInterval(() => {
     updateAudioStatus()
   }, 1000)
 })
@@ -700,6 +754,10 @@ onMounted(async () => {
 onUnmounted(() => {
   if (levelInterval) {
     clearInterval(levelInterval)
+  }
+  if (statusRefreshInterval) {
+    clearInterval(statusRefreshInterval)
+    statusRefreshInterval = null
   }
   stopMicrophoneMonitoring()
 })

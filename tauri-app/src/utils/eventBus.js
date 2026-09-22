@@ -33,7 +33,7 @@ class EventBus {
    * @param {Function} callback - 回调函数
    */
   off(eventName, callback) {
-    if (!this.events[eventName]) return;
+    if (!this.events[eventName]) {return;}
     this.events[eventName] = this.events[eventName].filter(cb => cb !== callback);
   }
 
@@ -43,7 +43,7 @@ class EventBus {
    * @param {*} data - 事件数据
    */
   emit(eventName, data) {
-    if (!this.events[eventName]) return;
+    if (!this.events[eventName]) {return;}
     this.events[eventName].forEach(callback => {
       try {
         callback(data);

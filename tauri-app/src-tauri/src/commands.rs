@@ -158,7 +158,7 @@ pub async fn select_directory<R: Runtime>(
 
 // ==================== 系统相关 ====================
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SystemInfo {
     pub hostname: String,
     pub os_version: String,
@@ -172,8 +172,26 @@ pub struct SystemInfo {
 static SYS_INFO: std::sync::LazyLock<std::sync::Mutex<sysinfo::System>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(sysinfo::System::new()));
 
+// get_system_info 节流：TitleBar(2s) 与 SidePanel(3s) 两处轮询并存，
+// 合并为最短 1s 一次真实刷新，降低 CPU/锁争用（全新低配电脑更流畅）。
+static SYS_INFO_LAST_REFRESH: std::sync::LazyLock<std::sync::Mutex<std::time::Instant>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(10)));
+
+static SYS_INFO_CACHE: std::sync::LazyLock<std::sync::Mutex<Option<SystemInfo>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
 #[tauri::command]
 pub fn get_system_info() -> Result<SystemInfo, String> {
+    {
+        let last = SYS_INFO_LAST_REFRESH.lock().map_err(|e| e.to_string())?;
+        if last.elapsed() < std::time::Duration::from_millis(1000) {
+            // 1s 内重复调用直接返回缓存值
+            if let Some(cache) = SYS_INFO_CACHE.lock().map_err(|e| e.to_string())?.as_ref() {
+                return Ok(cache.clone());
+            }
+        }
+    }
+
     let mut sys = SYS_INFO.lock().map_err(|e| e.to_string())?;
     // refresh_all 计算与上一次调用之间的 CPU 使用率差值
     // 首次调用 CPU 使用率为 0（无基准），之后每 2 秒前端调用一次即可获得真实值
@@ -187,7 +205,7 @@ pub fn get_system_info() -> Result<SystemInfo, String> {
         sys.cpus().iter().map(|c| c.cpu_usage()).sum::<f32>() / sys.cpus().len() as f32
     };
 
-    Ok(SystemInfo {
+    let info = SystemInfo {
         hostname: sysinfo::System::host_name().unwrap_or_default(),
         os_version: sysinfo::System::os_version().unwrap_or_default(),
         cpu_model: sys
@@ -199,7 +217,17 @@ pub fn get_system_info() -> Result<SystemInfo, String> {
         available_memory: available,
         memory_used: total.saturating_sub(available),
         cpu_usage,
-    })
+    };
+
+    // 更新缓存与节流时间戳
+    if let Ok(mut cache) = SYS_INFO_CACHE.lock() {
+        *cache = Some(info.clone());
+    }
+    if let Ok(mut last) = SYS_INFO_LAST_REFRESH.lock() {
+        *last = std::time::Instant::now();
+    }
+
+    Ok(info)
 }
 
 #[tauri::command]

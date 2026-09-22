@@ -12,6 +12,7 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { startSmartStream, stopStream as routerStopStream } from '@/composables/useStreamRouter'
 
 export function useLiveStreaming() {
   // ============================================
@@ -41,7 +42,7 @@ export function useLiveStreaming() {
 
   /** 直播持续时间文本 */
   const streamDuration = computed(() => {
-    if (!streamStartTime.value) return '00:00:00'
+    if (!streamStartTime.value) { return '00:00:00' }
     const seconds = Math.floor((Date.now() - streamStartTime.value) / 1000)
     const h = Math.floor(seconds / 3600)
     const m = Math.floor((seconds % 3600) / 60)
@@ -136,55 +137,64 @@ export function useLiveStreaming() {
     const config = {
       stream_id: 'canvas',
       resolution: options.resolution || '1920x1080',
-      framerate: options.fps || 30,
-      bitrate_kbps: options.bitrate || 2500,
+      fps: options.fps || 30,
+      bitrate: options.bitrate || 2500,
       enable_audio: options.enable_audio !== false,
       enable_system_audio: options.enable_system_audio !== false,
       enable_microphone: options.enable_microphone || false,
-      audio_bitrate_kbps: options.audio_bitrate_kbps || 128,
+      audio_bitrate: options.audio_bitrate_kbps || 128,
     }
 
     try {
-      // 优先尝试 TCP 直播
-      console.log('[直播] 尝试启动 TCP 直播...')
-      const info = await invoke('start_tcp_live_streaming', { config })
-      console.log('[直播] TCP 直播已启动:', info)
+      // 使用 stream_router 智能启动（自动 TCP → RTMP 回退）
+      console.log('[直播] 尝试启动直播（智能模式）...')
+      const info = await startSmartStream(config)
+      console.log('[直播] 直播已启动:', info)
 
-      tcpLiveInfo.value = info
-      streamMode.value = 'tcp'
+      // 统一流信息
+      const isTcpStream = info.stream_type === 'tcp_mjpeg'
+        || String(info.mjpeg_url || '').startsWith('tcp://');
+      const unifiedInfo = {
+        stream_id: info.stream_id || 'canvas',
+        status: info.success ? 'running' : 'stopped',
+        stream_type: info.stream_type || (isTcpStream ? 'tcp_mjpeg' : 'rtmp'),
+        tcp_url: info.tcp_url || null,
+        mjpeg_url: info.mjpeg_url || null,
+        flv_url: info.flv_url || info.mjpeg_url || null,
+        ws_flv_url: info.ws_flv_url || null,
+        webrtc_url: info.webrtc_url || null,
+        viewer_count: info.viewer_count || 0,
+        started_at: info.started_at || Date.now(),
+        // 内部沿用 tcp 标识；对外广播时会转换为 h264_tcp。
+        mode: isTcpStream ? 'tcp' : 'rtmp',
+        teacher_ip: info.teacher_ip || null,
+        port: info.port || null,
+      }
+
+      // 更新状态
+      if (unifiedInfo.mode === 'tcp') {
+        tcpLiveInfo.value = unifiedInfo
+      } else {
+        rtmpLiveInfo.value = unifiedInfo
+      }
+      streamMode.value = unifiedInfo.mode
       streamStatus.value = 'streaming'
       streamStartTime.value = Date.now()
-      viewers.value = info.viewer_count || 0
+      viewers.value = unifiedInfo.viewer_count || 0
 
-      // 通知 Node.js 服务端广播直播流信息
-      broadcastTcpStreamInfo(info)
-
-      return info
-    } catch (tcpError) {
-      console.warn('[直播] TCP 直播启动失败，尝试 ZLMediaKit RTMP 回退:', tcpError)
-
-      // 回退到 ZLMediaKit RTMP
-      try {
-        console.log('[直播] 尝试 ZLMediaKit RTMP 推流...')
-        const info = await invoke('start_canvas_live_streaming', { config })
-        console.log('[直播] RTMP 直播已启动:', info)
-
-        rtmpLiveInfo.value = info
-        streamMode.value = 'rtmp'
-        streamStatus.value = 'streaming'
-        streamStartTime.value = Date.now()
-        viewers.value = 0
-
-        // 通知 Node.js 服务端广播直播流信息
-        broadcastRtmpStreamInfo(info)
-
-        return info
-      } catch (rtmpError) {
-        console.error('[直播] RTMP 直播也启动失败:', rtmpError)
-        streamStatus.value = 'idle'
-        error.value = `TCP 直播失败: ${tcpError}\nRTMP 直播失败: ${rtmpError}`
-        throw new Error(error.value)
+      // 通过 Tauri 事件广播直播流信息
+      if (unifiedInfo.mode === 'tcp') {
+        broadcastTcpStreamInfo(unifiedInfo)
+      } else {
+        broadcastRtmpStreamInfo(unifiedInfo)
       }
+
+      return unifiedInfo
+    } catch (streamError) {
+      console.error('[直播] 启动直播失败:', streamError)
+      streamStatus.value = 'idle'
+      error.value = streamError.message || '启动直播失败'
+      throw new Error(error.value)
     }
   }
 
@@ -192,25 +202,19 @@ export function useLiveStreaming() {
    * 停止直播
    */
   const stopStream = async () => {
-    if (streamStatus.value !== 'streaming' && streamStatus.value !== 'error') return
+    if (streamStatus.value !== 'streaming' && streamStatus.value !== 'error') { return }
 
     try {
-      if (streamMode.value === 'tcp' && tcpLiveInfo.value) {
-        console.log('[直播] 停止 TCP 直播')
-        await invoke('stop_tcp_live_streaming', {
-          streamId: tcpLiveInfo.value.stream_id
-        })
-      } else if (streamMode.value === 'rtmp' && rtmpLiveInfo.value) {
-        console.log('[直播] 停止 RTMP 直播')
-        await invoke('stop_canvas_live_streaming', {
-          streamId: rtmpLiveInfo.value.stream_id
-        })
-      }
+      const mode = streamMode.value === 'tcp' ? 'tcp_mjpeg' : 'rtmp'
+      const streamId = (streamMode.value === 'tcp' ? tcpLiveInfo.value : rtmpLiveInfo.value)?.stream_id || 'canvas'
+
+      console.log(`[直播] 停止 ${mode} 直播`)
+      await routerStopStream({ streamType: mode, streamId })
     } catch (err) {
       console.error('[直播] 停止直播失败:', err)
     }
 
-    // 通知服务端直播停止
+    // 通过 Tauri 事件通知直播停止
     broadcastStreamStop()
 
     // 重置状态
@@ -240,61 +244,106 @@ export function useLiveStreaming() {
   }
 
   // ============================================
-  // 服务端广播
+  // 服务端广播（通过 Tauri 事件而非 HTTP）
   // ============================================
 
   /**
-   * 通过 Node.js 服务端广播 TCP 直播流信息给学生端
+   * 通过服务端 HTTP API 广播 TCP 直播流信息给学生端
    */
   const broadcastTcpStreamInfo = async (info) => {
     try {
-      const serverUrl = `http://127.0.0.1:8080/api/live/broadcast`
-      await fetch(serverUrl, {
+      let serverBase = 'http://127.0.0.1:8080'
+      try {
+        const { getServiceUrl } = await import('../utils/networkConfig.js')
+        serverBase = await getServiceUrl('server') || serverBase
+      } catch (e) {
+        console.warn('[直播] 读取网络配置失败，使用默认广播地址:', e?.message)
+      }
+      const serverUrl = `${serverBase}/api/live/broadcast`
+
+      const broadcastData = {
+        action: 'start',
+        mode: 'h264_tcp',
+        streamInfo: {
+          stream_id: info.stream_id,
+          status: info.status,
+          mjpeg_url: info.mjpeg_url || '',
+          tcp_url: info.tcp_url || '',
+          teacher_ip: info.teacher_ip || '',
+          port: info.port || 0,
+          codec: 'avc',
+          stream_format: 'annex-b',
+          flv_url: info.flv_url || '',
+          ws_flv_url: info.ws_flv_url || '',
+          webrtc_url: info.webrtc_url || '',
+          mode: 'h264_tcp',
+          viewers: info.viewers || 0
+        }
+      }
+
+      const response = await fetch(serverUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'start',
-          mode: 'tcp',
-          streamInfo: {
-            stream_id: info.stream_id,
-            tcp_url: info.tcp_url,
-            mjpeg_url: info.mjpeg_url,
-            port: info.port,
-            teacher_ip: info.teacher_ip,
-            status: info.status
-          }
-        })
+        body: JSON.stringify(broadcastData)
       })
-      console.log('[直播] 已广播 TCP 流信息到服务端')
+
+      if (!response.ok) {
+        const errorText = await response.text()
+        throw new Error(`广播失败: HTTP ${response.status}${errorText ? ` - ${errorText}` : ''}`)
+      }
+
+      console.log('[直播] 已广播 TCP 流信息到服务端:', broadcastData)
     } catch (error) {
-      console.warn('[直播] 广播流信息失败（不影响直播）:', error.message)
+      console.warn('[直播] 广播流信息失败（不影响直播）:', error?.message || error)
     }
   }
 
   /**
-   * 通过 Node.js 服务端广播 RTMP 直播流信息
+   * 通过服务端 HTTP API 广播 RTMP 直播流信息
    */
   const broadcastRtmpStreamInfo = async (info) => {
     try {
-      const serverUrl = `http://127.0.0.1:8080/api/live/broadcast`
-      await fetch(serverUrl, {
+      let serverBase = 'http://127.0.0.1:8080'
+      try {
+        const { getServiceUrl } = await import('../utils/networkConfig.js')
+        serverBase = await getServiceUrl('server') || serverBase
+      } catch (e) {
+        console.warn('[直播] 读取网络配置失败，使用默认广播地址:', e?.message)
+      }
+      const serverUrl = `${serverBase}/api/live/broadcast`
+
+      const broadcastData = {
+        action: 'start',
+        mode: 'rtmp',
+        streamInfo: {
+          stream_id: info.stream_id,
+          status: info.status,
+          mjpeg_url: info.mjpeg_url || '',
+          tcp_url: info.tcp_url || '',
+          teacher_ip: info.teacher_ip || '',
+          port: info.port || 0,
+          flv_url: info.flv_url || '',
+          ws_flv_url: info.ws_flv_url || '',
+          webrtc_url: info.webrtc_url || '',
+          mode: 'rtmp',
+          viewers: info.viewers || 0
+        }
+      }
+
+      const response = await fetch(serverUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'start',
-          mode: 'rtmp',
-          streamInfo: {
-            stream_id: info.stream_id,
-            flv_url: info.flv_url,
-            ws_flv_url: info.ws_flv_url,
-            webrtc_url: info.webrtc_url,
-            status: info.status
-          }
-        })
+        body: JSON.stringify(broadcastData)
       })
-      console.log('[直播] 已广播 RTMP 流信息到服务端')
+
+      if (!response.ok) {
+        const errorText = await response.text()
+        throw new Error(`广播失败: HTTP ${response.status}${errorText ? ` - ${errorText}` : ''}`)
+      }
+
+      console.log('[直播] 已广播 RTMP 流信息到服务端:', broadcastData)
     } catch (error) {
-      console.warn('[直播] 广播流信息失败（不影响直播）:', error.message)
+      console.warn('[直播] 广播流信息失败（不影响直播）:', error?.message || error)
     }
   }
 
@@ -303,17 +352,28 @@ export function useLiveStreaming() {
    */
   const broadcastStreamStop = async () => {
     try {
-      const serverUrl = `http://127.0.0.1:8080/api/live/broadcast`
-      await fetch(serverUrl, {
+      let serverBase = 'http://127.0.0.1:8080'
+      try {
+        const { getServiceUrl } = await import('../utils/networkConfig.js')
+        serverBase = await getServiceUrl('server') || serverBase
+      } catch (e) {
+        console.warn('[直播] 读取网络配置失败，使用默认广播地址:', e?.message)
+      }
+      const serverUrl = `${serverBase}/api/live/broadcast`
+      const response = await fetch(serverUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'stop',
-          streamInfo: { stream_id: 'canvas' }
-        })
+        body: JSON.stringify({ action: 'stop' })
       })
+
+      if (!response.ok) {
+        const errorText = await response.text()
+        throw new Error(`广播失败: HTTP ${response.status}${errorText ? ` - ${errorText}` : ''}`)
+      }
+
+      console.log('[直播] 已通知服务端直播停止')
     } catch (error) {
-      console.warn('[直播] 通知停止失败:', error.message)
+      console.warn('[直播] 通知停止失败（不影响直播）:', error?.message || error)
     }
   }
 

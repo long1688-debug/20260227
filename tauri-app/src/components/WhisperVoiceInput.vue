@@ -61,7 +61,7 @@
           <el-form-item label="模型类型">
             <el-select v-model="config.modelType" @change="reinitialize">
               <el-option label="Tiny (最快)" value="tiny" />
-              <el-option label="Base (推荐)" value="base" />
+              <el-option label="Base (推荐)" value="small" />
               <el-option label="Small (准确)" value="small" />
               <el-option label="Medium (专业)" value="medium" />
             </el-select>
@@ -127,7 +127,7 @@ const historySegments = ref<WhisperSegment[]>([])
 // 录制配置
 const recordDuration = ref(5) // 秒
 const config = reactive<WhisperConfig>({
-  modelType: 'base',
+  modelType: 'small',
   language: 'zh',
   translate: false
 })
@@ -209,7 +209,7 @@ async function initOfflineRecognition() {
     ElMessage.info('正在加载 Whisper 语音识别模型，首次加载可能需要下载模型文件...')
 
     offlineRecognition = new OfflineSpeechRecognitionService({
-      model: config.modelType || 'base',
+      model: config.modelType || 'small',
       lang: config.language || 'zh',
       onResult: (result: any) => {
         currentText.value = result.final
@@ -364,22 +364,22 @@ async function processAudio() {
       const result = await recognizeAudio(channelData)
 
       // 更新显示
-      currentText.value = result.fullText
+      currentText.value = result.full_text
       historySegments.value = [...result.segments, ...historySegments.value].slice(0, 50)
       subtitleStatus.value = 'completed'
 
       // 显示结果
-      if (result.fullText.trim()) {
+      if (result.full_text.trim()) {
         ElMessage.success({
-          message: `识别成功 (${result.processingTimeMs}ms)`,
+          message: `识别成功 (${result.processing_time_ms}ms)`,
           duration: 2000
         })
 
         // 触发事件，供父组件使用
         emit('recognized', {
-          text: result.fullText,
+          text: result.full_text,
           segments: result.segments,
-          duration: result.processingTimeMs
+          duration: result.processing_time_ms
         })
       } else {
         ElMessage.info('未识别到有效语音')
@@ -426,7 +426,7 @@ function saveConfig() {
  * 恢复默认配置
  */
 function resetConfig() {
-  config.modelType = 'base'
+  config.modelType = 'small'
   config.language = 'zh'
   config.translate = false
   saveConfig()

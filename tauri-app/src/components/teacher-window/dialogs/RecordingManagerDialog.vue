@@ -12,62 +12,141 @@
     <template #header>
       <div class="dialog-header">
         <span class="dialog-title">录制文件管理</span>
-        <el-button @click="visible = false" size="small">关闭</el-button>
+        <el-button
+          size="small"
+          @click="visible = false"
+        >
+          关闭
+        </el-button>
       </div>
     </template>
     <div class="recording-dialog-content">
       <!-- 录制文件列表 -->
-      <el-card class="recordings-list-card" shadow="never">
+      <el-card
+        class="recordings-list-card"
+        shadow="never"
+      >
         <template #header>
           <div class="card-header">
             <span>录制文件列表</span>
             <div style="margin-left: auto; display: flex; gap: 10px; align-items: center">
               <!-- 录制类型筛选 -->
-              <el-radio-group v-model="recordingContextFilter" size="small">
-                <el-radio-button label="all">全部</el-radio-button>
-                <el-radio-button label="main">画布录制</el-radio-button>
-                <el-radio-button label="preview">信号源录制</el-radio-button>
+              <el-radio-group
+                v-model="recordingContextFilter"
+                size="small"
+              >
+                <el-radio-button label="all">
+                  全部
+                </el-radio-button>
+                <el-radio-button label="main">
+                  画布录制
+                </el-radio-button>
+                <el-radio-button label="preview">
+                  信号源录制
+                </el-radio-button>
               </el-radio-group>
               <!-- 二维码分享 -->
-              <el-button type="success" size="small" @click="handleShowQrShare">
+              <el-button
+                type="success"
+                size="small"
+                @click="handleShowQrShare"
+              >
                 <el-icon><Share /></el-icon> 二维码分享
               </el-button>
-              <el-button type="primary" size="small" @click="handleLoadRecordings">
+              <el-button
+                type="primary"
+                size="small"
+                @click="handleLoadRecordings"
+              >
                 <el-icon><Refresh /></el-icon> 刷新列表
               </el-button>
             </div>
           </div>
         </template>
 
-        <el-table :data="filteredRecordings" style="width: 100%" max-height="500">
-          <el-table-column prop="name" label="文件名" min-width="200" />
-          <el-table-column prop="context" label="录制类型" width="110">
+        <el-table
+          :data="filteredRecordings"
+          style="width: 100%"
+          max-height="500"
+        >
+          <el-table-column
+            prop="name"
+            label="文件名"
+            min-width="200"
+          />
+          <el-table-column
+            prop="context"
+            label="录制类型"
+            width="110"
+          >
             <template #default="{ row }">
-              <el-tag :type="row.context === 'main' ? 'primary' : 'success'" size="small">
+              <el-tag
+                :type="row.context === 'main' ? 'primary' : 'success'"
+                size="small"
+              >
                 {{ row.context === 'main' ? '画布录制' : '信号源录制' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="type" label="信号源" width="100">
+          <el-table-column
+            prop="type"
+            label="信号源"
+            width="100"
+          >
             <template #default="{ row }">
-              <el-tag :type="getSourceTypeTag(row.type)" size="small">
+              <el-tag
+                :type="getSourceTypeTag(row.type)"
+                size="small"
+              >
                 {{ getSourceTypeLabel(row.type) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="canvas" label="画布" width="80" />
-          <el-table-column prop="duration" label="时长" width="100" />
-          <el-table-column prop="size" label="文件大小" width="100" />
-          <el-table-column prop="createTime" label="创建时间" width="180" />
-          <el-table-column label="操作" fixed="right" width="200">
+          <el-table-column
+            prop="canvas"
+            label="画布"
+            width="80"
+          />
+          <el-table-column
+            prop="duration"
+            label="时长"
+            width="100"
+          />
+          <el-table-column
+            prop="size"
+            label="文件大小"
+            width="100"
+          />
+          <el-table-column
+            prop="createTime"
+            label="创建时间"
+            width="180"
+          />
+          <el-table-column
+            label="操作"
+            fixed="right"
+            width="200"
+          >
             <template #default="{ row }">
-              <el-button type="primary" size="small" @click="handlePlayRecording(row)">
+              <el-button
+                type="primary"
+                size="small"
+                @click="handlePlayRecording(row)"
+              >
                 回放
               </el-button>
-              <el-button type="success" size="small" @click="handleExportRecording(row)">
+              <el-button
+                type="success"
+                size="small"
+                @click="handleExportRecording(row)"
+              >
                 导出
               </el-button>
-              <el-button type="danger" size="small" @click="handleDeleteRecording(row)">
+              <el-button
+                type="danger"
+                size="small"
+                @click="handleDeleteRecording(row)"
+              >
                 删除
               </el-button>
             </template>
@@ -87,18 +166,33 @@
   >
     <div class="qr-share-content">
       <div class="qr-info">
-        <p class="qr-tip">📱 手机扫码可下载录制文件</p>
-        <p class="qr-path"> {{ videoDir }}</p>
-        <p class="qr-count">📄 共 {{ filteredRecordings.length }} 个文件</p>
+        <p class="qr-tip">
+          📱 手机扫码可下载录制文件
+        </p>
+        <p class="qr-path">
+          {{ videoDir }}
+        </p>
+        <p class="qr-count">
+          📄 共 {{ filteredRecordings.length }} 个文件
+        </p>
       </div>
       <div class="qr-code-wrapper">
-        <canvas ref="qrCanvasRef" width="200" height="200"></canvas>
+        <canvas
+          ref="qrCanvasRef"
+          width="200"
+          height="200"
+        />
       </div>
       <div class="qr-actions">
-        <el-button type="primary" @click="handleCopyShareLink">
+        <el-button
+          type="primary"
+          @click="handleCopyShareLink"
+        >
           <el-icon><CopyDocument /></el-icon> 复制链接
         </el-button>
-        <el-button @click="showQrDialog = false">关闭</el-button>
+        <el-button @click="showQrDialog = false">
+          关闭
+        </el-button>
       </div>
     </div>
   </el-dialog>
@@ -220,7 +314,7 @@ async function handleShowQrShare() {
 }
 
 async function generateQRCode() {
-  if (!qrCanvasRef.value || !shareUrl.value) return;
+  if (!qrCanvasRef.value || !shareUrl.value) {return;}
 
   try {
     await QRCode.toCanvas(qrCanvasRef.value, shareUrl.value, {
@@ -238,7 +332,7 @@ async function generateQRCode() {
 }
 
 function handleCopyShareLink() {
-  if (!shareUrl.value) return;
+  if (!shareUrl.value) {return;}
 
   navigator.clipboard.writeText(shareUrl.value).then(() => {
     ElMessage.success('链接已复制到剪贴板');

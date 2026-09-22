@@ -13,152 +13,305 @@
       <div class="dialog-header">
         <span class="dialog-title">系统设置</span>
         <div class="header-actions">
-          <el-button @click="handleResetSettings" size="small">
+          <el-button
+            size="small"
+            @click="handleResetSettings"
+          >
             <el-icon><RefreshLeft /></el-icon> 恢复默认
           </el-button>
-          <el-button type="primary" @click="handleSaveSettings" size="small">
+          <el-button
+            type="primary"
+            size="small"
+            @click="handleSaveSettings"
+          >
             <el-icon><Check /></el-icon> 保存设置
           </el-button>
-          <el-button @click="visible = false" size="small">关闭</el-button>
+          <el-button
+            size="small"
+            @click="visible = false"
+          >
+            关闭
+          </el-button>
         </div>
       </div>
     </template>
     <div class="settings-dialog-content">
-      <el-tabs v-model="activeTab" class="settings-tabs">
+      <el-tabs
+        v-model="activeTab"
+        class="settings-tabs"
+      >
         <!-- 录像设置 -->
-        <el-tab-pane label="录像" name="recording">
+        <el-tab-pane
+          label="录像"
+          name="recording"
+        >
           <div class="settings-section">
             <el-form label-width="140px">
               <el-form-item label="录制模式">
-                <el-select v-model="settings.recordingMode" placeholder="选择录制模式" style="width: 300px">
-                  <el-option label="屏幕捕获录制（传统方式）" value="canvas" />
-                  <el-option label="直接帧编码录制（低延迟，推荐）" value="frame" />
+                <el-select
+                  v-model="localSettings.recordingMode"
+                  placeholder="选择录制模式"
+                  style="width: 300px"
+                >
+                  <el-option
+                    label="屏幕捕获录制（传统方式）"
+                    value="canvas"
+                  />
+                  <el-option
+                    label="直接帧编码录制（低延迟，推荐）"
+                    value="frame"
+                  />
                 </el-select>
-                <div class="form-tip" style="margin-top: 8px; color: #909399; font-size: 12px;">
-                  <div v-if="settings.recordingMode === 'canvas'">
+                <div
+                  class="form-tip"
+                  style="margin-top: 8px; color: #909399; font-size: 12px;"
+                >
+                  <div v-if="localSettings.recordingMode === 'canvas'">
                     📺 通过捕获屏幕画面进行录制，兼容性最好但延迟较高
                   </div>
-                  <div v-else-if="settings.recordingMode === 'frame'">
+                  <div v-else-if="localSettings.recordingMode === 'frame'">
                     ⚡ 直接从 Canvas 获取帧并编码，延迟极低，质量更高（参考备份项目）
                   </div>
                 </div>
               </el-form-item>
 
-              <el-form-item label="帧编码质量" v-if="settings.recordingMode === 'frame'">
+              <el-form-item
+                v-if="localSettings.recordingMode === 'frame'"
+                label="帧编码质量"
+              >
                 <el-slider
-                  v-model="settings.frameRecordingQuality"
+                  v-model="localSettings.frameRecordingQuality"
                   :min="0.1"
                   :max="1.0"
                   :step="0.1"
                   style="width: 300px"
                   :format-tooltip="(val) => `${Math.round(val * 100)}%`"
                 />
-                <span class="form-tip" style="margin-left: 10px;">JPEG 质量（越高越清晰，文件越大）</span>
+                <span
+                  class="form-tip"
+                  style="margin-left: 10px;"
+                >JPEG 质量（越高越清晰，文件越大）</span>
               </el-form-item>
 
               <el-form-item label="录像文件保存路径">
                 <div class="path-selector">
                   <el-input
-                    v-model="settings.recordingPath"
+                    v-model="localSettings.recordingPath"
                     placeholder="请选择录像文件保存路径"
                     readonly
                     style="flex: 1"
                   />
-                  <el-button type="primary" @click="handleSelectRecordingPath" style="margin-left: 10px">
+                  <el-button
+                    type="primary"
+                    style="margin-left: 10px"
+                    @click="handleSelectRecordingPath"
+                  >
                     <el-icon><FolderOpened /></el-icon> 选择路径
                   </el-button>
-                  <el-button @click="handleResetRecordingPath" style="margin-left: 10px">
+                  <el-button
+                    style="margin-left: 10px"
+                    @click="handleResetRecordingPath"
+                  >
                     <el-icon><RefreshLeft /></el-icon> 重置
                   </el-button>
                 </div>
               </el-form-item>
 
               <el-form-item label="录制分辨率">
-                <el-select v-model="settings.videoResolution" placeholder="请选择分辨率" style="width: 200px">
-                  <el-option label="4K (3840×2160)" value="4k" />
-                  <el-option label="2K (2560×1440)" value="2k" />
-                  <el-option label="1080P (1920×1080)" value="1080p" />
-                  <el-option label="720P (1280×720)" value="720p" />
+                <el-select
+                  v-model="localSettings.videoResolution"
+                  placeholder="请选择分辨率"
+                  style="width: 200px"
+                >
+                  <el-option
+                    label="4K (3840×2160)"
+                    value="4k"
+                  />
+                  <el-option
+                    label="2K (2560×1440)"
+                    value="2k"
+                  />
+                  <el-option
+                    label="1080P (1920×1080)"
+                    value="1080p"
+                  />
+                  <el-option
+                    label="720P (1280×720)"
+                    value="720p"
+                  />
                 </el-select>
               </el-form-item>
 
               <el-form-item label="视频帧率">
-                <el-select v-model="settings.videoFrameRate" placeholder="请选择帧率" style="width: 150px">
-                  <el-option label="60 FPS" :value="60" />
-                  <el-option label="30 FPS" :value="30" />
-                  <el-option label="24 FPS" :value="24" />
-                  <el-option label="15 FPS" :value="15" />
+                <el-select
+                  v-model="localSettings.videoFrameRate"
+                  placeholder="请选择帧率"
+                  style="width: 150px"
+                >
+                  <el-option
+                    label="60 FPS"
+                    :value="60"
+                  />
+                  <el-option
+                    label="30 FPS"
+                    :value="30"
+                  />
+                  <el-option
+                    label="24 FPS"
+                    :value="24"
+                  />
+                  <el-option
+                    label="15 FPS"
+                    :value="15"
+                  />
                 </el-select>
               </el-form-item>
 
               <el-form-item label="视频码率">
-                <el-select v-model="settings.videoBitrate" placeholder="请选择码率" style="width: 150px">
-                  <el-option label="8000 kbps" :value="8000" />
-                  <el-option label="6000 kbps" :value="6000" />
-                  <el-option label="4000 kbps" :value="4000" />
-                  <el-option label="2500 kbps" :value="2500" />
-                  <el-option label="1500 kbps" :value="1500" />
-                  <el-option label="自定义" :value="0" />
+                <el-select
+                  v-model="localSettings.videoBitrate"
+                  placeholder="请选择码率"
+                  style="width: 150px"
+                >
+                  <el-option
+                    label="8000 kbps"
+                    :value="8000"
+                  />
+                  <el-option
+                    label="6000 kbps"
+                    :value="6000"
+                  />
+                  <el-option
+                    label="4000 kbps"
+                    :value="4000"
+                  />
+                  <el-option
+                    label="2500 kbps"
+                    :value="2500"
+                  />
+                  <el-option
+                    label="1500 kbps"
+                    :value="1500"
+                  />
+                  <el-option
+                    label="自定义"
+                    :value="0"
+                  />
                 </el-select>
                 <el-input-number
-                  v-if="settings.videoBitrate === 0"
+                  v-if="localSettings.videoBitrate === 0"
                   v-model="customVideoBitrate"
                   :min="500"
                   :max="20000"
                   :step="100"
                   style="margin-left: 10px"
                 />
-                <span class="form-tip" style="margin-left: 10px">kbps</span>
+                <span
+                  class="form-tip"
+                  style="margin-left: 10px"
+                >kbps</span>
               </el-form-item>
 
               <el-form-item label="视频编码器">
-                <el-select v-model="settings.videoEncoder" placeholder="请选择编码器">
-                  <el-option label="H.264 (兼容性好)" value="h264" />
-                  <el-option label="H.265 (高效压缩)" value="h265" />
-                  <el-option label="VP9 (Web 优化)" value="vp9" />
+                <el-select
+                  v-model="localSettings.videoEncoder"
+                  placeholder="请选择编码器"
+                >
+                  <el-option
+                    label="H.264 (兼容性好)"
+                    value="h264"
+                  />
+                  <el-option
+                    label="H.265 (高效压缩)"
+                    value="h265"
+                  />
+                  <el-option
+                    label="VP9 (Web 优化)"
+                    value="vp9"
+                  />
                 </el-select>
               </el-form-item>
 
               <el-form-item label="输出格式">
-                <el-select v-model="settings.outputFormat" placeholder="请选择输出格式">
-                  <el-option label="MP4 (H.264)" value="mp4" />
-                  <el-option label="MKV (H.264)" value="mkv" />
-                  <el-option label="WebM (VP9)" value="webm" />
+                <el-select
+                  v-model="localSettings.outputFormat"
+                  placeholder="请选择输出格式"
+                >
+                  <el-option
+                    label="MP4 (H.264)"
+                    value="mp4"
+                  />
+                  <el-option
+                    label="MKV (H.264)"
+                    value="mkv"
+                  />
+                  <el-option
+                    label="WebM (VP9)"
+                    value="webm"
+                  />
                 </el-select>
               </el-form-item>
 
               <el-form-item label="音频源">
-                <el-select v-model="settings.audioSource" placeholder="请选择音频源">
-                  <el-option label="无音频" value="none" />
-                  <el-option label="麦克风" value="mic" />
-                  <el-option label="系统音频" value="system" />
-                  <el-option label="多路混合" value="mixed" />
+                <el-select
+                  v-model="localSettings.audioSource"
+                  placeholder="请选择音频源"
+                >
+                  <el-option
+                    label="无音频"
+                    value="none"
+                  />
+                  <el-option
+                    label="麦克风"
+                    value="mic"
+                  />
+                  <el-option
+                    label="系统音频"
+                    value="system"
+                  />
+                  <el-option
+                    label="多路混合"
+                    value="mixed"
+                  />
                 </el-select>
               </el-form-item>
 
               <el-form-item label="音频降噪">
-                <el-switch v-model="settings.enableNoiseReduction" />
+                <el-switch v-model="localSettings.enableNoiseReduction" />
               </el-form-item>
 
               <el-form-item label="监听音频">
-                <el-switch v-model="settings.enableAudioMonitoring" />
+                <el-switch v-model="localSettings.enableAudioMonitoring" />
               </el-form-item>
 
-              <el-form-item label="音频混合比例" v-if="settings.audioSource === 'mixed'">
-                <el-slider v-model="settings.audioMixRatio" :min="0" :max="100" />
-                <span class="form-tip">{{ settings.audioMixRatio }}%</span>
+              <el-form-item
+                v-if="localSettings.audioSource === 'mixed'"
+                label="音频混合比例"
+              >
+                <el-slider
+                  v-model="localSettings.audioMixRatio"
+                  :min="0"
+                  :max="100"
+                />
+                <span class="form-tip">{{ localSettings.audioMixRatio }}%</span>
               </el-form-item>
             </el-form>
           </div>
         </el-tab-pane>
 
         <!-- RTMP 推流服务器 -->
-        <el-tab-pane label="RTMP推流" name="rtmp">
+        <el-tab-pane
+          label="RTMP推流"
+          name="rtmp"
+        >
           <div class="settings-section">
             <div class="rtmp-server-container">
               <div class="rtmp-server-header">
                 <h4>推流服务器（第三方平台可拉取全局画布流）</h4>
-                <el-tag :type="rtmpServerRunning ? 'success' : 'info'" size="small">
+                <el-tag
+                  :type="rtmpServerRunning ? 'success' : 'info'"
+                  size="small"
+                >
                   {{ rtmpServerRunning ? '运行中' : '未启动' }}
                 </el-tag>
               </div>
@@ -175,31 +328,76 @@
 
               <el-form label-width="140px">
                 <el-form-item label="推流分辨率">
-                  <el-select v-model="rtmpStreamConfig.resolution" style="width: 200px">
-                    <el-option label="4K (3840×2160)" value="3840x2160" />
-                    <el-option label="2K (2560×1440)" value="2560x1440" />
-                    <el-option label="1080P (1920×1080)" value="1920x1080" />
-                    <el-option label="720P (1280×720)" value="1280x720" />
-                    <el-option label="480P (854×480)" value="854x480" />
+                  <el-select
+                    v-model="rtmpStreamConfig.resolution"
+                    style="width: 200px"
+                  >
+                    <el-option
+                      label="4K (3840×2160)"
+                      value="3840x2160"
+                    />
+                    <el-option
+                      label="2K (2560×1440)"
+                      value="2560x1440"
+                    />
+                    <el-option
+                      label="1080P (1920×1080)"
+                      value="1920x1080"
+                    />
+                    <el-option
+                      label="720P (1280×720)"
+                      value="1280x720"
+                    />
+                    <el-option
+                      label="480P (854×480)"
+                      value="854x480"
+                    />
                   </el-select>
                 </el-form-item>
 
                 <el-form-item label="推流帧率">
-                  <el-select v-model="rtmpStreamConfig.fps" style="width: 120px">
-                    <el-option label="60 FPS" :value="60" />
-                    <el-option label="30 FPS" :value="30" />
-                    <el-option label="24 FPS" :value="24" />
-                    <el-option label="15 FPS" :value="15" />
+                  <el-select
+                    v-model="rtmpStreamConfig.fps"
+                    style="width: 120px"
+                  >
+                    <el-option
+                      label="60 FPS"
+                      :value="60"
+                    />
+                    <el-option
+                      label="30 FPS"
+                      :value="30"
+                    />
+                    <el-option
+                      label="24 FPS"
+                      :value="24"
+                    />
+                    <el-option
+                      label="15 FPS"
+                      :value="15"
+                    />
                   </el-select>
                 </el-form-item>
 
                 <el-form-item label="推流码率">
-                  <el-input-number v-model="rtmpStreamConfig.bitrate" :min="1000" :max="20000" :step="500" />
-                  <span class="form-tip" style="margin-left: 10px">kbps</span>
+                  <el-input-number
+                    v-model="rtmpStreamConfig.bitrate"
+                    :min="1000"
+                    :max="20000"
+                    :step="500"
+                  />
+                  <span
+                    class="form-tip"
+                    style="margin-left: 10px"
+                  >kbps</span>
                 </el-form-item>
 
                 <el-form-item label="流名称">
-                  <el-input v-model="rtmpStreamConfig.streamName" placeholder="canvas" style="width: 200px" />
+                  <el-input
+                    v-model="rtmpStreamConfig.streamName"
+                    placeholder="canvas"
+                    style="width: 200px"
+                  />
                 </el-form-item>
 
                 <el-form-item label="电影模式">
@@ -220,11 +418,19 @@
                     style="width: 190px"
                     @change="handleAvSyncChange"
                   />
-                  <span class="form-tip" style="margin-left: 10px">ms（0 = 不补偿）</span>
+                  <span
+                    class="form-tip"
+                    style="margin-left: 10px"
+                  >ms（0 = 不补偿）</span>
                 </el-form-item>
               </el-form>
 
-              <el-alert title="音画不同步补偿说明" type="info" :closable="false" style="margin-top: 14px">
+              <el-alert
+                title="音画不同步补偿说明"
+                type="info"
+                :closable="false"
+                style="margin-top: 14px"
+              >
                 <p>推流画面来自屏幕捕获、声音来自系统音频捕获，两条链路独立，可能整体错开固定时间差（常见：声音比画面慢）。</p>
                 <p>
                   请在 VLC / 学生端边看边调：若「先看到动作、后听到声音」填
@@ -234,32 +440,75 @@
               </el-alert>
 
               <!-- 推流地址展示 -->
-              <div class="rtmp-urls" v-if="rtmpServerRunning && streamUrls">
+              <div
+                v-if="rtmpServerRunning && streamUrls"
+                class="rtmp-urls"
+              >
                 <h5>拉流地址（第三方平台可通过以下地址拉取全局画布流）</h5>
-                <div class="url-item" v-if="streamUrls.flv_url">
+                <div
+                  v-if="streamUrls.flv_url"
+                  class="url-item"
+                >
                   <span class="url-label">HTTP-FLV:</span>
                   <code>{{ streamUrls.flv_url }}</code>
-                  <el-button size="small" @click="copyToClipboard(streamUrls.flv_url)">复制</el-button>
+                  <el-button
+                    size="small"
+                    @click="copyToClipboard(streamUrls.flv_url)"
+                  >
+                    复制
+                  </el-button>
                 </div>
-                <div class="url-item" v-if="streamUrls.ws_flv_url">
+                <div
+                  v-if="streamUrls.ws_flv_url"
+                  class="url-item"
+                >
                   <span class="url-label">WS-FLV:</span>
                   <code>{{ streamUrls.ws_flv_url }}</code>
-                  <el-button size="small" @click="copyToClipboard(streamUrls.ws_flv_url)">复制</el-button>
+                  <el-button
+                    size="small"
+                    @click="copyToClipboard(streamUrls.ws_flv_url)"
+                  >
+                    复制
+                  </el-button>
                 </div>
-                <div class="url-item" v-if="streamUrls.webrtc_url">
+                <div
+                  v-if="streamUrls.webrtc_url"
+                  class="url-item"
+                >
                   <span class="url-label">WebRTC:</span>
                   <code>{{ streamUrls.webrtc_url }}</code>
-                  <el-button size="small" @click="copyToClipboard(streamUrls.webrtc_url)">复制</el-button>
+                  <el-button
+                    size="small"
+                    @click="copyToClipboard(streamUrls.webrtc_url)"
+                  >
+                    复制
+                  </el-button>
                 </div>
-                <div class="url-item" v-if="streamUrls.rtmp_url">
+                <div
+                  v-if="streamUrls.rtmp_url"
+                  class="url-item"
+                >
                   <span class="url-label">RTMP:</span>
                   <code>{{ streamUrls.rtmp_url }}</code>
-                  <el-button size="small" @click="copyToClipboard(streamUrls.rtmp_url)">复制</el-button>
+                  <el-button
+                    size="small"
+                    @click="copyToClipboard(streamUrls.rtmp_url)"
+                  >
+                    复制
+                  </el-button>
                 </div>
-                <div class="url-item" v-if="streamUrls.rtsp_url">
+                <div
+                  v-if="streamUrls.rtsp_url"
+                  class="url-item"
+                >
                   <span class="url-label">RTSP:</span>
                   <code>{{ streamUrls.rtsp_url }}</code>
-                  <el-button size="small" @click="copyToClipboard(streamUrls.rtsp_url)">复制</el-button>
+                  <el-button
+                    size="small"
+                    @click="copyToClipboard(streamUrls.rtsp_url)"
+                  >
+                    复制
+                  </el-button>
                 </div>
               </div>
 
@@ -267,8 +516,8 @@
               <div class="rtmp-server-actions">
                 <el-button
                   :type="rtmpServerRunning ? 'danger' : 'primary'"
-                  @click="handleToggleRtmpServer"
                   :loading="rtmpServerLoading"
+                  @click="handleToggleRtmpServer"
                 >
                   {{ rtmpServerRunning ? '停止推流服务器' : '启动推流服务器' }}
                 </el-button>
@@ -278,7 +527,10 @@
         </el-tab-pane>
 
         <!-- 关于 -->
-        <el-tab-pane label="关于" name="about">
+        <el-tab-pane
+          label="关于"
+          name="about"
+        >
           <div class="about-in-settings">
             <slot name="about">
               <el-empty description="关于信息待配置" />
@@ -321,6 +573,13 @@ const emit = defineEmits([
   'reset-settings'
 ]);
 
+const localSettings = ref({ ...props.settings });
+watch(() => props.settings, (newSettings) => {
+  if (newSettings) {
+    localSettings.value = { ...newSettings };
+  }
+}, { deep: true });
+
 // ==================== State ====================
 
 const visible = computed({
@@ -355,14 +614,14 @@ const rtmpStreamConfig = ref({
 // 音画同步补偿变化时同步到全局设置（随“保存设置”持久化，工具栏“开始直播”同样生效）
 function handleAvSyncChange(val) {
   if (props.settings) {
-    props.settings.avSyncMs = Number(val) || 0
+    localSettings.value.avSyncMs = Number(val) || 0
   }
 }
 
 // 监听自定义码率变化，同步到 settings
 watch(customVideoBitrate, (val) => {
-  if (props.settings.videoBitrate === 0) {
-    emit('save-settings', { ...props.settings, videoBitrate: val });
+  if (localSettings.value.videoBitrate === 0) {
+    emit('save-settings', { ...localSettings.value, videoBitrate: val });
   }
 });
 
@@ -370,7 +629,7 @@ watch(customVideoBitrate, (val) => {
 
 function handleSaveSettings() {
   // 如果选择了自定义码率，使用自定义值
-  const updatedSettings = { ...props.settings };
+  const updatedSettings = { ...localSettings.value };
 
   if (updatedSettings.videoBitrate === 0) {
     updatedSettings.videoBitrate = customVideoBitrate.value;
@@ -394,7 +653,7 @@ async function handleSelectRecordingPath() {
     const selected = await open({
       directory: true,
       multiple: false,
-      defaultPath: props.settings.recordingPath || undefined,
+      defaultPath: localSettings.value.recordingPath || undefined,
       title: '选择录像文件保存路径'
     });
 
@@ -414,7 +673,7 @@ async function handleSelectRecordingPath() {
       }
 
       if (path && path !== 'null' && path !== 'undefined' && path.trim() !== '') {
-        props.settings.recordingPath = path;
+        localSettings.value.recordingPath = path;
         ElMessage.success('路径已更新: ' + path);
         console.log('[设置] 录像保存路径已更新:', path);
       } else {
@@ -438,7 +697,7 @@ async function handleResetRecordingPath() {
   try {
     const defaultPath = await invoke('get_default_recording_path');
     if (defaultPath && typeof defaultPath === 'string') {
-      props.settings.recordingPath = defaultPath;
+      localSettings.value.recordingPath = defaultPath;
       ElMessage.success('已重置为默认路径: ' + defaultPath);
     }
   } catch (error) {

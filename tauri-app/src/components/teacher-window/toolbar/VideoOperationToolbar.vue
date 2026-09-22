@@ -1,13 +1,20 @@
 <template>
   <div class="video-operation-toolbar">
     <!-- 批注按钮 -->
-    <button class="toolbar-btn" :class="{ active: isAnnotationEnabled }" @click="$emit(isAnnotationEnabled ? 'disable-annotation' : 'enable-annotation')">
+    <button
+      class="toolbar-btn"
+      :class="{ active: isAnnotationEnabled }"
+      @click="$emit(isAnnotationEnabled ? 'disable-annotation' : 'enable-annotation')"
+    >
       <el-icon><EditPen /></el-icon>
       <span>{{ isAnnotationEnabled ? '标注中' : '批注' }}</span>
     </button>
 
     <!-- 录制管理 -->
-    <button class="toolbar-btn" @click="$emit('show-recording-dialog')">
+    <button
+      class="toolbar-btn"
+      @click="$emit('show-recording-dialog')"
+    >
       <el-icon><FolderOpened /></el-icon>
       <span>录制管理</span>
     </button>

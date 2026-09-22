@@ -213,7 +213,7 @@ export function useLowLatencyPlayer(options = {}) {
    * 停止播放
    */
   const stop = async () => {
-    if (!player.value) return;
+    if (!player.value) {return;}
 
     try {
       await player.value.stop();
@@ -233,7 +233,7 @@ export function useLowLatencyPlayer(options = {}) {
    * 暂停播放
    */
   const pause = async () => {
-    if (!player.value || !isPlaying.value) return;
+    if (!player.value || !isPlaying.value) {return;}
 
     try {
       await player.value.pause();
@@ -247,7 +247,7 @@ export function useLowLatencyPlayer(options = {}) {
    * 恢复播放
    */
   const resume = async () => {
-    if (!player.value || !isPaused.value) return;
+    if (!player.value || !isPaused.value) {return;}
 
     try {
       await player.value.resume();
@@ -272,7 +272,7 @@ export function useLowLatencyPlayer(options = {}) {
    * 获取会话信息
    */
   const getSessionInfo = async () => {
-    if (!player.value) return null;
+    if (!player.value) {return null;}
     return await player.value.getSessionInfo();
   };
 
@@ -280,7 +280,7 @@ export function useLowLatencyPlayer(options = {}) {
    * 获取性能统计
    */
   const getStats = async () => {
-    if (!player.value) return null;
+    if (!player.value) {return null;}
     return await player.value.getPerformanceStats();
   };
 

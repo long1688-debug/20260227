@@ -10,17 +10,23 @@
       class="menu-drag-handle"
       @mousedown="startDrag"
     >
-      <span class="drag-dots"></span>
+      <span class="drag-dots" />
     </div>
 
     <!-- 显示标题 -->
-    <div class="menu-item" @click="handleAction('toggleShowTitle')">
+    <div
+      class="menu-item"
+      @click="handleAction('toggleShowTitle')"
+    >
       <el-icon><component :is="source.showTitle ? 'Hide' : 'View'" /></el-icon>
       <span>{{ source.showTitle ? '隐藏标题' : '显示标题' }}</span>
     </div>
 
     <!-- 全屏 -->
-    <div class="menu-item" @click="handleAction('fullscreen')">
+    <div
+      class="menu-item"
+      @click="handleAction('fullscreen')"
+    >
       <el-icon><FullScreen /></el-icon>
       <span>全屏</span>
     </div>
@@ -39,22 +45,34 @@
     <template v-if="mode === 'free'">
       <el-divider style="margin: 4px 0" />
 
-      <div class="menu-item" @click="handleAction('moveUp')">
+      <div
+        class="menu-item"
+        @click="handleAction('moveUp')"
+      >
         <el-icon><Top /></el-icon>
         <span>上移一层</span>
       </div>
 
-      <div class="menu-item" @click="handleAction('moveDown')">
+      <div
+        class="menu-item"
+        @click="handleAction('moveDown')"
+      >
         <el-icon><Bottom /></el-icon>
         <span>下移一层</span>
       </div>
 
-      <div class="menu-item" @click="handleAction('bringToFront')">
+      <div
+        class="menu-item"
+        @click="handleAction('bringToFront')"
+      >
         <el-icon><SortUp /></el-icon>
         <span>置顶</span>
       </div>
 
-      <div class="menu-item" @click="handleAction('sendToBack')">
+      <div
+        class="menu-item"
+        @click="handleAction('sendToBack')"
+      >
         <el-icon><SortDown /></el-icon>
         <span>置底</span>
       </div>
@@ -63,25 +81,38 @@
     <el-divider style="margin: 4px 0" />
 
     <!-- 滤镜 -->
-    <div class="menu-item" @click="handleAction('filter')">
+    <div
+      class="menu-item"
+      @click="handleAction('filter')"
+    >
       <el-icon><MagicStick /></el-icon>
       <span>滤镜</span>
     </div>
 
     <!-- 清除滤镜 -->
-    <div class="menu-item" @click="handleAction('clearFilter')">
+    <div
+      class="menu-item"
+      @click="handleAction('clearFilter')"
+    >
       <el-icon><Brush /></el-icon>
       <span>清除滤镜</span>
     </div>
 
     <!-- 隐藏/显示 -->
-    <div class="menu-item" @click="handleAction('toggleVisibility')">
+    <div
+      class="menu-item"
+      @click="handleAction('toggleVisibility')"
+    >
       <el-icon><component :is="source.visible !== false ? 'Hide' : 'View'" /></el-icon>
       <span>{{ source.visible !== false ? '隐藏' : '显示' }}</span>
     </div>
 
     <!-- 锁定/解锁（仅自由布局模式） -->
-    <div v-if="mode === 'free'" class="menu-item" @click="handleAction('toggleLock')">
+    <div
+      v-if="mode === 'free'"
+      class="menu-item"
+      @click="handleAction('toggleLock')"
+    >
       <el-icon><component :is="source.locked ? 'Unlock' : 'Lock'" /></el-icon>
       <span>{{ source.locked ? '解锁' : '锁定' }}</span>
     </div>
@@ -89,13 +120,19 @@
     <el-divider style="margin: 4px 0" />
 
     <!-- 属性 -->
-    <div class="menu-item" @click="handleAction('properties')">
+    <div
+      class="menu-item"
+      @click="handleAction('properties')"
+    >
       <el-icon><Setting /></el-icon>
       <span>属性</span>
     </div>
 
     <!-- 删除 -->
-    <div class="menu-item danger" @click="handleAction('delete')">
+    <div
+      class="menu-item danger"
+      @click="handleAction('delete')"
+    >
       <el-icon><Delete /></el-icon>
       <span>删除</span>
     </div>
@@ -145,12 +182,12 @@ onUnmounted(() => {
 });
 
 const isCameraSource = computed(() => {
-  if (!props.source) return false;
+  if (!props.source) {return false;}
   return ['localCamera', 'localDevice', 'camera', 'usb', 'networkCamera'].includes(props.source.type);
 });
 
 const segmentationEnabled = computed(() => {
-  if (!props.source) return false;
+  if (!props.source) {return false;}
   return !!sourceStore.segmentationEnabledMap[props.source.id];
 });
 
@@ -175,7 +212,7 @@ const startDrag = (e) => {
 };
 
 const onDrag = (e) => {
-  if (!dragState) return;
+  if (!dragState) {return;}
   const dx = e.clientX - dragState.startX;
   const dy = e.clientY - dragState.startY;
   posX.value = dragState.originX + dx;

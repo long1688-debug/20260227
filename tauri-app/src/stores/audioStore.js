@@ -363,7 +363,7 @@ export const useAudioStore = defineStore('audio', () => {
   /** 获取总音量（考虑所有通道） */
   const totalVolume = computed(() => {
     const activeChannels = channels.value.filter(c => !c.muted)
-    if (activeChannels.length === 0) return 0
+    if (activeChannels.length === 0) {return 0}
     const sum = activeChannels.reduce((acc, c) => acc + c.volume, 0)
     return Math.round(sum / activeChannels.length)
   })

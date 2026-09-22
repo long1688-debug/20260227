@@ -70,6 +70,14 @@ app.config.errorHandler = (err, instance, info) => {
 
 app.mount('#app');
 
+// 🎯 启动后从统一配置（config/network.ini）更新服务器地址，不阻塞应用渲染
+import('./services/apiService.js').then(({ initApiBaseUrl }) => {
+  initApiBaseUrl().catch(() => {});
+}).catch(() => {});
+import('./stores/studentStore.js').then(({ initRemoteDesktopWsUrl }) => {
+  initRemoteDesktopWsUrl().catch(() => {});
+}).catch(() => {});
+
 // 开发模式下自动打开 DevTools
 if (import.meta.env.DEV) {
   // 过滤开发环境冗余日志

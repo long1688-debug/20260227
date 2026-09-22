@@ -7,7 +7,10 @@
         </div>
       </template>
 
-      <el-form :model="settings" label-width="120px">
+      <el-form
+        :model="settings"
+        label-width="120px"
+      >
         <el-form-item label="噪声门阈值">
           <el-slider
             v-model="settings.noiseGateThreshold"

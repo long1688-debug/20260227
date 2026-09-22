@@ -11,7 +11,7 @@ export { streamRegistry };
  * 检查 MediaStream 是否可用（有活跃的视频轨道）
  */
 const isUsableStream = (mediaStream) => {
-  if (!mediaStream || typeof mediaStream.getVideoTracks !== 'function') return false;
+  if (!mediaStream || typeof mediaStream.getVideoTracks !== 'function') {return false;}
   return mediaStream.getVideoTracks().some(track => track.readyState === 'live');
 };
 
@@ -22,7 +22,7 @@ const isUsableStream = (mediaStream) => {
  * @returns {MediaStream} - 克隆的媒体流
  */
 const cloneMediaStream = (stream, suffix = '') => {
-  if (!stream) return null;
+  if (!stream) {return null;}
 
   try {
     const clonedStream = new MediaStream();
@@ -39,7 +39,7 @@ const cloneMediaStream = (stream, suffix = '') => {
 };
 
 const copyLowLatencyPlayerProperties = (target, source) => {
-  if (!target || !source) return;
+  if (!target || !source) {return;}
 
   for (const key of ['_lowLatencyPlayer', '_llpSessionId']) {
     if (Object.prototype.hasOwnProperty.call(source, key)) {
@@ -200,8 +200,8 @@ export function useSourceDrag(options = {}) {
       }
       // 网络摄像头 - 保留原始分辨率和解码会话
       if (source.type === 'networkCamera') {
-        if (source.originalWidth) clonedSource.originalWidth = source.originalWidth;
-        if (source.originalHeight) clonedSource.originalHeight = source.originalHeight;
+        if (source.originalWidth) {clonedSource.originalWidth = source.originalWidth;}
+        if (source.originalHeight) {clonedSource.originalHeight = source.originalHeight;}
         // 复用预览区的解码会话（不可枚举属性，需显式复制）
         if (source._lowLatencyPlayer) {
           Object.defineProperty(clonedSource, '_lowLatencyPlayer', {
@@ -432,7 +432,7 @@ export function useSourceDrag(options = {}) {
     });
 
     const freeCanvasEl = document.querySelector('.free-canvas');
-    if (!freeCanvasEl) return false;
+    if (!freeCanvasEl) {return false;}
 
     const rect = freeCanvasEl.getBoundingClientRect();
     if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
@@ -555,7 +555,7 @@ export function useSourceDrag(options = {}) {
    * 鼠标移动 - 拖拽中（合并了 handleMouseMove 的功能）
    */
   const onMouseMove = (event) => {
-    if (!mouseDragState.isDragging) return;
+    if (!mouseDragState.isDragging) {return;}
 
     event.preventDefault();
 
@@ -649,7 +649,7 @@ export function useSourceDrag(options = {}) {
 
   // 处理鼠标释放
   const handleMouseUp = () => {
-    if (!mouseDragState.isDragging) return;
+    if (!mouseDragState.isDragging) {return;}
 
     // 移除事件监听器
     document.removeEventListener('mousemove', handleMouseMove);
@@ -779,7 +779,7 @@ export function useSourceDrag(options = {}) {
    * 🎯 触摸移动 - 触控设备拖拽中
    */
   const onTouchMove = (event) => {
-    if (!mouseDragState.isDragging) return;
+    if (!mouseDragState.isDragging) {return;}
 
     event.preventDefault();
 
@@ -825,7 +825,7 @@ export function useSourceDrag(options = {}) {
    * 🎯 触摸结束 - 触控设备放置
    */
   const onTouchEnd = (event) => {
-    if (!mouseDragState.isDragging) return;
+    if (!mouseDragState.isDragging) {return;}
 
     if (event) {
       event.preventDefault();

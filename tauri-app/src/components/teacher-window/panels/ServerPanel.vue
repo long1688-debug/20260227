@@ -1,7 +1,9 @@
 <template>
   <div class="server-panel">
     <div class="panel-header">
-      <h3 class="panel-title">服务器管理</h3>
+      <h3 class="panel-title">
+        服务器管理
+      </h3>
     </div>
 
     <div class="panel-content">
@@ -14,11 +16,17 @@
         </div>
         <div class="status-item">
           <span class="status-label">CPU 使用率:</span>
-          <el-progress :percentage="serverStatus.cpu" :status="getProgressStatus(serverStatus.cpu)" />
+          <el-progress
+            :percentage="serverStatus.cpu"
+            :status="getProgressStatus(serverStatus.cpu)"
+          />
         </div>
         <div class="status-item">
           <span class="status-label">内存使用:</span>
-          <el-progress :percentage="serverStatus.memory" :status="getProgressStatus(serverStatus.memory)" />
+          <el-progress
+            :percentage="serverStatus.memory"
+            :status="getProgressStatus(serverStatus.memory)"
+          />
         </div>
         <div class="status-item">
           <span class="status-label">存储空间:</span>
@@ -27,8 +35,18 @@
       </div>
 
       <div class="server-actions">
-        <el-button type="primary" @click="handleRestart">重启服务</el-button>
-        <el-button type="warning" @click="handleClearCache">清理缓存</el-button>
+        <el-button
+          type="primary"
+          @click="handleRestart"
+        >
+          重启服务
+        </el-button>
+        <el-button
+          type="warning"
+          @click="handleClearCache"
+        >
+          清理缓存
+        </el-button>
       </div>
     </div>
   </div>
@@ -48,8 +66,8 @@ const serverStatus = ref({
 let statusTimer = null
 
 const getProgressStatus = (value) => {
-  if (value >= 80) return 'exception'
-  if (value >= 60) return 'warning'
+  if (value >= 80) {return 'exception'}
+  if (value >= 60) {return 'warning'}
   return undefined
 }
 
@@ -76,7 +94,13 @@ const handleClearCache = async () => {
 
 const updateStatus = async () => {
   try {
-    const response = await fetch('http://127.0.0.1:801/index/getServerConfig');
+    let zlmBase = `http://${window.location.hostname || '127.0.0.1'}:801`
+    try {
+      const { getServiceUrl } = await import('../../../utils/networkConfig.js')
+      const cfgUrl = await getServiceUrl('zlmediakit')
+      if (cfgUrl) { zlmBase = cfgUrl }
+    } catch (e) { /* 使用默认地址 */ }
+    const response = await fetch(`${zlmBase}/index/getServerConfig`);
     if (response.ok) {
       serverStatus.value = { online: true, cpu: 0, memory: 0, disk: 0 };
     } else {

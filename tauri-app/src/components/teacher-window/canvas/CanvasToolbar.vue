@@ -1,20 +1,38 @@
 <template>
   <div class="canvas-toolbar">
     <el-button-group>
-      <el-tooltip content="添加视频" placement="bottom">
-        <el-button size="small" @click="addSource('video')">
+      <el-tooltip
+        content="添加视频"
+        placement="bottom"
+      >
+        <el-button
+          size="small"
+          @click="addSource('video')"
+        >
           <el-icon><VideoPlay /></el-icon>
         </el-button>
       </el-tooltip>
       
-      <el-tooltip content="添加文字" placement="bottom">
-        <el-button size="small" @click="addSource('text')">
+      <el-tooltip
+        content="添加文字"
+        placement="bottom"
+      >
+        <el-button
+          size="small"
+          @click="addSource('text')"
+        >
           <el-icon><Document /></el-icon>
         </el-button>
       </el-tooltip>
       
-      <el-tooltip content="添加图片" placement="bottom">
-        <el-button size="small" @click="addSource('image')">
+      <el-tooltip
+        content="添加图片"
+        placement="bottom"
+      >
+        <el-button
+          size="small"
+          @click="addSource('image')"
+        >
           <el-icon><Picture /></el-icon>
         </el-button>
       </el-tooltip>
@@ -25,14 +43,26 @@
       
 
       
-      <el-tooltip content="远程桌面" placement="bottom">
-        <el-button size="small" @click="addSource('remote_desktop')">
+      <el-tooltip
+        content="远程桌面"
+        placement="bottom"
+      >
+        <el-button
+          size="small"
+          @click="addSource('remote_desktop')"
+        >
           <el-icon><Monitor /></el-icon>
         </el-button>
       </el-tooltip>
       
-      <el-tooltip content="添加摄像机" placement="bottom">
-        <el-button size="small" @click="addSource('camera')">
+      <el-tooltip
+        content="添加摄像机"
+        placement="bottom"
+      >
+        <el-button
+          size="small"
+          @click="addSource('camera')"
+        >
           <el-icon><Camera /></el-icon>
         </el-button>
       </el-tooltip>
@@ -40,8 +70,15 @@
     
     <el-divider direction="vertical" />
     
-    <el-tooltip content="清空画布" placement="bottom">
-      <el-button size="small" type="danger" @click="handleClearCanvas">
+    <el-tooltip
+      content="清空画布"
+      placement="bottom"
+    >
+      <el-button
+        size="small"
+        type="danger"
+        @click="handleClearCanvas"
+      >
         <el-icon><Delete /></el-icon>
       </el-button>
     </el-tooltip>

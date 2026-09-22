@@ -3,8 +3,8 @@
     <!-- 主内容区域：视频画布 + 全局功能层 -->
     <div class="video-main-area">
       <div
-        class="video-display-container"
         ref="videoContainerRef"
+        class="video-display-container"
         @dragover.prevent="onDragOver"
         @dragenter.prevent="onDragEnter"
         @dragleave="onDragLeave"
@@ -28,12 +28,19 @@
         />
 
         <!-- 全屏切换按钮 -->
-        <button class="fullscreen-btn" @click="toggleFullscreen" title="全屏">
+        <button
+          class="fullscreen-btn"
+          title="全屏"
+          @click="toggleFullscreen"
+        >
           <span class="fullscreen-icon">⛶</span>
         </button>
 
         <!-- 🎯 拖拽提示覆盖层 -->
-        <div v-if="isDragOver" class="drag-overlay">
+        <div
+          v-if="isDragOver"
+          class="drag-overlay"
+        >
           <div class="drag-hint">
             <span class="hint-icon">📥</span>
             <span class="hint-text">释放以添加信号源</span>
@@ -186,7 +193,7 @@ const updateContainerSize = () => {
 // 全屏切换
 const toggleFullscreen = () => {
   const container = videoContainerRef.value
-  if (!container) return
+  if (!container) {return}
 
   if (!document.fullscreenElement) {
     container.requestFullscreen?.().then(() => {
@@ -315,7 +322,7 @@ const handleDoubleClick = (event) => {
 
 // 获取当前激活的信号源
 const getActiveSource = () => {
-  if (!props.canvasSources || props.canvasSources.length === 0) return null
+  if (!props.canvasSources || props.canvasSources.length === 0) {return null}
   // 返回第一个信号源（在单画面或多画面中代表当前操作目标）
   return props.canvasSources[0]
 }
@@ -518,9 +525,9 @@ const calculateSpecialLayoutSlot = (x, y, width, height, layout) => {
   if (x >= subX && x <= subX + subWidth &&
       y >= subY && y <= subY + subHeight) {
     return 2  // 小窗口（副画面）
-  } else {
+  } 
     return 1  // 大窗口（主画面）
-  }
+  
 }
 
 // 🎯 处理3分屏特殊布局（左二右一）
@@ -532,13 +539,13 @@ const calculateGrid3SpecialSlot = (x, y, width, height) => {
     // 左侧区域
     if (y < halfHeight) {
       return 1  // 左上
-    } else {
+    } 
       return 2  // 左下
-    }
-  } else {
+    
+  } 
     // 右侧区域（占满整个高度）
     return 3  // 右侧
-  }
+  
 }
 
 // 🎯 处理画中画布局
@@ -553,9 +560,9 @@ const calculatePipLayoutSlot = (x, y, width, height) => {
   if (x >= pipX && x <= pipX + pipWidth &&
       y >= pipY && y <= pipY + pipHeight) {
     return 2  // 画中画小窗口
-  } else {
+  } 
     return 1  // 主画面
-  }
+  
 }
 
 // 处理 AnnotationCanvas 的双击事件

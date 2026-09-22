@@ -1,54 +1,112 @@
 <template>
   <div class="students-panel">
     <div class="panel-header">
-      <h3 class="panel-title">学生管理</h3>
+      <h3 class="panel-title">
+        学生管理
+      </h3>
       <div class="panel-actions">
-        <el-button type="primary" size="small" @click="handleAddStudent">添加学生</el-button>
-        <el-button size="small" @click="handleRefresh">刷新</el-button>
+        <el-button
+          type="primary"
+          size="small"
+          @click="handleAddStudent"
+        >
+          添加学生
+        </el-button>
+        <el-button
+          size="small"
+          @click="handleRefresh"
+        >
+          刷新
+        </el-button>
       </div>
     </div>
 
     <div class="panel-content">
-      <el-table :data="students" stripe>
-        <el-table-column prop="id" label="ID" width="60" />
-        <el-table-column prop="name" label="姓名" width="100" />
-        <el-table-column prop="status" label="状态" width="80">
+      <el-table
+        :data="students"
+        stripe
+      >
+        <el-table-column
+          prop="id"
+          label="ID"
+          width="60"
+        />
+        <el-table-column
+          prop="name"
+          label="姓名"
+          width="100"
+        />
+        <el-table-column
+          prop="status"
+          label="状态"
+          width="80"
+        >
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)">
               {{ getStatusLabel(row.status) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="joinTime" label="加入时间" width="150" />
-        <el-table-column prop="networkQuality" label="网络" width="70">
+        <el-table-column
+          prop="joinTime"
+          label="加入时间"
+          width="150"
+        />
+        <el-table-column
+          prop="networkQuality"
+          label="网络"
+          width="70"
+        >
           <template #default="{ row }">
             <NetworkQualityIndicator :quality="row.networkQuality" />
           </template>
         </el-table-column>
-        <el-table-column label="远程桌面" width="100">
+        <el-table-column
+          label="远程桌面"
+          width="100"
+        >
           <template #default="{ row }">
             <div class="remote-status">
-              <span v-if="row.remoteDesktopEnabled" class="remote-enabled">🟢</span>
-              <span v-else class="remote-disabled">⚪</span>
+              <span
+                v-if="row.remoteDesktopEnabled"
+                class="remote-enabled"
+              >🟢</span>
+              <span
+                v-else
+                class="remote-disabled"
+              >⚪</span>
               <span class="remote-text">{{ row.remoteDesktopEnabled ? '已开启' : '未开启' }}</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="摄像头" width="80">
+        <el-table-column
+          label="摄像头"
+          width="80"
+        >
           <template #default="{ row }">
             <div class="camera-status">
-              <span v-if="row.cameraEnabled" class="camera-enabled">🟢</span>
-              <span v-else class="camera-disabled">⚪</span>
+              <span
+                v-if="row.cameraEnabled"
+                class="camera-enabled"
+              >🟢</span>
+              <span
+                v-else
+                class="camera-disabled"
+              >⚪</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" fixed="right" width="220">
+        <el-table-column
+          label="操作"
+          fixed="right"
+          width="220"
+        >
           <template #default="{ row }">
             <button
               class="table-action-btn table-action-btn-primary"
               :disabled="!row.remoteDesktopEnabled || !row.online"
-              @click="handleRemoteDesktop(row)"
               title="远程桌面"
+              @click="handleRemoteDesktop(row)"
             >
               <span class="btn-icon">🖥️</span>
               桌面
@@ -56,14 +114,24 @@
             <button
               class="table-action-btn table-action-btn-success"
               :disabled="!row.cameraEnabled || !row.online"
-              @click="handleCamera(row)"
               title="查看摄像头"
+              @click="handleCamera(row)"
             >
               <span class="btn-icon">📷</span>
               摄像头
             </button>
-            <button class="table-action-btn table-action-btn-default" @click="handleViewDetails(row)">详情</button>
-            <button class="table-action-btn table-action-btn-danger" @click="handleKick(row)">踢出</button>
+            <button
+              class="table-action-btn table-action-btn-default"
+              @click="handleViewDetails(row)"
+            >
+              详情
+            </button>
+            <button
+              class="table-action-btn table-action-btn-danger"
+              @click="handleKick(row)"
+            >
+              踢出
+            </button>
           </template>
         </el-table-column>
       </el-table>
@@ -84,32 +152,59 @@
     @close="closeRemoteDialog"
   >
     <div class="remote-desktop-container">
-      <div v-if="remoteConnecting" class="connecting-state">
-        <el-icon class="is-loading" :size="48"><Loading /></el-icon>
+      <div
+        v-if="remoteConnecting"
+        class="connecting-state"
+      >
+        <el-icon
+          class="is-loading"
+          :size="48"
+        >
+          <Loading />
+        </el-icon>
         <p>正在连接远程桌面...</p>
       </div>
-      <div v-else-if="remoteConnected" class="connected-state">
+      <div
+        v-else-if="remoteConnected"
+        class="connected-state"
+      >
         <video
           ref="remoteVideoRef"
           class="remote-video"
           autoplay
           playsinline
-        ></video>
+        />
         <div class="remote-controls">
-          <el-button size="small" @click="toggleRemoteFullscreen">
+          <el-button
+            size="small"
+            @click="toggleRemoteFullscreen"
+          >
             <el-icon><FullScreen /></el-icon>
             全屏
           </el-button>
-          <el-button size="small" type="danger" @click="disconnectRemote">
+          <el-button
+            size="small"
+            type="danger"
+            @click="disconnectRemote"
+          >
             <el-icon><SwitchButton /></el-icon>
             断开
           </el-button>
         </div>
       </div>
-      <div v-else class="disconnected-state">
-        <el-icon :size="48"><Monitor /></el-icon>
+      <div
+        v-else
+        class="disconnected-state"
+      >
+        <el-icon :size="48">
+          <Monitor />
+        </el-icon>
         <p>远程桌面连接已断开</p>
-        <el-button size="small" type="primary" @click="connectRemote">
+        <el-button
+          size="small"
+          type="primary"
+          @click="connectRemote"
+        >
           <el-icon><Refresh /></el-icon>
           重新连接
         </el-button>
@@ -126,28 +221,52 @@
     @close="closeCameraDialog"
   >
     <div class="camera-container">
-      <div v-if="cameraConnecting" class="connecting-state">
-        <el-icon class="is-loading" :size="48"><Loading /></el-icon>
+      <div
+        v-if="cameraConnecting"
+        class="connecting-state"
+      >
+        <el-icon
+          class="is-loading"
+          :size="48"
+        >
+          <Loading />
+        </el-icon>
         <p>正在连接摄像头...</p>
       </div>
-      <div v-else-if="cameraConnected" class="connected-state">
+      <div
+        v-else-if="cameraConnected"
+        class="connected-state"
+      >
         <video
           ref="cameraVideoRef"
           class="camera-video"
           autoplay
           playsinline
-        ></video>
+        />
         <div class="camera-controls">
-          <el-button size="small" type="danger" @click="disconnectCamera">
+          <el-button
+            size="small"
+            type="danger"
+            @click="disconnectCamera"
+          >
             <el-icon><SwitchButton /></el-icon>
             断开
           </el-button>
         </div>
       </div>
-      <div v-else class="disconnected-state">
-        <el-icon :size="48"><VideoCamera /></el-icon>
+      <div
+        v-else
+        class="disconnected-state"
+      >
+        <el-icon :size="48">
+          <VideoCamera />
+        </el-icon>
         <p>摄像头连接已断开</p>
-        <el-button size="small" type="primary" @click="connectCamera">
+        <el-button
+          size="small"
+          type="primary"
+          @click="connectCamera"
+        >
           <el-icon><Refresh /></el-icon>
           重新连接
         </el-button>
@@ -327,7 +446,7 @@ const handleRemoteDesktop = (student) => {
  * 通过 WebRTC 信令服务与学生端建立连接
  */
 const connectRemote = async () => {
-  if (!selectedStudent.value) return
+  if (!selectedStudent.value) {return}
 
   remoteConnecting.value = true
   remoteConnected.value = false
@@ -338,7 +457,7 @@ const connectRemote = async () => {
     const peerId = `teacher_${Date.now()}`
 
     const joinResult = await invoke('webrtc_join_room', { roomId, peerId })
-    if (!joinResult) throw new Error('加入房间失败')
+    if (!joinResult) {throw new Error('加入房间失败')}
 
     const pc = new RTCPeerConnection({
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
@@ -347,7 +466,7 @@ const connectRemote = async () => {
     pc.ontrack = (event) => {
       remoteStream = event.streams[0]
       remoteConnected.value = true
-      if (remoteVideoRef.value) remoteVideoRef.value.srcObject = remoteStream
+      if (remoteVideoRef.value) {remoteVideoRef.value.srcObject = remoteStream}
       ElMessage.success('远程桌面连接成功')
     }
 
@@ -419,7 +538,7 @@ const closeRemoteDialog = () => {
  * 切换远程桌面全屏模式
  */
 const toggleRemoteFullscreen = () => {
-  if (!remoteVideoRef.value) return
+  if (!remoteVideoRef.value) {return}
 
   if (!document.fullscreenElement) {
     remoteVideoRef.value.requestFullscreen().catch(err => {
@@ -446,7 +565,7 @@ const handleCamera = (student) => {
  * 通过 WebRTC 信令服务获取学生摄像头画面
  */
 const connectCamera = async () => {
-  if (!selectedStudent.value) return
+  if (!selectedStudent.value) {return}
 
   cameraConnecting.value = true
   cameraConnected.value = false
@@ -457,7 +576,7 @@ const connectCamera = async () => {
     const peerId = `teacher_cam_${Date.now()}`
 
     const joinResult = await invoke('webrtc_join_room', { roomId, peerId })
-    if (!joinResult) throw new Error('加入房间失败')
+    if (!joinResult) {throw new Error('加入房间失败')}
 
     const pc = new RTCPeerConnection({
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
@@ -466,7 +585,7 @@ const connectCamera = async () => {
     pc.ontrack = (event) => {
       cameraStream = event.streams[0]
       cameraConnected.value = true
-      if (cameraVideoRef.value) cameraVideoRef.value.srcObject = cameraStream
+      if (cameraVideoRef.value) {cameraVideoRef.value.srcObject = cameraStream}
       ElMessage.success('摄像头连接成功')
     }
 

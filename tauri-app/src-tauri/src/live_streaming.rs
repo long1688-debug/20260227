@@ -78,15 +78,15 @@ pub struct LiveStreamingState {
 
 impl LiveStreamingState {
     pub fn new() -> Self {
-        // 自动检测本机局域网 IP，让第三方平台能访问拉流地址
-        let local_ip = crate::camera_discovery::get_local_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+        // 从统一配置（config/network.ini）读取：本机局域网 IP + ZLMediaKit 端口
+        let cfg = crate::network_config::get_config();
         Self {
             active_streams: Mutex::new(HashMap::new()),
             gst_processes: Mutex::new(HashMap::new()),
-            zlmediakit_host: local_ip,
-            zlmediakit_http_port: 801,  // ZLMediaKit HTTP/WebSocket 端口（与 zlmediakit_manager 保持一致）
-            zlmediakit_rtmp_port: 1935, // ZLMediaKit RTMP 接收端口
-            zlmediakit_rtsp_port: 554,  // ZLMediaKit RTSP 接收端口
+            zlmediakit_host: cfg.host_ip.clone(),
+            zlmediakit_http_port: cfg.zlmediakit.http_port, // ZLMediaKit HTTP/WebSocket 端口
+            zlmediakit_rtmp_port: cfg.zlmediakit.rtmp_port, // ZLMediaKit RTMP 接收端口
+            zlmediakit_rtsp_port: cfg.zlmediakit.rtsp_port, // ZLMediaKit RTSP 接收端口
         }
     }
 

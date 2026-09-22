@@ -18,10 +18,13 @@
         v-for="tab in tabs"
         :key="tab.name"
         :class="['tab-icon-btn', { active: modelValue === tab.name }]"
-        @click="$emit('update:modelValue', tab.name)"
         :title="tab.label"
+        @click="$emit('update:modelValue', tab.name)"
       >
-        <component :is="tab.iconComponent" class="tab-icon" />
+        <component
+          :is="tab.iconComponent"
+          class="tab-icon"
+        />
         <span class="tab-label">{{ tab.label }}</span>
       </button>
     </div>
@@ -29,7 +32,10 @@
     <!-- Tab 内容区域 -->
     <div class="tab-content">
       <!-- 布局选择面板 -->
-      <div v-show="modelValue === 'layout'" class="tab-panel">
+      <div
+        v-show="modelValue === 'layout'"
+        class="tab-panel"
+      >
         <slot name="layout">
           <div class="panel-header">
             <h3>场景布局</h3>
@@ -41,7 +47,10 @@
       </div>
 
       <!-- 信号源管理面板 -->
-      <div v-show="modelValue === 'sources'" class="tab-panel">
+      <div
+        v-show="modelValue === 'sources'"
+        class="tab-panel"
+      >
         <slot name="sources">
           <div class="panel-header">
             <h3>信号源管理</h3>
@@ -53,7 +62,10 @@
       </div>
 
       <!-- 音频控制面板 -->
-      <div v-show="modelValue === 'audio'" class="tab-panel">
+      <div
+        v-show="modelValue === 'audio'"
+        class="tab-panel"
+      >
         <slot name="audio">
           <div class="panel-header">
             <h3>音频控制</h3>
@@ -65,7 +77,10 @@
       </div>
 
       <!-- 学生列表面板 -->
-      <div v-show="modelValue === 'students'" class="tab-panel">
+      <div
+        v-show="modelValue === 'students'"
+        class="tab-panel"
+      >
         <slot name="students">
           <div class="panel-header">
             <h3>学生列表</h3>
@@ -77,7 +92,10 @@
       </div>
 
       <!-- 任务管理面板 -->
-      <div v-show="modelValue === 'tasks'" class="tab-panel">
+      <div
+        v-show="modelValue === 'tasks'"
+        class="tab-panel"
+      >
         <slot name="tasks">
           <div class="panel-header">
             <h3>任务管理</h3>
@@ -89,7 +107,12 @@
       </div>
 
       <!-- 其他面板... -->
-      <div v-for="tab in otherTabs" :key="tab" v-show="modelValue === tab" class="tab-panel">
+      <div
+        v-for="tab in otherTabs"
+        v-show="modelValue === tab"
+        :key="tab"
+        class="tab-panel"
+      >
         <slot :name="tab">
           <div class="panel-header">
             <h3>{{ getTabLabel(tab) }}</h3>
@@ -106,8 +129,8 @@
       <el-button 
         size="small" 
         :type="isLiveActive ? 'danger' : 'primary'" 
-        @click="handleToggleLive"
         style="min-width: 130px"
+        @click="handleToggleLive"
       >
         <template v-if="isLiveActive">
           🔴 {{ liveDurationText }}
@@ -116,7 +139,13 @@
           📡 开始直播
         </template>
       </el-button>
-      <el-button size="small" type="success" @click="showRecordDialog = true">开始录制</el-button>
+      <el-button
+        size="small"
+        type="success"
+        @click="showRecordDialog = true"
+      >
+        开始录制
+      </el-button>
     </div>
 
     <!-- 🆕 录制配置对话框 -->
@@ -130,33 +159,75 @@
         <div class="form-item">
           <label>录制内容</label>
           <el-checkbox-group v-model="recordConfig.content">
-            <el-checkbox label="video">主视频</el-checkbox>
-            <el-checkbox label="audio">系统音频</el-checkbox>
-            <el-checkbox label="mic">麦克风</el-checkbox>
+            <el-checkbox label="video">
+              主视频
+            </el-checkbox>
+            <el-checkbox label="audio">
+              系统音频
+            </el-checkbox>
+            <el-checkbox label="mic">
+              麦克风
+            </el-checkbox>
           </el-checkbox-group>
         </div>
         <div class="form-item">
           <label>录制分辨率</label>
-          <el-select v-model="recordConfig.resolution" style="width: 100%">
-            <el-option label="1080p (1920×1080)" value="1080p" />
-            <el-option label="720p (1280×720)" value="720p" />
-            <el-option label="480p (854×480)" value="480p" />
+          <el-select
+            v-model="recordConfig.resolution"
+            style="width: 100%"
+          >
+            <el-option
+              label="1080p (1920×1080)"
+              value="1080p"
+            />
+            <el-option
+              label="720p (1280×720)"
+              value="720p"
+            />
+            <el-option
+              label="480p (854×480)"
+              value="480p"
+            />
           </el-select>
         </div>
         <div class="form-item">
           <label>录制帧率</label>
-          <el-select v-model="recordConfig.frameRate" style="width: 100%">
-            <el-option label="60 FPS" :value="60" />
-            <el-option label="30 FPS" :value="30" />
-            <el-option label="24 FPS" :value="24" />
+          <el-select
+            v-model="recordConfig.frameRate"
+            style="width: 100%"
+          >
+            <el-option
+              label="60 FPS"
+              :value="60"
+            />
+            <el-option
+              label="30 FPS"
+              :value="30"
+            />
+            <el-option
+              label="24 FPS"
+              :value="24"
+            />
           </el-select>
         </div>
         <div class="form-item">
           <label>视频码率</label>
-          <el-select v-model="recordConfig.bitrate" style="width: 100%">
-            <el-option label="8 Mbps" :value="8000000" />
-            <el-option label="5 Mbps" :value="5000000" />
-            <el-option label="3 Mbps" :value="3000000" />
+          <el-select
+            v-model="recordConfig.bitrate"
+            style="width: 100%"
+          >
+            <el-option
+              label="8 Mbps"
+              :value="8000000"
+            />
+            <el-option
+              label="5 Mbps"
+              :value="5000000"
+            />
+            <el-option
+              label="3 Mbps"
+              :value="3000000"
+            />
           </el-select>
         </div>
         <div class="form-tip">
@@ -165,8 +236,15 @@
         </div>
       </div>
       <template #footer>
-        <el-button @click="showRecordDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleStartRecording">开始录制</el-button>
+        <el-button @click="showRecordDialog = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="handleStartRecording"
+        >
+          开始录制
+        </el-button>
       </template>
     </el-dialog>
   </div>

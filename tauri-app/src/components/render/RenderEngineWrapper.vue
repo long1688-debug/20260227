@@ -1,5 +1,8 @@
 <template>
-  <div class="render-engine-wrapper" ref="containerRef">
+  <div
+    ref="containerRef"
+    class="render-engine-wrapper"
+  >
     <canvas
       ref="canvasRef"
       class="render-canvas"
@@ -9,16 +12,22 @@
       @touchstart="handleTouchStart"
       @touchmove="handleTouchMove"
       @touchend="handleTouchEnd"
-    ></canvas>
+    />
 
     <!-- 加载状态 -->
-    <div v-if="isLoading" class="loading-overlay">
-      <div class="loading-spinner"></div>
+    <div
+      v-if="isLoading"
+      class="loading-overlay"
+    >
+      <div class="loading-spinner" />
       <span class="loading-text">{{ loadingText }}</span>
     </div>
 
     <!-- 错误提示 -->
-    <div v-if="error" class="error-overlay">
+    <div
+      v-if="error"
+      class="error-overlay"
+    >
       <span class="error-icon">⚠️</span>
       <span class="error-text">{{ error }}</span>
     </div>
@@ -367,14 +376,14 @@ const removeSource = (sourceId) => {
 const updateSource = async (sourceId, updates) => {
   const source = sourceMap.value.get(sourceId);
   if (source) {
-    if (updates.name) source.name = updates.name;
-    if (updates.muted !== undefined) source.setMuted(updates.muted);
-    if (updates.volume !== undefined) source.setVolume(updates.volume);
+    if (updates.name) {source.name = updates.name;}
+    if (updates.muted !== undefined) {source.setMuted(updates.muted);}
+    if (updates.volume !== undefined) {source.setVolume(updates.volume);}
   }
 
   const box = renderBoxes.value.find(b => b.id === `box-${sourceId}`);
   if (box) {
-    if (updates.fillMode) box.fillMode = updates.fillMode;
+    if (updates.fillMode) {box.fillMode = updates.fillMode;}
   }
 };
 
@@ -482,7 +491,7 @@ const handleTouchEnd = () => {};
 
 // 监听数据源变化
 watch(() => props.sources, async (newSources, oldSources) => {
-  if (!renderCanvas.value) return;
+  if (!renderCanvas.value) {return;}
 
   console.log('[RenderEngineWrapper] sources 变化:', {
     newSources: newSources?.length,
@@ -528,7 +537,7 @@ watch(() => props.layoutType, (newType) => {
 
 // 处理尺寸变化
 const handleResize = async (newWidth, newHeight) => {
-  if (!canvasRef.value || !renderEngine.value || !renderCanvas.value) return;
+  if (!canvasRef.value || !renderEngine.value || !renderCanvas.value) {return;}
 
   // 更新实际尺寸
   actualWidth.value = newWidth;

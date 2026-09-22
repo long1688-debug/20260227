@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">移动操控</string>
+    <string name="scan_hint">扫描教师端「移动操控」二维码</string>
+    <string name="scan_hint_sub">连接后即可在手机上查看并操控教师端桌面</string>
+    <string name="manual_connect">手动连接</string>
+    <string name="reconnect_last">连接上次</string>
+    <string name="camera_permission_tip">需要相机权限才能扫描二维码</string>
+    <string name="projection_channel_name">桌面投屏</string>
+    <string name="projection_notification">正在向教师端回传安卓桌面画面</string>
+    <string name="btn_camera_cast">摄像直播</string>
+    <string name="btn_screen_cast">桌面投屏</string>
+    <string name="btn_disconnect">断开</string>
+    <string name="waiting_desktop">等待教师端画面…</string>
+
+    <string name="status_connecting">正在连接教师端…</string>
+    <string name="status_closed">已断开（%1$d %2$s），点击画面重试</string>
+    <string name="hint_address">教师端地址，如 192.168.1.8:19281</string>
+    <string name="hint_token">令牌（教师端面板上显示）</string>
+    <string name="camera_permission_denied">没有相机权限，无法使用摄像头回传</string>
+</resources>

@@ -54,19 +54,28 @@ const OPENSSL_PATH = (function findOpenSSL() {
 console.log(`[证书] OpenSSL 路径: ${OPENSSL_PATH}`);
 
 // ==================== 配置 ====================
+// 从 config/network.ini 统一加载网络配置（环境变量 > INI > 硬编码默认值）
+const netConfigLoader = require('./utils/config-loader');
+const NET_CONFIG = netConfigLoader.loadConfig();
+const PUBLIC_HOST = NET_CONFIG.server.public_host || NET_CONFIG.host_ip;
+
 const CONFIG = {
-    httpPort: process.env.HTTP_PORT || 8080,
-    httpsPort: process.env.HTTPS_PORT || 8443,  // HTTPS 端口，手机投屏必须用HTTPS才能访问摄像头
-    wsPort: process.env.WS_PORT || 8082,  // 修改为8082，避免与RTSP-Proxy(8081)冲突
+    httpPort: process.env.HTTP_PORT || NET_CONFIG.server.http_port || 8080,
+    httpsPort: process.env.HTTPS_PORT || NET_CONFIG.server.https_port || 8443,  // HTTPS 端口，手机投屏必须用HTTPS才能访问摄像头
+    wsPort: process.env.WS_PORT || NET_CONFIG.server.ws_port || 8082,  // 修改为8082，避免与RTSP-Proxy(8081)冲突
+    publicHost: PUBLIC_HOST,
     dataDir: process.env.DATA_DIR || path.join(__dirname, 'data'),
     secretKey: process.env.SECRET_KEY || 'your-secret-key-2024',
     sessionTimeout: 24 * 60 * 60 * 1000, // 24小时
-    zlmHost: process.env.ZLM_HOST || '127.0.0.1',
-    zlmHttpPort: parseInt(process.env.ZLM_HTTP_PORT || '801'),  // ZLMediaKit HTTP API端口
-    zlmSecret: process.env.ZLM_SECRET || '8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3', // ZLM密钥
+    zlmHost: process.env.ZLM_HOST || NET_CONFIG.zlmediakit.host || '127.0.0.1',
+    zlmHttpPort: parseInt(process.env.ZLM_HTTP_PORT || NET_CONFIG.zlmediakit.http_port || '801'),  // ZLMediaKit HTTP API端口
+    zlmSecret: process.env.ZLM_SECRET || NET_CONFIG.zlmediakit.api_secret || '8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3', // ZLM密钥
     sslCert: process.env.SSL_CERT || path.join(__dirname, 'certs', 'cert.pem'),
     sslKey: process.env.SSL_KEY || path.join(__dirname, 'certs', 'key.pem'),
 };
+
+// 当前直播广播状态：接收端晚于教师端注册时，register 后补发一次。
+let currentLiveBroadcast = null;
 
 // ==================== 辅助函数 ====================
 /**
@@ -253,6 +262,12 @@ function findFfmpegPath() {
     const path = require('path');
     const fs = require('fs');
 
+    // 随包 FFmpeg（Tauri 资源 bin/ 目录，由 Rust 端注入 FFMPEG_DIR 环境变量）
+    const bundledPaths = [
+        process.env.FFMPEG_DIR ? path.join(process.env.FFMPEG_DIR, 'ffmpeg.exe') : null,
+        path.join(__dirname, 'bin', 'ffmpeg.exe'),
+    ];
+
     // Windows 上常见的 FFmpeg 安装路径
     const commonPaths = [
         'C:\\ffmpeg\\bin\\ffmpeg.exe',
@@ -261,6 +276,18 @@ function findFfmpegPath() {
         path.join(process.env.LOCALAPPDATA || '', 'ffmpeg', 'bin', 'ffmpeg.exe'),
         path.join(process.env.ProgramFiles || '', 'ffmpeg', 'bin', 'ffmpeg.exe'),
     ];
+
+    for (const p of bundledPaths) {
+        if (!p) continue;
+        try {
+            if (fs.existsSync(p)) {
+                console.log('[系统检测] 找到随包 FFmpeg:', p);
+                return p;
+            }
+        } catch (e) {
+            // 忽略错误，继续搜索
+        }
+    }
 
     for (const p of commonPaths) {
         try {
@@ -288,11 +315,14 @@ function ensureFfmpegInPath() {
     const pathDirs = currentPath.split(pathSep);
 
     // 检查已知的 FFmpeg 目录是否在 PATH 中
+    const bundledDirs = [];
+    if (process.env.FFMPEG_DIR) bundledDirs.push(process.env.FFMPEG_DIR);
     const ffmpegDirs = [
         'C:\\ffmpeg\\bin',
     ];
 
-    for (const dir of ffmpegDirs) {
+    // 优先把随包 FFmpeg 目录加入 PATH
+    for (const dir of [...bundledDirs, ...ffmpegDirs]) {
         if (!pathDirs.includes(dir)) {
             try {
                 const fs = require('fs');
@@ -892,25 +922,120 @@ function getLocalIPAddresses() {
     return ips;
 }
 
+// 纯 JS 证书能力（node-forge）：作为 OpenSSL 不可用时的回退，
+// 确保全新电脑（未安装 Git/OpenSSL）也能生成 HTTPS 自签名证书，手机投屏方可使用。
+let forgePki = null;
+function getForgePki() {
+    if (forgePki) return forgePki;
+    try {
+        const forge = require('node-forge');
+        forgePki = forge.pki;
+        return forgePki;
+    } catch (e) {
+        console.warn('[证书] node-forge 加载失败，将无法在无 OpenSSL 环境下生成证书:', e.message);
+        return null;
+    }
+}
+
+function isOpenSSLAvailable() {
+    if (OPENSSL_PATH && OPENSSL_PATH !== 'openssl') {
+        return fs.existsSync(OPENSSL_PATH);
+    }
+    try {
+        require('child_process').execSync('openssl version', { stdio: 'pipe', timeout: 3000 });
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 function parseCertificateIPs(certPath) {
     try {
         if (!fs.existsSync(certPath)) return [];
-        const output = require('child_process').execSync(
-            `${OPENSSL_PATH} x509 -in "${certPath}" -noout -text`,
-            { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }
-        );
-        const sanMatch = output.match(/X509v3 Subject Alternative Name:\s*\n\s*(.+)/);
-        if (!sanMatch) return [];
-        const sanLine = sanMatch[1];
-        const ips = [];
-        const ipMatches = sanLine.matchAll(/IP Address:([^,\s]+)/g);
-        for (const m of ipMatches) {
-            if (m[1] && m[1] !== '127.0.0.1') ips.push(m[1]);
+        // 优先 OpenSSL；不可用时用 node-forge 解析
+        if (isOpenSSLAvailable()) {
+            const output = require('child_process').execSync(
+                `${OPENSSL_PATH} x509 -in "${certPath}" -noout -text`,
+                { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }
+            );
+            const sanMatch = output.match(/X509v3 Subject Alternative Name:\s*\n\s*(.+)/);
+            if (!sanMatch) return [];
+            const sanLine = sanMatch[1];
+            const ips = [];
+            const ipMatches = sanLine.matchAll(/IP Address:([^,\s]+)/g);
+            for (const m of ipMatches) {
+                if (m[1] && m[1] !== '127.0.0.1') ips.push(m[1]);
+            }
+            return ips;
         }
-        return ips;
+        const pki = getForgePki();
+        if (pki) {
+            const cert = pki.certificateFromPem(fs.readFileSync(certPath, 'utf8'));
+            const ext = cert.getExtension('subjectAltName');
+            if (ext && Array.isArray(ext.altNames)) {
+                return ext.altNames
+                    .filter(n => n.type === 7 && n.ip && n.ip !== '127.0.0.1')
+                    .map(n => n.ip);
+            }
+        }
+        return [];
     } catch (e) {
         console.warn('[证书] 解析证书失败:', e.message);
         return [];
+    }
+}
+
+// 使用 node-forge 生成自签名证书（含全部局域网 IP 的 SAN）
+function generateCertWithForge(certPath, keyPath) {
+    const pki = getForgePki();
+    if (!pki) return false;
+    try {
+        const currentIPs = getLocalIPAddresses();
+        if (currentIPs.length === 0) currentIPs.push('127.0.0.1');
+        const allIPs = [...new Set([...currentIPs, '127.0.0.1'])];
+        const primaryIP = currentIPs[0];
+
+        const keys = pki.rsa.generateKeyPair(2048);
+        const cert = pki.createCertificate();
+        cert.publicKey = keys.publicKey;
+        cert.serialNumber = '01' + Date.now().toString(16);
+
+        const now = new Date();
+        cert.validity.notBefore = now;
+        const notAfter = new Date(now);
+        notAfter.setFullYear(notAfter.getFullYear() + 10);
+        cert.validity.notAfter = notAfter;
+
+        const attrs = [
+            { name: 'commonName', value: primaryIP },
+            { name: 'organizationName', value: 'TrainingSystem' },
+            { name: 'countryName', value: 'CN' }
+        ];
+        cert.setSubject(attrs);
+        cert.setIssuer(attrs);
+
+        cert.setExtensions([
+            { name: 'basicConstraints', cA: true },
+            { name: 'keyUsage', keyCertSign: true, digitalSignature: true, keyEncipherment: true },
+            { name: 'extKeyUsage', serverAuth: true },
+            {
+                name: 'subjectAltName',
+                altNames: [
+                    ...allIPs.map(ip => ({ type: 7, ip })),
+                    { type: 2, value: 'localhost' }
+                ]
+            }
+        ]);
+
+        cert.sign(keys.privateKey, require('node-forge').md.sha256.create());
+
+        fs.writeFileSync(certPath, pki.certificateToPem(cert));
+        fs.writeFileSync(keyPath, pki.privateKeyToPem(keys.privateKey));
+        console.log('[证书] ✅ 已通过 node-forge 生成新证书（不依赖 OpenSSL）:', certPath);
+        return true;
+    } catch (e) {
+        console.error('[证书] node-forge 生成证书失败:', e.message);
+        return false;
     }
 }
 
@@ -968,14 +1093,26 @@ function ensureCertificate() {
         console.log('[证书] 正在生成新证书...');
         console.log('[证书] 包含IP:', allIPs.join(', '));
 
-        // 使用 OpenSSL 生成自签名证书（MSYS_NO_PATHCONV=1 防止 Git Bash 路径转换）
+        // 优先使用 OpenSSL 生成自签名证书（MSYS_NO_PATHCONV=1 防止 Git Bash 路径转换）；
+        // OpenSSL 不可用或执行失败时，回退到 node-forge 纯 JS 生成，保证无 OpenSSL 环境可用。
+        if (!isOpenSSLAvailable()) {
+            console.log('[证书] OpenSSL 不可用，使用 node-forge 生成证书...');
+            return generateCertWithForge(certPath, keyPath);
+        }
+
         const cmd = `"${OPENSSL_PATH}" req -x509 -newkey rsa:2048 -keyout "${keyPath}" -out "${certPath}" -days 3650 -nodes -subj "/CN=${primaryIP}/O=TrainingSystem/C=CN" -addext "subjectAltName=${sanString}"`;
 
-        require('child_process').execSync(cmd, {
-            stdio: 'pipe',
-            timeout: 30000,
-            env: { ...process.env, MSYS_NO_PATHCONV: '1' }
-        });
+        try {
+            require('child_process').execSync(cmd, {
+                stdio: 'pipe',
+                timeout: 30000,
+                env: { ...process.env, MSYS_NO_PATHCONV: '1' }
+            });
+        } catch (e) {
+            console.error('[证书] OpenSSL 生成证书失败:', e.message);
+            console.log('[证书] 回退使用 node-forge 生成证书...');
+            return generateCertWithForge(certPath, keyPath);
+        }
 
         console.log('[证书] 新证书已生成:', certPath);
         return true;
@@ -1606,6 +1743,55 @@ async function handleRequest(req, res, pathname, url) {
         else if (pathname === '/api/trainings' && req.method === 'GET') {
             sendJSON(res, []);
         }
+        // ========== 直播广播 API ==========
+        else if (pathname === '/api/live/broadcast' && req.method === 'POST') {
+            const body = await parseBody(req);
+            const { action, streamInfo } = body;
+
+            if (action === 'start' && streamInfo) {
+                // 构建 live_stream_started 消息
+                const broadcastMsg = {
+                    type: 'live_stream_started',
+                    url: streamInfo.mjpeg_url || streamInfo.flv_url || '',
+                    liveMode: streamInfo.mode || 'mjpeg',
+                    streamInfo: streamInfo,
+                    timestamp: Date.now()
+                };
+
+                // 保存当前直播状态，后注册的接收端也能收到启动通知。
+                currentLiveBroadcast = broadcastMsg;
+
+                // 广播给所有 WebSocket 客户端（排除教师端自己）
+                if (wsServer && typeof wsServer.broadcast === 'function') {
+                    wsServer.broadcast(broadcastMsg);
+                } else {
+                    console.warn('[直播广播] WebSocket 广播实例未就绪，跳过广播');
+                }
+
+                console.log(`[直播广播] 已广播直播开始: ${streamInfo.mjpeg_url || streamInfo.flv_url}`);
+                sendJSON(res, { success: true, message: '直播广播已发送' });
+            } else if (action === 'stop') {
+                // 构建 live_stream_stopped 消息
+                const broadcastMsg = {
+                    type: 'live_stream_stopped',
+                    streamInfo: streamInfo,
+                    timestamp: Date.now()
+                };
+
+                currentLiveBroadcast = null;
+
+                if (wsServer && typeof wsServer.broadcast === 'function') {
+                    wsServer.broadcast(broadcastMsg);
+                } else {
+                    console.warn('[直播广播] WebSocket 广播实例未就绪，跳过停止广播');
+                }
+
+                console.log('[直播广播] 已广播直播停止');
+                sendJSON(res, { success: true, message: '直播停止广播已发送' });
+            } else {
+                sendJSON(res, { success: false, message: '无效的广播操作' }, 400);
+            }
+        }
         // ========== 未匹配的 API 路径返回 JSON 404 ==========
         else if (pathname.startsWith('/api/')) {
             sendJSON(res, { success: false, message: `API 端点未实现: ${pathname}` }, 404);
@@ -1652,7 +1838,7 @@ async function handleRequest(req, res, pathname, url) {
 
 // ==================== WebSocket 服务器 ====================
 function createWebSocketServer() {
-    const wss = new WebSocketServer({ port: CONFIG.wsPort, host: '127.0.0.1', path: '/ws' });
+    const wss = new WebSocketServer({ port: CONFIG.wsPort, host: '0.0.0.0', path: '/ws' });
 
     const clients = new Set();
     const clientSessions = new Map();
@@ -1678,7 +1864,35 @@ function createWebSocketServer() {
         ws.on('message', (message) => {
             try {
                 const data = JSON.parse(message);
-                handleMessage(ws, clientId, data, clientSessions);
+                const receiverTypes = ['register', 'ping', 'capability-report', 'hand_raise', 'hand_lower', 'network-quality', 'live_stream_started', 'live_stream_stopped', 'live_stream_updated'];
+
+                if (receiverTypes.includes(data.type)) {
+                    if (data.type === 'register') {
+                        ws.receiverId = data.receiverId;
+                        ws.receiverName = data.name || '未命名接收端';
+                        ws.receiverCapabilities = data.capabilities || {};
+                        console.log(`[WebSocket] 接收端注册: ${data.receiverId} (${ws.receiverName})`);
+
+                        // 教师端已经开始直播时，补发当前状态，避免接收端晚注册后一直等待。
+                        if (currentLiveBroadcast && ws.readyState === 1) {
+                            ws.send(JSON.stringify(currentLiveBroadcast));
+                            console.log(`[WebSocket] 已向晚注册接收端补发直播状态: ${data.receiverId}`);
+                        }
+                    }
+                    if (data.type === 'ping') {
+                        ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+                        return;
+                    }
+                    data.clientId = clientId;
+                    const broadcast = JSON.stringify(data);
+                    clients.forEach(c => {
+                        if (c !== ws && c.readyState === 1) {
+                            c.send(broadcast);
+                        }
+                    });
+                } else {
+                    handleMessage(ws, clientId, data, clientSessions);
+                }
             } catch (error) {
                 console.error(`[${clientId}] 消息解析错误:`, error);
                 ws.send(JSON.stringify({
@@ -1693,7 +1907,19 @@ function createWebSocketServer() {
             clients.delete(ws);
             clientSessions.delete(clientId);
 
-            // 记录到监控日志
+            if (ws.receiverId) {
+                const disconnectMsg = JSON.stringify({
+                    type: 'receiver_disconnected',
+                    receiverId: ws.receiverId,
+                    timestamp: Date.now()
+                });
+                clients.forEach(c => {
+                    if (c !== ws && c.readyState === 1) {
+                        c.send(disconnectMsg);
+                    }
+                });
+            }
+
             serverMonitor.log('info', 'WebSocket', `客户端断开：${clientId}`);
         });
 
@@ -1701,17 +1927,21 @@ function createWebSocketServer() {
             console.error(`[${clientId}] WebSocket 错误:`, error.message);
         });
 
-        // 心跳检测
-        ws.isAlive = true;
-        ws.on('pong', () => { ws.isAlive = true; });
+        // 心跳检测 - 使用应用层 ping/pong 消息，不依赖 WebSocket 协议层 ping/pong
+        // 因为部分客户端（如安卓 WebView）不自动响应协议层 ping
+        ws.lastActivity = Date.now();
+        ws.on('message', () => { ws.lastActivity = Date.now(); });
     });
 
-    // 心跳检测
+    // 心跳检测 - 基于应用层消息活动时间
     const interval = setInterval(() => {
+        const now = Date.now();
+        const timeout = 60000; // 60 秒无活动视为断开
         wss.clients.forEach(ws => {
-            if (!ws.isAlive) return ws.terminate();
-            ws.isAlive = false;
-            ws.ping();
+            if (now - ws.lastActivity > timeout) {
+                console.log(`[WebSocket] 客户端 ${ws.clientId} 心跳超时，断开连接`);
+                return ws.terminate();
+            }
         });
     }, 30000);
 
@@ -1921,82 +2151,6 @@ function sendJSON(res, data, statusCode = 200) {
     res.end(JSON.stringify(data, null, 2));
 }
 
-// ==================== 授权管理数据存储 ====================
-const licenseDataDir = path.join(__dirname, 'license_data');
-
-if (!fs.existsSync(licenseDataDir)) {
-    fs.mkdirSync(licenseDataDir, { recursive: true });
-}
-
-const licenseFiles = {
-    codes: path.join(licenseDataDir, 'codes.json'),
-    activations: path.join(licenseDataDir, 'activations.json'),
-    admins: path.join(licenseDataDir, 'admins.json')
-};
-
-// 初始化授权数据
-function initLicenseData() {
-    if (!fs.existsSync(licenseFiles.admins)) {
-        const bcrypt = require('bcryptjs');
-        const admins = [{
-            id: 1,
-            username: 'admin',
-            password: bcrypt.hashSync('admin123', 10),
-            email: 'admin@system.com',
-            createdAt: new Date().toISOString(),
-            lastLogin: null
-        }];
-        fs.writeFileSync(licenseFiles.admins, JSON.stringify(admins, null, 2));
-    }
-
-    if (!fs.existsSync(licenseFiles.codes)) {
-        fs.writeFileSync(licenseFiles.codes, JSON.stringify([], null, 2));
-    }
-
-    if (!fs.existsSync(licenseFiles.activations)) {
-        fs.writeFileSync(licenseFiles.activations, JSON.stringify([], null, 2));
-    }
-}
-
-// 读取授权数据
-function readLicenseData(filename) {
-    try {
-        return JSON.parse(fs.readFileSync(filename, 'utf8'));
-    } catch {
-        return [];
-    }
-}
-
-// 保存授权数据
-function saveLicenseData(filename, data) {
-    fs.writeFileSync(filename, JSON.stringify(data, null, 2));
-}
-
-// 生成注册码
-function generateLicenseCode(machineCode, licenseType, trialMonths) {
-    const prefix = machineCode.substring(0, 4).toUpperCase();
-    const typeCode = licenseType === 'permanent' ? 'PRO' : 'TRL';
-    const part1 = crypto.randomBytes(4).toString('hex').toUpperCase();
-    const part2 = crypto.randomBytes(4).toString('hex').toUpperCase();
-    const part3 = crypto.randomBytes(2).toString('hex').toUpperCase();
-    return `${prefix}-${typeCode}-${part1}-${part2}-${part3}`;
-}
-
-// 记录激活日志
-function logActivation(codeId, machineCode, server, action, result, additionalInfo = {}) {
-    const activations = readLicenseData(licenseFiles.activations);
-    activations.push({
-        id: Date.now(),
-        timestamp: new Date().toISOString(),
-        codeId,
-        machineCode,
-        server,
-        action,
-        result,
-        ...additionalInfo
-    });
-    saveLicenseData(licenseFiles.activations, activations);
-}
 
 function parseBody(req) {
     return new Promise((resolve, reject) => {
@@ -2125,8 +2279,8 @@ if (httpsServer) {
     });
 
     httpsServer.listen(CONFIG.httpsPort, '::', async () => {
-        const localIP = getLocalIP();
-        console.log(`✓ HTTPS 服务器运行在 https://localhost:${CONFIG.httpsPort}`);
+        const localIP = CONFIG.publicHost || getLocalIP();
+        console.log(`✓ HTTPS 服务器运行在 https://${localIP}:${CONFIG.httpsPort}`);
         console.log(`  手机访问：https://${localIP}:${CONFIG.httpsPort}/mobile-cast`);
         console.log(`  投屏WS推流：wss://${localIP}:${CONFIG.httpsPort}/ws/cast-push/{sessionId}`);
         console.log(`  投屏WS拉流：wss://${localIP}:${CONFIG.httpsPort}/ws/cast-play/{sessionId}`);
@@ -2142,18 +2296,20 @@ if (httpsServer) {
 attachCastWebSocketServer(httpServer, 'ws');
 
 httpServer.listen(CONFIG.httpPort, '::', async () => {
-    console.log(`✓ HTTP 服务器运行在 http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}`);
-    console.log(`  API 状态：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/status`);
+    const localIP = CONFIG.publicHost || getLocalIP();
+    const hostDisplay = CONFIG.httpPort === 80 ? localIP : `${localIP}:${CONFIG.httpPort}`;
+    console.log(`✓ HTTP 服务器运行在 http://${hostDisplay}`);
+    console.log(`  API 状态：http://${hostDisplay}/api/status`);
     console.log();
     console.log('📄 访问以下页面:');
-    console.log(`  Web功能中心：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/index.html`);
-    console.log(`  学生实训：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/student-training.html`);
-    console.log(`  教师管理：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/teacher-management.html`);
-    console.log(`  视觉分析：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/vision-analysis.html`);
-    console.log(`  字幕生成器：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/subtitle-generator.html`);
-    console.log(`  服务状态：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/service-status.html`);
-    console.log(`  API测试：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/web/api-test.html`);
-    console.log(`  COCO数据集API文档：http://${CONFIG.httpPort === 80 ? 'localhost' : 'localhost:' + CONFIG.httpPort}/api/coco/stats`);
+    console.log(`  Web功能中心：http://${hostDisplay}/web/index.html`);
+    console.log(`  学生实训：http://${hostDisplay}/web/student-training.html`);
+    console.log(`  教师管理：http://${hostDisplay}/web/teacher-management.html`);
+    console.log(`  视觉分析：http://${hostDisplay}/web/vision-analysis.html`);
+    console.log(`  字幕生成器：http://${hostDisplay}/web/subtitle-generator.html`);
+    console.log(`  服务状态：http://${hostDisplay}/web/service-status.html`);
+    console.log(`  API测试：http://${hostDisplay}/web/api-test.html`);
+    console.log(`  COCO数据集API文档：http://${hostDisplay}/api/coco/stats`);
     console.log();
     console.log('📊 系统监控 API:');
     // 监控和 Whisper API 通过各自服务模块内部提供，此处不再打印未实现的路由
@@ -2163,7 +2319,8 @@ httpServer.listen(CONFIG.httpPort, '::', async () => {
 
 // 启动 WebSocket 服务器
 const wsServer = createWebSocketServer();
-console.log(`✓ WebSocket 服务器运行在 ws://localhost:${CONFIG.wsPort}/ws`);
+const wsDisplayHost = CONFIG.publicHost || getLocalIP();
+console.log(`✓ WebSocket 服务器运行在 ws://${wsDisplayHost}:${CONFIG.wsPort}/ws`);
 
 // 🎯 启动时立即清理所有历史 waiting 投屏会话
 cleanupAllWaitingSessions();

@@ -27,24 +27,45 @@
       >
         <!-- 视频源信息覆盖层 -->
         <div class="video-item-overlay">
-          <div class="source-info" v-if="getVideoSource(index) && getVideoSource(index).showTitle !== false">
+          <div
+            v-if="getVideoSource(index) && getVideoSource(index).showTitle !== false"
+            class="source-info"
+          >
             <span class="source-name">{{ getVideoSource(index).name }}</span>
             <span class="source-type">{{ getSourceTypeIcon(getVideoSource(index).type) }}</span>
           </div>
-          <div class="source-placeholder" v-else></div>
+          <div
+            v-else
+            class="source-placeholder"
+          />
         </div>
 
         <!-- 字幕显示叠加层 -->
-        <div v-if="subtitleVisible && globalSubtitle" class="subtitle-overlay">
-          <div class="subtitle-text">{{ globalSubtitle }}</div>
+        <div
+          v-if="subtitleVisible && globalSubtitle"
+          class="subtitle-overlay"
+        >
+          <div class="subtitle-text">
+            {{ globalSubtitle }}
+          </div>
         </div>
 
         <!-- 拖曳覆盖层 -->
-        <div class="video-item-drop-overlay" v-if="dragOverIndex === index && !isPipMain(index)"></div>
+        <div
+          v-if="dragOverIndex === index && !isPipMain(index)"
+          class="video-item-drop-overlay"
+        />
 
         <!-- 🎯 思维导图类型直接渲染（不经过 VideoPreview） -->
-        <div v-if="getVideoSource(index)?.type === 'mindmap'" class="mindmap-content-in-grid" style="width: 100%; height: 100%; background: #f7f8fa; position: relative; z-index: 10;">
-          <MindmapContent :source="getVideoSource(index)" @request-edit="$emit('toggle-maximize', index)" />
+        <div
+          v-if="getVideoSource(index)?.type === 'mindmap'"
+          class="mindmap-content-in-grid"
+          style="width: 100%; height: 100%; background: #f7f8fa; position: relative; z-index: 10;"
+        >
+          <MindmapContent
+            :source="getVideoSource(index)"
+            @request-edit="$emit('toggle-maximize', index)"
+          />
         </div>
 
         <!-- 视频预览组件 -->
@@ -64,21 +85,32 @@
         />
 
         <!-- 图片类型显示 -->
-        <div v-else-if="getVideoSource(index)?.type === 'image'" class="image-content-in-grid">
+        <div
+          v-else-if="getVideoSource(index)?.type === 'image'"
+          class="image-content-in-grid"
+        >
           <img
             v-if="getVideoSource(index)?.url"
             :src="getVideoSource(index)?.url"
             :alt="getVideoSource(index)?.name"
             class="grid-image-element"
-          />
-          <div v-else class="img-placeholder">
-            <el-icon :size="48"><Picture /></el-icon>
+          >
+          <div
+            v-else
+            class="img-placeholder"
+          >
+            <el-icon :size="48">
+              <Picture />
+            </el-icon>
             <span>{{ getVideoSource(index)?.name || '图片' }}</span>
           </div>
         </div>
 
         <!-- 文档类型显示（网格布局模式） -->
-        <div v-else class="document-content-in-grid">
+        <div
+          v-else
+          class="document-content-in-grid"
+        >
           <!-- PPT -->
           <PptContent
             v-if="getVideoSource(index)?.type === 'ppt'"
@@ -100,9 +132,12 @@
             :src="getVideoSource(index).url"
             class="pdf-grid-iframe"
             frameborder="0"
-          ></iframe>
+          />
           <!-- 文档占位符 -->
-          <div v-else class="doc-placeholder">
+          <div
+            v-else
+            class="doc-placeholder"
+          >
             <el-icon><Document /></el-icon>
             <span>{{ getVideoSource(index)?.name || '文档' }}</span>
           </div>
@@ -124,14 +159,17 @@
             <span>dragOverIndex: {{ dragOverIndex }}</span>
           </div>
           <!-- 画中画拖曳覆盖层 -->
-          <div class="pip-drop-overlay" v-if="dragOverIndex === 2"></div>
+          <div
+            v-if="dragOverIndex === 2"
+            class="pip-drop-overlay"
+          />
           <video-preview
             :ref="handlePipRef"
             :index="2"
             :show-controls="false"
             :subtitle-text="currentSubtitleText"
             :auto-start="false"
-            @recordingChanged="handleRecordingChanged"
+            @recording-changed="handleRecordingChanged"
             @video-drop="onDropPip($event)"
             @video-drag-over="onDragOverPip($event)"
           />
@@ -140,12 +178,12 @@
         <!-- 网络质量指示器 -->
         <div
           class="network-quality-indicator"
-          @click.stop="handleShowNetworkQuality(index)"
           title="点击查看网络详情"
+          @click.stop="handleShowNetworkQuality(index)"
         >
-          <span :class="['quality-dot', { good: getNetworkQuality(index) === 'good' }]"></span>
-          <span :class="['quality-dot', { fair: getNetworkQuality(index) === 'fair' }]"></span>
-          <span :class="['quality-dot', { poor: getNetworkQuality(index) === 'poor' }]"></span>
+          <span :class="['quality-dot', { good: getNetworkQuality(index) === 'good' }]" />
+          <span :class="['quality-dot', { fair: getNetworkQuality(index) === 'fair' }]" />
+          <span :class="['quality-dot', { poor: getNetworkQuality(index) === 'poor' }]" />
         </div>
       </div>
     </template>
@@ -267,7 +305,7 @@ const contextMenu = reactive({
 
 const handleContextMenu = (e, index) => {
   const source = getVideoSource(index);
-  if (!source) return;
+  if (!source) {return;}
   contextMenu.visible = true;
   contextMenu.x = e.clientX;
   contextMenu.y = e.clientY;
@@ -499,16 +537,16 @@ const handlePipRef = (el) => {
 const getNetworkQuality = (index) => {
   // 从父组件传入的网络质量数据中获取
   const quality = props.networkQuality[index];
-  if (!quality) return 'good';
+  if (!quality) {return 'good';}
 
   // 根据延迟和丢包率判断网络质量
   if (quality.latency < 100 && quality.packetLoss < 1) {
     return 'good';
   } else if (quality.latency < 300 && quality.packetLoss < 5) {
     return 'fair';
-  } else {
+  } 
     return 'poor';
-  }
+  
 };
 </script>
 

@@ -1,41 +1,11 @@
 use crate::ptz::PtzDeviceManager;
 use image::{GenericImageView, RgbaImage};
-use ort::execution_providers::DirectMLExecutionProvider;
+#[cfg(not(target_os = "windows"))]
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// COCO 17 关键点名称
-pub const COCO_KEYPOINT_NAMES: [&str; 17] = [
-    "nose",
-    "left_eye",
-    "right_eye",
-    "left_ear",
-    "right_ear",
-    "left_shoulder",
-    "right_shoulder",
-    "left_elbow",
-    "right_elbow",
-    "left_wrist",
-    "right_wrist",
-    "left_hip",
-    "right_hip",
-    "left_knee",
-    "right_knee",
-    "left_ankle",
-    "right_ankle",
-];
-
-/// YOLOv8-pose 输出每个关键点的维度（x, y, conf）
-pub const KEYPOINT_DATA_LEN: usize = 51; // 17 * 3
-
-/// YOLOv8 检测头输出的基础维度：cx, cy, w, h, conf
-pub const POSE_BASE_DATA_LEN: usize = 5;
-
-/// YOLOv8-pose 每个检测目标的特征数：5 (box) + 51 (17 keypoints * 3)
-pub const POSE_STRIDE: usize = POSE_BASE_DATA_LEN + KEYPOINT_DATA_LEN; // 56
 
 /// 🎯 Letterbox 坐标逆映射: 将 640x640 letterbox 空间的 bbox 转换回原始图像空间
 /// 输入: x_center, y_center, w, h 都是在 640x640 letterbox 图像中的像素坐标
@@ -371,51 +341,82 @@ impl AiTracker {
         *self.ptz_manager.lock().unwrap_or_else(|e| e.into_inner()) = Some(manager);
     }
 
-    pub async fn load_model(&self, model_path: &str) -> Result<String, String> {
+    pub async fn load_model(
+        &self,
+        model_path: &str,
+        gpu_type: crate::gpu_detector::GpuType,
+    ) -> Result<String, String> {
         log::info!("[AiTracker] 加载模型: {}", model_path);
 
-        // 🎯 Windows 下启用 DirectML GPU 加速
+        // 按 GPU 类型选择 ExecutionProvider：环境级只 commit 纯 CPU（CUDA 与 DirectML
+        // 不能注册到同一 session，见 gpu_detector::onnx_ep_candidates 注释），
+        // GPU EP 放 session 创建时按候选链逐个尝试（NVIDIA → CUDA → DirectML → CPU）。
         #[cfg(target_os = "windows")]
         {
-            ort::init()
-                .with_execution_providers([
-                    DirectMLExecutionProvider::default().build()
-                ])
-                .commit();
-            log::info!("[AiTracker] ONNX Runtime 已启用 DirectML (GPU) 加速");
+            // DirectML 显式指定 device_id（DXGI 序号，选专用显存最大的适配器），
+            // 否则默认落在序号 0（多为核显），推理会慢一个数量级。
+            let dml_device_id = crate::gpu_detector::detect_dml_device_id();
+            let candidates = crate::gpu_detector::onnx_ep_candidates(gpu_type, dml_device_id);
+            log::info!(
+                "[AiTracker] EP 候选链: {:?}",
+                candidates.iter().map(|(n, _)| *n).collect::<Vec<_>>()
+            );
+
+            ort::init().commit(); // 环境级纯 CPU
+
+            let model_path_clone = model_path.to_string();
+            let (session, active_ep) = tokio::task::spawn_blocking(move || {
+                crate::gpu_detector::create_onnx_session_with_fallback(
+                    &model_path_clone,
+                    &candidates,
+                )
+            })
+            .await
+            .map_err(|e| format!("任务执行失败: {}", e))??;
+
+            log::info!("[AiTracker] 模型加载成功，实际生效 EP: {}", active_ep);
+            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
+            *self.model_path.lock().unwrap_or_else(|e| e.into_inner()) = Some(model_path.to_string());
+            return Ok("模型加载成功".to_string());
         }
         #[cfg(not(target_os = "windows"))]
         {
             ort::init().commit();
             log::info!("[AiTracker] ONNX Runtime 使用 CPU 推理 (非 Windows 平台)");
+
+            let model_path_clone = model_path.to_string();
+            let session = tokio::task::spawn_blocking(move || {
+                let mut builder = Session::builder()
+                    .map_err(|e| format!("创建Session失败: {}", e))?;
+
+                // 🎯 使用 Level3 优化（最大优化，包含算子融合和常量折叠）
+                builder = builder
+                    .with_optimization_level(GraphOptimizationLevel::Level3)
+                    .map_err(|e| format!("设置优化级别失败: {}", e))?;
+
+                let session = builder
+                    .commit_from_file(&model_path_clone)
+                    .map_err(|e| format!("加载模型失败: {}", e))?;
+
+                Ok::<Session, String>(session)
+            })
+            .await
+            .map_err(|e| format!("任务执行失败: {}", e))?;
+
+            let session = session?;
+
+            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
+            *self.model_path.lock().unwrap_or_else(|e| e.into_inner()) = Some(model_path.to_string());
+
+            log::info!("[AiTracker] 模型加载成功 (EP={:?}): {}", gpu_type, model_path);
+            return Ok("模型加载成功".to_string());
         }
 
-        let model_path_clone = model_path.to_string();
-        let session = tokio::task::spawn_blocking(move || {
-            let mut builder = Session::builder()
-                .map_err(|e| format!("创建Session失败: {}", e))?;
-
-            // 🎯 使用 Level3 优化（最大优化，包含算子融合和常量折叠）
-            builder = builder
-                .with_optimization_level(GraphOptimizationLevel::Level3)
-                .map_err(|e| format!("设置优化级别失败: {}", e))?;
-
-            let session = builder
-                .commit_from_file(&model_path_clone)
-                .map_err(|e| format!("加载模型失败: {}", e))?;
-
-            Ok::<Session, String>(session)
-        })
-        .await
-        .map_err(|e| format!("任务执行失败: {}", e))?;
-
-        let session = session?;
-
-        *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
-        *self.model_path.lock().unwrap_or_else(|e| e.into_inner()) = Some(model_path.to_string());
-
-        log::info!("[AiTracker] 模型加载成功 (DirectML GPU 加速已启用): {}", model_path);
-        Ok("模型加载成功".to_string())
+        // 两个平台分支均已 return，此处仅为类型收尾（实际不可达）
+        #[allow(unreachable_code)]
+        {
+            unreachable!()
+        }
     }
 
     pub fn is_model_loaded(&self) -> bool {
@@ -744,11 +745,17 @@ impl AiTracker {
             }
         };
 
-        let (output_shape, output) = match outputs["output0"].try_extract_tensor::<f32>() {
-            Ok(o) => o,
-            Err(e) => {
-                log::error!("[AiTracker] 获取输出张量失败: {}", e);
-                return Vec::new();
+        let (output_shape, output) = {
+            let extract = |name: &str| outputs[name].try_extract_tensor::<f32>();
+            match extract("output0") {
+                Ok(o) => o,
+                Err(_) => match extract("output") {
+                    Ok(o) => o,
+                    Err(e) => {
+                        log::error!("[AiTracker] 获取输出张量失败 (output0/output): {}", e);
+                        return Vec::new();
+                    }
+                },
             }
         };
 
@@ -825,11 +832,7 @@ impl AiTracker {
             };
             log::info!("[AiTracker] 解析参数: features={}, anchors={}, is_transposed={}", features, anchors, is_transposed);
 
-            let raw_detections = if features == POSE_STRIDE {
-                self.parse_yolov8_pose_output(output, width, height, target_type, anchors, is_transposed)
-            } else {
-                self.parse_yolov8_output(output, width, height, target_type, anchors, is_transposed)
-            };
+            let raw_detections = self.parse_yolox_output(output, width, height, target_type, anchors, is_transposed);
             log::info!("[AiTracker] 推理结果: 原始检测 {} 个目标 (置信度阈值 0.35)", raw_detections.len());
 
             // NMS: 消除重叠检测框，IoU 阈值 0.45
@@ -839,12 +842,8 @@ impl AiTracker {
             *self.last_visible_count.lock().unwrap_or_else(|e| e.into_inner()) = detections.len();
             detections
         } else {
-            log::warn!("[AiTracker] ONNX 输出维度不足: {:?}", output_shape);
-            let raw_detections = self.parse_yolov8_output_legacy(output, width, height, target_type);
-            let detections = nms(raw_detections, 0.45);
-            log::info!("[AiTracker] NMS 后(legacy): {} 个目标", detections.len());
-            *self.last_visible_count.lock().unwrap_or_else(|e| e.into_inner()) = detections.len();
-            detections
+            log::warn!("[AiTracker] ONNX 输出维度不足: {:?}, 跳过", output_shape);
+            Vec::new()
         }
     }
 
@@ -876,81 +875,11 @@ impl AiTracker {
         }
     }
 
-    /// 旧版 1D 输出解析（向后兼容）
-    fn parse_yolov8_output_legacy(&self, output: &[f32], original_width: u32, original_height: u32, target_type: &str) -> Vec<Detection> {
-        let mut detections = Vec::new();
-        let num_classes = 80;
-        let stride = 4 + num_classes; // 84 (YOLOv8: no objectness)
-
-        if output.len() < stride {
-            return detections;
-        }
-
-        let num_detections = output.len() / stride;
-
-        for i in 0..num_detections {
-            let offset = i * stride;
-            let x_center = output[offset];
-            let y_center = output[offset + 1];
-            let w = output[offset + 2];
-            let h = output[offset + 3];
-
-            // class scores start at offset + 4
-            let class_start = offset + 4;
-            let class_end = class_start + num_classes;
-
-            if class_end > output.len() {
-                continue;
-            }
-
-            let class_probs = &output[class_start..class_end];
-            let (class_idx, &class_prob_raw) = class_probs
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .unwrap_or((0, &0.0f32));
-
-            // YOLOv8 ONNX 模型内部已包含 Sigmoid 激活，直接使用原始输出
-            // 🔬 实验性：恢复外部 sigmoid 以观察原始检测数量变化
-            // 注意：ONNX 模型内部已有 Sigmoid，这会形成双重激活
-            let class_prob = 1.0 / (1.0 + (-class_prob_raw).exp());
-            if class_prob < 0.35 {
-                continue;
-            }
-
-            let class_name = self.get_class_name(class_idx);
-
-            if !target_type.is_empty() && !class_name.to_lowercase().contains(&target_type.to_lowercase()) {
-                continue;
-            }
-
-            // 🔬 实验性：恢复外部 sigmoid（legacy 路径）
-            let class_prob_sigmoid = 1.0 / (1.0 + (-class_prob).exp());
-
-            // 🎯 Letterbox 坐标逆映射: 640x640 letterbox -> original
-            let (xmin, ymin, xmax, ymax) = letterbox_to_original(
-                x_center, y_center, w, h, original_width, original_height,
-            );
-
-            detections.push(Detection {
-                label: class_name,
-                confidence: class_prob_sigmoid,
-                xmin,
-                ymin,
-                xmax,
-                ymax,
-                keypoints: None,
-            });
-        }
-
-        detections
-    }
-
-    /// 解析 YOLOv8 检测输出 (2D tensor)
-    /// YOLOv8 格式: [1, 84, 8400] 或 [1, 8400, 84]
-    /// 84 = 4 (bbox: cx, cy, w, h) + 80 (class scores)
-    /// 注意: YOLOv8 没有 objectness 分数，类别分数直接作为 confidence
-    fn parse_yolov8_output(
+    /// 解析 YOLOX 输出（Apache 2.0, Megvii）
+    /// YOLOX 输出格式: [1, num_dets, 85] 或 [num_dets, 85]
+    /// 85 = 4 (x1, y1, x2, y2) + 1 (obj_conf) + 80 (cls_conf)
+    /// bbox 是 640x640 空间的绝对像素坐标，需 sigmoid + letterbox 逆映射
+    fn parse_yolox_output(
         &self,
         output: &[f32],
         original_width: u32,
@@ -959,221 +888,81 @@ impl AiTracker {
         anchors: usize,
         is_transposed: bool,
     ) -> Vec<Detection> {
-        let mut detections = Vec::new();
-        let num_classes = 80;
-        let stride = 4 + num_classes; // 84 (YOLOv8: no objectness)
+    let num_classes = 80usize;
+    let stride = 4 + 1 + num_classes; // 85
+    let confidence_threshold = 0.35f32;
+    let mut detections = Vec::new();
 
-        if output.len() < stride {
-            return detections;
+    for i in 0..anchors {
+        let offset = if is_transposed {
+            i * stride
+        } else {
+            i
+        };
+
+        if offset + stride > output.len() {
+            break;
         }
 
-        for i in 0..anchors {
-            // 根据布局获取第 i 个检测的 bbox 和类别概率
-            let (x_center, y_center, w, h, class_idx, class_prob) = if is_transposed {
-                // [1, anchors, features] 布局: 第 i 个检测从 offset = i * stride 开始
-                let offset = i * stride;
-                if offset + stride > output.len() {
-                    break;
-                }
-                let cx = output[offset];
-                let cy = output[offset + 1];
-                let bw = output[offset + 2];
-                let bh = output[offset + 3];
-                // class scores 在 [offset+4 .. offset+4+num_classes]
-                let class_probs = &output[offset + 4..offset + 4 + num_classes];
-                let (idx, &prob_raw) = class_probs
-                    .iter()
-                    .enumerate()
-                    .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                    .unwrap_or((0, &0.0f32));
-                let prob = 1.0 / (1.0 + (-prob_raw).exp());
-                (cx, cy, bw, bh, idx, prob)
-            } else {
-                // [1, features, anchors] 布局 (标准 YOLOv8 ONNX 输出)
-                // bbox: output[0..4 * anchors], 第 j 个 anchor 的 bbox 分量在 output[j*anchors + i] (j=0..3)
-                let cx = output[i];
-                let cy = output[anchors + i];
-                let bw = output[2 * anchors + i];
-                let bh = output[3 * anchors + i];
-                // class scores: output[4*anchors .. 84*anchors], class j 的分数在 output[(4+j)*anchors + i]
-                let mut best_class = 0;
-                let mut best_prob = 0.0f32;
-                for j in 0..num_classes {
-                    let idx = (4 + j) * anchors + i;
-                    if idx >= output.len() {
-                        break;
-                    }
-                    if output[idx] > best_prob {
-                        best_prob = output[idx];
-                        best_class = j;
-                    }
-                }
-                // 🔬 实验性：恢复外部 sigmoid
-                let best_prob_sigmoid = 1.0 / (1.0 + (-best_prob).exp());
-                (cx, cy, bw, bh, best_class, best_prob_sigmoid)
-            };
+        // YOLOX: [x1, y1, x2, y2, obj_conf, cls_conf_0, ... cls_conf_79]
+        let x1 = output[offset];
+        let y1 = output[offset + 1];
+        let x2 = output[offset + 2];
+        let y2 = output[offset + 3];
+        let obj_raw = output[offset + 4];
 
-            // 🔬 实验性：恢复外部 sigmoid，与 is_transposed=true 分支保持一致
-            if class_prob < 0.35 {
-                continue;
-            }
-
-            let class_name = self.get_class_name(class_idx);
-
-            if !target_type.is_empty()
-                && !class_name
-                    .to_lowercase()
-                    .contains(&target_type.to_lowercase())
-            {
-                continue;
-            }
-
-            // 🎯 Letterbox 坐标逆映射: 640x640 letterbox -> original
-            let (xmin, ymin, xmax, ymax) = letterbox_to_original(
-                x_center, y_center, w, h, original_width, original_height,
-            );
-
-            detections.push(Detection {
-                label: class_name,
-                confidence: class_prob,
-                xmin,
-                ymin,
-                xmax,
-                ymax,
-                keypoints: None,
-            });
+        // sigmoid(obj)
+        let obj_sig = 1.0 / (1.0 + (-obj_raw).exp());
+        if obj_sig < 0.01 {
+            continue;
         }
 
-        detections
+        // 找最高分数的类别: score = sigmoid(obj) * sigmoid(cls)
+        let mut max_score = 0.0f32;
+        let mut max_cls_id = 0usize;
+        for j in 0..num_classes {
+            let cls_raw = output[offset + 5 + j];
+            let cls_sig = 1.0 / (1.0 + (-cls_raw).exp());
+            let score = obj_sig * cls_sig;
+            if score > max_score {
+                max_score = score;
+                max_cls_id = j;
+            }
+        }
+
+        if max_score < confidence_threshold {
+            continue;
+        }
+
+        let class_name = self.get_class_name(max_cls_id);
+        if !target_type.is_empty()
+            && !class_name.to_lowercase().contains(&target_type.to_lowercase())
+        {
+            continue;
+        }
+
+        // YOLOX bbox 是角点格式 (x1, y1, x2, y2)，转为中心点格式做 letterbox 逆映射
+        let cx = (x1 + x2) / 2.0;
+        let cy = (y1 + y2) / 2.0;
+        let w = x2 - x1;
+        let h = y2 - y1;
+        let (xmin, ymin, xmax, ymax) =
+            letterbox_to_original(cx, cy, w, h, original_width, original_height);
+
+        detections.push(Detection {
+            label: class_name,
+            confidence: max_score,
+            xmin,
+            ymin,
+            xmax,
+            ymax,
+            keypoints: None,
+        });
     }
 
-    /// 解析 YOLOv8-pose 输出
-    /// YOLOv8-pose 输出格式: [1, 56, 8400] 或 [1, 8400, 56]
-    /// 56 = 5 (cx, cy, w, h, conf) + 51 (17 keypoints * 3: x, y, conf)
-    /// 关键点坐标是相对于 640x640 输入图像的绝对像素值
-    fn parse_yolov8_pose_output(
-        &self,
-        output: &[f32],
-        original_width: u32,
-        original_height: u32,
-        target_type: &str,
-        anchors: usize,
-        is_transposed: bool,
-    ) -> Vec<Detection> {
-        let mut detections = Vec::new();
+    detections
+}
 
-        for i in 0..anchors {
-            // 获取检测框数据
-            let (x_center, y_center, w, h, confidence) = if is_transposed {
-                // [1, anchors, features] 布局
-                let offset = i * POSE_STRIDE;
-                if offset + POSE_STRIDE > output.len() {
-                    break;
-                }
-                (
-                    output[offset],
-                    output[offset + 1],
-                    output[offset + 2],
-                    output[offset + 3],
-                    output[offset + 4],
-                )
-            } else {
-                // [1, features, anchors] 布局 (标准 YOLOv8-pose ONNX 输出)
-                if i + 5 * anchors > output.len() {
-                    break;
-                }
-                (
-                    output[i],
-                    output[i + anchors],
-                    output[i + 2 * anchors],
-                    output[i + 3 * anchors],
-                    output[i + 4 * anchors],
-                )
-            };
-
-            // 🔬 实验性：恢复外部 sigmoid（pose 路径）
-            let confidence_sigmoid = 1.0 / (1.0 + (-confidence).exp());
-            if confidence_sigmoid < 0.35 {
-                continue;
-            }
-
-            // YOLOv8-pose 只有 "person" 类
-            let class_name = "person".to_string();
-            if !target_type.is_empty()
-                && !class_name
-                    .to_lowercase()
-                    .contains(&target_type.to_lowercase())
-            {
-                continue;
-            }
-
-            // 提取 17 个关键点
-            let mut keypoints = Vec::with_capacity(17);
-            for kpt_idx in 0..17 {
-                let (kpt_x, kpt_y, kpt_conf) = if is_transposed {
-                    // [1, anchors, features] 布局
-                    let kpt_offset = i * POSE_STRIDE + POSE_BASE_DATA_LEN + kpt_idx * 3;
-                    if kpt_offset + 2 >= output.len() {
-                        break;
-                    }
-                    (
-                        output[kpt_offset],
-                        output[kpt_offset + 1],
-                        output[kpt_offset + 2],
-                    )
-                } else {
-                    // [1, features, anchors] 布局
-                    let kpt_x_idx = (POSE_BASE_DATA_LEN + kpt_idx * 3) * anchors + i;
-                    let kpt_y_idx = (POSE_BASE_DATA_LEN + kpt_idx * 3 + 1) * anchors + i;
-                    let kpt_conf_idx = (POSE_BASE_DATA_LEN + kpt_idx * 3 + 2) * anchors + i;
-                    if kpt_conf_idx >= output.len() {
-                        break;
-                    }
-                    (output[kpt_x_idx], output[kpt_y_idx], output[kpt_conf_idx])
-                };
-
-                // 关键点坐标是 640x640 输入空间的绝对像素值，需要缩放到原始图像尺寸
-                let scaled_x = kpt_x / 640.0 * original_width as f32;
-                let scaled_y = kpt_y / 640.0 * original_height as f32;
-
-                keypoints.push(Keypoint::new(
-                    scaled_x,
-                    scaled_y,
-                    kpt_conf,
-                    COCO_KEYPOINT_NAMES[kpt_idx],
-                ));
-            }
-
-            let xmin = ((x_center - w / 2.0) / 640.0 * original_width as f32).max(0.0);
-            let ymin = ((y_center - h / 2.0) / 640.0 * original_height as f32).max(0.0);
-            let xmax = ((x_center + w / 2.0) / 640.0 * original_width as f32).min(original_width as f32);
-            let ymax = ((y_center + h / 2.0) / 640.0 * original_height as f32).min(original_height as f32);
-
-            // 计算关键点统计信息用于日志
-            let visible_kpts = keypoints.iter().filter(|k| k.confidence > 0.3).count();
-            log::debug!(
-                "[AiTracker] Pose 检测: conf={:.3}, box=({:.0},{:.0},{:.0},{:.0}), 可见关键点={}/17",
-                confidence,
-                xmin,
-                ymin,
-                xmax,
-                ymax,
-                visible_kpts
-            );
-
-            detections.push(Detection {
-                label: class_name,
-                confidence,
-                xmin,
-                ymin,
-                xmax,
-                ymax,
-                keypoints: Some(keypoints),
-            });
-        }
-
-        detections
-    }
 
     fn get_class_name(&self, class_idx: usize) -> String {
         let names = [

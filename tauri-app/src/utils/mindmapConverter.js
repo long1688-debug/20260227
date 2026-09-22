@@ -49,7 +49,7 @@ export function jsmindToMindElixir(jsmindData) {
  * 递归转换 jsmind 节点为 mind-elixir 节点
  */
 function convertJsmindNode(node) {
-  if (!node) return null;
+  if (!node) {return null;}
 
   const meiNode = {
     topic: node.topic || node.title || '未命名节点',
@@ -174,7 +174,7 @@ function parseFreemindNode(element) {
  * @returns {object} jsmind 格式数据
  */
 export function mindElixirToJsmind(meiData) {
-  if (!meiData || !meiData.nodeData) return { data: [] };
+  if (!meiData || !meiData.nodeData) {return { data: [] };}
 
   return {
     data: [convertMeiNodeToJsmind(meiData.nodeData)]
@@ -185,7 +185,7 @@ export function mindElixirToJsmind(meiData) {
  * 递归转换 mind-elixir 节点为 jsmind 节点
  */
 function convertMeiNodeToJsmind(node) {
-  if (!node) return null;
+  if (!node) {return null;}
 
   const jsNode = {
     topic: node.topic || '未命名节点',
@@ -271,9 +271,9 @@ function autoDetectAndConvert(content) {
   } else if (trimmed.startsWith('<')) {
     // XML 格式（可能是 FreeMind .mm）
     return freemindToMindElixir(content);
-  } else {
+  } 
     throw new Error('无法识别的思维导图文件格式');
-  }
+  
 }
 
 /**

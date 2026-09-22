@@ -66,7 +66,7 @@ export const useAnnotationStore = defineStore('annotation', {
 
     // 继续绘制（移动鼠标）
     continueStroke(point) {
-      if (!this.currentStroke) return
+      if (!this.currentStroke) {return}
 
       const currentTool = this.currentStroke.type
 
@@ -104,7 +104,7 @@ export const useAnnotationStore = defineStore('annotation', {
             return distance > eraseRadius
           })
           return stroke.points.length > 0 ? stroke : null
-        } else {
+        } 
           // 对于形状，检查起点或终点是否在擦除范围内
           const startDist = stroke.startPoint ? Math.sqrt(
             Math.pow(stroke.startPoint.x - point.x, 2) + Math.pow(stroke.startPoint.y - point.y, 2)
@@ -119,7 +119,7 @@ export const useAnnotationStore = defineStore('annotation', {
             return null
           }
           return stroke
-        }
+        
       }).filter(stroke => stroke !== null && (stroke.points?.length > 0 || stroke.type !== 'pen' && stroke.type !== 'highlighter'))
     },
 

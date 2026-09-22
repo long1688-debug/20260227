@@ -168,7 +168,7 @@ export function usePtzControl() {
    * 停止移动
    */
   async function stop() {
-    if (!selectedDevice.value) return
+    if (!selectedDevice.value) {return}
 
     try {
       await invoke('ptz_stop', {

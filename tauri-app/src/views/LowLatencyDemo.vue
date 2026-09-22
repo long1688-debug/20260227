@@ -4,14 +4,20 @@
       <template #header>
         <div class="card-header">
           <span>⚡ 低延迟视频播放演示</span>
-          <el-switch v-model="lowLatencyEnabled" active-text="低延迟模式" />
+          <el-switch
+            v-model="lowLatencyEnabled"
+            active-text="低延迟模式"
+          />
         </div>
       </template>
 
       <div class="demo-content">
         <!-- 播放器区域 -->
         <div class="player-section">
-          <div class="player-wrapper" ref="playerWrapper">
+          <div
+            ref="playerWrapper"
+            class="player-wrapper"
+          >
             <!-- 低延迟播放器 -->
             <LowLatencyPlayer
               v-if="lowLatencyEnabled && currentUrl"
@@ -31,7 +37,10 @@
             />
 
             <!-- 标准播放器（降级后使用） -->
-            <div v-else-if="currentUrl" class="standard-player">
+            <div
+              v-else-if="currentUrl"
+              class="standard-player"
+            >
               <video
                 ref="standardVideo"
                 class="video-element"
@@ -40,23 +49,39 @@
                 muted
               />
               <div class="player-placeholder">
-                <el-icon class="is-loading" :size="32"><Loading /></el-icon>
+                <el-icon
+                  class="is-loading"
+                  :size="32"
+                >
+                  <Loading />
+                </el-icon>
                 <span>标准播放模式</span>
               </div>
             </div>
 
             <!-- 空状态 -->
-            <div v-else class="empty-state">
-              <el-icon :size="64"><VideoCamera /></el-icon>
+            <div
+              v-else
+              class="empty-state"
+            >
+              <el-icon :size="64">
+                <VideoCamera />
+              </el-icon>
               <p>请配置摄像机地址</p>
             </div>
           </div>
 
           <!-- 性能统计 -->
-          <div v-if="stats" class="stats-panel">
+          <div
+            v-if="stats"
+            class="stats-panel"
+          >
             <div class="stat-item">
               <span class="label">延迟:</span>
-              <span class="value" :class="getLatencyClass(stats.latency_ms)">
+              <span
+                class="value"
+                :class="getLatencyClass(stats.latency_ms)"
+              >
                 {{ stats.latency_ms }}ms
               </span>
             </div>
@@ -77,7 +102,10 @@
 
         <!-- 配置区域 -->
         <div class="config-section">
-          <el-form label-width="100px" :model="formData">
+          <el-form
+            label-width="100px"
+            :model="formData"
+          >
             <el-form-item label="RTSP 地址">
               <el-input
                 v-model="formData.rtspUrl"
@@ -110,7 +138,10 @@
             </el-form-item>
 
             <el-form-item label="设置">
-              <el-space direction="vertical" alignment="start">
+              <el-space
+                direction="vertical"
+                alignment="start"
+              >
                 <el-checkbox v-model="formData.enableHwAccel">
                   启用硬件加速
                 </el-checkbox>
@@ -132,13 +163,23 @@
             </el-form-item>
 
             <el-form-item>
-              <el-button type="primary" @click="startPlay" :loading="isLoading">
+              <el-button
+                type="primary"
+                :loading="isLoading"
+                @click="startPlay"
+              >
                 开始播放
               </el-button>
-              <el-button @click="stopPlay" :disabled="!isPlaying">
+              <el-button
+                :disabled="!isPlaying"
+                @click="stopPlay"
+              >
                 停止
               </el-button>
-              <el-button @click="testConnection" :loading="testing">
+              <el-button
+                :loading="testing"
+                @click="testConnection"
+              >
                 测试连接
               </el-button>
             </el-form-item>
@@ -166,9 +207,17 @@
     <el-card class="log-card">
       <template #header>
         <span>📋 连接日志</span>
-        <el-button size="small" @click="clearLogs">清除</el-button>
+        <el-button
+          size="small"
+          @click="clearLogs"
+        >
+          清除
+        </el-button>
       </template>
-      <div class="log-container" ref="logContainer">
+      <div
+        ref="logContainer"
+        class="log-container"
+      >
         <div
           v-for="(log, index) in logs"
           :key="index"
@@ -236,8 +285,8 @@ const logContainer = ref(null);
 
 // 计算属性
 const getLatencyClass = (latency) => {
-  if (latency < 50) return 'good';
-  if (latency < 100) return 'warning';
+  if (latency < 50) {return 'good';}
+  if (latency < 100) {return 'warning';}
   return 'bad';
 };
 

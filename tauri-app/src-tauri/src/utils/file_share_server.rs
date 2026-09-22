@@ -158,15 +158,9 @@ pub async fn get_file_share_server_info(app: AppHandle) -> Result<Option<ServerI
     Ok(info.clone())
 }
 
-/// 获取本机 IP 地址
+/// 获取本机 IP 地址（统一走 network_config 的成熟实现：虚拟网卡过滤 + 无线优先）
 fn get_local_ip() -> Option<String> {
-    // 使用 if-addrs crate 获取本机 IP
-    for iface in if_addrs::get_if_addrs().unwrap_or_default() {
-        if !iface.is_loopback() && iface.ip().is_ipv4() {
-            return Some(iface.ip().to_string());
-        }
-    }
-    None
+    Some(crate::network_config::get_local_ip())
 }
 
 /// 查找可用端口

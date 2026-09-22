@@ -30,7 +30,7 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function on(event, cb) {
-    if (!listeners[event]) listeners[event] = []
+    if (!listeners[event]) {listeners[event] = []}
     listeners[event].push(cb)
   }
 
@@ -121,7 +121,7 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function tryPlayVideo() {
-    if (!videoEl) return
+    if (!videoEl) {return}
     try {
       const p = videoEl.play()
       if (p && p.catch) {
@@ -163,7 +163,7 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function handleJpegFrame(data) {
-    if (!jpegImgEl) return
+    if (!jpegImgEl) {return}
 
     if (jpegBlobUrl) {
       URL.revokeObjectURL(jpegBlobUrl)
@@ -233,13 +233,13 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function isWebMData(buf) {
-    if (!buf || buf.byteLength < 4) return false
+    if (!buf || buf.byteLength < 4) {return false}
     const u8 = new Uint8Array(buf)
     return u8[0] === 0x1A && u8[1] === 0x45 && u8[2] === 0xDF && u8[3] === 0xA3
   }
 
   function isMP4Data(buf) {
-    if (!buf || buf.byteLength < 8) return false
+    if (!buf || buf.byteLength < 8) {return false}
     const u8 = new Uint8Array(buf)
     // ftyp box: 00 00 00 XX 66 74 79 70
     return u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70
@@ -299,9 +299,9 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function pumpQueue() {
-    if (!sourceBuffer || sourceBuffer.updating) return
-    if (queue.length === 0) return
-    if (isFallingBack) return
+    if (!sourceBuffer || sourceBuffer.updating) {return}
+    if (queue.length === 0) {return}
+    if (isFallingBack) {return}
 
     const chunk = queue.shift()
     chunkCount++
@@ -375,7 +375,7 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function scheduleFallback() {
-    if (stopped || fallbackPending) return
+    if (stopped || fallbackPending) {return}
     fallbackPending = true
     isFallingBack = true
 
@@ -459,11 +459,11 @@ export function createMseCastPlayer(videoEl, wsUrl) {
             }
             setTimeout(() => {
               tryNextCodec()
-              if (!codec) return
+              if (!codec) {return}
               mediaSource = new MediaSource()
               videoEl.src = URL.createObjectURL(mediaSource)
               mediaSource.addEventListener('sourceopen', () => {
-                if (stopped) return
+                if (stopped) {return}
                 try {
                   createSourceBufferWithCodec()
                   pumpQueue()
@@ -510,18 +510,18 @@ export function createMseCastPlayer(videoEl, wsUrl) {
   }
 
   function setupMediaSource() {
-    if (setupInProgress) return false
+    if (setupInProgress) {return false}
     if (!window.MediaSource || !window.MediaSource.isTypeSupported) {
       emit('error', new Error('浏览器不支持 MediaSource'))
       return false
     }
-    if (!codecCandidates.length) return false
-    if (mediaSource && mediaSource.readyState === 'open') return true
+    if (!codecCandidates.length) {return false}
+    if (mediaSource && mediaSource.readyState === 'open') {return true}
 
     setupInProgress = true
 
     currentCodecIndex = -1
-    if (!tryNextCodec()) return false
+    if (!tryNextCodec()) {return false}
 
     mediaSource = new MediaSource()
     videoEl.src = URL.createObjectURL(mediaSource)

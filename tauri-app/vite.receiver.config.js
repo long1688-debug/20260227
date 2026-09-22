@@ -2,9 +2,24 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import { renameSync, existsSync } from 'fs'
 
 export default defineConfig({
-  plugins: [vue(), react()],
+  plugins: [
+    vue(),
+    react(),
+    {
+      name: 'rename-to-index-html',
+      closeBundle() {
+        const from = path.resolve(__dirname, 'dist/receiver/index.receiver.html')
+        const to = path.resolve(__dirname, 'dist/receiver/index.html')
+        if (existsSync(from)) {
+          renameSync(from, to)
+          console.log('[rename] index.receiver.html -> index.html')
+        }
+      }
+    }
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

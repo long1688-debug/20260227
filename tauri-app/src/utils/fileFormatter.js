@@ -9,7 +9,7 @@
  * @returns {string} 格式化后的文件大小字符串 (如 "1.5 MB")
  */
 export function formatFileSize(bytes, decimals = 2) {
-  if (!bytes || bytes === 0) return '0 B';
+  if (!bytes || bytes === 0) {return '0 B';}
   
   const k = 1024;
   const sizes = ['B', 'KB', '兆', 'GB', 'TB'];
@@ -24,7 +24,7 @@ export function formatFileSize(bytes, decimals = 2) {
  * @returns {number} 字节数
  */
 export function parseFileSize(sizeStr) {
-  if (!sizeStr) return 0;
+  if (!sizeStr) {return 0;}
   
   const units = {
     'B': 1,
@@ -35,7 +35,7 @@ export function parseFileSize(sizeStr) {
   };
   
   const match = sizeStr.match(/^([\d.]+)\s*(B|KB|MB|GB|TB)$/i);
-  if (!match) return 0;
+  if (!match) {return 0;}
   
   const value = parseFloat(match[1]);
   const unit = match[2].toUpperCase();

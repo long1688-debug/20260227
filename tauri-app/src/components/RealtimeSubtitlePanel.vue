@@ -4,14 +4,22 @@
       <template #header>
         <div class="panel-header">
           <span>实时字幕</span>
-          <el-switch v-model="enabled" @change="handleToggle" />
+          <el-switch
+            v-model="enabled"
+            @change="handleToggle"
+          />
         </div>
       </template>
 
-      <div v-if="enabled" class="panel-content">
+      <div
+        v-if="enabled"
+        class="panel-content"
+      >
         <!-- 音频设备选择 -->
         <div class="section">
-          <div class="section-title">音频设备</div>
+          <div class="section-title">
+            音频设备
+          </div>
           <AudioDeviceSelector />
         </div>
 
@@ -23,25 +31,46 @@
 
         <!-- 音频设置 -->
         <div class="section">
-          <div class="section-title">音频处理</div>
+          <div class="section-title">
+            音频处理
+          </div>
           <AudioSettings @settings-change="handleSettingsChange" />
         </div>
 
         <!-- 字幕显示 -->
         <div class="section">
-          <div class="section-title">识别结果</div>
+          <div class="section-title">
+            识别结果
+          </div>
           <div class="subtitle-display">
-            <div v-if="subtitleText" class="subtitle-text">{{ subtitleText }}</div>
-            <div v-else class="subtitle-placeholder">等待语音输入...</div>
+            <div
+              v-if="subtitleText"
+              class="subtitle-text"
+            >
+              {{ subtitleText }}
+            </div>
+            <div
+              v-else
+              class="subtitle-placeholder"
+            >
+              等待语音输入...
+            </div>
           </div>
         </div>
 
         <!-- 识别状态 -->
         <div class="status-bar">
-          <el-tag :type="isRecognizing ? 'success' : 'info'" size="small">
+          <el-tag
+            :type="isRecognizing ? 'success' : 'info'"
+            size="small"
+          >
             {{ isRecognizing ? '识别中' : '待机' }}
           </el-tag>
-          <el-tag v-if="lastRecognitionTime" type="info" size="small">
+          <el-tag
+            v-if="lastRecognitionTime"
+            type="info"
+            size="small"
+          >
             {{ formatTime(lastRecognitionTime) }}
           </el-tag>
         </div>
@@ -105,12 +134,12 @@ const handleAudioLevelChange = (level) => {
 
 // 格式化时间
 const formatTime = (timestamp) => {
-  if (!timestamp) return '';
+  if (!timestamp) {return '';}
   const now = new Date();
   const diff = Math.floor((now - timestamp) / 1000);
 
-  if (diff < 60) return `${diff}秒前`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`;
+  if (diff < 60) {return `${diff}秒前`;}
+  if (diff < 3600) {return `${Math.floor(diff / 60)}分钟前`;}
   return `${Math.floor(diff / 3600)}小时前`;
 };
 

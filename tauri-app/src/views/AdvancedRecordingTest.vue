@@ -8,28 +8,64 @@
     </el-card>
 
     <!-- 多机位录制测试 -->
-    <el-card class="test-section" style="margin-top: 20px">
+    <el-card
+      class="test-section"
+      style="margin-top: 20px"
+    >
       <template #header>
         <div class="card-header">
           <span>📹 多机位录制测试</span>
-          <el-tag v-if="multicamSessionId" type="success">录制中</el-tag>
+          <el-tag
+            v-if="multicamSessionId"
+            type="success"
+          >
+            录制中
+          </el-tag>
         </div>
       </template>
       
       <el-form label-width="120px">
         <el-form-item label="摄像头配置">
-          <div v-for="(cam, index) in multicamConfig.cameras" :key="index" style="margin-bottom: 10px">
-            <el-input v-model="cam.name" placeholder="名称" style="width: 150px; margin-right: 10px" />
-            <el-input v-model="cam.device_path" placeholder="设备路径" style="width: 200px; margin-right: 10px" />
-            <el-button @click="removeCamera(index)" size="small" type="danger">删除</el-button>
+          <div
+            v-for="(cam, index) in multicamConfig.cameras"
+            :key="index"
+            style="margin-bottom: 10px"
+          >
+            <el-input
+              v-model="cam.name"
+              placeholder="名称"
+              style="width: 150px; margin-right: 10px"
+            />
+            <el-input
+              v-model="cam.device_path"
+              placeholder="设备路径"
+              style="width: 200px; margin-right: 10px"
+            />
+            <el-button
+              size="small"
+              type="danger"
+              @click="removeCamera(index)"
+            >
+              删除
+            </el-button>
           </div>
-          <el-button @click="addCamera" size="small" type="primary">添加摄像头</el-button>
+          <el-button
+            size="small"
+            type="primary"
+            @click="addCamera"
+          >
+            添加摄像头
+          </el-button>
         </el-form-item>
         
         <el-form-item label="切换模式">
           <el-radio-group v-model="multicamConfig.switch_mode">
-            <el-radio value="manual">手动</el-radio>
-            <el-radio value="auto">自动</el-radio>
+            <el-radio value="manual">
+              手动
+            </el-radio>
+            <el-radio value="auto">
+              自动
+            </el-radio>
           </el-radio-group>
         </el-form-item>
         
@@ -37,8 +73,8 @@
           <el-button 
             v-if="!multicamSessionId" 
             type="primary" 
-            @click="startMulticam"
             :loading="starting"
+            @click="startMulticam"
           >
             开始多机位录制
           </el-button>
@@ -61,33 +97,53 @@
     </el-card>
 
     <!-- RTMP推流测试 -->
-    <el-card class="test-section" style="margin-top: 20px">
+    <el-card
+      class="test-section"
+      style="margin-top: 20px"
+    >
       <template #header>
         <div class="card-header">
           <span>📡 RTMP推流测试</span>
-          <el-tag v-if="rtmpStreamingState.isStreaming" type="success">推流中</el-tag>
+          <el-tag
+            v-if="rtmpStreamingState.isStreaming"
+            type="success"
+          >
+            推流中
+          </el-tag>
         </div>
       </template>
       
       <el-form label-width="120px">
         <el-form-item label="RTMP地址">
-          <el-input v-model="rtmpConfig.url" placeholder="rtmp://server/app" />
+          <el-input
+            v-model="rtmpConfig.url"
+            placeholder="rtmp://server/app"
+          />
         </el-form-item>
         
         <el-form-item label="推流密钥">
-          <el-input v-model="rtmpConfig.streamKey" type="password" show-password />
+          <el-input
+            v-model="rtmpConfig.streamKey"
+            type="password"
+            show-password
+          />
         </el-form-item>
         
         <el-form-item label="码率(kbps)">
-          <el-input-number v-model="rtmpConfig.bitrate" :min="1000" :max="10000" :step="500" />
+          <el-input-number
+            v-model="rtmpConfig.bitrate"
+            :min="1000"
+            :max="10000"
+            :step="500"
+          />
         </el-form-item>
         
         <el-form-item>
           <el-button 
             v-if="!rtmpStreamingState.isStreaming" 
             type="primary" 
-            @click="startRtmp"
             :loading="starting"
+            @click="startRtmp"
           >
             开始推流
           </el-button>
@@ -99,7 +155,10 @@
             停止推流
           </el-button>
           
-          <div v-if="rtmpStreamingState.streamUrl" style="margin-top: 10px; font-size: 12px; color: #67C23A">
+          <div
+            v-if="rtmpStreamingState.streamUrl"
+            style="margin-top: 10px; font-size: 12px; color: #67C23A"
+          >
             推流地址: {{ rtmpStreamingState.streamUrl }}
           </div>
         </el-form-item>
@@ -107,44 +166,77 @@
     </el-card>
 
     <!-- VR/360°录制测试 -->
-    <el-card class="test-section" style="margin-top: 20px">
+    <el-card
+      class="test-section"
+      style="margin-top: 20px"
+    >
       <template #header>
         <div class="card-header">
           <span>🌐 VR/360°视频录制测试</span>
-          <el-tag v-if="vrRecordingState.isRecording" type="success">录制中</el-tag>
+          <el-tag
+            v-if="vrRecordingState.isRecording"
+            type="success"
+          >
+            录制中
+          </el-tag>
         </div>
       </template>
       
       <el-form label-width="120px">
         <el-form-item label="相机设备">
-          <el-input v-model="vrConfig.cameraDevice" placeholder="例如：USB Camera VR" />
+          <el-input
+            v-model="vrConfig.cameraDevice"
+            placeholder="例如：USB Camera VR"
+          />
         </el-form-item>
         
         <el-form-item label="投影方式">
           <el-radio-group v-model="vrConfig.projection">
-            <el-radio value="equirectangular">等距柱状</el-radio>
-            <el-radio value="cubemap">立方体贴图</el-radio>
+            <el-radio value="equirectangular">
+              等距柱状
+            </el-radio>
+            <el-radio value="cubemap">
+              立方体贴图
+            </el-radio>
           </el-radio-group>
         </el-form-item>
         
         <el-form-item label="输入类型">
-          <el-select v-model="vrConfig.input_type" style="width: 100%">
-            <el-option label="双fisheye (Insta360/GoPro MAX)" value="dual_fisheye" />
-            <el-option label="单fisheye (Ricoh Theta)" value="single_fisheye" />
-            <el-option label="全景视频" value="panoramic" />
+          <el-select
+            v-model="vrConfig.input_type"
+            style="width: 100%"
+          >
+            <el-option
+              label="双fisheye (Insta360/GoPro MAX)"
+              value="dual_fisheye"
+            />
+            <el-option
+              label="单fisheye (Ricoh Theta)"
+              value="single_fisheye"
+            />
+            <el-option
+              label="全景视频"
+              value="panoramic"
+            />
           </el-select>
         </el-form-item>
         
         <el-form-item label="视野角度">
-          <el-slider v-model="vrConfig.fov" :min="90" :max="360" :step="90" show-input />
+          <el-slider
+            v-model="vrConfig.fov"
+            :min="90"
+            :max="360"
+            :step="90"
+            show-input
+          />
         </el-form-item>
         
         <el-form-item>
           <el-button 
             v-if="!vrRecordingState.isRecording" 
             type="primary" 
-            @click="startVr"
             :loading="starting"
+            @click="startVr"
           >
             开始VR录制
           </el-button>
@@ -160,20 +252,35 @@
     </el-card>
 
     <!-- 日志输出 -->
-    <el-card class="log-section" style="margin-top: 20px">
+    <el-card
+      class="log-section"
+      style="margin-top: 20px"
+    >
       <template #header>
         <div class="card-header">
           <span>📋 操作日志</span>
-          <el-button size="small" @click="clearLogs">清空</el-button>
+          <el-button
+            size="small"
+            @click="clearLogs"
+          >
+            清空
+          </el-button>
         </div>
       </template>
       
       <div class="log-container">
-        <div v-for="(log, index) in logs" :key="index" class="log-item">
+        <div
+          v-for="(log, index) in logs"
+          :key="index"
+          class="log-item"
+        >
           <span class="log-time">{{ log.time }}</span>
           <span :class="['log-message', log.type]">{{ log.message }}</span>
         </div>
-        <div v-if="logs.length === 0" class="empty-log">
+        <div
+          v-if="logs.length === 0"
+          class="empty-log"
+        >
           暂无日志
         </div>
       </div>
@@ -287,7 +394,7 @@ const stopMulticam = async () => {
 };
 
 const switchToNextCamera = async () => {
-  if (!multicamSessionId.value) return;
+  if (!multicamSessionId.value) {return;}
   
   const nextIndex = (activeCameraIndex.value + 1) % multicamConfig.cameras.length;
   try {

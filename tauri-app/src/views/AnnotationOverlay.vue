@@ -11,12 +11,12 @@ let lastY = 0;
 let brushType = 'pen'; // pen | highlighter | eraser
 let brushColor = '#FF0000';
 let brushWidth = 3;
-let unlistenList = [];
+const unlistenList = [];
 
 // 初始化 Canvas
 const initCanvas = () => {
   const canvas = canvasRef.value;
-  if (!canvas) return;
+  if (!canvas) {return;}
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
   ctx = canvas.getContext('2d');
@@ -26,7 +26,7 @@ const initCanvas = () => {
 
 // 绘图事件处理
 const startDrawing = (e) => {
-  if (brushType === 'select') return;
+  if (brushType === 'select') {return;}
   isDrawing = true;
   lastX = e.clientX;
   lastY = e.clientY;
@@ -35,7 +35,7 @@ const startDrawing = (e) => {
 };
 
 const draw = (e) => {
-  if (!isDrawing || brushType === 'select') return;
+  if (!isDrawing || brushType === 'select') {return;}
   const x = e.clientX;
   const y = e.clientY;
 
@@ -66,13 +66,13 @@ const draw = (e) => {
 
 const stopDrawing = () => {
   isDrawing = false;
-  if (ctx) ctx.closePath();
+  if (ctx) {ctx.closePath();}
 };
 
 // 清空画布
 const clearCanvas = () => {
   const canvas = canvasRef.value;
-  if (!canvas || !ctx) return;
+  if (!canvas || !ctx) {return;}
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 };
 

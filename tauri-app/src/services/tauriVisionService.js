@@ -5,6 +5,8 @@
 
 import { invoke } from '@tauri-apps/api/tauri';
 
+import { aiTrackingService } from './aiTrackingService';
+
 /**
  * COCO 数据集管理
  */
@@ -150,8 +152,6 @@ export const COCO_LABELS = [
   'keyboard', 'cell phone', 'microwave', 'oven', 'toaster', 'sink', 'refrigerator', 'book',
   'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush'
 ];
-
-import { aiTrackingService } from './aiTrackingService';
 
 // 导出统一服务接口
 export const tauriVisionService = {

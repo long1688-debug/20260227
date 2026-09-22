@@ -89,7 +89,7 @@ export function useAdaptiveLayout() {
   });
 
   function updateLayoutState() {
-    if (!platformInfo.value) return;
+    if (!platformInfo.value) {return;}
     
     currentLayout.value = platformInfo.value.layoutMode;
     isTouchMode.value = platformInfo.value.inputMode === InputMode.TOUCH || 

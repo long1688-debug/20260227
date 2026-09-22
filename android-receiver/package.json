@@ -1,0 +1,42 @@
+{
+  "name": "android-receiver",
+  "version": "1.0.0",
+  "description": "实训教学接收端 - Android 版",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "build:android": "vite build && cap sync android && cd android && ./gradlew assembleRelease",
+    "build:android:debug": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/app": "^6.0.1",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/haptics": "^6.0.1",
+    "@capacitor/network": "^6.0.1",
+    "@capacitor/preferences": "^6.0.2",
+    "@capacitor/status-bar": "^6.0.1",
+    "@element-plus/icons-vue": "^2.3.1",
+    "element-plus": "^2.4.4",
+    "esbuild": "^0.28.2",
+    "pinia": "^2.1.7",
+    "vue": "^3.3.11",
+    "vue-router": "^4.2.5"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "@vitejs/plugin-vue": "^4.5.0",
+    "autoprefixer": "^10.4.17",
+    "postcss": "^8.4.33",
+    "sass": "^1.98.0",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5.4.0",
+    "vite": "^5.0.8",
+    "vue-tsc": "^2.0.0"
+  }
+}

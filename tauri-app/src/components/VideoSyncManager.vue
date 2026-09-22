@@ -1,6 +1,6 @@
 <template>
   <!-- 🎯 视频同步管理器 - 无UI的纯逻辑组件 -->
-  <div style="display: none;"></div>
+  <div style="display: none;" />
 </template>
 
 <script setup>
@@ -129,7 +129,7 @@ const registerVideo = () => {
  * 注销视频
  */
 const unregisterVideo = () => {
-  if (!isRegistered.value) return;
+  if (!isRegistered.value) {return;}
 
   console.log(`[VideoSyncManager] 注销视频: sourceId=${props.sourceId}, isPreviewArea=${props.isPreviewArea}`);
 

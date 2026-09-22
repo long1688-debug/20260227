@@ -1,101 +1,218 @@
 <template>
   <div class="web-panel">
     <div class="panel-header">
-      <h3 class="panel-title">随堂测试</h3>
+      <h3 class="panel-title">
+        随堂测试
+      </h3>
     </div>
 
     <div class="panel-content">
       <div class="web-features-grid">
-        <div v-for="feature in webFeatures" :key="feature.id" class="web-feature-card"
-          @click="handleFeatureClick(feature)">
-          <div class="feature-icon">{{ feature.icon }}</div>
-          <div class="feature-title">{{ feature.title }}</div>
-          <div class="feature-desc">{{ feature.description }}</div>
+        <div
+          v-for="feature in webFeatures"
+          :key="feature.id"
+          class="web-feature-card"
+          @click="handleFeatureClick(feature)"
+        >
+          <div class="feature-icon">
+            {{ feature.icon }}
+          </div>
+          <div class="feature-title">
+            {{ feature.title }}
+          </div>
+          <div class="feature-desc">
+            {{ feature.description }}
+          </div>
         </div>
       </div>
     </div>
 
     <!-- 投票模态框 -->
-    <el-dialog v-model="showPoll" title="创建投票" width="650px">
+    <el-dialog
+      v-model="showPoll"
+      title="创建投票"
+      width="650px"
+    >
       <div class="poll-container">
-        <el-input v-model="pollTitle" placeholder="请输入投票标题" style="margin-bottom: 15px;" />
+        <el-input
+          v-model="pollTitle"
+          placeholder="请输入投票标题"
+          style="margin-bottom: 15px;"
+        />
 
         <div style="margin-bottom: 15px;">
           <h4>选择参与投票的学生（默认全部在线学生）</h4>
           <div style="display: flex; gap: 10px; margin-bottom: 10px;">
-            <el-button size="small" @click="selectAllStudentsForPoll">全选</el-button>
-            <el-button size="small" @click="clearSelectedStudentsForPoll">清空</el-button>
+            <el-button
+              size="small"
+              @click="selectAllStudentsForPoll"
+            >
+              全选
+            </el-button>
+            <el-button
+              size="small"
+              @click="clearSelectedStudentsForPoll"
+            >
+              清空
+            </el-button>
           </div>
-          <el-table :data="onlineStudents" size="small" max-height="150">
+          <el-table
+            :data="onlineStudents"
+            size="small"
+            max-height="150"
+          >
             <el-table-column width="40">
               <template #default="{ row }">
-                <el-checkbox :checked="selectedStudentsForPoll.includes(row.id)"
-                  @change="toggleStudentForPoll(row.id)" />
+                <el-checkbox
+                  :checked="selectedStudentsForPoll.includes(row.id)"
+                  @change="toggleStudentForPoll(row.id)"
+                />
               </template>
             </el-table-column>
-            <el-table-column prop="name" label="姓名" />
-            <el-table-column prop="id" label="ID" />
+            <el-table-column
+              prop="name"
+              label="姓名"
+            />
+            <el-table-column
+              prop="id"
+              label="ID"
+            />
           </el-table>
         </div>
 
         <div class="poll-options">
-          <div v-for="(option, index) in pollOptions" :key="index" class="poll-option">
-            <el-input v-model="option.text" :placeholder="`选项${index + 1}`" />
-            <el-button v-if="pollOptions.length > 2" @click="removeOption(index)">删除</el-button>
+          <div
+            v-for="(option, index) in pollOptions"
+            :key="index"
+            class="poll-option"
+          >
+            <el-input
+              v-model="option.text"
+              :placeholder="`选项${index + 1}`"
+            />
+            <el-button
+              v-if="pollOptions.length > 2"
+              @click="removeOption(index)"
+            >
+              删除
+            </el-button>
           </div>
         </div>
-        <el-button type="primary" @click="addOption">添加选项</el-button>
+        <el-button
+          type="primary"
+          @click="addOption"
+        >
+          添加选项
+        </el-button>
         <div class="poll-actions">
-          <el-button type="primary" @click="startPoll">开始投票</el-button>
-          <el-button @click="viewResults">查看结果</el-button>
-          <el-button @click="endPoll">结束投票</el-button>
+          <el-button
+            type="primary"
+            @click="startPoll"
+          >
+            开始投票
+          </el-button>
+          <el-button @click="viewResults">
+            查看结果
+          </el-button>
+          <el-button @click="endPoll">
+            结束投票
+          </el-button>
         </div>
       </div>
     </el-dialog>
 
     <!-- 测验模态框 -->
-    <el-dialog v-model="showQuiz" title="在线测验" width="700px">
+    <el-dialog
+      v-model="showQuiz"
+      title="在线测验"
+      width="700px"
+    >
       <div class="quiz-container">
         <div style="margin-bottom: 15px;">
           <h4>选择参与测验的学生（默认全部在线学生）</h4>
           <div style="display: flex; gap: 10px; margin-bottom: 10px;">
-            <el-button size="small" @click="selectAllStudentsForQuiz">全选</el-button>
-            <el-button size="small" @click="clearSelectedStudentsForQuiz">清空</el-button>
+            <el-button
+              size="small"
+              @click="selectAllStudentsForQuiz"
+            >
+              全选
+            </el-button>
+            <el-button
+              size="small"
+              @click="clearSelectedStudentsForQuiz"
+            >
+              清空
+            </el-button>
           </div>
-          <el-table :data="onlineStudents" size="small" max-height="120">
+          <el-table
+            :data="onlineStudents"
+            size="small"
+            max-height="120"
+          >
             <el-table-column width="40">
               <template #default="{ row }">
-                <el-checkbox :checked="selectedStudentsForQuiz.includes(row.id)"
-                  @change="toggleStudentForQuiz(row.id)" />
+                <el-checkbox
+                  :checked="selectedStudentsForQuiz.includes(row.id)"
+                  @change="toggleStudentForQuiz(row.id)"
+                />
               </template>
             </el-table-column>
-            <el-table-column prop="name" label="姓名" />
-            <el-table-column prop="id" label="ID" />
+            <el-table-column
+              prop="name"
+              label="姓名"
+            />
+            <el-table-column
+              prop="id"
+              label="ID"
+            />
           </el-table>
         </div>
 
         <div style="border-top: 1px solid #eee; padding-top: 15px;">
-          <div class="quiz-progress">{{ currentQuestionIndex + 1 }} / {{ quizQuestions.length }}</div>
+          <div class="quiz-progress">
+            {{ currentQuestionIndex + 1 }} / {{ quizQuestions.length }}
+          </div>
           <div class="quiz-question">
             <h3>{{ quizQuestions[currentQuestionIndex].question }}</h3>
             <el-radio-group v-model="quizAnswers[currentQuestionIndex]">
-              <el-radio v-for="(option, index) in quizQuestions[currentQuestionIndex].options" :key="index"
-                :value="option">
+              <el-radio
+                v-for="(option, index) in quizQuestions[currentQuestionIndex].options"
+                :key="index"
+                :value="option"
+              >
                 {{ option }}
               </el-radio>
             </el-radio-group>
           </div>
           <div class="quiz-actions">
-            <el-button v-if="currentQuestionIndex > 0" @click="prevQuestion">上一题</el-button>
-            <el-button v-if="currentQuestionIndex < quizQuestions.length - 1" @click="nextQuestion">下一题</el-button>
-            <el-button type="primary" @click="startQuiz">开始测验</el-button>
-            <el-button @click="viewQuizResults">查看成绩</el-button>
-            <el-button @click="endQuiz">结束测验</el-button>
+            <el-button
+              v-if="currentQuestionIndex > 0"
+              @click="prevQuestion"
+            >
+              上一题
+            </el-button>
+            <el-button
+              v-if="currentQuestionIndex < quizQuestions.length - 1"
+              @click="nextQuestion"
+            >
+              下一题
+            </el-button>
+            <el-button
+              type="primary"
+              @click="startQuiz"
+            >
+              开始测验
+            </el-button>
+            <el-button @click="viewQuizResults">
+              查看成绩
+            </el-button>
+            <el-button @click="endQuiz">
+              结束测验
+            </el-button>
           </div>
         </div>
       </div>
     </el-dialog>
-
   </div>
 </template>
 
@@ -233,7 +350,7 @@ onMounted(async () => {
     if (isQuizActive.value && data.quizId) {
       let score = 0;
       quizQuestions.value.forEach((q, i) => {
-        if (data.answers[i] === q.answer) score++;
+        if (data.answers[i] === q.answer) {score++;}
       });
       studentScores.value[data.studentId] = score;
     }
@@ -257,11 +374,11 @@ const selectedStudentsForQuiz = ref([]);
 const studentScores = ref({});
 
 const prevQuestion = () => {
-  if (currentQuestionIndex.value > 0) currentQuestionIndex.value--;
+  if (currentQuestionIndex.value > 0) {currentQuestionIndex.value--;}
 };
 
 const nextQuestion = () => {
-  if (currentQuestionIndex.value < quizQuestions.value.length - 1) currentQuestionIndex.value++;
+  if (currentQuestionIndex.value < quizQuestions.value.length - 1) {currentQuestionIndex.value++;}
 };
 
 const toggleStudentForQuiz = (studentId) => {
@@ -309,7 +426,7 @@ const startQuiz = () => {
 const submitQuiz = () => {
   let correct = 0;
   quizQuestions.value.forEach((q, i) => {
-    if (quizAnswers.value[i] === q.answer) correct++;
+    if (quizAnswers.value[i] === q.answer) {correct++;}
   });
   ElMessage.success(`测验完成！得分：${correct}/${quizQuestions.value.length}`);
   showQuiz.value = false;

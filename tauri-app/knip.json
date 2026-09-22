@@ -1,0 +1,47 @@
+{
+  "$schema": "https://unpkg.com/knip@latest/schema.json",
+  "entry": [
+    "src/main.js",
+    "src/main.*.js",
+    "src/router/index.js",
+    "vite.config.js",
+    "vite.*.config.js"
+  ],
+  "project": [
+    "src/**/*.{js,ts,jsx,tsx,vue}"
+  ],
+  "ignore": [
+    "**/__tests__/**",
+    "**/*.test.{js,ts}",
+    "**/*.spec.{js,ts}",
+    "node_modules/**"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": [
+    "@tauri-apps/cli",
+    "@vitejs/plugin-react",
+    "@vitejs/plugin-vue",
+    "autoprefixer",
+    "postcss",
+    "tailwindcss",
+    "sass",
+    "concurrently",
+    "rollup",
+    "vite"
+  ],
+  "rules": {
+    "binaries": "error",
+    "classMembers": "error",
+    "dependencies": "error",
+    "devDependencies": "error",
+    "duplicates": "error",
+    "enumMembers": "error",
+    "exports": "error",
+    "files": "error",
+    "nsExports": "error",
+    "nsTypes": "error",
+    "types": "error",
+    "unlisted": "error",
+    "unresolved": "error"
+  }
+}

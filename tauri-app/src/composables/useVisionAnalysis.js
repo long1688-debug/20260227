@@ -24,7 +24,7 @@ export function useVisionAnalysis() {
    * @param {number} intervalMs - 分析间隔（毫秒）
    */
   const startAnalysis = async (videoElement, intervalMs = 500) => {
-    if (isRunning.value) return
+    if (isRunning.value) {return}
     if (!videoElement) {
       console.error('[useVisionAnalysis] 视频元素不存在')
       return
@@ -34,7 +34,7 @@ export function useVisionAnalysis() {
     visionStore.startAnalysis()
 
     const analyze = async () => {
-      if (!isRunning.value) return
+      if (!isRunning.value) {return}
 
       try {
         const canvas = captureFrame(videoElement)
@@ -151,7 +151,7 @@ export function useVisionAnalysis() {
    * 绘制检测结果到画布
    */
   const drawResults = (canvas, faces, objects) => {
-    if (!canvas) return
+    if (!canvas) {return}
 
     const ctx = canvas.getContext('2d')
     ctx.clearRect(0, 0, canvas.width, canvas.height)

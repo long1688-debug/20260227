@@ -8,7 +8,10 @@
   >
     <div class="source-categories">
       <el-tabs v-model="activeCategory">
-        <el-tab-pane label="摄像头" name="camera">
+        <el-tab-pane
+          label="摄像头"
+          name="camera"
+        >
           <div class="source-list">
             <div
               v-for="source in cameraSources"
@@ -17,18 +20,37 @@
               :class="{ selected: selectedSource?.id === source.id }"
               @click="selectSource(source)"
             >
-              <div class="source-icon">📹</div>
-              <div class="source-info">
-                <div class="source-name">{{ source.name }}</div>
-                <div class="source-meta">{{ source.resolution || '' }} {{ source.fps ? `${source.fps}fps` : '' }}</div>
+              <div class="source-icon">
+                📹
               </div>
-              <el-icon v-if="selectedSource?.id === source.id" class="check-icon"><Check /></el-icon>
+              <div class="source-info">
+                <div class="source-name">
+                  {{ source.name }}
+                </div>
+                <div class="source-meta">
+                  {{ source.resolution || '' }} {{ source.fps ? `${source.fps}fps` : '' }}
+                </div>
+              </div>
+              <el-icon
+                v-if="selectedSource?.id === source.id"
+                class="check-icon"
+              >
+                <Check />
+              </el-icon>
             </div>
-            <div v-if="cameraSources.length === 0" class="empty-tip">暂无摄像头</div>
+            <div
+              v-if="cameraSources.length === 0"
+              class="empty-tip"
+            >
+              暂无摄像头
+            </div>
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="本地视频" name="localVideo">
+        <el-tab-pane
+          label="本地视频"
+          name="localVideo"
+        >
           <div class="source-list">
             <div
               v-for="source in localVideoSources"
@@ -37,18 +59,37 @@
               :class="{ selected: selectedSource?.id === source.id }"
               @click="selectSource(source)"
             >
-              <div class="source-icon">🎬</div>
-              <div class="source-info">
-                <div class="source-name">{{ source.name }}</div>
-                <div class="source-meta">{{ source.duration || '' }} {{ source.size || '' }}</div>
+              <div class="source-icon">
+                🎬
               </div>
-              <el-icon v-if="selectedSource?.id === source.id" class="check-icon"><Check /></el-icon>
+              <div class="source-info">
+                <div class="source-name">
+                  {{ source.name }}
+                </div>
+                <div class="source-meta">
+                  {{ source.duration || '' }} {{ source.size || '' }}
+                </div>
+              </div>
+              <el-icon
+                v-if="selectedSource?.id === source.id"
+                class="check-icon"
+              >
+                <Check />
+              </el-icon>
             </div>
-            <div v-if="localVideoSources.length === 0" class="empty-tip">暂无本地视频</div>
+            <div
+              v-if="localVideoSources.length === 0"
+              class="empty-tip"
+            >
+              暂无本地视频
+            </div>
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="屏幕共享" name="screen">
+        <el-tab-pane
+          label="屏幕共享"
+          name="screen"
+        >
           <div class="source-list">
             <div
               v-for="source in screenSources"
@@ -57,18 +98,37 @@
               :class="{ selected: selectedSource?.id === source.id }"
               @click="selectSource(source)"
             >
-              <div class="source-icon">🖥️</div>
-              <div class="source-info">
-                <div class="source-name">{{ source.name }}</div>
-                <div class="source-meta">{{ source.resolution || '' }}</div>
+              <div class="source-icon">
+                🖥️
               </div>
-              <el-icon v-if="selectedSource?.id === source.id" class="check-icon"><Check /></el-icon>
+              <div class="source-info">
+                <div class="source-name">
+                  {{ source.name }}
+                </div>
+                <div class="source-meta">
+                  {{ source.resolution || '' }}
+                </div>
+              </div>
+              <el-icon
+                v-if="selectedSource?.id === source.id"
+                class="check-icon"
+              >
+                <Check />
+              </el-icon>
             </div>
-            <div v-if="screenSources.length === 0" class="empty-tip">暂无屏幕共享</div>
+            <div
+              v-if="screenSources.length === 0"
+              class="empty-tip"
+            >
+              暂无屏幕共享
+            </div>
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="文档课件" name="document">
+        <el-tab-pane
+          label="文档课件"
+          name="document"
+        >
           <div class="source-list">
             <div
               v-for="source in documentSources"
@@ -77,14 +137,30 @@
               :class="{ selected: selectedSource?.id === source.id }"
               @click="selectSource(source)"
             >
-              <div class="source-icon">📄</div>
-              <div class="source-info">
-                <div class="source-name">{{ source.name }}</div>
-                <div class="source-meta">{{ getSourceTypeLabel(source.type) }}</div>
+              <div class="source-icon">
+                📄
               </div>
-              <el-icon v-if="selectedSource?.id === source.id" class="check-icon"><Check /></el-icon>
+              <div class="source-info">
+                <div class="source-name">
+                  {{ source.name }}
+                </div>
+                <div class="source-meta">
+                  {{ getSourceTypeLabel(source.type) }}
+                </div>
+              </div>
+              <el-icon
+                v-if="selectedSource?.id === source.id"
+                class="check-icon"
+              >
+                <Check />
+              </el-icon>
             </div>
-            <div v-if="documentSources.length === 0" class="empty-tip">暂无文档课件</div>
+            <div
+              v-if="documentSources.length === 0"
+              class="empty-tip"
+            >
+              暂无文档课件
+            </div>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -92,8 +168,14 @@
 
     <template #footer>
       <div class="dialog-footer">
-        <el-button @click="handleCancel">取消</el-button>
-        <el-button type="primary" @click="handleConfirm" :disabled="!selectedSource">
+        <el-button @click="handleCancel">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :disabled="!selectedSource"
+          @click="handleConfirm"
+        >
           添加到预览
         </el-button>
       </div>

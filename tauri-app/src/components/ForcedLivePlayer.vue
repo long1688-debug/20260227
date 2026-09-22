@@ -1,5 +1,8 @@
 <template>
-  <div class="forced-live-player" :class="{ fullscreen: isFullscreen }">
+  <div
+    class="forced-live-player"
+    :class="{ fullscreen: isFullscreen }"
+  >
     <!-- 直播视频区域 -->
     <div class="live-container">
       <video
@@ -10,12 +13,12 @@
         @loadedmetadata="onVideoLoaded"
         @play="onPlay"
         @pause="onPause"
-      ></video>
+      />
 
       <!-- 直播状态指示器 -->
       <div class="live-status">
         <div class="live-badge">
-          <span class="live-dot"></span>
+          <span class="live-dot" />
           <span class="live-text">LIVE</span>
         </div>
         <div class="live-info">
@@ -25,25 +28,41 @@
       </div>
 
       <!-- 字幕叠加 -->
-      <div v-if="subtitleVisible" class="subtitle-overlay">
-        <div class="subtitle-text">{{ currentSubtitle }}</div>
+      <div
+        v-if="subtitleVisible"
+        class="subtitle-overlay"
+      >
+        <div class="subtitle-text">
+          {{ currentSubtitle }}
+        </div>
       </div>
 
       <!-- 退出全屏按钮 -->
-      <div class="exit-button" @click="showExitDialog">
+      <div
+        class="exit-button"
+        @click="showExitDialog"
+      >
         <el-icon><close /></el-icon>
         <span>退出全屏</span>
       </div>
 
       <!-- 录制指示器 -->
-      <div v-if="isRecording" class="recording-indicator">
-        <span class="rec-dot"></span>
+      <div
+        v-if="isRecording"
+        class="recording-indicator"
+      >
+        <span class="rec-dot" />
         <span class="rec-text">录制中 {{ recordingTime }}</span>
       </div>
 
       <!-- 连接状态 -->
-      <div v-if="!connected" class="connection-status">
-        <el-icon class="loading"><loading /></el-icon>
+      <div
+        v-if="!connected"
+        class="connection-status"
+      >
+        <el-icon class="loading">
+          <loading />
+        </el-icon>
         <span>正在连接直播...</span>
       </div>
     </div>
@@ -67,7 +86,10 @@
           退出全屏需要输入用户名和密码进行验证
         </el-alert>
 
-        <el-form :model="exitForm" label-width="80px">
+        <el-form
+          :model="exitForm"
+          label-width="80px"
+        >
           <el-form-item label="用户名">
             <el-input
               v-model="exitForm.username"
@@ -86,15 +108,25 @@
           </el-form-item>
         </el-form>
 
-        <div v-if="exitError" class="exit-error">
+        <div
+          v-if="exitError"
+          class="exit-error"
+        >
           <el-icon><warning /></el-icon>
           <span>{{ exitError }}</span>
         </div>
       </div>
 
       <template #footer>
-        <el-button @click="cancelExit">取消</el-button>
-        <el-button type="primary" @click="verifyExit">确定退出</el-button>
+        <el-button @click="cancelExit">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="verifyExit"
+        >
+          确定退出
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -136,7 +168,7 @@ const props = defineProps({
   // 教师端 WebSocket 地址（旧版兼容，仅在其他地址未配置时使用）
   teacherUrl: {
     type: String,
-    default: 'ws://127.0.0.1:8080/live'
+    default: () => `ws://${window.location.hostname || '127.0.0.1'}:8080/live`
   },
   // 教师名称
   teacherName: {
@@ -368,7 +400,7 @@ async function connectViaMjpeg() {
     if (container) {
       // 移除之前可能存在的 MJPEG img 元素
       const oldImg = container.querySelector('.mjpeg-stream-img');
-      if (oldImg) oldImg.remove();
+      if (oldImg) {oldImg.remove();}
 
       const mjpegImg = document.createElement('img');
       mjpegImg.className = 'mjpeg-stream-img';

@@ -2,39 +2,93 @@
   <div class="media-content-wrapper">
     <!-- 根据媒体类型渲染不同内容 -->
     <!-- 📹 摄像头类 -->
-    <LocalCameraContent v-if="isLocalCamera" :source="source" />
-    <NetworkCameraContent v-else-if="isNetworkCamera" ref="networkCameraRef" :source="source" @ptz-click="handlePtzClick" />
+    <LocalCameraContent
+      v-if="isLocalCamera"
+      :source="source"
+    />
+    <NetworkCameraContent
+      v-else-if="isNetworkCamera"
+      ref="networkCameraRef"
+      :source="source"
+      @ptz-click="handlePtzClick"
+    />
 
     <!-- 🎬 视频类 -->
-    <LocalVideoContent v-else-if="isLocalVideo" :source="source" />
-    <NetworkStreamContent v-else-if="isNetworkStream" :source="source" />
+    <LocalVideoContent
+      v-else-if="isLocalVideo"
+      :source="source"
+    />
+    <NetworkStreamContent
+      v-else-if="isNetworkStream"
+      :source="source"
+    />
 
     <!-- 🖼️ 图片类 -->
-    <ImageContent v-else-if="isImage" :source="source" />
+    <ImageContent
+      v-else-if="isImage"
+      :source="source"
+    />
 
     <!-- 📄 文档类（支持翻页） -->
-    <PdfContent v-else-if="isPdf" :source="source" />
-    <PptContent v-else-if="isPpt" :source="source" />
-    <WordContent v-else-if="isWord" :source="source" />
-    <ExcelContent v-else-if="isExcel" :source="source" />
+    <PdfContent
+      v-else-if="isPdf"
+      :source="source"
+    />
+    <PptContent
+      v-else-if="isPpt"
+      :source="source"
+    />
+    <WordContent
+      v-else-if="isWord"
+      :source="source"
+    />
+    <ExcelContent
+      v-else-if="isExcel"
+      :source="source"
+    />
 
     <!-- 🍎 投屏类 -->
-    <AirPlayContent v-else-if="isAirPlay" :source="source" />
+    <AirPlayContent
+      v-else-if="isAirPlay"
+      :source="source"
+    />
 
     <!-- 🌍 其他 -->
-    <WebpageContent v-else-if="isWebpage" :source="source" />
-    <RemoteDesktopContent v-else-if="isRemoteDesktop" :source="source" />
-    <TextContent v-else-if="isText" :source="source" />
-    <MindmapContent v-else-if="isMindmap" :source="source" @request-edit="emit('request-edit')" />
+    <WebpageContent
+      v-else-if="isWebpage"
+      :source="source"
+    />
+    <RemoteDesktopContent
+      v-else-if="isRemoteDesktop"
+      :source="source"
+    />
+    <TextContent
+      v-else-if="isText"
+      :source="source"
+    />
+    <MindmapContent
+      v-else-if="isMindmap"
+      :source="source"
+      @request-edit="emit('request-edit')"
+    />
 
     <!-- 默认占位符 -->
-    <DefaultContent v-else :source="source" />
+    <DefaultContent
+      v-else
+      :source="source"
+    />
 
     <!-- 🎬 蓝绿背景抠像（滤镜 → 背景抠像）：必须放在最后，保证合成/显示时压在最上层 -->
-    <ChromaKeyLayer v-if="chromaKeyEnabled" :source="source" />
+    <ChromaKeyLayer
+      v-if="chromaKeyEnabled"
+      :source="source"
+    />
 
     <!-- 通用控制栏（可选） -->
-    <div v-if="showControls && hasControls" class="media-controls">
+    <div
+      v-if="showControls && hasControls"
+      class="media-controls"
+    >
       <MediaControls
         :source="source"
         @play="handlePlay"

@@ -16,7 +16,10 @@
       style="width: 200px"
       @change="handleSourceChange"
     >
-      <el-option label="-- 无音频输出 --" value="" />
+      <el-option
+        label="-- 无音频输出 --"
+        value=""
+      />
       <el-option
         v-for="sourceId in audioSourceList"
         :key="sourceId"
@@ -49,11 +52,11 @@ const selectedAudioSource = ref('');
 // Computed
 const currentAudioLabel = computed(() => {
   const activeId = mediaStore.activeAudioSourceId;
-  if (!activeId) return '无';
+  if (!activeId) {return '无';}
   
   const source = mediaStore.sources.get(activeId);
-  if (activeId === 'microphone') return '麦克风';
-  if (source) return source.name;
+  if (activeId === 'microphone') {return '麦克风';}
+  if (source) {return source.name;}
   return '未知源';
 });
 
@@ -64,7 +67,7 @@ const updateSourceList = () => {
 };
 
 const getSourceLabel = (sourceId) => {
-  if (sourceId === 'microphone') return '麦克风';
+  if (sourceId === 'microphone') {return '麦克风';}
   
   const source = mediaStore.sources.get(sourceId);
   return source ? source.name : `视频源 ${sourceId.slice(0, 8)}`;

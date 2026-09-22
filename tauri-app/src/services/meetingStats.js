@@ -182,9 +182,9 @@ class MeetingStatsService {
       return `${hours}小时${minutes}分${secs}秒`
     } else if (minutes > 0) {
       return `${minutes}分${secs}秒`
-    } else {
+    } 
       return `${secs}秒`
-    }
+    
   }
 
   /**

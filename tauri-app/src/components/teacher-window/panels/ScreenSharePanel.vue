@@ -1,34 +1,65 @@
 <template>
   <div class="screen-share-panel">
     <div class="panel-header">
-      <h3 class="panel-title">屏幕共享</h3>
-      <el-button type="primary" size="small" @click="handleAddScreenShare">
+      <h3 class="panel-title">
+        屏幕共享
+      </h3>
+      <el-button
+        type="primary"
+        size="small"
+        @click="handleAddScreenShare"
+      >
         <el-icon><Plus /></el-icon> 添加屏幕共享
       </el-button>
     </div>
     
     <div class="panel-content">
-      <div v-if="screenShareSources.length === 0" class="empty-state">
-        <el-empty description="暂无屏幕共享" :image-size="0">
+      <div
+        v-if="screenShareSources.length === 0"
+        class="empty-state"
+      >
+        <el-empty
+          description="暂无屏幕共享"
+          :image-size="0"
+        >
           <template #image>
-            <span></span>
+            <span />
           </template>
         </el-empty>
       </div>
       
-      <div v-else class="source-list">
+      <div
+        v-else
+        class="source-list"
+      >
         <div 
           v-for="source in screenShareSources" 
           :key="source.id" 
           class="source-item"
         >
           <div class="source-info">
-            <div class="source-name">{{ source.name }}</div>
-            <div class="source-type">{{ source.subType }}</div>
+            <div class="source-name">
+              {{ source.name }}
+            </div>
+            <div class="source-type">
+              {{ source.subType }}
+            </div>
           </div>
           <div class="source-actions">
-            <el-button size="small" type="primary" @click="handleShare(source)">共享</el-button>
-            <el-button size="small" type="danger" @click="handleRemove(source)">移除</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              @click="handleShare(source)"
+            >
+              共享
+            </el-button>
+            <el-button
+              size="small"
+              type="danger"
+              @click="handleRemove(source)"
+            >
+              移除
+            </el-button>
           </div>
         </div>
       </div>

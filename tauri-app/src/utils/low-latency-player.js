@@ -241,7 +241,7 @@ export class LowLatencyPlayer {
    * 创建/挂载 <img> 元素到目标容器
    */
   _attachImage() {
-    if (!this.mjpegUrl) return;
+    if (!this.mjpegUrl) {return;}
 
     // 如果外部已提供 targetElement，创建 img 并挂载
     if (this._targetElement) {
@@ -281,7 +281,7 @@ export class LowLatencyPlayer {
    */
   _scheduleReconnect() {
     // 防止重复调度
-    if (this._isAutoReconnecting || this._reconnectTimer) return;
+    if (this._isAutoReconnecting || this._reconnectTimer) {return;}
 
     if (this._reconnectAttempts >= this._maxReconnectAttempts) {
       console.warn(`[LowLatencyPlayer] 已达最大重连次数 (${this._maxReconnectAttempts})，停止自动重连`);
@@ -382,7 +382,7 @@ export class LowLatencyPlayer {
    */
   startStatsPolling() {
     this.statsInterval = setInterval(async () => {
-      if (!this.sessionId) return;
+      if (!this.sessionId) {return;}
 
       try {
         const sessionInfo = await this.getSessionInfo();
@@ -462,7 +462,7 @@ export class LowLatencyPlayer {
    * 暂停播放
    */
   async pause() {
-    if (!this.sessionId) return;
+    if (!this.sessionId) {return;}
 
     try {
       await safeInvoke('llp_pause_playback', {
@@ -483,7 +483,7 @@ export class LowLatencyPlayer {
    * 恢复播放
    */
   async resume() {
-    if (!this.sessionId) return;
+    if (!this.sessionId) {return;}
 
     try {
       await safeInvoke('llp_resume_playback', {
@@ -504,7 +504,7 @@ export class LowLatencyPlayer {
    * 获取会话信息
    */
   async getSessionInfo() {
-    if (!this.sessionId) return null;
+    if (!this.sessionId) {return null;}
 
     try {
       return await safeInvoke('llp_get_session_info', {
@@ -521,7 +521,7 @@ export class LowLatencyPlayer {
    */
   async getPerformanceStats() {
     const sessionInfo = await this.getSessionInfo();
-    if (!sessionInfo) return null;
+    if (!sessionInfo) {return null;}
 
     return {
       latency_ms: sessionInfo.latency_ms,

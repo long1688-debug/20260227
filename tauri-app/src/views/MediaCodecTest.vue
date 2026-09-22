@@ -4,10 +4,18 @@
     
     <!-- 快速操作区 -->
     <div class="quick-actions">
-      <el-button type="primary" size="large" @click="openCodecDialog">
+      <el-button
+        type="primary"
+        size="large"
+        @click="openCodecDialog"
+      >
         📹 打开编解码面板
       </el-button>
-      <el-button type="success" size="large" @click="runQuickTest">
+      <el-button
+        type="success"
+        size="large"
+        @click="runQuickTest"
+      >
         ⚡ 快速测试
       </el-button>
       <el-button @click="showHelp = true">
@@ -20,14 +28,25 @@
       <template #header>
         <div class="card-header">
           <span>🖥️ 硬件加速检测</span>
-          <el-button type="primary" size="small" @click="detectHardware" :loading="detecting">
+          <el-button
+            type="primary"
+            size="small"
+            :loading="detecting"
+            @click="detectHardware"
+          >
             {{ detecting ? '检测中...' : '重新检测' }}
           </el-button>
         </div>
       </template>
       
-      <div v-if="hardwareCaps" class="caps-display">
-        <el-descriptions :column="3" border>
+      <div
+        v-if="hardwareCaps"
+        class="caps-display"
+      >
+        <el-descriptions
+          :column="3"
+          border
+        >
           <el-descriptions-item label="NVIDIA NVENC">
             <el-tag :type="hardwareCaps.has_nvidia ? 'success' : 'info'">
               {{ hardwareCaps.has_nvidia ? '✅ 支持' : '❌ 不支持' }}
@@ -43,8 +62,13 @@
               {{ hardwareCaps.has_amd_amf ? '✅ 支持' : '❌ 不支持' }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="推荐编码器" :span="3">
-            <el-tag type="warning">{{ hardwareCaps.recommended_encoder }}</el-tag>
+          <el-descriptions-item
+            label="推荐编码器"
+            :span="3"
+          >
+            <el-tag type="warning">
+              {{ hardwareCaps.recommended_encoder }}
+            </el-tag>
           </el-descriptions-item>
           <el-descriptions-item 
             v-if="hardwareCaps.gpu_memory_mb" 
@@ -56,7 +80,10 @@
         </el-descriptions>
       </div>
       
-      <el-empty v-else description="点击检测按钮开始检测硬件能力" />
+      <el-empty
+        v-else
+        description="点击检测按钮开始检测硬件能力"
+      />
     </el-card>
 
     <!-- 录制模式选择 -->
@@ -67,10 +94,19 @@
         </div>
       </template>
       
-      <el-radio-group v-model="testMode" size="large">
-        <el-radio-button value="multi">多路独立录制</el-radio-button>
-        <el-radio-button value="pip">画中画混流</el-radio-button>
-        <el-radio-button value="grid">网格布局混流</el-radio-button>
+      <el-radio-group
+        v-model="testMode"
+        size="large"
+      >
+        <el-radio-button value="multi">
+          多路独立录制
+        </el-radio-button>
+        <el-radio-button value="pip">
+          画中画混流
+        </el-radio-button>
+        <el-radio-button value="grid">
+          网格布局混流
+        </el-radio-button>
       </el-radio-group>
       
       <div class="mode-description">
@@ -94,20 +130,47 @@
         </div>
       </template>
       
-      <el-form :model="testConfig" label-width="120px">
+      <el-form
+        :model="testConfig"
+        label-width="120px"
+      >
         <el-form-item label="摄像头设备:">
-          <el-select v-model="testConfig.cameraDevice" style="width: 100%">
-            <el-option label="默认摄像头" value="Integrated Camera" />
-            <el-option label="USB 摄像头" value="USB Camera" />
-            <el-option label="虚拟摄像头" value="OBS Virtual Camera" />
+          <el-select
+            v-model="testConfig.cameraDevice"
+            style="width: 100%"
+          >
+            <el-option
+              label="默认摄像头"
+              value="Integrated Camera"
+            />
+            <el-option
+              label="USB 摄像头"
+              value="USB Camera"
+            />
+            <el-option
+              label="虚拟摄像头"
+              value="OBS Virtual Camera"
+            />
           </el-select>
         </el-form-item>
         
         <el-form-item label="分辨率:">
-          <el-select v-model="testConfig.resolution" style="width: 100%">
-            <el-option label="1920×1080 (Full HD)" value="1920x1080" />
-            <el-option label="1280×720 (HD)" value="1280x720" />
-            <el-option label="640×480 (SD)" value="640x480" />
+          <el-select
+            v-model="testConfig.resolution"
+            style="width: 100%"
+          >
+            <el-option
+              label="1920×1080 (Full HD)"
+              value="1920x1080"
+            />
+            <el-option
+              label="1280×720 (HD)"
+              value="1280x720"
+            />
+            <el-option
+              label="640×480 (SD)"
+              value="640x480"
+            />
           </el-select>
         </el-form-item>
         
@@ -131,9 +194,14 @@
         </el-form-item>
         
         <el-form-item label="输出目录:">
-          <el-input v-model="testConfig.outputDir" readonly>
+          <el-input
+            v-model="testConfig.outputDir"
+            readonly
+          >
             <template #append>
-              <el-button @click="selectOutputDir">浏览...</el-button>
+              <el-button @click="selectOutputDir">
+                浏览...
+              </el-button>
             </template>
           </el-input>
         </el-form-item>
@@ -152,29 +220,29 @@
         <el-button 
           type="primary" 
           size="large"
-          @click="startTestRecording" 
-          :disabled="isRecording"
+          :disabled="isRecording" 
           :loading="starting"
+          @click="startTestRecording"
         >
           ▶️ 开始测试录制
         </el-button>
         <el-button 
-          @click="pauseTestRecording" 
-          :disabled="!isRecording || isPaused"
+          :disabled="!isRecording || isPaused" 
+          @click="pauseTestRecording"
         >
           ⏸️ 暂停
         </el-button>
         <el-button 
-          @click="resumeTestRecording" 
-          :disabled="!isPaused"
+          :disabled="!isPaused" 
+          @click="resumeTestRecording"
         >
           ▶️ 恢复
         </el-button>
         <el-button 
           type="danger"
-          @click="stopTestRecording" 
-          :disabled="!isRecording"
+          :disabled="!isRecording" 
           :loading="stopping"
+          @click="stopTestRecording"
         >
           ⏹️ 停止
         </el-button>
@@ -196,7 +264,10 @@
     </el-card>
 
     <!-- 性能监控 -->
-    <el-card class="test-section" v-if="performanceStats">
+    <el-card
+      v-if="performanceStats"
+      class="test-section"
+    >
       <template #header>
         <div class="card-header">
           <span>📊 实时性能监控</span>
@@ -209,29 +280,45 @@
       <el-row :gutter="20">
         <el-col :span="6">
           <div class="stat-box">
-            <div class="stat-label">当前 FPS</div>
-            <div class="stat-value">{{ performanceStats.fps_current.toFixed(1) }}</div>
+            <div class="stat-label">
+              当前 FPS
+            </div>
+            <div class="stat-value">
+              {{ performanceStats.fps_current.toFixed(1) }}
+            </div>
           </div>
         </el-col>
         <el-col :span="6">
           <div class="stat-box">
-            <div class="stat-label">CPU 使用率</div>
-            <div class="stat-value" :class="{ warning: performanceStats.cpu_usage_percent > 80 }">
+            <div class="stat-label">
+              CPU 使用率
+            </div>
+            <div
+              class="stat-value"
+              :class="{ warning: performanceStats.cpu_usage_percent > 80 }"
+            >
               {{ performanceStats.cpu_usage_percent.toFixed(1) }}%
             </div>
           </div>
         </el-col>
         <el-col :span="6">
           <div class="stat-box">
-            <div class="stat-label">丢帧数</div>
-            <div class="stat-value" :class="{ error: performanceStats.dropped_frames > 100 }">
+            <div class="stat-label">
+              丢帧数
+            </div>
+            <div
+              class="stat-value"
+              :class="{ error: performanceStats.dropped_frames > 100 }"
+            >
               {{ performanceStats.dropped_frames }}
             </div>
           </div>
         </el-col>
         <el-col :span="6">
           <div class="stat-box">
-            <div class="stat-label">缓冲区健康</div>
+            <div class="stat-label">
+              缓冲区健康
+            </div>
             <div class="stat-value">
               {{ (performanceStats.buffer_health * 100).toFixed(0) }}%
             </div>
@@ -248,36 +335,72 @@
     </el-card>
 
     <!-- 活动会话列表 -->
-    <el-card class="test-section" v-if="activeSessions.length > 0">
+    <el-card
+      v-if="activeSessions.length > 0"
+      class="test-section"
+    >
       <template #header>
         <div class="card-header">
           <span>📹 活动会话 ({{ activeSessions.length }})</span>
-          <el-button size="small" @click="refreshSessions">刷新</el-button>
+          <el-button
+            size="small"
+            @click="refreshSessions"
+          >
+            刷新
+          </el-button>
         </div>
       </template>
       
-      <el-table :data="activeSessions" style="width: 100%">
-        <el-table-column prop="session_id" label="会话ID" width="200" />
-        <el-table-column prop="session_type" label="类型" width="120" />
-        <el-table-column label="状态" width="100">
+      <el-table
+        :data="activeSessions"
+        style="width: 100%"
+      >
+        <el-table-column
+          prop="session_id"
+          label="会话ID"
+          width="200"
+        />
+        <el-table-column
+          prop="session_type"
+          label="类型"
+          width="120"
+        />
+        <el-table-column
+          label="状态"
+          width="100"
+        >
           <template #default="scope">
             <el-tag :type="getSessionStatusType(scope.row.status)">
               {{ getStatusText(scope.row.status) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="视频流数" width="100">
+        <el-table-column
+          label="视频流数"
+          width="100"
+        >
           <template #default="scope">
             {{ scope.row.video_streams.length }}
           </template>
         </el-table-column>
-        <el-table-column label="时长" width="100">
+        <el-table-column
+          label="时长"
+          width="100"
+        >
           <template #default="scope">
             {{ formatDuration(scope.row.duration) }}
           </template>
         </el-table-column>
-        <el-table-column prop="output_path" label="输出路径" show-overflow-tooltip />
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column
+          prop="output_path"
+          label="输出路径"
+          show-overflow-tooltip
+        />
+        <el-table-column
+          label="操作"
+          width="100"
+          fixed="right"
+        >
           <template #default="scope">
             <el-button 
               size="small" 
@@ -292,7 +415,11 @@
     </el-card>
 
     <!-- 帮助对话框 -->
-    <el-dialog v-model="showHelp" title="使用帮助" width="700px">
+    <el-dialog
+      v-model="showHelp"
+      title="使用帮助"
+      width="700px"
+    >
       <div class="help-content">
         <h3>📖 快速开始</h3>
         <ol>
@@ -504,7 +631,7 @@ async function startTestRecording() {
 }
 
 async function pauseTestRecording() {
-  if (!currentSessionId.value) return
+  if (!currentSessionId.value) {return}
   
   try {
     await pauseCodecSession(currentSessionId.value)
@@ -516,7 +643,7 @@ async function pauseTestRecording() {
 }
 
 async function resumeTestRecording() {
-  if (!currentSessionId.value) return
+  if (!currentSessionId.value) {return}
   
   try {
     await resumeCodecSession(currentSessionId.value)
@@ -528,7 +655,7 @@ async function resumeTestRecording() {
 }
 
 async function stopTestRecording() {
-  if (!currentSessionId.value) return
+  if (!currentSessionId.value) {return}
   
   stopping.value = true
   
@@ -623,37 +750,37 @@ function formatDuration(seconds) {
 }
 
 function getPerformanceType() {
-  if (!performanceStats.value) return 'info'
+  if (!performanceStats.value) {return 'info'}
   
   if (performanceStats.value.fps_current >= 25 && 
       performanceStats.value.cpu_usage_percent < 70) {
     return 'success'
   } else if (performanceStats.value.fps_current >= 15) {
     return 'warning'
-  } else {
+  } 
     return 'danger'
-  }
+  
 }
 
 function getPerformanceText() {
-  if (!performanceStats.value) return '未知'
+  if (!performanceStats.value) {return '未知'}
   
   if (performanceStats.value.fps_current >= 25 && 
       performanceStats.value.cpu_usage_percent < 70) {
     return '✅ 性能良好'
   } else if (performanceStats.value.fps_current >= 15) {
     return '⚠️ 性能一般'
-  } else {
+  } 
     return '❌ 性能较差'
-  }
+  
 }
 
 function getHealthColor() {
-  if (!performanceStats.value) return '#409eff'
+  if (!performanceStats.value) {return '#409eff'}
   
   const health = performanceStats.value.buffer_health
-  if (health > 0.7) return '#67c23a'
-  if (health > 0.3) return '#e6a23c'
+  if (health > 0.7) {return '#67c23a'}
+  if (health > 0.3) {return '#e6a23c'}
   return '#f56c6c'
 }
 

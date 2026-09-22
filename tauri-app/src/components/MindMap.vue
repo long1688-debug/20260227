@@ -1,17 +1,31 @@
 <template>
   <div class="mindmap-container">
     <!-- 思维导图画布 -->
-    <div class="mindmap-canvas-wrapper" v-show="mindmapInstance">
-      <div ref="mindmapCanvas" class="mindmap-canvas"></div>
+    <div
+      v-show="mindmapInstance"
+      class="mindmap-canvas-wrapper"
+    >
+      <div
+        ref="mindmapCanvas"
+        class="mindmap-canvas"
+      />
     </div>
 
     <!-- 空状态 -->
-    <div v-if="!mindmapInstance" class="empty-state">
-      <el-icon :size="64"><Connection /></el-icon>
+    <div
+      v-if="!mindmapInstance"
+      class="empty-state"
+    >
+      <el-icon :size="64">
+        <Connection />
+      </el-icon>
       <h3>思维导图编辑器</h3>
       <p>创建新导图或加载已有文件开始编辑</p>
       <div class="empty-actions">
-        <el-button type="primary" @click="createNewMindmap">
+        <el-button
+          type="primary"
+          @click="createNewMindmap"
+        >
           <el-icon><Plus /></el-icon>
           创建新导图
         </el-button>
@@ -23,33 +37,67 @@
     </div>
 
     <!-- 工具栏 -->
-    <div class="mindmap-toolbar" v-if="mindmapInstance">
+    <div
+      v-if="mindmapInstance"
+      class="mindmap-toolbar"
+    >
       <el-button-group>
-        <el-button size="small" @click="zoomIn" title="放大">
+        <el-button
+          size="small"
+          title="放大"
+          @click="zoomIn"
+        >
           <el-icon><ZoomIn /></el-icon>
         </el-button>
-        <el-button size="small" disabled>
+        <el-button
+          size="small"
+          disabled
+        >
           <span class="zoom-text">{{ Math.round(zoom * 100) }}%</span>
         </el-button>
-        <el-button size="small" @click="zoomOut" title="缩小">
+        <el-button
+          size="small"
+          title="缩小"
+          @click="zoomOut"
+        >
           <el-icon><ZoomOut /></el-icon>
         </el-button>
-        <el-button size="small" @click="resetZoom" title="重置缩放">
+        <el-button
+          size="small"
+          title="重置缩放"
+          @click="resetZoom"
+        >
           <el-icon><Refresh /></el-icon>
         </el-button>
-        <el-button size="small" @click="fitToScreen" title="适应屏幕">
+        <el-button
+          size="small"
+          title="适应屏幕"
+          @click="fitToScreen"
+        >
           <el-icon><FullScreen /></el-icon>
         </el-button>
       </el-button-group>
 
       <el-button-group style="margin-left: 12px;">
-        <el-button size="small" @click="createNewMindmap" title="新建">
+        <el-button
+          size="small"
+          title="新建"
+          @click="createNewMindmap"
+        >
           <el-icon><Plus /></el-icon>
         </el-button>
-        <el-button size="small" @click="loadMindmap" title="加载">
+        <el-button
+          size="small"
+          title="加载"
+          @click="loadMindmap"
+        >
           <el-icon><FolderOpened /></el-icon>
         </el-button>
-        <el-button size="small" @click="saveMindmap" title="保存">
+        <el-button
+          size="small"
+          title="保存"
+          @click="saveMindmap"
+        >
           <el-icon><Document /></el-icon>
         </el-button>
       </el-button-group>
@@ -60,19 +108,41 @@
         style="width: 90px; margin-left: 12px;"
         placeholder="导出"
       >
-        <el-option label="JSON" value="json" />
-        <el-option label="SVG" value="svg" />
-        <el-option label="PNG" value="png" />
+        <el-option
+          label="JSON"
+          value="json"
+        />
+        <el-option
+          label="SVG"
+          value="svg"
+        />
+        <el-option
+          label="PNG"
+          value="png"
+        />
       </el-select>
-      <el-button size="small" type="primary" @click="exportMindmap" style="margin-left: 4px;">
+      <el-button
+        size="small"
+        type="primary"
+        style="margin-left: 4px;"
+        @click="exportMindmap"
+      >
         <el-icon><Download /></el-icon>
         导出
       </el-button>
     </div>
 
     <!-- 加载提示 -->
-    <div v-if="isLoading" class="loading-overlay">
-      <el-icon class="is-loading" :size="32"><Loading /></el-icon>
+    <div
+      v-if="isLoading"
+      class="loading-overlay"
+    >
+      <el-icon
+        class="is-loading"
+        :size="32"
+      >
+        <Loading />
+      </el-icon>
       <p>{{ loadingText }}</p>
     </div>
   </div>
@@ -105,7 +175,7 @@ let instance = null;
  * 初始化 MindElixir 实例
  */
 const initMindElixir = () => {
-  if (!mindmapCanvas.value) return null;
+  if (!mindmapCanvas.value) {return null;}
 
   // 销毁旧实例
   destroyMindElixir();
@@ -180,7 +250,7 @@ const loadMindmap = async () => {
       ]
     });
 
-    if (!selected) return;
+    if (!selected) {return;}
 
     isLoading.value = true;
     loadingText.value = '正在读取文件...';
@@ -245,7 +315,7 @@ const saveMindmap = async () => {
       ]
     });
 
-    if (!filePath) return;
+    if (!filePath) {return;}
 
     const data = instance.getData();
     const content = JSON.stringify(data, null, 2);
@@ -322,7 +392,7 @@ const exportMindmap = async () => {
       filters: [{ name: `${format.toUpperCase()} 文件`, extensions: [extension] }]
     });
 
-    if (!filePath) return;
+    if (!filePath) {return;}
 
     if (isBinary) {
       await writeFile(filePath, content);
@@ -341,25 +411,25 @@ const exportMindmap = async () => {
  * 缩放控制
  */
 const zoomIn = () => {
-  if (!instance) return;
+  if (!instance) {return;}
   zoom.value = Math.min(zoom.value + 0.1, 3);
   instance.scale(zoom.value);
 };
 
 const zoomOut = () => {
-  if (!instance) return;
+  if (!instance) {return;}
   zoom.value = Math.max(zoom.value - 0.1, 0.3);
   instance.scale(zoom.value);
 };
 
 const resetZoom = () => {
-  if (!instance) return;
+  if (!instance) {return;}
   zoom.value = 1;
   instance.scale(1);
 };
 
 const fitToScreen = () => {
-  if (!instance) return;
+  if (!instance) {return;}
   if (instance.scaleFit) {
     instance.scaleFit();
     // scaleFit 后更新 zoom 显示值（近似为 1）

@@ -7,7 +7,10 @@
       2) 录制走 regionStreamComposer，只合成「视频展示区域」内的 video/img/canvas，
          而且它直接 drawImage 原始元素，canvas 的透明通道能被如实合成进录制。
   -->
-  <canvas ref="canvasRef" class="chroma-key-layer"></canvas>
+  <canvas
+    ref="canvasRef"
+    class="chroma-key-layer"
+  />
 </template>
 
 <script setup>
@@ -64,7 +67,7 @@ let warnedNoEffect = false;
 
 const chromaConfig = computed(() => {
   const cfg = props.source?.filters?.chromaKey;
-  if (!cfg || !cfg.enabled) return null;
+  if (!cfg || !cfg.enabled) {return null;}
 
   // 老数据（v1 = RGB 距离算法）兼容：那时 similarity*100 是距离阈值，
   // 0.2/0.4 这类取值在压缩过的幕布上根本抠不动，这里做一次等效换算，
@@ -103,8 +106,8 @@ function parseKeyColor(color) {
 
 /** 依据键控色判断「主通道」下标：绿幕 1(G)、蓝幕 2(B)、红幕 0(R) */
 function resolveKeyChannel(key) {
-  if (key.b > key.g && key.b > key.r) return 2;
-  if (key.r > key.g && key.r > key.b) return 0;
+  if (key.b > key.g && key.b > key.r) {return 2;}
+  if (key.r > key.g && key.r > key.b) {return 0;}
   return 1;
 }
 
@@ -154,7 +157,7 @@ function applyChromaKey(imageData, cfg, stats) {
     const mainValue = data[i + main];
     const otherMax = Math.max(data[i + otherA], data[i + otherB]);
     const dominance = mainValue - otherMax;
-    if (stats) stats.total++;
+    if (stats) {stats.total++;}
 
     // 去溢色：只作用于「已判定为背景（含羽化区）」的像素。
     // 若对所有偏绿像素都压，会把参数没调够时本该完整保留的幕布/绿色物体压成脏灰绿。
@@ -165,11 +168,11 @@ function applyChromaKey(imageData, cfg, stats) {
       }
     }
 
-    if (dominance <= keep) continue;
+    if (dominance <= keep) {continue;}
 
     if (dominance >= cut) {
       data[i + 3] = 0;
-      if (stats) stats.keyed++;
+      if (stats) {stats.keyed++;}
       continue;
     }
 
@@ -182,16 +185,16 @@ function applyChromaKey(imageData, cfg, stats) {
 
 /** 取出媒体元素的原始像素尺寸（video / img / canvas 通用） */
 function getSourceSize(el) {
-  if (el.tagName === 'VIDEO') return { width: el.videoWidth, height: el.videoHeight };
-  if (el.tagName === 'IMG') return { width: el.naturalWidth, height: el.naturalHeight };
+  if (el.tagName === 'VIDEO') {return { width: el.videoWidth, height: el.videoHeight };}
+  if (el.tagName === 'IMG') {return { width: el.naturalWidth, height: el.naturalHeight };}
   return { width: el.width, height: el.height };
 }
 
 /** 让元素可被作为抠像输入（已渲染出画面、非隐藏、有尺寸） */
 function isUsableTarget(el) {
   const style = window.getComputedStyle(el);
-  if (style.display === 'none' || style.visibility === 'hidden') return false;
-  if (parseFloat(style.opacity || '1') <= 0.02) return false;
+  if (style.display === 'none' || style.visibility === 'hidden') {return false;}
+  if (parseFloat(style.opacity || '1') <= 0.02) {return false;}
 
   if (el.tagName === 'VIDEO') {
     return el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0;
@@ -225,17 +228,17 @@ function findTargetElement(host) {
 
   // 第一梯队：video / img（真实画面）
   for (const el of all) {
-    if (el === self || el.tagName === 'CANVAS') continue;
-    if (el === hiddenEl) return el; // 已被我们隐藏的元素仍可作为输入（visibility 不影响解码）
-    if (isUsableTarget(el)) return el;
+    if (el === self || el.tagName === 'CANVAS') {continue;}
+    if (el === hiddenEl) {return el;} // 已被我们隐藏的元素仍可作为输入（visibility 不影响解码）
+    if (isUsableTarget(el)) {return el;}
   }
 
   // 第二梯队：canvas（排除交互/提示画布，避免把画面抠成空白）
   for (const el of all) {
-    if (el === self || el.tagName !== 'CANVAS') continue;
-    if (EXCLUDED_CANVAS_CLASSES.some((cls) => el.classList.contains(cls))) continue;
-    if (el === hiddenEl) return el;
-    if (isUsableTarget(el)) return el;
+    if (el === self || el.tagName !== 'CANVAS') {continue;}
+    if (EXCLUDED_CANVAS_CLASSES.some((cls) => el.classList.contains(cls))) {continue;}
+    if (el === hiddenEl) {return el;}
+    if (isUsableTarget(el)) {return el;}
   }
 
   return null;
@@ -244,7 +247,7 @@ function findTargetElement(host) {
 /** 按照 object-fit 计算 drawImage 的源/目标矩形（与 regionStreamComposer 的映射逻辑一致） */
 function computeFitMapping(el, destWidth, destHeight) {
   const size = getSourceSize(el);
-  if (!size.width || !size.height) return null;
+  if (!size.width || !size.height) {return null;}
 
   const objectFit = window.getComputedStyle(el).objectFit || 'fill';
   const sourceWidth = size.width;
@@ -290,7 +293,7 @@ function computeFitMapping(el, destWidth, destHeight) {
 
 /** 隐藏原始画面元素（它不会被合成进录制，取而代之的是抠像画布） */
 function hideTargetElement(el) {
-  if (hiddenEl === el) return;
+  if (hiddenEl === el) {return;}
   restoreTargetElement();
   hiddenEl = el;
   hiddenOriginalVisibility = el.style.visibility;
@@ -299,7 +302,7 @@ function hideTargetElement(el) {
 
 /** 还原原始画面元素 */
 function restoreTargetElement() {
-  if (!hiddenEl) return;
+  if (!hiddenEl) {return;}
   hiddenEl.style.visibility = hiddenOriginalVisibility || '';
   hiddenEl = null;
   hiddenOriginalVisibility = '';
@@ -307,18 +310,18 @@ function restoreTargetElement() {
 
 function clearLayer() {
   const canvas = canvasRef.value;
-  if (!canvas) return;
+  if (!canvas) {return;}
   const ctx = canvas.getContext('2d');
-  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (ctx) {ctx.clearRect(0, 0, canvas.width, canvas.height);}
 }
 
 /** 处理并绘制一帧 */
 function renderFrame() {
   const canvas = canvasRef.value;
-  if (!canvas) return;
+  if (!canvas) {return;}
 
   const host = canvas.parentElement;
-  if (!host) return;
+  if (!host) {return;}
 
   const target = findTargetElement(host);
   if (!target) {
@@ -419,7 +422,7 @@ function renderFrame() {
  * 给用户一次可见提示（否则就是"我打开了开关但画面毫无反应"）
  */
 function checkKeyEffectiveness(stats) {
-  if (!stats.total || warnedNoEffect) return;
+  if (!stats.total || warnedNoEffect) {return;}
 
   if (stats.keyed / stats.total >= 0.005) {
     noEffectSince = 0;
@@ -439,8 +442,8 @@ function checkKeyEffectiveness(stats) {
 function frameLoop(now) {
   rafId = requestAnimationFrame(frameLoop);
 
-  if (!enabled.value) return;
-  if (now - lastFrameAt < 1000 / TARGET_FPS - 1) return;
+  if (!enabled.value) {return;}
+  if (now - lastFrameAt < 1000 / TARGET_FPS - 1) {return;}
   lastFrameAt = now;
 
   try {
@@ -451,7 +454,7 @@ function frameLoop(now) {
 }
 
 function startLoop() {
-  if (rafId) return;
+  if (rafId) {return;}
   lastFrameAt = 0;
   rafId = requestAnimationFrame(frameLoop);
 }

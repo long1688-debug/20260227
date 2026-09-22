@@ -82,7 +82,7 @@ export const OPERATORS = {
  * @param {Object} c - 点 C {x, y}
  * @returns {number} 角度 [0, 180]
  */
-function calculateAngle(a, b, c) {
+export function calculateAngle(a, b, c) {
   const v1x = a.x - b.x
   const v1y = a.y - b.y
   const v2x = c.x - b.x
@@ -92,7 +92,7 @@ function calculateAngle(a, b, c) {
   const mag1 = Math.sqrt(v1x * v1x + v1y * v1y)
   const mag2 = Math.sqrt(v2x * v2x + v2y * v2y)
 
-  if (mag1 < 1e-6 || mag2 < 1e-6) return 0
+  if (mag1 < 1e-6 || mag2 < 1e-6) {return 0}
 
   const cos = Math.max(-1, Math.min(1, dot / (mag1 * mag2)))
   return (Math.acos(cos) * 180) / Math.PI
@@ -104,7 +104,7 @@ function calculateAngle(a, b, c) {
  * @param {Object} b - 点 B {x, y}
  * @returns {number} 距离（像素）
  */
-function calculateDistance(a, b) {
+export function calculateDistance(a, b) {
   return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
 }
 

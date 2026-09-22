@@ -25,7 +25,7 @@ export function useLayoutStorage() {
     if (saved) {
       const parsed = JSON.parse(saved);
       Object.keys(parsed).forEach(key => {
-        if (layoutMap[key]) layoutMap[key] = parsed[key];
+        if (layoutMap[key]) {layoutMap[key] = parsed[key];}
       });
     }
   }

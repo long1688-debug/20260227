@@ -42,12 +42,32 @@ pub async fn start_backend_server(app_handle: AppHandle) -> Result<String, Strin
         .resource_dir()
         .map_err(|e| format!("获取资源目录失败: {}", e))?;
 
-    // 尝试多种方式找到 node 和 server 入口
-    // 开发模式: 使用全局 node + server/server.js
-    // 发布模式: 使用打包的 server 目录
+    // ==================== 定位服务器入口 ====================
+    // 发布模式优先使用随包分发的自包含单文件可执行程序（pkg 打包，内置 Node 运行时），
+    // 目标机器【无需安装 Node.js】；找不到再回退到 node + server.js 方式。
+    #[cfg(not(debug_assertions))]
+    let (server_program, server_entry, use_node) = {
+        // 优先随包自包含 exe（pkg 打包，内置 Node 运行时），无需目标机器安装 Node.js。
+        // 支持两种资源布局：resource_dir/server/dist/ 与 resource_dir/ 根目录
+        let candidates = [
+            resource_path
+                .join("server")
+                .join("dist")
+                .join("TrainingTeachingSystem-Server.exe"),
+            resource_path.join("TrainingTeachingSystem-Server.exe"),
+        ];
+        let bundled_exe = candidates.into_iter().find(|p| p.exists());
+        if let Some(exe) = bundled_exe {
+            (exe.clone(), exe, false)
+        } else {
+            // 回退：node + server.js（需要目标机器已安装 Node.js）
+            let entry = resource_path.join("server").join("server.js");
+            (std::path::PathBuf::from("node"), entry, true)
+        }
+    };
 
     #[cfg(debug_assertions)]
-    let server_entry = {
+    let (server_program, server_entry, use_node) = {
         // 开发模式：直接使用项目根目录下的 server/server.js
         let root_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")); // src-tauri 目录
         let dev_server_path = root_dir
@@ -56,27 +76,63 @@ pub async fn start_backend_server(app_handle: AppHandle) -> Result<String, Strin
             .map(|p| p.join("server").join("server.js"))
             .ok_or_else(|| "无法定位 server.js".to_string())?;
 
+        let bundled_exe = resource_path
+            .join("server")
+            .join("dist")
+            .join("TrainingTeachingSystem-Server.exe");
+
         if !dev_server_path.exists() {
-            // fallback: 直接在 resource 中找
-            resource_path.join("server").join("server.js")
+            // 优先打包的 exe（资源目录可能已包含）
+            if bundled_exe.exists() {
+                (bundled_exe.clone(), bundled_exe, false)
+            } else {
+                let entry = resource_path.join("server").join("server.js");
+                (std::path::PathBuf::from("node"), entry, true)
+            }
         } else {
-            dev_server_path
+            (std::path::PathBuf::from("node"), dev_server_path, true)
         }
     };
 
-    #[cfg(not(debug_assertions))]
-    let server_entry = resource_path.join("server").join("server.js");
-
     if !server_entry.exists() {
-        return Err(format!("找不到服务器入口文件: {}", server_entry.display()));
+        return Err(format!("找不到服务器入口: {}", server_entry.display()));
     }
 
-    // 启动 Node.js 进程
-    let child = Command::new("node")
-        .arg(&server_entry)
+    // 运行时数据目录：pkg 打包的 exe 内部是只读虚拟文件系统，
+    // 且证书 SAN 绑定 IP，必须落盘到可写的应用数据目录（按目标机器 IP 重新生成）。
+    // server.js 支持 DATA_DIR / SSL_CERT / SSL_KEY 环境变量覆盖。
+    let app_data_dir = app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("获取应用数据目录失败: {}", e))?;
+    let server_data_dir = app_data_dir.join("server-data");
+    let server_certs_dir = server_data_dir.join("certs");
+    let _ = std::fs::create_dir_all(&server_data_dir);
+    let _ = std::fs::create_dir_all(&server_certs_dir);
+
+    // 启动后端进程（随包 exe 或 node 脚本）
+    let mut cmd = Command::new(&server_program);
+    if use_node {
+        cmd.arg(&server_entry);
+    }
+    let child = cmd
         .current_dir(server_entry.parent().unwrap_or(&resource_path))
+        .env("DATA_DIR", &server_data_dir)
+        .env("SSL_CERT", server_certs_dir.join("cert.pem"))
+        .env("SSL_KEY", server_certs_dir.join("key.pem"))
+        // 随包 FFmpeg：resource_dir/bin/ffmpeg.exe（全新电脑无系统 FFmpeg 时手机投屏转码依赖它）
+        .env("FFMPEG_DIR", resource_path.join("bin"))
         .spawn()
-        .map_err(|e| format!("启动 Node.js 服务器失败: {}", e))?;
+        .map_err(|e| {
+            if use_node {
+                format!(
+                    "启动 Node.js 服务器失败: {}。请确认目标机器已安装 Node.js，或安装包含随包 server 程序的完整安装包。",
+                    e
+                )
+            } else {
+                format!("启动后端服务器失败: {}", e)
+            }
+        })?;
 
     let pid = child.id();
 

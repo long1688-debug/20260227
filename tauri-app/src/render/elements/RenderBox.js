@@ -6,10 +6,10 @@
 // 🎯 帧去重：WeakMap<HTMLVideoElement, number> — 缓存每个 videoElement
 // 上次画布绘制时所使用的 video.currentTime，避免同一帧重复绘制。
 // WeakMap 确保 videoElement 被回收后条目自动释放，无内存泄漏风险。
-const _lastDrawnVideoTimes = new WeakMap();
-
 import { RenderElement } from '../RenderElement.js';
 import * as pdfjsLib from 'pdfjs-dist';
+
+const _lastDrawnVideoTimes = new WeakMap();
 
 // 设置 PDF.js worker（pdfjs-dist v4 使用 .mjs 格式）
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href;
@@ -179,7 +179,7 @@ export class RenderBox extends RenderElement {
    * 加载源
    */
   async _loadSource() {
-    if (!this._source) return;
+    if (!this._source) {return;}
 
     this._isLoading = true;
 
@@ -266,7 +266,7 @@ export class RenderBox extends RenderElement {
    * 加载图像
    */
   async _loadImage() {
-    if (!this._source.url) return;
+    if (!this._source.url) {return;}
 
     return new Promise((resolve, reject) => {
       this._image = new Image();
@@ -281,7 +281,7 @@ export class RenderBox extends RenderElement {
    * 加载流
    */
   async _loadStream() {
-    if (!this._source.stream) return;
+    if (!this._source.stream) {return;}
 
     this._stream = this._source.stream;
 
@@ -302,7 +302,7 @@ export class RenderBox extends RenderElement {
    * 🆕 加载文档（PPT/PDF/Word等）
    */
   async _loadDocument() {
-    if (!this._source.url && !this._source.content) return;
+    if (!this._source.url && !this._source.content) {return;}
 
     try {
       // 创建文档渲染 Canvas
@@ -388,7 +388,7 @@ export class RenderBox extends RenderElement {
    * 🆕 渲染当前 PDF 页面到 _documentCanvas
    */
   async _renderPdfPage(ctx) {
-    if (!this._pdfDoc || !this._documentCanvas) return;
+    if (!this._pdfDoc || !this._documentCanvas) {return;}
 
     // 取消上一次未完成的渲染任务
     if (this._pdfRenderTask) {
@@ -444,8 +444,8 @@ export class RenderBox extends RenderElement {
    * 🆕 设置 PDF 当前页码
    */
   setPage(pageNum) {
-    if (!this._pdfDoc) return;
-    if (pageNum < 1 || pageNum > this._pdfTotalPages) return;
+    if (!this._pdfDoc) {return;}
+    if (pageNum < 1 || pageNum > this._pdfTotalPages) {return;}
     this._pdfCurrentPage = pageNum;
     if (this._documentCanvas) {
       const ctx = this._documentCanvas.getContext('2d');
@@ -549,7 +549,7 @@ export class RenderBox extends RenderElement {
    * 绘制图像
    */
   _drawImage(context) {
-    if (!this._image) return;
+    if (!this._image) {return;}
 
     const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
 
@@ -573,15 +573,15 @@ export class RenderBox extends RenderElement {
       }
     }
 
-    if (!this._videoElement) return;
+    if (!this._videoElement) {return;}
 
     const readyState = this._videoElement.readyState;
-    if (readyState < 2) return;
+    if (readyState < 2) {return;}
 
     const isPaused = this._videoElement.paused;
     const currentTime = this._videoElement.currentTime;
 
-    if (!this._visible || this._opacity <= 0) return;
+    if (!this._visible || this._opacity <= 0) {return;}
 
     if (!isPaused) {
       const lastDrawn = _lastDrawnVideoTimes.get(this._videoElement);
@@ -607,7 +607,7 @@ export class RenderBox extends RenderElement {
    * 🆕 绘制文档
    */
   _drawDocument(context) {
-    if (!this._documentCanvas) return;
+    if (!this._documentCanvas) {return;}
 
     // 将文档 Canvas 绘制到主 Canvas
     context.drawImage(
@@ -623,7 +623,7 @@ export class RenderBox extends RenderElement {
    * 🆕 绘制网络摄像头（LowLatencyPlayer Canvas）
    */
   _drawNetcamCanvas(context, sourceCanvas) {
-    if (!sourceCanvas) return;
+    if (!sourceCanvas) {return;}
 
     const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
 
@@ -639,15 +639,15 @@ export class RenderBox extends RenderElement {
    * 兼容多种绑定方式：source._canvas、source._videoElement._llp_canvas
    */
   _findSourceCanvas() {
-    if (!this._source) return null;
+    if (!this._source) {return null;}
     // 1. 优先使用抠像画布（如果已启用）
-    if (this._source.segmentationCanvas) return this._source.segmentationCanvas;
+    if (this._source.segmentationCanvas) {return this._source.segmentationCanvas;}
     // 2. 优先使用 source._canvas（RenderSourceNetcam 直接绑定）
-    if (this._source._canvas) return this._source._canvas;
+    if (this._source._canvas) {return this._source._canvas;}
     // 3. 查找 source._videoElement._llp_canvas（VideoPreview 通过 LowLatencyPlayer 绑定）
-    if (this._source._videoElement?._llp_canvas) return this._source._videoElement._llp_canvas;
+    if (this._source._videoElement?._llp_canvas) {return this._source._videoElement._llp_canvas;}
     // 4. 查找 source._player._canvas（兼容 RenderSourceNetcam 内部）
-    if (this._source._player?._canvas) return this._source._player._canvas;
+    if (this._source._player?._canvas) {return this._source._player._canvas;}
     return null;
   }
 
@@ -1026,12 +1026,12 @@ export class RenderBox extends RenderElement {
     let tilt = 0;
     let zoom = 0;
 
-    if (direction === 'left') pan = -value;
-    else if (direction === 'right') pan = value;
-    else if (direction === 'up') tilt = value;
-    else if (direction === 'down') tilt = -value;
-    else if (direction === 'in') zoom = value;
-    else if (direction === 'out') zoom = -value;
+    if (direction === 'left') {pan = -value;}
+    else if (direction === 'right') {pan = value;}
+    else if (direction === 'up') {tilt = value;}
+    else if (direction === 'down') {tilt = -value;}
+    else if (direction === 'in') {zoom = value;}
+    else if (direction === 'out') {zoom = -value;}
 
     await invokeFn('ptz_continuous_move', { deviceId, pan, tilt, zoom });
   }
@@ -1053,7 +1053,7 @@ export class RenderBox extends RenderElement {
 
   _normalizeSpeed(speed) {
     const n = Number(speed);
-    if (!Number.isFinite(n)) return 0;
+    if (!Number.isFinite(n)) {return 0;}
     return Math.max(0, Math.min(1, n));
   }
 

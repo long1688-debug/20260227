@@ -19,7 +19,7 @@
       <slot name="sidebar">
         <!-- 默认侧边栏内容 -->
         <div class="sidebar-content">
-          <slot name="sidebar-default"></slot>
+          <slot name="sidebar-default" />
         </div>
       </slot>
     </aside>
@@ -34,12 +34,12 @@
         v-if="showHeader" 
         :class="['adaptive-header', { 'bottom-nav': isTablet }]"
       >
-        <slot name="header"></slot>
+        <slot name="header" />
       </header>
 
       <!-- 主要内容 -->
       <div class="adaptive-content">
-        <slot></slot>
+        <slot />
       </div>
 
       <!-- 底部操作栏（触控模式显示） -->
@@ -47,7 +47,7 @@
         v-if="showFooter && isTouchMode" 
         class="adaptive-footer"
       >
-        <slot name="footer"></slot>
+        <slot name="footer" />
       </footer>
     </main>
 
@@ -57,7 +57,7 @@
       class="floating-panel"
       :style="floatingPanelStyle"
     >
-      <slot name="floating-panel"></slot>
+      <slot name="floating-panel" />
     </div>
   </div>
 </template>

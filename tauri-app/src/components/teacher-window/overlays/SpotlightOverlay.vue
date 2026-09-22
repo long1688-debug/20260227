@@ -1,5 +1,9 @@
 <template>
-  <div v-if="store.spotlight.enabled" class="spotlight-overlay" ref="overlayRef">
+  <div
+    v-if="store.spotlight.enabled"
+    ref="overlayRef"
+    class="spotlight-overlay"
+  >
     <div
       class="spotlight-outer-mask"
     />
@@ -19,26 +23,32 @@
         ⋮⋮
       </div>
     </div>
-    <button class="spotlight-close" @click="store.toggleSpotlight(false)">✕</button>
+    <button
+      class="spotlight-close"
+      @click="store.toggleSpotlight(false)"
+    >
+      ✕
+    </button>
     <div class="spotlight-controls">
       <span class="control-label">大小</span>
       <input
+        v-model.number="localSize"
         type="range"
         min="50"
         max="400"
-        v-model.number="localSize"
         class="size-slider"
         @input="updateSize"
-      />
+      >
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useAidToolsStore } from '@/stores/aidToolsStore'
 
 const store = useAidToolsStore()
+let sizeObserver = null
 
 const overlayRef = ref(null)
 const localSize = ref(store.spotlight.size)
@@ -55,10 +65,15 @@ const overlayWidth = ref(0)
 const overlayHeight = ref(0)
 
 const updateOverlaySize = () => {
+  // overlay 是 position:absolute 且跟随视频区域，父容器未布局完成时 rect 可能为 0，
+  // 此时回退到窗口尺寸，避免百分比计算出现 NaN 导致聚光灯无法移动。
   if (overlayRef.value) {
     const rect = overlayRef.value.getBoundingClientRect()
-    overlayWidth.value = rect.width
-    overlayHeight.value = rect.height
+    overlayWidth.value = rect.width > 0 ? rect.width : window.innerWidth
+    overlayHeight.value = rect.height > 0 ? rect.height : window.innerHeight
+  } else {
+    overlayWidth.value = window.innerWidth
+    overlayHeight.value = window.innerHeight
   }
 }
 
@@ -93,7 +108,7 @@ const startDrag = (event) => {
 }
 
 const handleDrag = (event) => {
-  if (!isDragging.value) return
+  if (!isDragging.value) {return}
 
   const deltaX = event.clientX - dragStartX.value
   const deltaY = event.clientY - dragStartY.value
@@ -126,7 +141,7 @@ const startResize = (event) => {
 }
 
 const handleResize = (event) => {
-  if (!isResizing.value) return
+  if (!isResizing.value) {return}
 
   const deltaX = event.clientX - resizeStartX.value
   let newSize = resizeStartSize.value + deltaX * 2
@@ -155,10 +170,34 @@ watch(() => store.spotlight.size, (val) => {
   localSize.value = val
 })
 
+// 组件启用（v-if 变为 true）后立即重新测量，确保初始尺寸有效；
+// 同时监听容器尺寸变化（视频区域尺寸可能随布局调整）。
+watch(() => store.spotlight.enabled, (val) => {
+  if (val) {
+    nextTick(() => updateOverlaySize())
+  }
+})
+
 onMounted(() => {
   localSize.value = store.spotlight.size
   updateOverlaySize()
   window.addEventListener('resize', updateOverlaySize)
+  if (typeof ResizeObserver !== 'undefined' && overlayRef.value) {
+    sizeObserver = new ResizeObserver(() => updateOverlaySize())
+    sizeObserver.observe(overlayRef.value)
+  }
+})
+
+onUnmounted(() => {
+  document.removeEventListener('mousemove', handleDrag)
+  document.removeEventListener('mouseup', stopDrag)
+  document.removeEventListener('mousemove', handleResize)
+  document.removeEventListener('mouseup', stopResize)
+  window.removeEventListener('resize', updateOverlaySize)
+  if (sizeObserver) {
+    sizeObserver.disconnect()
+    sizeObserver = null
+  }
 })
 
 onUnmounted(() => {

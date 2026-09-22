@@ -24,7 +24,9 @@
     <div
       v-if="enableSegmentation && segmentationMode === 'ai'"
       class="target-lock-bar"
-      @mousedown.stop @mouseup.stop @click.stop
+      @mousedown.stop
+      @mouseup.stop
+      @click.stop
     >
       <span
         v-if="!targetLocked"
@@ -43,26 +45,47 @@
     </div>
 
     <!-- 加载状态（覆盖层，不销毁 video 元素） -->
-    <div v-if="isLoading" class="state-container loading loading-overlay">
-      <el-icon class="is-loading" :size="48"><Loading /></el-icon>
+    <div
+      v-if="isLoading"
+      class="state-container loading loading-overlay"
+    >
+      <el-icon
+        class="is-loading"
+        :size="48"
+      >
+        <Loading />
+      </el-icon>
       <p>{{ loadingText }}</p>
     </div>
 
     <!-- 错误状态 -->
-    <div v-if="error && !canShowVideo" class="state-container error">
-      <el-icon :size="48"><Warning /></el-icon>
+    <div
+      v-if="error && !canShowVideo"
+      class="state-container error"
+    >
+      <el-icon :size="48">
+        <Warning />
+      </el-icon>
       <p>{{ error }}</p>
-      <el-button size="small" @click="startCamera">重新启动</el-button>
+      <el-button
+        size="small"
+        @click="startCamera"
+      >
+        重新启动
+      </el-button>
     </div>
 
     <!-- 空状态 -->
-    <div v-if="!canShowVideo && !error && !isLoading" class="state-container empty">
-      <el-icon :size="48"><Camera /></el-icon>
+    <div
+      v-if="!canShowVideo && !error && !isLoading"
+      class="state-container empty"
+    >
+      <el-icon :size="48">
+        <Camera />
+      </el-icon>
       <p>本地摄像头</p>
       <small>请选择摄像头设备</small>
     </div>
-
-
   </div>
 </template>
 
@@ -128,7 +151,7 @@ const sourceId = computed(() => {
 });
 
 const originalSource = computed(() => {
-  if (!sourceId.value) return null;
+  if (!sourceId.value) {return null;}
   // 优先精确匹配 ID，再匹配 streamId
   return sourceStore.sources.find(source =>
     source.id === sourceId.value || source.streamId === sourceId.value
@@ -193,7 +216,7 @@ const acquireSharedCameraStream = async () => {
 };
 
 const releaseSharedCameraStream = () => {
-  if (!activeSharedKey.value) return;
+  if (!activeSharedKey.value) {return;}
   releaseGlobalSharedStream(activeSharedKey.value);
   activeSharedKey.value = '';
 };
@@ -331,7 +354,7 @@ const cancelTargetPick = () => {
 };
 
 const onCanvasClick = async (event) => {
-  if (!targetPicking.value || !segmentCanvas.value) return;
+  if (!targetPicking.value || !segmentCanvas.value) {return;}
   const canvas = segmentCanvas.value;
   const rect = canvas.getBoundingClientRect();
   // 将 DOM 坐标映射到原始帧像素坐标
@@ -363,7 +386,7 @@ const onCanvasClick = async (event) => {
 };
 
 const unlockTarget = async () => {
-  if (!segmentationController) return;
+  if (!segmentationController) {return;}
   try {
     const result = await segmentationController.unlockTarget();
     targetLocked.value = false;
@@ -383,14 +406,14 @@ const unlockTarget = async () => {
 // 轮询目标跟踪状态（更新置信度 / 丢失指示）
 let targetStatusTimer = null;
 const pollTargetStatus = () => {
-  if (targetStatusTimer) clearInterval(targetStatusTimer);
+  if (targetStatusTimer) {clearInterval(targetStatusTimer);}
   targetStatusTimer = setInterval(async () => {
-    if (!targetLocked.value || !segmentationController?.getTrackStatus) return;
+    if (!targetLocked.value || !segmentationController?.getTrackStatus) {return;}
     try {
       const s = await segmentationController.getTrackStatus();
       if (s) {
         targetLost.value = !!s.lost;
-        if (s.confidence !== undefined) targetConfidence.value = s.confidence;
+        if (s.confidence !== undefined) {targetConfidence.value = s.confidence;}
         if (!s.locked) {
           targetLocked.value = false;
           targetLost.value = false;
@@ -410,7 +433,7 @@ const stopTargetStatusPoll = () => {
 };
 
 const toggleSegmentation = async (mode = 'ai', options = {}) => {
-  if (segmentLoading.value) return;
+  if (segmentLoading.value) {return;}
 
   if (enableSegmentation.value) {
     if (segmentationController) {
@@ -514,10 +537,10 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
         const frameDiagMax = 10;
 
         const drawFrame = () => {
-          if (!enableSegmentation.value || !segmentationController) return;
+          if (!enableSegmentation.value || !segmentationController) {return;}
           if (srcCanvas.width > 0 && srcCanvas.height > 0) {
-            if (templateCanvas.width !== srcCanvas.width) templateCanvas.width = srcCanvas.width;
-            if (templateCanvas.height !== srcCanvas.height) templateCanvas.height = srcCanvas.height;
+            if (templateCanvas.width !== srcCanvas.width) {templateCanvas.width = srcCanvas.width;}
+            if (templateCanvas.height !== srcCanvas.height) {templateCanvas.height = srcCanvas.height;}
             // 先清除 templateCanvas，避免旧内容残留（与主 canvas 同样的问题）
             drawCtx.clearRect(0, 0, templateCanvas.width, templateCanvas.height);
             drawCtx.drawImage(srcCanvas, 0, 0);
@@ -534,8 +557,8 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
                 for (let i = 3; i < diag.data.length; i += 4 * step) {
                   const a = diag.data[i];
                   alphaSum += a;
-                  if (a > 0) alphaNon0Count++;
-                  else alpha0Count++;
+                  if (a > 0) {alphaNon0Count++;}
+                  else {alpha0Count++;}
                 }
                 const sampled = Math.ceil((diagW * diagH) / step);
                 const avgAlpha = alphaSum / sampled;
@@ -584,7 +607,7 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
  */
 const buildBackgroundConfig = (options) => {
   const bgType = options.background_type || 'none';
-  if (bgType === 'none') return null;
+  if (bgType === 'none') {return null;}
 
   switch (bgType) {
     case 'image':
@@ -688,7 +711,7 @@ const startRecording = async () => {
  * 停止录制
  */
 const stopRecording = async () => {
-  if (!videoComposer) return;
+  if (!videoComposer) {return;}
 
   try {
     const blob = await videoComposer.stop();
@@ -726,7 +749,7 @@ watch([deviceId, sourceStream], () => {
 
 // 监听 AI 抠像切换事件（来自 ChromakeyDialog / VirtualBackgroundDialog）
 watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return
+  if (!newEvent || !newEvent.timestamp) {return}
   console.log('[LocalCameraContent] 收到 AI 抠像切换事件:', newEvent)
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'ai')) {
     toggleSegmentation('ai', {
@@ -745,7 +768,7 @@ watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
 
 // 监听虚拟背景动态切换事件（抠像已开启时切换背景类型）
 watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return
+  if (!newEvent || !newEvent.timestamp) {return}
   console.log('[LocalCameraContent] 收到虚拟背景切换事件:', newEvent)
   const bgConfig = buildBackgroundConfig(newEvent)
   if (bgConfig && enableSegmentation.value) {
@@ -757,7 +780,7 @@ watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
 
 // 监听绿幕抠像切换事件（来自 ChromakeyDialog）
 watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return
+  if (!newEvent || !newEvent.timestamp) {return}
   console.log('[LocalCameraContent] 收到绿幕抠像切换事件:', newEvent)
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'chroma')) {
     toggleSegmentation('chroma', {
@@ -777,9 +800,9 @@ watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
 
 // 监听右键菜单触发的抠像切换
 watch(() => sourceStore.segmentationToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return
+  if (!newEvent || !newEvent.timestamp) {return}
   const sourceIdValue = sourceId.value
-  if (newEvent.sourceId !== sourceIdValue && newEvent.sourceId !== props.source.id) return
+  if (newEvent.sourceId !== sourceIdValue && newEvent.sourceId !== props.source.id) {return}
   console.log('[LocalCameraContent] 收到右键菜单抠像切换事件:', newEvent)
   toggleSegmentation()
 })

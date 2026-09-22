@@ -4,14 +4,21 @@
       <template #header>
         <div class="card-header">
           <h2>🔍 网络摄像机连接诊断工具</h2>
-          <el-button type="primary" @click="runFullDiagnostic" :loading="running">
+          <el-button
+            type="primary"
+            :loading="running"
+            @click="runFullDiagnostic"
+          >
             {{ running ? '诊断中...' : '开始完整诊断' }}
           </el-button>
         </div>
       </template>
 
       <!-- 诊断结果 -->
-      <div v-if="diagnosticResults.length > 0" class="results-section">
+      <div
+        v-if="diagnosticResults.length > 0"
+        class="results-section"
+      >
         <el-timeline>
           <el-timeline-item
             v-for="(result, index) in diagnosticResults"
@@ -22,11 +29,19 @@
           >
             <div class="result-item">
               <h4>{{ result.title }}</h4>
-              <p class="result-detail">{{ result.detail }}</p>
-              <div v-if="result.suggestions && result.suggestions.length > 0" class="suggestions">
+              <p class="result-detail">
+                {{ result.detail }}
+              </p>
+              <div
+                v-if="result.suggestions && result.suggestions.length > 0"
+                class="suggestions"
+              >
                 <strong>建议：</strong>
                 <ul>
-                  <li v-for="(suggestion, idx) in result.suggestions" :key="idx">
+                  <li
+                    v-for="(suggestion, idx) in result.suggestions"
+                    :key="idx"
+                  >
                     {{ suggestion }}
                   </li>
                 </ul>
@@ -50,7 +65,10 @@
               style="width: 300px"
             >
               <template #append>
-                <el-button @click="testSingleCamera" :loading="testingIp">
+                <el-button
+                  :loading="testingIp"
+                  @click="testSingleCamera"
+                >
                   测试连接
                 </el-button>
               </template>
@@ -67,7 +85,11 @@
           </el-form-item>
 
           <el-form-item label="用户名">
-            <el-input v-model="testUsername" placeholder="admin" style="width: 200px" />
+            <el-input
+              v-model="testUsername"
+              placeholder="admin"
+              style="width: 200px"
+            />
           </el-form-item>
 
           <el-form-item label="密码">
@@ -80,7 +102,11 @@
           </el-form-item>
 
           <el-form-item>
-            <el-button type="success" @click="testRtspStream" :loading="testingStream">
+            <el-button
+              type="success"
+              :loading="testingStream"
+              @click="testRtspStream"
+            >
               测试RTSP流
             </el-button>
             <el-button @click="openInVlc">
@@ -90,7 +116,11 @@
         </el-form>
 
         <!-- RTSP测试结果 -->
-        <div v-if="rtspTestResult" class="test-result" :class="rtspTestResult.success ? 'success' : 'error'">
+        <div
+          v-if="rtspTestResult"
+          class="test-result"
+          :class="rtspTestResult.success ? 'success' : 'error'"
+        >
           <el-icon :size="24">
             <component :is="rtspTestResult.success ? CircleCheck : CircleClose" />
           </el-icon>
@@ -104,12 +134,36 @@
       <div class="reference-section">
         <h3>📋 常见摄像机默认配置</h3>
 
-        <el-table :data="cameraDefaults" stripe style="width: 100%">
-          <el-table-column prop="brand" label="品牌" width="120" />
-          <el-table-column prop="defaultIp" label="默认IP" width="150" />
-          <el-table-column prop="username" label="用户名" width="100" />
-          <el-table-column prop="password" label="密码" width="100" />
-          <el-table-column prop="rtspPath" label="RTSP路径" min-width="250" />
+        <el-table
+          :data="cameraDefaults"
+          stripe
+          style="width: 100%"
+        >
+          <el-table-column
+            prop="brand"
+            label="品牌"
+            width="120"
+          />
+          <el-table-column
+            prop="defaultIp"
+            label="默认IP"
+            width="150"
+          />
+          <el-table-column
+            prop="username"
+            label="用户名"
+            width="100"
+          />
+          <el-table-column
+            prop="password"
+            label="密码"
+            width="100"
+          />
+          <el-table-column
+            prop="rtspPath"
+            label="RTSP路径"
+            min-width="250"
+          />
         </el-table>
       </div>
 
@@ -130,7 +184,10 @@ New-NetFirewallRule -DisplayName "Camera RTSP" `
   -Direction Inbound -Action Allow `
   -Protocol TCP -LocalPort 554</pre>
 
-        <el-button size="small" @click="copyFirewallCommands">
+        <el-button
+          size="small"
+          @click="copyFirewallCommands"
+        >
           <el-icon><DocumentCopy /></el-icon>
           复制命令
         </el-button>

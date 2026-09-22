@@ -1,5 +1,8 @@
 <template>
-  <div v-if="hasSubtitles" class="subtitle-control-bar">
+  <div
+    v-if="hasSubtitles"
+    class="subtitle-control-bar"
+  >
     <SubtitleControlItem
       label="📋 管理字幕"
       @click="$emit('manage-subtitles')"

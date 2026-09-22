@@ -1,47 +1,92 @@
 <template>
   <transition name="slide-down">
-    <div v-if="enabled" class="annotation-toolbar">
+    <div
+      v-if="enabled"
+      class="annotation-toolbar"
+    >
       <span class="annotation-toolbar-label">全局标注工具：</span>
 
       <!-- 笔刷类型选择 -->
       <el-radio-group
         :model-value="brushType"
-        @update:model-value="$emit('update:brushType', $event)"
         size="small"
         style="margin-right: 10px;"
+        @update:model-value="$emit('update:brushType', $event)"
       >
-        <el-radio-button value="pen">画笔</el-radio-button>
-        <el-radio-button value="highlighter">荧光笔</el-radio-button>
-        <el-radio-button value="eraser">橡皮</el-radio-button>
+        <el-radio-button value="pen">
+          画笔
+        </el-radio-button>
+        <el-radio-button value="highlighter">
+          荧光笔
+        </el-radio-button>
+        <el-radio-button value="eraser">
+          橡皮
+        </el-radio-button>
       </el-radio-group>
 
       <!-- 颜色选择 -->
       <el-color-picker
         :model-value="color"
-        @update:model-value="$emit('update:color', $event)"
         size="small"
         :disabled="brushType === 'eraser'"
+        @update:model-value="$emit('update:color', $event)"
       />
 
       <!-- 笔刷粗细选择 -->
       <el-select
         :model-value="brushSize"
-        @update:model-value="$emit('update:brushSize', $event)"
         size="small"
         style="width: 100px"
         :disabled="brushType === 'eraser'"
+        @update:model-value="$emit('update:brushSize', $event)"
       >
-        <el-option label="细" :value="2" />
-        <el-option label="中" :value="5" />
-        <el-option label="粗" :value="10" />
-        <el-option label="特粗" :value="15" />
+        <el-option
+          label="细"
+          :value="2"
+        />
+        <el-option
+          label="中"
+          :value="5"
+        />
+        <el-option
+          label="粗"
+          :value="10"
+        />
+        <el-option
+          label="特粗"
+          :value="15"
+        />
       </el-select>
 
       <!-- 功能按钮 -->
-      <el-button type="warning" size="small" @click="$emit('erase')">擦除</el-button>
-      <el-button type="primary" size="small" @click="$emit('clear')">清屏</el-button>
-      <el-button type="success" size="small" @click="$emit('save')">保存</el-button>
-      <el-button type="danger" size="small" @click="$emit('update:enabled', false)">关闭</el-button>
+      <el-button
+        type="warning"
+        size="small"
+        @click="$emit('erase')"
+      >
+        擦除
+      </el-button>
+      <el-button
+        type="primary"
+        size="small"
+        @click="$emit('clear')"
+      >
+        清屏
+      </el-button>
+      <el-button
+        type="success"
+        size="small"
+        @click="$emit('save')"
+      >
+        保存
+      </el-button>
+      <el-button
+        type="danger"
+        size="small"
+        @click="$emit('update:enabled', false)"
+      >
+        关闭
+      </el-button>
     </div>
   </transition>
 </template>

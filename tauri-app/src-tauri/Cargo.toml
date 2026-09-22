@@ -38,6 +38,11 @@ name = "training-teaching-license"
 path = "src/main.rs"
 required-features = ["role-license"]
 
+[[bin]]
+name = "training-teaching-vms"
+path = "src/main.rs"
+required-features = ["role-vms"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -64,6 +69,9 @@ anyhow = "1"
 camino = "1"
 sha2 = "0.10"
 sha1 = "0.10"
+
+# Ed25519 签名/验签（离线授权验证）
+ed25519-dalek = { version = "2.1", features = ["pkcs8"] }
 
 # 系统信息
 sysinfo = "0.30"
@@ -109,9 +117,11 @@ urlencoding = "2.1"
 # 图像处理（用于火焰/烟雾检测 + AI 抠像）
 image = "0.25"
 
-# 🎯 AI 人像分割（ONNX Runtime + DirectML GPU 加速）
+# 🎯 AI 人像分割（ONNX Runtime + DirectML / CUDA GPU 加速）
 # 注意：ort v2 尚未正式发布，使用 rc 版本
-ort = { version = "2.0.0-rc.12" }
+# 启用 directml feature：下载 onnxruntime_providers_directml.dll 并 copy-dylibs 到 target
+# 启用 cuda feature：编译时链接 CUDA provider，运行时需目标机器安装 CUDA Runtime + cuDNN
+ort = { version = "2.0.0-rc.12", features = ["directml", "cuda"] }
 
 # RTSP TLS & digest support
 tokio-native-tls = "0.3"
@@ -120,10 +130,8 @@ md5 = "0.7"
 # 异步 Trait
 async-trait = "0.1"
 
-# 日志
-log = "0.4"
-env_logger = "0.11"
-simplelog = "0.12"
+# WebSocket（移动操控，教师端独有）
+tokio-tungstenite = { version = "0.21", optional = true }
 
 # 全局静态变量
 lazy_static = "1.4"
@@ -134,7 +142,6 @@ socket2 = "0.5"
 
 # AirPlay 服务
 mdns-sd = "0.11"
-tokio-tungstenite = "0.21"
 
 # 网络工具库
 if-addrs = "0.9"
@@ -143,6 +150,11 @@ futures = "0.3"
 
 # 🎯 SQLite数据库（用于持久化存储网络摄像机配置）
 rusqlite = { version = "0.31", features = ["bundled"] }
+
+# 日志
+log = "0.4"
+env_logger = "0.11"
+simplelog = "0.12"
 
 # Unix 信号处理（仅 Unix 平台）
 [target.'cfg(unix)'.dependencies]
@@ -188,7 +200,8 @@ role-teacher = [
     "ai-vision", "capture-device", "virtual-camera", "fire-detection", "webrtc",
     "airplay", "mobile-screen", "camera-db", "server-manage", "speech", "tts",
     "subtitle", "power-ctrl", "toolbar", "udp-broadcast",
-    "gstreamer-decoder", "whisper-feature"
+    "gstreamer-decoder", "whisper-feature",
+    "dep:tokio-tungstenite"
 ]
 role-student = [
     "streaming-receive", "low-latency-player", "power-receiver", "udp-listen",
@@ -204,6 +217,7 @@ role-receiver = [
     "udp-listen", "speech", "whisper-feature", "recording", "toolbar"
 ]
 role-license = ["license-only"]
+role-vms = ["vms-only"]
 
 # ===== 子功能 Feature（仅用于模块级条件编译，不单独构建） =====
 ptz = []
@@ -232,3 +246,4 @@ udp-listen = []
 low-latency-player = ["gstreamer-decoder"]
 receiver-ui = []
 license-only = []
+vms-only = []

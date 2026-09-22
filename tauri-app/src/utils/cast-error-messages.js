@@ -31,12 +31,12 @@ export const ERROR_MESSAGES = {
 
 export function getMessage(code, locale = 'zh-CN') {
   const entry = ERROR_MESSAGES[code];
-  if (!entry) return '投屏失败，请重试';
+  if (!entry) {return '投屏失败，请重试';}
   return entry[locale] || entry['zh-CN'];
 }
 
 export function getDetail(code, subCode, locale = 'zh-CN') {
   const entry = ERROR_MESSAGES[code];
-  if (!entry || !entry.detail) return getMessage(code, locale);
+  if (!entry || !entry.detail) {return getMessage(code, locale);}
   return entry.detail[subCode] || getMessage(code, locale);
 }

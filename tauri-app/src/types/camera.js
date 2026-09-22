@@ -78,7 +78,7 @@ export function normalizeDiscoveredCamera(device, options = {}) {
  * @returns {Object} 标准化的 CameraDevice
  */
 export function normalizeStoreSource(source) {
-  if (!source || source.type !== 'networkCamera') return source;
+  if (!source || source.type !== 'networkCamera') {return source;}
 
   // 获取安全的 rtspUrl：不能 fallback 到 ONVIF 设备服务端点
   const safeRtspUrl = source.rtspUrl && !/^https?:\/\/[^/]+\/onvif\//i.test(source.rtspUrl)
@@ -125,7 +125,7 @@ export function createDragData(camera) {
  * @returns {Object|null} 标准化的 CameraDevice
  */
 export function extractFromDragData(dragData) {
-  if (!dragData) return null;
+  if (!dragData) {return null;}
 
   // 如果有完整的 deviceInfo，直接返回
   if (dragData.deviceInfo && dragData.deviceInfo.type === 'networkCamera') {
@@ -152,9 +152,9 @@ export function extractFromDragData(dragData) {
  * @returns {boolean}
  */
 export function isSameCamera(a, b) {
-  if (!a || !b) return false;
-  if (a.id === b.id) return true;
-  if (a.address && b.address && a.address === b.address) return true;
+  if (!a || !b) {return false;}
+  if (a.id === b.id) {return true;}
+  if (a.address && b.address && a.address === b.address) {return true;}
   return false;
 }
 

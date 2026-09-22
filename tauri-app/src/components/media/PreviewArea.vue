@@ -1,7 +1,10 @@
 <template>
   <div class="preview-area">
     <!-- 视频预览容器 -->
-    <div v-if="selectedSource" class="preview-video-container">
+    <div
+      v-if="selectedSource"
+      class="preview-video-container"
+    >
       <div class="video-wrapper">
         <!-- 视频播放器 -->
         <video
@@ -25,7 +28,7 @@
           :src="selectedSource.url || selectedSource.poster"
           alt="Document Preview"
           class="preview-video document-image"
-        />
+        >
       </div>
 
       <!-- 播放控制 -->
@@ -42,9 +45,9 @@
             v-model="progressValue"
             :max="selectedSource.duration === Infinity ? 100 : selectedSource.duration"
             :step="0.1"
+            style="flex: 1"
             @change="onSeek"
             @input="onProgressInput"
-            style="flex: 1"
           />
         </div>
 
@@ -67,9 +70,14 @@
     </div>
 
     <!-- 空状态占位符 -->
-    <div v-else class="placeholder-container">
+    <div
+      v-else
+      class="placeholder-container"
+    >
       <div class="placeholder">
-        <el-icon :size="48"><VideoPlay /></el-icon>
+        <el-icon :size="48">
+          <VideoPlay />
+        </el-icon>
         <p>请选择或添加媒体源</p>
       </div>
     </div>
@@ -101,7 +109,7 @@ const isDragging = ref(false);
 
 // 🎯 判断是否为文档类型
 const isDocumentType = computed(() => {
-  if (!selectedSource.value) return false;
+  if (!selectedSource.value) {return false;}
   return ['ppt', 'word', 'pdf', 'excel', 'txt', 'image'].includes(selectedSource.value.type);
 });
 
@@ -150,7 +158,7 @@ watch(selectedSource, (newSource) => {
 // Methods
 const setupVideoElement = (source) => {
   const video = videoRef.value;
-  if (!video || !source) return;
+  if (!video || !source) {return;}
 
   // 设置视频源
     if (source.type === 'camera' && source.stream) {
@@ -273,7 +281,7 @@ const handleSyncStatusChange = (status) => {
 };
 
 const formatTime = (seconds) => {
-  if (seconds === Infinity) return 'Live';
+  if (seconds === Infinity) {return 'Live';}
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   return `${mins}:${secs.toString().padStart(2, '0')}`;

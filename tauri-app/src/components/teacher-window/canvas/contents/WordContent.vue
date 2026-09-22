@@ -3,25 +3,36 @@
     <!-- 文档内容区域 -->
     <div class="document-container">
       <!-- 加载状态 -->
-      <div v-if="loading" class="loading-state">
-        <el-icon class="is-loading"><Loading /></el-icon>
+      <div
+        v-if="loading"
+        class="loading-state"
+      >
+        <el-icon class="is-loading">
+          <Loading />
+        </el-icon>
         <p>正在解析 Word 文档...</p>
       </div>
 
       <!-- 错误状态 -->
-      <div v-else-if="error" class="error-state">
+      <div
+        v-else-if="error"
+        class="error-state"
+      >
         <el-icon><Warning /></el-icon>
         <p>{{ error }}</p>
       </div>
 
       <!-- 文档内容 -->
-      <div v-else-if="pages.length > 0" class="pages-wrapper">
+      <div
+        v-else-if="pages.length > 0"
+        class="pages-wrapper"
+      >
         <!-- 当前页面 -->
         <div
           class="document-page"
           :style="{ transform: `scale(${zoom})` }"
           v-html="currentPageContent"
-        ></div>
+        />
 
         <!-- 翻页控制 -->
         <div class="page-controls">
@@ -29,16 +40,16 @@
             <el-button
               size="small"
               :disabled="currentPage === 0"
-              @click="firstPage"
               :icon="ChevronDoubleLeft"
               title="第一页"
+              @click="firstPage"
             />
             <el-button
               size="small"
               :disabled="currentPage === 0"
-              @click="prevPage"
               :icon="ChevronLeft"
               title="上一页"
+              @click="prevPage"
             />
           </div>
 
@@ -60,7 +71,7 @@
               <div
                 class="progress-fill"
                 :style="{ width: progressPercent + '%' }"
-              ></div>
+              />
             </div>
           </div>
 
@@ -68,16 +79,16 @@
             <el-button
               size="small"
               :disabled="currentPage >= totalPages - 1"
-              @click="nextPage"
               :icon="ArrowRight"
               title="下一页"
+              @click="nextPage"
             />
             <el-button
               size="small"
               :disabled="currentPage >= totalPages - 1"
-              @click="lastPage"
               :icon="ArrowRight"
               title="最后一页"
+              @click="lastPage"
             />
           </div>
         </div>
@@ -86,29 +97,34 @@
         <div class="zoom-controls">
           <el-button
             size="small"
-            @click="zoomOut"
             :icon="ZoomOut"
             title="缩小"
+            @click="zoomOut"
           />
           <span class="zoom-value">{{ Math.round(zoom * 100) }}%</span>
           <el-button
             size="small"
-            @click="zoomIn"
             :icon="ZoomIn"
             title="放大"
+            @click="zoomIn"
           />
           <el-button
             size="small"
-            @click="resetZoom"
             :icon="Refresh"
             title="重置"
+            @click="resetZoom"
           />
         </div>
       </div>
 
       <!-- 空状态 -->
-      <div v-else class="empty-state">
-        <el-icon :size="64"><Document /></el-icon>
+      <div
+        v-else
+        class="empty-state"
+      >
+        <el-icon :size="64">
+          <Document />
+        </el-icon>
         <p>暂无 Word 文档内容</p>
       </div>
     </div>
@@ -137,11 +153,11 @@ const error = ref('');
 // 计算属性
 const totalPages = computed(() => pages.value.length || 1);
 const currentPageContent = computed(() => {
-  if (pages.value.length === 0) return '';
+  if (pages.value.length === 0) {return '';}
   return pages.value[currentPage.value]?.content || '';
 });
 const progressPercent = computed(() => {
-  if (totalPages.value <= 1) return 100;
+  if (totalPages.value <= 1) {return 100;}
   return ((currentPage.value + 1) / totalPages.value) * 100;
 });
 
@@ -247,7 +263,7 @@ const handleKeydown = (e) => {
 
 // 加载 Word 文档
 const loadWord = async () => {
-  if (!props.source) return;
+  if (!props.source) {return;}
 
   loading.value = true;
   error.value = '';

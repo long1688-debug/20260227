@@ -90,7 +90,7 @@ import {
 
 const connections = ref<MobileConnectionInfo[]>([])
 const loading = ref(false)
-const serverUrl = ref('http://localhost:801')
+const serverUrl = ref(`http://${window.location.hostname || 'localhost'}:801`)
 let refreshTimer: number | null = null
 
 // 加载连接列表

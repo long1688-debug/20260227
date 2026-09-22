@@ -12,50 +12,98 @@
     @dblclick="handleDoubleClick"
   >
     <!-- 标题栏 -->
-    <div v-if="source.showTitle" class="source-header">
+    <div
+      v-if="source.showTitle"
+      class="source-header"
+    >
       <span class="source-title">{{ source.name }}</span>
-      <div class="source-controls" v-if="isSelected">
+      <div
+        v-if="isSelected"
+        class="source-controls"
+      >
         <el-button
           size="small"
           text
-          @click.stop="toggleVisibility"
           :icon="source.visible ? 'View' : 'Hide'"
+          @click.stop="toggleVisibility"
         />
         <el-button
           size="small"
           text
-          @click.stop="toggleLock"
           :icon="source.locked ? 'Lock' : 'Unlock'"
+          @click.stop="toggleLock"
         />
-        <el-button size="small" text @click.stop="emit('move-up', source.id)" title="上移一层">
+        <el-button
+          size="small"
+          text
+          title="上移一层"
+          @click.stop="emit('move-up', source.id)"
+        >
           <el-icon><Top /></el-icon>
         </el-button>
-        <el-button size="small" text @click.stop="emit('move-down', source.id)" title="下移一层">
+        <el-button
+          size="small"
+          text
+          title="下移一层"
+          @click.stop="emit('move-down', source.id)"
+        >
           <el-icon><Bottom /></el-icon>
         </el-button>
-        <el-button size="small" text @click.stop="emit('bring-to-front', source.id)" title="置顶">
+        <el-button
+          size="small"
+          text
+          title="置顶"
+          @click.stop="emit('bring-to-front', source.id)"
+        >
           <el-icon><SortUp /></el-icon>
         </el-button>
-        <el-button size="small" text @click.stop="emit('send-to-back', source.id)" title="置底">
+        <el-button
+          size="small"
+          text
+          title="置底"
+          @click.stop="emit('send-to-back', source.id)"
+        >
           <el-icon><SortDown /></el-icon>
         </el-button>
-        <el-button size="small" text @click.stop="emit('fullscreen', source)" title="全屏">
+        <el-button
+          size="small"
+          text
+          title="全屏"
+          @click.stop="emit('fullscreen', source)"
+        >
           <el-icon><FullScreen /></el-icon>
         </el-button>
-        <el-button size="small" text type="danger" @click.stop="emit('delete', source.id)" title="删除">
+        <el-button
+          size="small"
+          text
+          type="danger"
+          title="删除"
+          @click.stop="emit('delete', source.id)"
+        >
           <el-icon><Delete /></el-icon>
         </el-button>
       </div>
     </div>
 
     <!-- 内容区域 -->
-    <div class="source-content" :style="{ filter: filterCSS }">
+    <div
+      class="source-content"
+      :style="{ filter: filterCSS }"
+    >
       <!-- 🎯 统一的媒体内容渲染组件 -->
-      <MediaContent ref="mediaContentRef" :source="source" @ptz-click="handlePtzClick" @request-edit="handleDoubleClick" />
+      <MediaContent
+        ref="mediaContentRef"
+        :source="source"
+        @ptz-click="handlePtzClick"
+        @request-edit="handleDoubleClick"
+      />
     </div>
 
     <!-- 选中边框和控制点 -->
-    <div v-if="isSelected && !source.locked" class="selection-border">
+    <div
+      v-if="isSelected && !source.locked"
+      class="selection-border"
+    >
       <!-- 8个控制点 -->
       <div
         v-for="handle in resizeHandles"
@@ -147,13 +195,13 @@ const itemStyle = computed(() => {
  * 鼠标按下 - 开始拖拽
  */
 const handleMouseDown = (e) => {
-  if (props.source.locked) return;
+  if (props.source.locked) {return;}
 
   // 如果点击的是控制点,不触发拖拽
-  if (e.target.classList.contains('resize-handle')) return;
+  if (e.target.classList.contains('resize-handle')) {return;}
 
   // 如果点击的是 PTZ 可点击的视频元素，不启动拖拽
-  if (e.target.closest('.ptz-clickable')) return;
+  if (e.target.closest('.ptz-clickable')) {return;}
 
   e.stopPropagation();
   emit('select', props.source.id);
@@ -172,7 +220,7 @@ const handleMouseDown = (e) => {
  * 鼠标移动 - 拖拽中
  */
 const handleMouseMove = (e) => {
-  if (!isDragging.value) return;
+  if (!isDragging.value) {return;}
 
   const deltaX = e.clientX - dragStart.value.x;
   const deltaY = e.clientY - dragStart.value.y;
@@ -181,7 +229,7 @@ const handleMouseMove = (e) => {
     hasMoved.value = true;
   }
 
-  if (!hasMoved.value) return;
+  if (!hasMoved.value) {return;}
 
   const containerWidth = props.containerSize.width || window.innerWidth;
   const containerHeight = props.containerSize.height || window.innerHeight;
@@ -211,7 +259,7 @@ const handleMouseUp = () => {
  * 开始调整大小
  */
 const startResize = (e, handlePosition) => {
-  if (props.source.locked) return;
+  if (props.source.locked) {return;}
 
   e.stopPropagation();
   isResizing.value = true;
@@ -231,7 +279,7 @@ const startResize = (e, handlePosition) => {
  * 调整大小中
  */
 const handleResizeMove = (e) => {
-  if (!isResizing.value) return;
+  if (!isResizing.value) {return;}
 
   const containerWidth = props.containerSize.width || window.innerWidth;
   const containerHeight = props.containerSize.height || window.innerHeight;
@@ -243,10 +291,10 @@ const handleResizeMove = (e) => {
   let deltaHeight = 0;
 
   // 根据不同控制点计算尺寸变化
-  if (resizeHandle.value.includes('e')) deltaWidth = deltaX;
-  if (resizeHandle.value.includes('w')) deltaWidth = -deltaX;
-  if (resizeHandle.value.includes('s')) deltaHeight = deltaY;
-  if (resizeHandle.value.includes('n')) deltaHeight = -deltaY;
+  if (resizeHandle.value.includes('e')) {deltaWidth = deltaX;}
+  if (resizeHandle.value.includes('w')) {deltaWidth = -deltaX;}
+  if (resizeHandle.value.includes('s')) {deltaHeight = deltaY;}
+  if (resizeHandle.value.includes('n')) {deltaHeight = -deltaY;}
 
   emit('resize', {
     sourceId: props.source.id,

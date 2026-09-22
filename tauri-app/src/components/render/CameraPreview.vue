@@ -1,5 +1,8 @@
 <template>
-  <div class="camera-preview" :class="{ 'camera-active': isActive, 'camera-error': error }">
+  <div
+    class="camera-preview"
+    :class="{ 'camera-active': isActive, 'camera-error': error }"
+  >
     <!-- 渲染引擎画布 -->
     <RenderEngineWrapper
       ref="engineWrapper"
@@ -15,13 +18,16 @@
     />
     
     <!-- 摄像头控制栏 -->
-    <div class="camera-controls" v-if="showControls">
+    <div
+      v-if="showControls"
+      class="camera-controls"
+    >
       <div class="control-group">
         <button 
           class="control-btn" 
           :class="{ active: isRecording }"
-          @click="toggleRecording"
           :disabled="!isActive"
+          @click="toggleRecording"
         >
           <span class="btn-icon">{{ isRecording ? '⏹️' : '⏺️' }}</span>
           <span class="btn-text">{{ isRecording ? '停止录制' : '开始录制' }}</span>
@@ -29,8 +35,8 @@
         
         <button 
           class="control-btn"
-          @click="switchCamera"
           :disabled="!isActive || availableCameras.length < 2"
+          @click="switchCamera"
         >
           <span class="btn-icon">🔄</span>
           <span class="btn-text">切换摄像头</span>
@@ -47,8 +53,8 @@
         
         <button 
           class="control-btn danger"
-          @click="stopCamera"
           :disabled="!isActive"
+          @click="stopCamera"
         >
           <span class="btn-icon">⏹️</span>
           <span class="btn-text">关闭摄像头</span>
@@ -57,13 +63,18 @@
     </div>
     
     <!-- 摄像头选择器 -->
-    <div class="camera-selector" v-if="showSelector && availableCameras.length > 0">
+    <div
+      v-if="showSelector && availableCameras.length > 0"
+      class="camera-selector"
+    >
       <select 
         v-model="selectedCameraId" 
-        @change="onCameraChange"
         class="camera-select"
+        @change="onCameraChange"
       >
-        <option value="">选择摄像头</option>
+        <option value="">
+          选择摄像头
+        </option>
         <option 
           v-for="camera in availableCameras" 
           :key="camera.deviceId" 
@@ -76,7 +87,10 @@
     
     <!-- 状态指示 -->
     <div class="status-bar">
-      <span class="status-indicator" :class="statusClass"></span>
+      <span
+        class="status-indicator"
+        :class="statusClass"
+      />
       <span class="status-text">{{ statusText }}</span>
     </div>
   </div>
@@ -142,7 +156,7 @@ const cameraSource = ref(null);
 
 // 计算属性
 const cameraSources = computed(() => {
-  if (!selectedCameraId.value) return [];
+  if (!selectedCameraId.value) {return [];}
   
   return [{
     id: 'camera-main',
@@ -153,16 +167,16 @@ const cameraSources = computed(() => {
 });
 
 const statusClass = computed(() => {
-  if (error.value) return 'error';
-  if (isRecording.value) return 'recording';
-  if (isActive.value) return 'active';
+  if (error.value) {return 'error';}
+  if (isRecording.value) {return 'recording';}
+  if (isActive.value) {return 'active';}
   return 'inactive';
 });
 
 const statusText = computed(() => {
-  if (error.value) return `错误: ${error.value}`;
-  if (isRecording.value) return '录制中...';
-  if (isActive.value) return '摄像头已启动';
+  if (error.value) {return `错误: ${error.value}`;}
+  if (isRecording.value) {return '录制中...';}
+  if (isActive.value) {return '摄像头已启动';}
   return '未连接';
 });
 
@@ -241,7 +255,7 @@ const stopCamera = () => {
 
 // 切换摄像头
 const switchCamera = async () => {
-  if (availableCameras.value.length < 2) return;
+  if (availableCameras.value.length < 2) {return;}
   
   const currentIndex = availableCameras.value.findIndex(
     cam => cam.deviceId === selectedCameraId.value

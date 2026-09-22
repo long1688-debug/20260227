@@ -153,7 +153,7 @@ export class TTSService {
    * 加载可用语音
    */
   loadVoices() {
-    if (!this.synth) return;
+    if (!this.synth) {return;}
 
     this.voices = this.synth.getVoices();
 
@@ -233,9 +233,9 @@ export class TTSService {
       return this.speakWithTauri(text, options);
     } else if (this.backend === 'rust_tts') {
       return this.speakWithRustTTS(text, options);
-    } else {
+    } 
       return this.speakWithBrowser(text, options);
-    }
+    
   }
 
   /**
@@ -346,10 +346,10 @@ export class TTSService {
     } else if (this.voices.length > 0) {
       if (utterance.lang.includes('zh')) {
         const chineseVoice = this.getChineseVoice();
-        if (chineseVoice) utterance.voice = chineseVoice;
+        if (chineseVoice) {utterance.voice = chineseVoice;}
       } else if (utterance.lang.includes('en')) {
         const englishVoice = this.getEnglishVoice();
-        if (englishVoice) utterance.voice = englishVoice;
+        if (englishVoice) {utterance.voice = englishVoice;}
       }
     } else {
       // WebView2 修复：voices 为空时，稍后重试
@@ -410,7 +410,7 @@ export class TTSService {
     // 使用多个延迟检查确保语音开始播放
     [100, 300, 600].forEach(delay => {
       setTimeout(() => {
-        if (!this.synth) return;
+        if (!this.synth) {return;}
         // 如果语音还没开始（paused 状态），尝试 resume
         if (this.synth.paused) {
           console.log(`[TTS] 延迟${delay}ms检测到 paused 状态，尝试 resume`);
@@ -447,7 +447,7 @@ export class TTSService {
     if (this.voices.length > 0) {
       if (utterance.lang.includes('zh')) {
         const chineseVoice = this.getChineseVoice();
-        if (chineseVoice) utterance.voice = chineseVoice;
+        if (chineseVoice) {utterance.voice = chineseVoice;}
       }
     }
 
@@ -683,7 +683,7 @@ export class AIAudioAssistant {
       return false;
     }
 
-    if (this.isListening) return true;
+    if (this.isListening) {return true;}
 
     try {
       this.speechRecognition.start();
@@ -726,7 +726,7 @@ export class AIAudioAssistant {
       .replace(this.wakeWord.toLowerCase(), '')
       .trim();
 
-    if (!commandText) return;
+    if (!commandText) {return;}
 
     // 查找命令处理器
     for (const [pattern, handler] of this.commandHandlers) {

@@ -1,5 +1,9 @@
 <template>
-  <div v-show="annotationEnabled" class="annotation-wrapper" @dblclick="handleWrapperDblClick">
+  <div
+    v-show="annotationEnabled"
+    class="annotation-wrapper"
+    @dblclick="handleWrapperDblClick"
+  >
     <!-- 工具栏 -->
     <div class="annotation-toolbar">
       <!-- 工具按钮区域 -->
@@ -9,16 +13,16 @@
           <el-button
             :class="['tool-btn', { active: currentTool === 'pen' }]"
             size="small"
-            @click="setTool('pen')"
             title="自由画笔"
+            @click="setTool('pen')"
           >
             <span class="pen-icon">✏️</span>
           </el-button>
           <el-button
             :class="['tool-btn', { active: currentTool === 'highlighter' }]"
             size="small"
-            @click="setTool('highlighter')"
             title="荧光笔"
+            @click="setTool('highlighter')"
           >
             <span class="highlighter-icon">🖍️</span>
           </el-button>
@@ -29,32 +33,32 @@
           <el-button
             :class="['tool-btn', { active: currentTool === 'arrow' }]"
             size="small"
-            @click="setTool('arrow')"
             title="箭头"
+            @click="setTool('arrow')"
           >
             <span class="arrow-icon">→</span>
           </el-button>
           <el-button
             :class="['tool-btn', { active: currentTool === 'rectangle' }]"
             size="small"
-            @click="setTool('rectangle')"
             title="矩形"
+            @click="setTool('rectangle')"
           >
             <span class="rectangle-icon">⬜</span>
           </el-button>
           <el-button
             :class="['tool-btn', { active: currentTool === 'ellipse' }]"
             size="small"
-            @click="setTool('ellipse')"
             title="椭圆"
+            @click="setTool('ellipse')"
           >
             <span class="circle-icon">○</span>
           </el-button>
           <el-button
             :class="['tool-btn', { active: currentTool === 'line' }]"
             size="small"
-            @click="setTool('line')"
             title="直线"
+            @click="setTool('line')"
           >
             <span class="line-icon">—</span>
           </el-button>
@@ -65,8 +69,8 @@
           <el-button
             :class="['tool-btn eraser-btn', { active: currentTool === 'eraser' }]"
             size="small"
-            @click="setTool('eraser')"
             title="橡皮擦"
+            @click="setTool('eraser')"
           >
             <span class="eraser-icon">🧹</span>
           </el-button>
@@ -74,7 +78,7 @@
       </div>
 
       <!-- 分隔线 -->
-      <div class="toolbar-divider"></div>
+      <div class="toolbar-divider" />
 
       <!-- 样式控制区域 -->
       <div class="style-section">
@@ -104,7 +108,7 @@
       </div>
 
       <!-- 分隔线 -->
-      <div class="toolbar-divider"></div>
+      <div class="toolbar-divider" />
 
       <!-- 操作按钮区域 -->
       <div class="actions-section">
@@ -113,24 +117,24 @@
             :class="['action-btn', { disabled: !canUndo }]"
             size="small"
             :disabled="!canUndo"
-            @click="undo"
             title="撤销 (Ctrl+Z)"
+            @click="undo"
           >
             <span class="undo-icon">↩️</span>
           </el-button>
           <el-button
             class="action-btn danger-btn"
             size="small"
-            @click="clearCanvas"
             title="清空画布"
+            @click="clearCanvas"
           >
             <span class="trash-icon">🗑️</span>
           </el-button>
           <el-button
             class="action-btn save-btn"
             size="small"
-            @click="saveAsImage"
             title="保存为图片"
+            @click="saveAsImage"
           >
             <span class="download-icon">💾</span>
           </el-button>
@@ -140,8 +144,8 @@
         <el-button
           class="close-btn"
           size="small"
-          @click="toggleAnnotation"
           title="关闭批注"
+          @click="toggleAnnotation"
         >
           <span class="close-icon">✕</span>
         </el-button>
@@ -152,12 +156,12 @@
     <canvas
       ref="canvasRef"
       class="annotation-canvas"
+      :style="{ pointerEvents: annotationEnabled ? 'auto' : 'none' }"
       @mousedown="handleMouseDown"
       @mousemove="handleMouseMove"
       @mouseup="handleMouseUp"
       @mouseleave="handleMouseUp"
       @dblclick.stop="handleDoubleClick"
-      :style="{ pointerEvents: annotationEnabled ? 'auto' : 'none' }"
     />
   </div>
 </template>
@@ -226,10 +230,10 @@ const toggleAnnotation = () => {
 
 const initCanvas = () => {
   const canvas = canvasRef.value
-  if (!canvas) return
+  if (!canvas) {return}
 
   const container = canvas.parentElement
-  if (!container) return
+  if (!container) {return}
 
   const rect = container.getBoundingClientRect()
 
@@ -264,7 +268,7 @@ const initCanvas = () => {
   canvas.style.height = `${rect.height}px`
 
   ctx.value = canvas.getContext('2d')
-  if (!ctx.value) return
+  if (!ctx.value) {return}
 
   ctx.value.lineCap = 'round'
   ctx.value.lineJoin = 'round'
@@ -275,7 +279,7 @@ const initCanvas = () => {
 }
 
 const redrawAnnotations = () => {
-  if (!ctx.value) return
+  if (!ctx.value) {return}
 
   ctx.value.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
 
@@ -321,7 +325,7 @@ const drawStroke = (context, stroke) => {
 
 // 绘制自由画笔
 const drawPen = (context, stroke) => {
-  if (stroke.points.length < 2) return
+  if (stroke.points.length < 2) {return}
 
   context.globalCompositeOperation = 'source-over'
   context.beginPath()
@@ -335,7 +339,7 @@ const drawPen = (context, stroke) => {
 
 // 绘制荧光笔（半透明）
 const drawHighlighter = (context, stroke) => {
-  if (stroke.points.length < 2) return
+  if (stroke.points.length < 2) {return}
 
   context.globalCompositeOperation = 'source-over'
   context.strokeStyle = stroke.color + '40' // 添加25%透明度
@@ -351,7 +355,7 @@ const drawHighlighter = (context, stroke) => {
 
 // 绘制箭头
 const drawArrow = (context, stroke) => {
-  if (!stroke.startPoint || !stroke.endPoint) return
+  if (!stroke.startPoint || !stroke.endPoint) {return}
 
   context.globalCompositeOperation = 'source-over'
   const { startPoint, endPoint } = stroke
@@ -383,7 +387,7 @@ const drawArrow = (context, stroke) => {
 
 // 绘制矩形
 const drawRectangle = (context, stroke) => {
-  if (!stroke.startPoint || !stroke.endPoint) return
+  if (!stroke.startPoint || !stroke.endPoint) {return}
 
   context.globalCompositeOperation = 'source-over'
   const { startPoint, endPoint } = stroke
@@ -398,7 +402,7 @@ const drawRectangle = (context, stroke) => {
 
 // 绘制椭圆
 const drawEllipse = (context, stroke) => {
-  if (!stroke.startPoint || !stroke.endPoint) return
+  if (!stroke.startPoint || !stroke.endPoint) {return}
 
   context.globalCompositeOperation = 'source-over'
   const { startPoint, endPoint } = stroke
@@ -415,7 +419,7 @@ const drawEllipse = (context, stroke) => {
 
 // 绘制直线
 const drawLine = (context, stroke) => {
-  if (!stroke.startPoint || !stroke.endPoint) return
+  if (!stroke.startPoint || !stroke.endPoint) {return}
 
   context.globalCompositeOperation = 'source-over'
   const { startPoint, endPoint } = stroke
@@ -428,7 +432,7 @@ const drawLine = (context, stroke) => {
 
 // 绘制虚线
 const drawDashedLine = (context, stroke) => {
-  if (!stroke.startPoint || !stroke.endPoint) return
+  if (!stroke.startPoint || !stroke.endPoint) {return}
 
   context.globalCompositeOperation = 'source-over'
   const { startPoint, endPoint } = stroke
@@ -442,7 +446,7 @@ const drawDashedLine = (context, stroke) => {
 }
 
 const handleMouseDown = (e) => {
-  if (!annotationEnabled.value) return
+  if (!annotationEnabled.value) {return}
 
   isDrawing.value = true
   const canvas = canvasRef.value
@@ -463,7 +467,7 @@ const handleMouseDown = (e) => {
 }
 
 const handleMouseMove = (e) => {
-  if (!isDrawing.value || !annotationEnabled.value) return
+  if (!isDrawing.value || !annotationEnabled.value) {return}
 
   const canvas = canvasRef.value
   const rect = canvas.getBoundingClientRect()
@@ -484,7 +488,7 @@ const handleMouseMove = (e) => {
 }
 
 const handleMouseUp = () => {
-  if (!isDrawing.value) return
+  if (!isDrawing.value) {return}
 
   isDrawing.value = false
   annotationStore.finishStroke()
@@ -519,7 +523,7 @@ const clearCanvas = () => {
 // 保存为图片
 const saveAsImage = () => {
   const canvas = canvasRef.value
-  if (!canvas) return
+  if (!canvas) {return}
 
   const link = document.createElement('a')
   link.download = `annotation_${Date.now()}.png`

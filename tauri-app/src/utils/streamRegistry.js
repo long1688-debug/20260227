@@ -8,7 +8,7 @@ function generateStreamId() {
 }
 
 function register(sourceId, stream) {
-  if (!stream) return;
+  if (!stream) {return;}
   if (!streamRegistry.has(sourceId)) {
     streamRegistry.set(sourceId, stream);
   }

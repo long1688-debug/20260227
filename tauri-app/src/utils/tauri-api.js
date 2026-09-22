@@ -15,7 +15,7 @@ let closeFn = null;
 let isMaximizedFn = null;
 
 async function initTauri() {
-  if (invokeFn) return; // 已初始化
+  if (invokeFn) {return;} // 已初始化
 
   try {
     const core = await import('@tauri-apps/api/core');

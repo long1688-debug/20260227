@@ -153,7 +153,7 @@ export class CocoDatasetManager {
    * 获取当前图片
    */
   getCurrentImage() {
-    if (!this.loaded || this.images.length === 0) return null
+    if (!this.loaded || this.images.length === 0) {return null}
     return this.images[this.currentIndex]
   }
 
@@ -161,7 +161,7 @@ export class CocoDatasetManager {
    * 获取下一张图片
    */
   getNextImage() {
-    if (!this.loaded || this.images.length === 0) return null
+    if (!this.loaded || this.images.length === 0) {return null}
     this.currentIndex = (this.currentIndex + 1) % this.images.length
     return this.images[this.currentIndex]
   }
@@ -170,7 +170,7 @@ export class CocoDatasetManager {
    * 获取上一张图片
    */
   getPreviousImage() {
-    if (!this.loaded || this.images.length === 0) return null
+    if (!this.loaded || this.images.length === 0) {return null}
     this.currentIndex = (this.currentIndex - 1 + this.images.length) % this.images.length
     return this.images[this.currentIndex]
   }
@@ -179,7 +179,7 @@ export class CocoDatasetManager {
    * 根据索引获取图片
    */
   getImageByIndex(index) {
-    if (!this.loaded || index < 0 || index >= this.images.length) return null
+    if (!this.loaded || index < 0 || index >= this.images.length) {return null}
     this.currentIndex = index
     return this.images[index]
   }
@@ -188,7 +188,7 @@ export class CocoDatasetManager {
    * 获取随机图片
    */
   getRandomImage() {
-    if (!this.loaded || this.images.length === 0) return null
+    if (!this.loaded || this.images.length === 0) {return null}
     this.currentIndex = Math.floor(Math.random() * this.images.length)
     return this.images[this.currentIndex]
   }
@@ -197,7 +197,7 @@ export class CocoDatasetManager {
    * 获取指定数量的随机图片
    */
   getRandomImages(count = 5) {
-    if (!this.loaded || this.images.length === 0) return []
+    if (!this.loaded || this.images.length === 0) {return []}
 
     const shuffled = [...this.images].sort(() => Math.random() - 0.5)
     return shuffled.slice(0, Math.min(count, this.images.length))
@@ -221,7 +221,7 @@ export class CocoDatasetManager {
    * 根据图片ID获取标注
    */
   getAnnotationsForImage(imageId) {
-    if (!this.annotations.annotations) return []
+    if (!this.annotations.annotations) {return []}
 
     return this.annotations.annotations.filter(
       ann => ann.image_id === imageId
@@ -232,13 +232,13 @@ export class CocoDatasetManager {
    * 根据图片文件名获取标注
    */
   getAnnotationsForImageFile(fileName) {
-    if (!this.annotations.images || !this.annotations.annotations) return []
+    if (!this.annotations.images || !this.annotations.annotations) {return []}
 
     const imageInfo = this.annotations.images.find(
       img => img.file_name === fileName
     )
 
-    if (!imageInfo) return []
+    if (!imageInfo) {return []}
 
     return this.annotations.annotations.filter(
       ann => ann.image_id === imageInfo.id
@@ -249,7 +249,7 @@ export class CocoDatasetManager {
    * 获取类别名称
    */
   getCategoryName(categoryId) {
-    if (!this.annotations.categories) return 'unknown'
+    if (!this.annotations.categories) {return 'unknown'}
 
     const category = this.annotations.categories.find(
       cat => cat.id === categoryId
@@ -269,8 +269,8 @@ export class CocoDatasetManager {
    * 搜索包含指定类别的图片
    */
   async searchImagesByCategory(categoryName, maxResults = 10) {
-    if (!this.loaded) await this.loadImages()
-    if (!this.annotations.categories) await this.loadAnnotations()
+    if (!this.loaded) {await this.loadImages()}
+    if (!this.annotations.categories) {await this.loadAnnotations()}
 
     const category = this.annotations.categories?.find(
       cat => cat.name === categoryName || cat.supercategory === categoryName
@@ -285,7 +285,7 @@ export class CocoDatasetManager {
     for (const ann of this.annotations.annotations || []) {
       if (ann.category_id === category.id) {
         imageIds.add(ann.image_id)
-        if (imageIds.size >= maxResults) break
+        if (imageIds.size >= maxResults) {break}
       }
     }
 
@@ -296,7 +296,7 @@ export class CocoDatasetManager {
       )
       if (imgInfo && imageIds.has(imgInfo.id)) {
         result.push(img)
-        if (result.length >= maxResults) break
+        if (result.length >= maxResults) {break}
       }
     }
 
@@ -333,14 +333,14 @@ export class CocoDatasetManager {
           const { exists } = await import('@tauri-apps/plugin-fs')
           const existsResult = await exists(check.path)
           results.push({ ...check, exists: existsResult })
-          if (check.required && !existsResult) isValid = false
+          if (check.required && !existsResult) {isValid = false}
         } else {
           // Web 环境无法直接验证文件系统
           results.push({ ...check, exists: true, warning: 'Web环境无法验证' })
         }
       } catch {
         results.push({ ...check, exists: false })
-        if (check.required) isValid = false
+        if (check.required) {isValid = false}
       }
     }
 

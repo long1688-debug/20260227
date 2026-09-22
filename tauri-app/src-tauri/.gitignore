@@ -20,3 +20,6 @@ Cargo.lock
 *.dll
 *.dll.lib
 *.pdb
+
+# GStreamer 运行时（由 build.rs 自动生成，随安装包分发，不提交到 git）
+gstreamer_dlls/

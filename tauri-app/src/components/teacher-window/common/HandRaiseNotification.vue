@@ -1,18 +1,43 @@
 <template>
   <transition name="slide-in">
-    <div v-if="visible" class="hand-raise-notification">
+    <div
+      v-if="visible"
+      class="hand-raise-notification"
+    >
       <div class="notification-content">
-        <div class="notification-icon">🙋</div>
+        <div class="notification-icon">
+          🙋
+        </div>
         <div class="notification-info">
-          <div class="notification-title">学生举手</div>
-          <div class="notification-message">{{ studentName }} 正在举手</div>
+          <div class="notification-title">
+            学生举手
+          </div>
+          <div class="notification-message">
+            {{ studentName }} 正在举手
+          </div>
         </div>
         <div class="notification-actions">
-          <el-button size="small" type="primary" @click="handleAccept">接受</el-button>
-          <el-button size="small" @click="handleReject">忽略</el-button>
+          <el-button
+            size="small"
+            type="primary"
+            @click="handleAccept"
+          >
+            接受
+          </el-button>
+          <el-button
+            size="small"
+            @click="handleReject"
+          >
+            忽略
+          </el-button>
         </div>
       </div>
-      <button class="notification-close" @click="handleClose">×</button>
+      <button
+        class="notification-close"
+        @click="handleClose"
+      >
+        ×
+      </button>
     </div>
   </transition>
 </template>
@@ -40,7 +65,7 @@ let timer = null
 
 const showNotification = () => {
   visible.value = true
-  if (timer) clearTimeout(timer)
+  if (timer) {clearTimeout(timer)}
   timer = setTimeout(() => {
     visible.value = false
   }, props.duration)
@@ -48,7 +73,7 @@ const showNotification = () => {
 
 const hideNotification = () => {
   visible.value = false
-  if (timer) clearTimeout(timer)
+  if (timer) {clearTimeout(timer)}
 }
 
 const handleAccept = () => {

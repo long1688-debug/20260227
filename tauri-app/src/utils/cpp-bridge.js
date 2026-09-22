@@ -13,7 +13,7 @@
 let _runtimeEnv = null;
 
 export function getRuntimeEnvironment() {
-  if (_runtimeEnv) return _runtimeEnv;
+  if (_runtimeEnv) {return _runtimeEnv;}
 
   if (window.__TAURI__) {
     _runtimeEnv = 'tauri';
@@ -353,9 +353,9 @@ export async function stopRemoteDesktop() {
 
 export function getAppType() {
   const path = window.location.pathname;
-  if (path.includes('/teacher')) return 'teacher';
-  if (path.includes('/student')) return 'student';
-  if (path.includes('/server')) return 'server';
+  if (path.includes('/teacher')) {return 'teacher';}
+  if (path.includes('/student')) {return 'student';}
+  if (path.includes('/server')) {return 'server';}
   return 'unknown';
 }
 

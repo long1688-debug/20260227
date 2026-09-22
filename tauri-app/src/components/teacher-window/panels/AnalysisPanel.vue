@@ -2,11 +2,21 @@
   <div class="analysis-panel">
     <!-- 顶部状态栏 -->
     <div class="top-status-bar">
-      <span class="status-indicator" :class="detectionStatus"></span>
+      <span
+        class="status-indicator"
+        :class="detectionStatus"
+      />
       <span class="status-text">{{ statusText }}</span>
-      <span class="score-badge" v-if="finalScore > 0">{{ finalScore }}分</span>
+      <span
+        v-if="finalScore > 0"
+        class="score-badge"
+      >{{ finalScore }}分</span>
       <!-- 🆕 全屏按钮 -->
-      <button class="fullscreen-btn" @click="openFullscreen" title="打开全屏模式">
+      <button
+        class="fullscreen-btn"
+        title="打开全屏模式"
+        @click="openFullscreen"
+      >
         🔍
       </button>
       <!-- 🆕 直播按钮 - 直接开始/停止 -->
@@ -17,7 +27,12 @@
       >
         {{ isBroadcasting ? '⏹️' : '📡' }}
       </button>
-      <el-tag v-if="isBroadcasting" type="danger" size="small" effect="dark">
+      <el-tag
+        v-if="isBroadcasting"
+        type="danger"
+        size="small"
+        effect="dark"
+      >
         🔴 {{ formattedDuration }}
       </el-tag>
     </div>
@@ -30,15 +45,24 @@
       </div>
       <div class="config-grid">
         <label class="config-toggle">
-          <input type="checkbox" v-model="config.faceDetect">
+          <input
+            v-model="config.faceDetect"
+            type="checkbox"
+          >
           <span class="toggle-label">👤 人脸检测</span>
         </label>
         <label class="config-toggle">
-          <input type="checkbox" v-model="config.yoloDetect">
+          <input
+            v-model="config.yoloDetect"
+            type="checkbox"
+          >
           <span class="toggle-label">🔬 实验检测</span>
         </label>
         <label class="config-toggle">
-          <input type="checkbox" v-model="config.emotionDetect">
+          <input
+            v-model="config.emotionDetect"
+            type="checkbox"
+          >
           <span class="toggle-label">😊 情绪分析</span>
         </label>
       </div>
@@ -51,15 +75,24 @@
         <span>视频源</span>
       </div>
       <div class="source-buttons">
-        <button class="source-btn" @click="loadCamera">
+        <button
+          class="source-btn"
+          @click="loadCamera"
+        >
           <span class="btn-icon">📷</span>
           <span>摄像头</span>
         </button>
-        <button class="source-btn" @click="loadLocalVideo">
+        <button
+          class="source-btn"
+          @click="loadLocalVideo"
+        >
           <span class="btn-icon">🎬</span>
           <span>本地视频</span>
         </button>
-        <button class="source-btn" @click="loadImage">
+        <button
+          class="source-btn"
+          @click="loadImage"
+        >
           <span class="btn-icon">🖼️</span>
           <span>加载图片</span>
         </button>
@@ -67,12 +100,17 @@
       <!-- 网络摄像头输入 -->
       <div class="network-source">
         <input 
-          type="text" 
           v-model="videoUrl" 
+          type="text" 
           placeholder="rtsp://或http://地址"
           class="url-input"
         >
-        <button class="connect-btn" @click="connectCamera">连接</button>
+        <button
+          class="connect-btn"
+          @click="connectCamera"
+        >
+          连接
+        </button>
       </div>
     </div>
 
@@ -81,24 +119,30 @@
       <div class="section-header">
         <span class="section-icon">🎯</span>
         <span>检测控制</span>
-        <span class="badge" :class="detectionStatus">{{ detectionStatusText }}</span>
+        <span
+          class="badge"
+          :class="detectionStatus"
+        >{{ detectionStatusText }}</span>
       </div>
       <div class="control-buttons">
         <button 
           class="control-btn start" 
-          @click="startDetection"
           :disabled="detectionStatus === 'running' || !hasVideoSource"
+          @click="startDetection"
         >
           ▶️ 开始
         </button>
         <button 
           class="control-btn stop" 
-          @click="stopDetection"
           :disabled="detectionStatus !== 'running'"
+          @click="stopDetection"
         >
           ⏹️ 停止
         </button>
-        <button class="control-btn reload" @click="reloadModel">
+        <button
+          class="control-btn reload"
+          @click="reloadModel"
+        >
           🔄 重载
         </button>
       </div>
@@ -111,15 +155,38 @@
         <span>快捷命令</span>
       </div>
       <div class="command-grid">
-        <button class="cmd-btn" @click="sendCommand('检测：重新检测')">重新检测</button>
-        <button class="cmd-btn" @click="sendCommand('检测：清除结果')">清除结果</button>
-        <button class="cmd-btn" @click="sendCommand('检测：暂停')">暂停</button>
-        <button class="cmd-btn" @click="sendCommand('检测：继续')">继续</button>
+        <button
+          class="cmd-btn"
+          @click="sendCommand('检测：重新检测')"
+        >
+          重新检测
+        </button>
+        <button
+          class="cmd-btn"
+          @click="sendCommand('检测：清除结果')"
+        >
+          清除结果
+        </button>
+        <button
+          class="cmd-btn"
+          @click="sendCommand('检测：暂停')"
+        >
+          暂停
+        </button>
+        <button
+          class="cmd-btn"
+          @click="sendCommand('检测：继续')"
+        >
+          继续
+        </button>
       </div>
     </div>
 
     <!-- 视频预览 -->
-    <div class="panel-section video-preview-section" v-if="videoElement || videoSource">
+    <div
+      v-if="videoElement || videoSource"
+      class="panel-section video-preview-section"
+    >
       <div class="section-header">
         <span class="section-icon">📺</span>
         <span>视频预览</span>
@@ -132,9 +199,15 @@
           muted
           playsinline
           @loadedmetadata="onVideoLoaded"
-        ></video>
-        <canvas ref="overlayCanvas" class="overlay-canvas"></canvas>
-        <div v-if="!videoSource" class="video-placeholder">
+        />
+        <canvas
+          ref="overlayCanvas"
+          class="overlay-canvas"
+        />
+        <div
+          v-if="!videoSource"
+          class="video-placeholder"
+        >
           <span>等待视频源...</span>
         </div>
       </div>
@@ -147,7 +220,10 @@
         <span>检测结果</span>
         <span class="count-badge">{{ detectionResults.length }}</span>
       </div>
-      <div class="results-list" v-if="detectionResults.length > 0">
+      <div
+        v-if="detectionResults.length > 0"
+        class="results-list"
+      >
         <div 
           v-for="(result, index) in detectionResults" 
           :key="index"
@@ -162,29 +238,47 @@
           </div>
         </div>
       </div>
-      <div class="empty-results" v-else>
+      <div
+        v-else
+        class="empty-results"
+      >
         <span>暂无检测结果</span>
       </div>
     </div>
 
     <!-- 最终得分 -->
-    <div class="panel-section score-section" v-if="finalScore > 0">
+    <div
+      v-if="finalScore > 0"
+      class="panel-section score-section"
+    >
       <div class="section-header">
         <span class="section-icon">🏆</span>
         <span>综合评分</span>
       </div>
       <div class="score-display">
-        <div class="score-value">{{ finalScore }}</div>
-        <div class="score-label">分</div>
+        <div class="score-value">
+          {{ finalScore }}
+        </div>
+        <div class="score-label">
+          分
+        </div>
       </div>
     </div>
 
     <!-- 操作按钮 -->
     <div class="panel-section actions-section">
-      <button class="action-btn confirm" @click="confirmResult" :disabled="detectionResults.length === 0">
+      <button
+        class="action-btn confirm"
+        :disabled="detectionResults.length === 0"
+        @click="confirmResult"
+      >
         ✅ 确认结果
       </button>
-      <button class="action-btn export" @click="exportData" :disabled="detectionResults.length === 0">
+      <button
+        class="action-btn export"
+        :disabled="detectionResults.length === 0"
+        @click="exportData"
+      >
         📥 导出数据
       </button>
     </div>
@@ -194,9 +288,17 @@
       <div class="section-header">
         <span class="section-icon">📝</span>
         <span>操作日志</span>
-        <button class="clear-log-btn" @click="clearLogs">清空</button>
+        <button
+          class="clear-log-btn"
+          @click="clearLogs"
+        >
+          清空
+        </button>
       </div>
-      <div class="log-content" ref="logContainer">
+      <div
+        ref="logContainer"
+        class="log-content"
+      >
         <div 
           v-for="(log, index) in logs" 
           :key="index"
@@ -276,9 +378,9 @@ const detectionStatusText = computed(() => {
 })
 
 const statusText = computed(() => {
-  if (detectionStatus.value === 'running') return '检测进行中...'
-  if (detectionStatus.value === 'loading') return '模型加载中...'
-  if (videoSource.value) return '已加载视频源'
+  if (detectionStatus.value === 'running') {return '检测进行中...'}
+  if (detectionStatus.value === 'loading') {return '模型加载中...'}
+  if (videoSource.value) {return '已加载视频源'}
   return '等待检测...'
 })
 

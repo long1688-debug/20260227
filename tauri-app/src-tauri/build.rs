@@ -10,6 +10,9 @@ fn main() {
 
         println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
         println!("cargo:rerun-if-env-changed=FFMPEG_BIN_DIR");
+        println!("cargo:rerun-if-env-changed=GSTREAMER_1_0_ROOT_X86_64");
+        println!("cargo:rerun-if-env-changed=GSTREAMER_DIR");
+        println!("cargo:rerun-if-env-changed=GSTREAMER_BUNDLE_MODE");
 
         // 复制 GStreamer gstlibav.dll 所需的 FFmpeg DLL
         copy_gst_ffmpeg_dlls();
@@ -21,8 +24,11 @@ fn main() {
             }
         }
 
-        // 复制 GStreamer 运行时 DLL（解决打包后 gstapp-1.0-0.dll 等缺失问题）
-        copy_gstreamer_dlls();
+        // 复制 GStreamer 运行时 DLL 到 target 目录（开发运行）
+        copy_gstreamer_dlls_to_target();
+
+        // 复制 GStreamer 运行时 DLL 到 src-tauri/gstreamer_dlls/（打包进安装程序）
+        copy_gstreamer_dlls_for_bundle();
     }
 
     tauri_build::build()
@@ -156,21 +162,76 @@ fn copy_toolbar_native_exe(exe_dir: &std::path::Path) {
     }
 }
 
-/// 复制 GStreamer 运行时 DLL 和插件到构建输出目录。
-/// 在 Windows 打包时自动收集 GStreamer 核心库和插件，解决运行时找不到 DLL 的问题。
+/// 动态探测 GStreamer 安装根目录
+/// 优先顺序：环境变量 -> 注册表 -> 常见默认路径
 #[cfg(target_os = "windows")]
-fn copy_gstreamer_dlls() {
-    let gst_base = PathBuf::from(r"C:\Program Files\gstreamer\1.0\msvc_x86_64");
+fn find_gstreamer_base() -> Option<PathBuf> {
+    // 1. 环境变量
+    if let Ok(dir) = env::var("GSTREAMER_1_0_ROOT_X86_64") {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(dir) = env::var("GSTREAMER_DIR") {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+
+    // 2. 注册表（HKLM\SOFTWARE\GStreamer\1.0）
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(output) = std::process::Command::new("powershell")
+            .arg("-NoProfile")
+            .arg("-Command")
+            .arg("(Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\GStreamer\\1.0' -ErrorAction SilentlyContinue).InstallationPath")
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .output()
+        {
+            let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !path_str.is_empty() {
+                let p = PathBuf::from(&path_str);
+                if p.is_dir() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+
+    // 3. 常见默认路径
+    let defaults = [
+        r"C:\Program Files\gstreamer\1.0\msvc_x86_64",
+        r"C:\gstreamer\1.0\msvc_x86_64",
+        r"C:\Program Files (x86)\gstreamer\1.0\msvc_x86_64",
+    ];
+    for d in &defaults {
+        let p = PathBuf::from(d);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+
+    None
+}
+
+/// 复制 GStreamer 运行时 DLL 和插件到构建输出目录（target/release 或 target/debug）。
+/// 仅用于开发阶段运行，确保 cargo run 时能找到 DLL。
+#[cfg(target_os = "windows")]
+fn copy_gstreamer_dlls_to_target() {
+    let gst_base = match find_gstreamer_base() {
+        Some(p) => p,
+        None => {
+            println!(
+                "cargo:warning=GStreamer installation not found, skipping runtime copy to target"
+            );
+            return;
+        }
+    };
     let gst_bin = gst_base.join("bin");
     let gst_plugins = gst_base.join("lib").join("gstreamer-1.0");
-
-    if !gst_base.is_dir() {
-        println!(
-            "cargo:warning=GStreamer installation not found at {}, skipping runtime copy",
-            gst_base.display()
-        );
-        return;
-    }
 
     let exe_dir = match get_target_dir() {
         Some(d) => d,
@@ -182,7 +243,7 @@ fn copy_gstreamer_dlls() {
 
     // 1. 复制 bin 目录下的所有 DLL（核心库 + 第三方依赖）
     if gst_bin.is_dir() {
-        copy_dlls_from_dir(&gst_bin, &exe_dir, "bin");
+        copy_dlls_from_dir(&gst_bin, &exe_dir, "target-bin");
     }
 
     // 2. 复制插件到 lib/gstreamer-1.0/ 子目录
@@ -196,7 +257,107 @@ fn copy_gstreamer_dlls() {
             );
             return;
         }
-        copy_dlls_from_dir(&gst_plugins, &plugins_dest, "plugins");
+        copy_dlls_from_dir(&gst_plugins, &plugins_dest, "target-plugins");
+    }
+}
+
+/// 复制 GStreamer 运行时 DLL 和插件到 src-tauri/gstreamer_dlls/，
+/// 使 Tauri 打包时通过 resources 或 sidecar 自动包含进安装程序。
+///
+/// 模式选择（通过环境变量控制）：
+/// - GSTREAMER_BUNDLE_MODE=full    : 复制所有 bin DLL + 所有插件（默认，约 4.8GB）
+/// - GSTREAMER_BUNDLE_MODE=minimal : 仅复制最小清单（约 200-400MB）
+///
+/// 注意：如果 gstreamer_dlls/ 目录已存在，则跳过复制，保留手动精简的文件。
+#[cfg(target_os = "windows")]
+fn copy_gstreamer_dlls_for_bundle() {
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR")
+        .ok()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let bundle_dir = manifest_dir.join("gstreamer_dlls");
+
+    // 如果 gstreamer_dlls/ 目录已存在，跳过复制（保留手动精简的文件）
+    if bundle_dir.exists() {
+        println!("cargo:warning=GStreamer bundle directory already exists, skipping copy");
+        return;
+    }
+
+    let gst_base = match find_gstreamer_base() {
+        Some(p) => p,
+        None => {
+            println!("cargo:warning=GStreamer installation not found, skipping bundle copy");
+            return;
+        }
+    };
+    let gst_bin = gst_base.join("bin");
+    let gst_plugins = gst_base.join("lib").join("gstreamer-1.0");
+
+    let bin_dest = bundle_dir.join("bin");
+    let plugins_dest = bundle_dir.join("lib").join("gstreamer-1.0");
+
+    // 确定复制模式
+    let bundle_mode = env::var("GSTREAMER_BUNDLE_MODE").unwrap_or_else(|_| "full".to_string());
+    let is_minimal = bundle_mode == "minimal";
+
+    if is_minimal {
+        println!("cargo:warning=GStreamer bundle mode: MINIMAL (仅复制必要 DLL 和插件)");
+    } else {
+        println!("cargo:warning=GStreamer bundle mode: FULL (复制所有 DLL 和插件，体积较大)");
+    }
+
+    // 1. 复制 bin DLL
+    if gst_bin.is_dir() {
+        if let Err(e) = fs::create_dir_all(&bin_dest) {
+            println!(
+                "cargo:warning=Failed to create bundle bin directory {}: {}",
+                bin_dest.display(),
+                e
+            );
+            return;
+        }
+        if is_minimal {
+            copy_selected_dlls(&gst_bin, &bin_dest, &GST_MINIMAL_DLLS, "bundle-bin-minimal");
+        } else {
+            copy_dlls_from_dir(&gst_bin, &bin_dest, "bundle-bin");
+        }
+    }
+
+    // 2. 复制插件
+    if gst_plugins.is_dir() {
+        if let Err(e) = fs::create_dir_all(&plugins_dest) {
+            println!(
+                "cargo:warning=Failed to create bundle plugins directory {}: {}",
+                plugins_dest.display(),
+                e
+            );
+            return;
+        }
+        if is_minimal {
+            copy_selected_dlls(
+                &gst_plugins,
+                &plugins_dest,
+                &GST_MINIMAL_PLUGINS,
+                "bundle-plugins-minimal",
+            );
+        } else {
+            copy_dlls_from_dir(&gst_plugins, &plugins_dest, "bundle-plugins");
+        }
+    }
+
+    // 3. 【已移除】不再把 bin DLL 复制到 src-tauri/ 根目录。
+    // GStreamer DLL 统一通过 gstreamer_dlls/ 目录随包分发，运行时由 main.rs 中
+    // setup_bundled_gstreamer() 把 gstreamer_dlls/bin 加入 PATH，避免与根目录自定义 DLL 重复打包。
+    // 根目录 (*.dll 资源) 只保留项目自定义 DLL（MRCamera.dll、VCAM 等），两者互不重叠。
+
+    // 4. 创建 marker 文件，供运行时判断是否需要设置 GST_PLUGIN_PATH
+    let marker = bundle_dir.join(".gstreamer_bundled");
+    if let Err(e) = fs::write(&marker, if is_minimal { "minimal" } else { "full" }) {
+        println!(
+            "cargo:warning=Failed to write bundle marker {}: {}",
+            marker.display(),
+            e
+        );
     }
 }
 
@@ -264,3 +425,320 @@ fn copy_dlls_from_dir(src_dir: &std::path::Path, dest_dir: &std::path::Path, lab
         label, copied, skipped, failed
     );
 }
+
+/// 从清单中选择性复制 DLL/插件文件
+#[cfg(target_os = "windows")]
+fn copy_selected_dlls(
+    src_dir: &std::path::Path,
+    dest_dir: &std::path::Path,
+    allowed: &[&str],
+    label: &str,
+) {
+    let mut copied = 0;
+    let mut skipped = 0;
+    let mut failed = 0;
+    let allowed_set: std::collections::HashSet<&str> = allowed.iter().copied().collect();
+
+    let entries = match fs::read_dir(src_dir) {
+        Ok(e) => e,
+        Err(e) => {
+            println!(
+                "cargo:warning=Cannot read GStreamer {} directory {}: {}",
+                label,
+                src_dir.display(),
+                e
+            );
+            return;
+        }
+    };
+
+    for entry in entries.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.extension().map_or(false, |ext| ext == "dll") {
+            let file_name = match path.file_name().and_then(|n| n.to_str()) {
+                Some(n) => n,
+                None => continue,
+            };
+
+            if !allowed_set.contains(file_name) {
+                skipped += 1;
+                continue;
+            }
+
+            let dest = dest_dir.join(file_name);
+            let should_copy = match (fs::metadata(&path), fs::metadata(&dest)) {
+                (Ok(src_meta), Ok(dest_meta)) => {
+                    match (src_meta.modified(), dest_meta.modified()) {
+                        (Ok(src_time), Ok(dest_time)) => src_time > dest_time,
+                        _ => true,
+                    }
+                }
+                _ => true,
+            };
+
+            if should_copy {
+                match fs::copy(&path, &dest) {
+                    Ok(_) => copied += 1,
+                    Err(e) => {
+                        failed += 1;
+                        println!(
+                            "cargo:warning=Failed to copy {} to {}: {}",
+                            path.display(),
+                            dest.display(),
+                            e
+                        );
+                    }
+                }
+            } else {
+                skipped += 1;
+            }
+        }
+    }
+
+    println!(
+        "cargo:warning=GStreamer {}: copied={}, skipped={}, failed={}",
+        label, copied, skipped, failed
+    );
+}
+
+/// 最小化 GStreamer bin DLL 清单（用于无 GStreamer 的目标机）
+#[cfg(target_os = "windows")]
+const GST_MINIMAL_DLLS: &[&str] = &[
+    // GLib 基础运行时
+    "glib-2.0-0.dll",
+    "gobject-2.0-0.dll",
+    "gmodule-2.0-0.dll",
+    "gthread-2.0-0.dll",
+    "gio-2.0-0.dll",
+    "intl-8.dll",
+    "iconv-2.dll",
+    "ffi-7.dll",
+    "pcre2-8-0.dll",
+    "proxy-1.dll",
+    "psl-5.dll",
+    "z-1.dll",
+    // GStreamer 核心库
+    "gstreamer-1.0-0.dll",
+    "gstbase-1.0-0.dll",
+    "gstapp-1.0-0.dll",
+    "gstaudio-1.0-0.dll",
+    "gstvideo-1.0-0.dll",
+    "gstpbutils-1.0-0.dll",
+    "gsttag-1.0-0.dll",
+    "gstriff-1.0-0.dll",
+    "gstrtp-1.0-0.dll",
+    "gstrtsp-1.0-0.dll",
+    "gstsdp-1.0-0.dll",
+    "gstnet-1.0-0.dll",
+    "gstcontroller-1.0-0.dll",
+    "gstfft-1.0-0.dll",
+    "gstallocators-1.0-0.dll",
+    "gstmpegts-1.0-0.dll",
+    "gstcodecparsers-1.0-0.dll",
+    "gstadaptivedemux-1.0-0.dll",
+    "gstdxva-1.0-0.dll",
+    "gstmse-1.0-0.dll",
+    "gstd3d11-1.0-0.dll",
+    "gstd3d12-1.0-0.dll",
+    "gstd3dshader-1.0-0.dll",
+    "gstisoff-1.0-0.dll",
+    // FFmpeg 库（gstlibav 所需）
+    "avcodec-61.dll",
+    "avfilter-10.dll",
+    "avformat-61.dll",
+    "avutil-59.dll",
+    "swresample-5.dll",
+    "swscale-8.dll",
+    // 常用第三方库
+    "libssl-3-x64.dll",
+    "libcrypto-3-x64.dll",
+    "libcurl.dll",
+    "nghttp2.dll",
+    "soup-3.0-0.dll",
+    "xml2-16.dll",
+    "sqlite3-0.dll",
+    "json-glib-1.0-0.dll",
+    "orc-0.4-0.dll",
+    "libexpat.dll",
+    "fontconfig-1.dll",
+    "freetype-6.dll",
+    "png16.dll",
+    "jpeg8.dll",
+    "turbojpeg.dll",
+    "bz2.dll",
+    "pixman-1-0.dll",
+    "cairo-2.dll",
+    "cairo-gobject-2.dll",
+    "harfbuzz.dll",
+    "pango-1.0-0.dll",
+    "pangocairo-1.0-0.dll",
+    "pangoft2-1.0-0.dll",
+    "pangowin32-1.0-0.dll",
+    "rsvg-2-2.dll",
+    "gdk_pixbuf-2.0-0.dll",
+    "epoxy-0.dll",
+    "graphene-1.0-0.dll",
+    "fmt.dll",
+    "accesskit-c-0.17.dll",
+    "fribidi-0.dll",
+    "libgcc_s_seh-1.dll",
+    "libstdc++-6.dll",
+    "libwinpthread-1.dll",
+    // 音视频编解码器
+    "openh264-7.dll",
+    "x264-164.dll",
+    "x265.dll",
+    "opus-0.dll",
+    "ogg-0.dll",
+    "vorbis-0.dll",
+    "vorbisenc-2.dll",
+    "vorbisfile-3.dll",
+    "theora-0.dll",
+    "theoradec-1.dll",
+    "theoraenc-1.dll",
+    "speex-1.dll",
+    "FLAC-8.dll",
+    "mp3lame-0.dll",
+    "libmpg123-1.dll",
+    "sbc-1.dll",
+    "wavpack.dll",
+    "tag.dll",
+    "lcevc_dec_api.dll",
+    "lcevc_dec_legacy.dll",
+    "lcevc_dec_pipeline_cpu.dll",
+    "lcevc_dec_pipeline_legacy.dll",
+    "vvdec.dll",
+    "SvtAv1Enc.dll",
+    "SvtJpegxs.dll",
+    "dav1d.dll",
+    "dca-0.dll",
+    "dv-4.dll",
+    "dvdnav-4.dll",
+    "dvdread-8.dll",
+    "ass-9.dll",
+    "ltc-11.dll",
+    "spandsp-0.dll",
+    "srt.dll",
+    "srtp2-1.dll",
+    "nice-10.dll",
+    "rtmp-1.dll",
+    "zbar-0.dll",
+    "tiff-6.dll",
+    "openjp2.dll",
+    "opencore-amrnb-0.dll",
+    "opencore-amrwb-0.dll",
+    "vo-aacenc-0.dll",
+    // 额外运行时
+    "girepository-1.0-1.dll",
+    "ges-1.0-0.dll",
+    "gstcheck-1.0-0.dll",
+    "gstcuda-1.0-0.dll",
+    "gstgl-1.0-0.dll",
+    "gstinsertbin-1.0-0.dll",
+    "gstphotography-1.0-0.dll",
+    "gstplay-1.0-0.dll",
+    "gstplayer-1.0-0.dll",
+    "gsttranscoder-1.0-0.dll",
+    "gsturidownloader-1.0-0.dll",
+    "gstvalidate-1.0-0.dll",
+    "gstwebrtc-1.0-0.dll",
+    "gstwebrtcnice-1.0-0.dll",
+    "gstwinrt-1.0-0.dll",
+    "gstrtspserver-1.0-0.dll",
+    "gstsctp-1.0-0.dll",
+    "gstanalytics-1.0-0.dll",
+    "gstbasecamerabinsrc-1.0-0.dll",
+    "gstcodecs-1.0-0.dll",
+];
+
+/// 最小化 GStreamer 插件清单
+#[cfg(target_os = "windows")]
+const GST_MINIMAL_PLUGINS: &[&str] = &[
+    // 核心与基础
+    "gstcoreelements.dll",
+    "gstapp.dll",
+    // RTSP / RTP
+    "gstrtsp.dll",
+    "gstrtp.dll",
+    "gstrtpmanager.dll",
+    // 协议/网络
+    "gstsoup.dll",
+    "gsttcp.dll",
+    "gstudp.dll",
+    // 容器/封装
+    "gstmatroska.dll",
+    "gstqtdemux.dll",
+    "gstisomp4.dll",
+    "gstflv.dll",
+    "gstasf.dll",
+    "gstavi.dll",
+    // 视频编解码
+    "gstlibav.dll",
+    "gstopenh264.dll",
+    "gstx264.dll",
+    "gstvideoparsersbad.dll",
+    "gstvideoconvertscale.dll",
+    "gstvideofilter.dll",
+    "gstvideocrop.dll",
+    "gstvideobox.dll",
+    "gstvideorate.dll",
+    "gstvideosignal.dll",
+    // 音频编解码
+    "gstaudioconvert.dll",
+    "gstaudioresample.dll",
+    "gstaudioparsers.dll",
+    "gstaudiomixer.dll",
+    "gstaudiolatency.dll",
+    "gstaudiofx.dll",
+    "gstaudiofxbad.dll",
+    "gstaudiobuffersplit.dll",
+    "gstaudiotestsrc.dll",
+    "gstaudiorate.dll",
+    "gstvolume.dll",
+    // 音频编码器
+    "gstlamemp3.dll",
+    "gstfaac.dll",
+    "gstvoaacenc.dll",
+    "gstvorbis.dll",
+    "gstopus.dll",
+    "gstflac.dll",
+    "gstspeex.dll",
+    "gstlame.dll",
+    // 录制/推流
+    "gstmultipart.dll",
+    "gstjpeg.dll",
+    "gstpng.dll",
+    // 字幕/文本
+    "gstsubparse.dll",
+    "gstassrender.dll",
+    // 其他常用
+    "gsttypefindfunctions.dll",
+    "gstplayback.dll",
+    "gstdecodebin.dll",
+    "gstencoding.dll",
+    "gstcompositor.dll",
+    "gstinterleave.dll",
+    "gstlevel.dll",
+    "gstdebug.dll",
+    "gsteffectv.dll",
+    "gstequalizer.dll",
+    "gstnavigationtest.dll",
+    "gstoverlaycomposition.dll",
+    "gstpango.dll",
+    "gstsegmentclip.dll",
+    "gstshapewipe.dll",
+    "gstsmpte.dll",
+    "gstspectrum.dll",
+    "gstvideoconvert.dll",
+    "gstvideofiltersbad.dll",
+    "gstvideomixer.dll",
+    "gstwinks.dll",
+    "gstwinscreencap.dll",
+    "gstd3d11.dll",
+    "gstd3d12.dll",
+    "gstd3dvideosink.dll",
+    "gstwasapi.dll",
+    "gstdirectsoundsrc.dll",
+    "gstdirectsoundsink.dll",
+    "gstwaveformsink.dll",
+];

@@ -1,1 +1,16 @@
-[]
+[
+  {
+    "id": 1790561180450,
+    "code": "TRNG-TRL-MUKLW941-8B8U8RUO-245F",
+    "product": "teacher",
+    "licenseType": "trial",
+    "trialMonths": 3,
+    "userName": null,
+    "status": "active",
+    "createdAt": "2026-09-28T02:06:20.450Z",
+    "expiresAt": "2026-12-28T02:06:20.450Z",
+    "boundMachineCode": null,
+    "activatedAt": null,
+    "activationCount": 0
+  }
+]

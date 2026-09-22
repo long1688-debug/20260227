@@ -2,26 +2,44 @@
   <div class="ai-tracking-panel">
     <div class="panel-header">
       <h3>🤖 AI 跟踪设置</h3>
-      <div class="status-indicator" :class="{ active: trackingStore.isTracking }">
+      <div
+        class="status-indicator"
+        :class="{ active: trackingStore.isTracking }"
+      >
         {{ trackingStore.isTracking ? '跟踪中' : '未跟踪' }}
       </div>
     </div>
 
-    <div v-if="trackingStore.statusMessage" class="status-message" :class="{ error: trackingStore.isError }">
+    <div
+      v-if="trackingStore.statusMessage"
+      class="status-message"
+      :class="{ error: trackingStore.isError }"
+    >
       {{ trackingStore.statusMessage }}
     </div>
 
     <div class="section model-section">
       <h4>📦 模型管理</h4>
       <div class="model-status">
-        <span v-if="trackingStore.modelLoading" class="model-status-text loading">⏳ 正在加载模型...</span>
-        <span v-else-if="trackingStore.modelLoaded" class="model-status-text loaded">✓ YOLOv8 模型已就绪</span>
-        <span v-else class="model-status-text error">✗ 模型未加载</span>
+        <span
+          v-if="trackingStore.modelLoading"
+          class="model-status-text loading"
+        >⏳ 正在加载模型...</span>
+        <span
+          v-else-if="trackingStore.modelLoaded"
+          class="model-status-text loaded"
+        >✓ YOLOv8 模型已就绪</span>
+        <span
+          v-else
+          class="model-status-text error"
+        >✗ 模型未加载</span>
         <button
           v-if="!trackingStore.modelLoaded && !trackingStore.modelLoading"
           class="btn btn-secondary btn-sm"
           @click="autoLoadModel"
-        >重试</button>
+        >
+          重试
+        </button>
       </div>
     </div>
 
@@ -29,10 +47,19 @@
       <h4>🎯 跟踪目标</h4>
       <div class="form-group">
         <label>选择跟踪类型:</label>
-        <select v-model="localTargetType" class="form-input">
-          <option value="person">人体跟踪</option>
-          <option value="vehicle">车辆跟踪</option>
-          <option value="object">物体跟踪</option>
+        <select
+          v-model="localTargetType"
+          class="form-input"
+        >
+          <option value="person">
+            人体跟踪
+          </option>
+          <option value="vehicle">
+            车辆跟踪
+          </option>
+          <option value="object">
+            物体跟踪
+          </option>
         </select>
       </div>
     </div>
@@ -49,11 +76,21 @@
               width: trackingStore.trackingRegion.width + '%',
               height: trackingStore.trackingRegion.height + '%'
             }"
-          ></div>
+          />
         </div>
       </div>
-      <button class="btn btn-secondary" @click="setTrackingRegion">设置区域</button>
-      <button class="btn btn-info" @click="resetRegion">恢复全屏</button>
+      <button
+        class="btn btn-secondary"
+        @click="setTrackingRegion"
+      >
+        设置区域
+      </button>
+      <button
+        class="btn btn-info"
+        @click="resetRegion"
+      >
+        恢复全屏
+      </button>
     </div>
 
     <div class="section">
@@ -61,18 +98,22 @@
       <div class="control-buttons">
         <button 
           class="btn btn-primary" 
-          @click="toggleTracking"
           :disabled="!selectedDevice || !trackingStore.modelLoaded"
+          @click="toggleTracking"
         >
           {{ trackingStore.isTracking ? '⏹️ 停止跟踪' : '▶️ 开始跟踪' }}
         </button>
       </div>
-      <div v-if="trackingStore.isTracking" class="lock-controls" style="margin-top: 10px;">
+      <div
+        v-if="trackingStore.isTracking"
+        class="lock-controls"
+        style="margin-top: 10px;"
+      >
         <button 
           v-if="!trackingStore.showLocked"
           class="btn btn-lock"
-          @click="lockCurrentTarget"
           :disabled="!trackingStore.trackingStatus || trackingStore.trackingStatus.visible_count === 0"
+          @click="lockCurrentTarget"
         >
           🎯 锁定当前目标
         </button>
@@ -83,16 +124,25 @@
         >
           🔓 解除锁定
         </button>
-        <div v-if="trackingStore.showLocked" class="lock-active-hint">
+        <div
+          v-if="trackingStore.showLocked"
+          class="lock-active-hint"
+        >
           ✅ 已锁定目标，摄像头只跟随该目标移动
         </div>
-        <div v-if="trackingStore.lockLostWarning" class="lock-lost-warning">
+        <div
+          v-if="trackingStore.lockLostWarning"
+          class="lock-lost-warning"
+        >
           {{ trackingStore.lockLostWarning }}
         </div>
       </div>
     </div>
 
-    <div v-if="trackingStore.trackingStatus" class="section">
+    <div
+      v-if="trackingStore.trackingStatus"
+      class="section"
+    >
       <h4>📊 跟踪状态</h4>
       <div class="status-details">
         <div class="detail-item">
@@ -152,7 +202,7 @@ const selectedDeviceSource = computed(() => {
 // 🎯 PTZ 后端设备 ID：网络摄像头需转换为 onvif_{ip} 格式，与后端注册时一致
 const ptzDeviceId = computed(() => {
   const src = selectedDeviceSource.value
-  if (!src) return props.selectedDevice
+  if (!src) {return props.selectedDevice}
   // 网络摄像头：后端注册 ID 为 onvif_{ip.replace('.', '_')}
   if (src.type === 'networkCamera' || src.type === 'camera') {
     // 🎯 修复：优先使用 address，如果为空则从 streamUrl/onvifUrl 解析IP
@@ -160,7 +210,7 @@ const ptzDeviceId = computed(() => {
     if (!ip && (src.streamUrl || src.onvifUrl)) {
       const url = src.streamUrl || src.onvifUrl || ''
       const match = url.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/)
-      if (match) ip = match[1]
+      if (match) {ip = match[1]}
     }
     if (ip && ip.includes('.')) {
       return `onvif_${ip.replace(/\./g, '_')}`
@@ -192,14 +242,14 @@ onMounted(() => {
 })
 
 const setTrackingRegion = async () => {
-  if (!ptzDeviceId.value) return
+  if (!ptzDeviceId.value) {return}
   selectedRegion.value = { ...trackingStore.trackingRegion }
   showRegionSelector.value = true
 }
 
 const onRegionConfirm = async (region) => {
   showRegionSelector.value = false
-  if (!ptzDeviceId.value) return
+  if (!ptzDeviceId.value) {return}
   await trackingStore.setTrackingRegion(ptzDeviceId.value, region)
 }
 
@@ -208,7 +258,7 @@ const onRegionCancel = () => {
 }
 
 const resetRegion = async () => {
-  if (!ptzDeviceId.value) return
+  if (!ptzDeviceId.value) {return}
   const region = { x: 0, y: 0, width: 100, height: 100 }
   await trackingStore.setTrackingRegion(ptzDeviceId.value, region)
 }

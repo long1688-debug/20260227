@@ -1,5 +1,8 @@
 <template>
-  <div class="video-player" :class="{ 'flv-player': isFlvPlayer }">
+  <div
+    class="video-player"
+    :class="{ 'flv-player': isFlvPlayer }"
+  >
     <video
       v-if="!isFlvPlayer"
       ref="videoRef"
@@ -23,17 +26,35 @@
       @canplay="onCanPlay"
       @seeked="onSeeked"
       @volumechange="onVolumeChange"
-    ></video>
+    />
 
     <!-- 🎯 完整播放控制栏 -->
-    <div v-if="showControls && !isFlvPlayer" class="video-controls-overlay">
+    <div
+      v-if="showControls && !isFlvPlayer"
+      class="video-controls-overlay"
+    >
       <!-- 进度条 -->
-      <div class="progress-container" @click="onProgressBarClick">
-        <div class="progress-loaded" :style="{ width: loadedPercentage + '%' }"></div>
-        <div class="progress-played" :style="{ width: playedPercentage + '%' }"></div>
-        <div class="progress-thumb" :style="{ left: playedPercentage + '%' }"></div>
+      <div
+        class="progress-container"
+        @click="onProgressBarClick"
+      >
+        <div
+          class="progress-loaded"
+          :style="{ width: loadedPercentage + '%' }"
+        />
+        <div
+          class="progress-played"
+          :style="{ width: playedPercentage + '%' }"
+        />
+        <div
+          class="progress-thumb"
+          :style="{ left: playedPercentage + '%' }"
+        />
         <!-- 🎯 悬停预览 -->
-        <div class="progress-hover-indicator" :style="{ left: hoverPercentage + '%' }">
+        <div
+          class="progress-hover-indicator"
+          :style="{ left: hoverPercentage + '%' }"
+        >
           <span class="hover-time">{{ formatTime(hoverTime) }}</span>
         </div>
       </div>
@@ -41,19 +62,34 @@
       <!-- 控制按钮行 -->
       <div class="controls-row">
         <!-- 播放/暂停按钮 -->
-        <button class="control-btn play-btn" @click="togglePlay">
-          <el-icon v-if="isPlaying"><VideoPause /></el-icon>
-          <el-icon v-else><VideoPlay /></el-icon>
+        <button
+          class="control-btn play-btn"
+          @click="togglePlay"
+        >
+          <el-icon v-if="isPlaying">
+            <VideoPause />
+          </el-icon>
+          <el-icon v-else>
+            <VideoPlay />
+          </el-icon>
         </button>
 
         <!-- 🎯 快退按钮 -->
-        <button class="control-btn skip-btn" @click="skipBackward" title="快退10秒">
+        <button
+          class="control-btn skip-btn"
+          title="快退10秒"
+          @click="skipBackward"
+        >
           <el-icon><RefreshLeft /></el-icon>
           <span class="skip-label">10</span>
         </button>
 
         <!-- 🎯 快进按钮 -->
-        <button class="control-btn skip-btn" @click="skipForward" title="快进10秒">
+        <button
+          class="control-btn skip-btn"
+          title="快进10秒"
+          @click="skipForward"
+        >
           <span class="skip-label">10</span>
           <el-icon><RefreshRight /></el-icon>
         </button>
@@ -67,9 +103,16 @@
 
         <!-- 🎯 音量控制 -->
         <div class="volume-control">
-          <button class="control-btn volume-btn" @click="toggleMute">
-            <el-icon v-if="isMuted || volume === 0"><Mute /></el-icon>
-            <el-icon v-else><Mute /></el-icon>
+          <button
+            class="control-btn volume-btn"
+            @click="toggleMute"
+          >
+            <el-icon v-if="isMuted || volume === 0">
+              <Mute />
+            </el-icon>
+            <el-icon v-else>
+              <Mute />
+            </el-icon>
           </button>
           <div class="volume-slider-container">
             <input
@@ -79,33 +122,55 @@
               max="100"
               :value="volume * 100"
               @input="onVolumeSliderChange"
-            />
+            >
           </div>
           <span class="volume-value">{{ Math.round(volume * 100) }}%</span>
         </div>
 
         <!-- 🎯 倍速控制 -->
         <div class="speed-control">
-          <el-dropdown trigger="click" @command="handleSpeedChange">
+          <el-dropdown
+            trigger="click"
+            @command="handleSpeedChange"
+          >
             <button class="control-btn speed-btn">
               <span>{{ playbackRate }}x</span>
               <el-icon><ArrowDown /></el-icon>
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item :command="0.5">0.5x</el-dropdown-item>
-                <el-dropdown-item :command="0.75">0.75x</el-dropdown-item>
-                <el-dropdown-item :command="1" :class="{ 'is-active': playbackRate === 1 }">1x (正常)</el-dropdown-item>
-                <el-dropdown-item :command="1.25">1.25x</el-dropdown-item>
-                <el-dropdown-item :command="1.5">1.5x</el-dropdown-item>
-                <el-dropdown-item :command="2">2x</el-dropdown-item>
+                <el-dropdown-item :command="0.5">
+                  0.5x
+                </el-dropdown-item>
+                <el-dropdown-item :command="0.75">
+                  0.75x
+                </el-dropdown-item>
+                <el-dropdown-item
+                  :command="1"
+                  :class="{ 'is-active': playbackRate === 1 }"
+                >
+                  1x (正常)
+                </el-dropdown-item>
+                <el-dropdown-item :command="1.25">
+                  1.25x
+                </el-dropdown-item>
+                <el-dropdown-item :command="1.5">
+                  1.5x
+                </el-dropdown-item>
+                <el-dropdown-item :command="2">
+                  2x
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
         </div>
 
         <!-- 🎯 全屏按钮 -->
-        <button class="control-btn fullscreen-btn" @click="toggleFullscreen" title="全屏">
+        <button
+          class="control-btn fullscreen-btn"
+          title="全屏"
+          @click="toggleFullscreen"
+        >
           <el-icon><FullScreen /></el-icon>
         </button>
       </div>
@@ -281,7 +346,7 @@ const onFlvError = (e) => emit('error', e);
 
 // 处理进度条点击
 const onProgressBarClick = (e) => {
-  if (!videoRef.value || duration.value <= 0) return;
+  if (!videoRef.value || duration.value <= 0) {return;}
 
   const rect = e.currentTarget.getBoundingClientRect();
   const clickX = e.clientX - rect.left;
@@ -375,7 +440,7 @@ const handleSpeedChange = (rate) => {
 // 🎯 切换全屏
 const toggleFullscreen = () => {
   const container = videoRef.value?.parentElement;
-  if (!container) return;
+  if (!container) {return;}
 
   if (document.fullscreenElement) {
     document.exitFullscreen();

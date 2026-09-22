@@ -1,5 +1,8 @@
 <template>
-  <div class="layout-panel" @contextmenu.prevent="handleContextMenu">
+  <div
+    class="layout-panel"
+    @contextmenu.prevent="handleContextMenu"
+  >
     <!-- 场景列表 -->
     <div class="scene-list-section">
       <div class="scene-list-header">
@@ -31,7 +34,7 @@
               @keydown.enter="confirmRename"
               @keydown.escape="cancelRename"
               @click.stop
-            />
+            >
           </template>
           <span class="scene-type">{{ getTemplateName(scene.templateId) }}</span>
         </div>
@@ -45,21 +48,46 @@
         <button
           class="scene-btn remove-btn"
           :disabled="scenes.length <= 1"
-          @click="handleRemoveScene"
           title="删除当前场景"
+          @click="handleRemoveScene"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="5" y1="12" x2="19" y2="12"/>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <line
+              x1="5"
+              y1="12"
+              x2="19"
+              y2="12"
+            />
           </svg>
         </button>
         <button
           class="scene-btn add-btn"
-          @click="showAddDialog = true"
           title="添加新场景"
+          @click="showAddDialog = true"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19"/>
-            <line x1="5" y1="12" x2="19" y2="12"/>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <line
+              x1="12"
+              y1="5"
+              x2="12"
+              y2="19"
+            />
+            <line
+              x1="5"
+              y1="12"
+              x2="19"
+              y2="12"
+            />
           </svg>
         </button>
       </div>
@@ -92,7 +120,10 @@
               :class="{ active: selectedTemplateId === template.id }"
               @click="selectedTemplateId = template.id"
             >
-              <div class="template-preview" :data-count="template.count">
+              <div
+                class="template-preview"
+                :data-count="template.count"
+              >
                 <template v-if="template.type === 'grid'">
                   <div
                     v-for="i in Math.min(template.count, 9)"
@@ -101,13 +132,13 @@
                   />
                 </template>
                 <template v-else-if="template.type === 'special'">
-                  <div class="special-preview-main"></div>
-                  <div class="special-preview-sub"></div>
+                  <div class="special-preview-main" />
+                  <div class="special-preview-sub" />
                 </template>
                 <template v-else-if="template.type === 'free'">
-                  <div class="free-preview-shape s1"></div>
-                  <div class="free-preview-shape s2"></div>
-                  <div class="free-preview-shape s3"></div>
+                  <div class="free-preview-shape s1" />
+                  <div class="free-preview-shape s2" />
+                  <div class="free-preview-shape s3" />
                 </template>
               </div>
               <span class="template-name">{{ template.name }}</span>
@@ -117,8 +148,15 @@
       </div>
       <template #footer>
         <div class="dialog-footer">
-          <el-button @click="showAddDialog = false">取消</el-button>
-          <el-button type="primary" @click="handleAddScene">确定</el-button>
+          <el-button @click="showAddDialog = false">
+            取消
+          </el-button>
+          <el-button
+            type="primary"
+            @click="handleAddScene"
+          >
+            确定
+          </el-button>
         </div>
       </template>
     </el-dialog>
@@ -130,29 +168,60 @@
       :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
       @click.stop
     >
-      <div class="context-menu-item" @click="handleContextRename">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ctx-icon">
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+      <div
+        class="context-menu-item"
+        @click="handleContextRename"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          class="ctx-icon"
+        >
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
         </svg>
         重命名
       </div>
-      <div class="context-menu-item" @click="handleContextDuplicate">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ctx-icon">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+      <div
+        class="context-menu-item"
+        @click="handleContextDuplicate"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          class="ctx-icon"
+        >
+          <rect
+            x="9"
+            y="9"
+            width="13"
+            height="13"
+            rx="2"
+            ry="2"
+          />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
         </svg>
         复制场景
       </div>
-      <div class="context-menu-divider"></div>
+      <div class="context-menu-divider" />
       <div
         class="context-menu-item danger"
         :class="{ disabled: scenes.length <= 1 }"
         @click="handleContextDelete"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ctx-icon">
-          <polyline points="3 6 5 6 21 6"/>
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          class="ctx-icon"
+        >
+          <polyline points="3 6 5 6 21 6" />
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
         </svg>
         删除场景
       </div>
@@ -228,7 +297,7 @@ const templateList = computed(() => {
 
 // ===== 场景选择（仅emit事件，由TeacherWindow处理实际切换） =====
 const handleSelectScene = (sceneId) => {
-  if (currentSceneId.value === sceneId) return
+  if (currentSceneId.value === sceneId) {return}
   emit('scene-change', sceneId)
 }
 
@@ -283,7 +352,7 @@ const startRename = (scene) => {
 }
 
 const confirmRename = () => {
-  if (!renamingId.value) return
+  if (!renamingId.value) {return}
   const newName = renameValue.value.trim()
   if (!newName) {
     ElMessage.warning('场景名称不能为空')

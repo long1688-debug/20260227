@@ -6,7 +6,7 @@
         v-for="tab in tabs"
         :key="tab.id"
         :class="['tab-btn', { active: activeTab === tab.id }]"
-        @click="activeTab = tab.id"
+        @click="switchTab(tab.id)"
       >
         <el-icon><component :is="tab.icon" /></el-icon>
         <span>{{ tab.label }}</span>
@@ -14,10 +14,16 @@
     </div>
 
     <!-- 实时字幕功能 -->
-    <div v-if="activeTab === 'realtime'" class="tab-content">
+    <div
+      v-if="activeTab === 'realtime'"
+      class="tab-content"
+    >
       <!-- 语音识别 -->
-      <WhisperVoiceInput ref="whisperVoiceRef" @recognized="handleVoiceRecognized" />
-      
+      <WhisperVoiceInput
+        ref="whisperVoiceRef"
+        @recognized="handleVoiceRecognized"
+      />
+
       <div class="status-section">
         <div class="status-item">
           <span class="status-label">状态：</span>
@@ -27,86 +33,153 @@
         </div>
         <button
           :class="['toggle-btn', { active: subtitleEnabled }]"
+          :disabled="realtimeLoading"
           @click="toggleSubtitle"
         >
           <el-icon><component :is="subtitleEnabled ? VideoPause : VideoPlay" /></el-icon>
-          <span>{{ subtitleEnabled ? '关闭字幕' : '开启字幕' }}</span>
+          <span>{{ realtimeLoading ? '切换中...' : (subtitleEnabled ? '关闭字幕' : '开启字幕') }}</span>
         </button>
       </div>
 
       <div class="settings-section">
-        <div class="section-title">识别设置</div>
+        <div class="section-title">
+          识别设置
+        </div>
         <div class="setting-item">
           <label>识别语言</label>
-          <select v-model="subtitleLanguage">
-            <option value="zh-CN">中文</option>
-            <option value="en-US">英文</option>
-            <option value="zh-CN+en-US">中英混合</option>
+          <select
+            v-model="subtitleLanguage"
+            @change="applyRecognitionSettings"
+          >
+            <option value="zh">
+              中文
+            </option>
+            <option value="en">
+              英文
+            </option>
+            <option value="zh+en">
+              中英混合
+            </option>
           </select>
         </div>
         <div class="setting-item">
           <label>识别模型</label>
-          <select v-model="subtitleModel">
-            <option value="whisper-tiny">Whisper Tiny（快速）</option>
-            <option value="whisper-base">Whisper Base</option>
-            <option value="whisper-small">Whisper Small</option>
-            <option value="whisper-medium">Whisper Medium（精准）</option>
+          <select
+            v-model="subtitleModel"
+            @change="applyRecognitionSettings"
+          >
+            <option value="tiny">
+              Whisper Tiny（快速）
+            </option>
+            <option value="small">
+              Whisper Base
+            </option>
+            <option value="small">
+              Whisper Small
+            </option>
+            <option value="medium">
+              Whisper Medium（精准）
+            </option>
           </select>
         </div>
       </div>
 
       <div class="current-subtitle">
-        <div class="section-title">当前字幕</div>
+        <div class="section-title">
+          当前字幕
+        </div>
         <div class="subtitle-display">
           <span v-if="currentSubtitleText">{{ currentSubtitleText }}</span>
-          <span v-else class="placeholder">等待语音输入...</span>
+          <span
+            v-else
+            class="placeholder"
+          >等待语音输入...</span>
         </div>
       </div>
 
       <div class="subtitle-stats">
         <div class="stat-item">
-          <div class="stat-label">已生成字幕</div>
-          <div class="stat-value">{{ subtitleCount }} 条</div>
+          <div class="stat-label">
+            已生成字幕
+          </div>
+          <div class="stat-value">
+            {{ subtitleCount }} 条
+          </div>
         </div>
         <div class="stat-item">
-          <div class="stat-label">录制时长</div>
-          <div class="stat-value">{{ formatDuration(totalDuration) }}</div>
+          <div class="stat-label">
+            录制时长
+          </div>
+          <div class="stat-value">
+            {{ formatDuration(totalDuration) }}
+          </div>
         </div>
       </div>
     </div>
 
     <!-- 视频生成字幕功能 -->
-    <div v-if="activeTab === 'video'" class="tab-content">
-      <div class="section-title">选择视频源</div>
+    <div
+      v-if="activeTab === 'video'"
+      class="tab-content"
+    >
+      <div class="section-title">
+        选择视频源
+      </div>
       <div class="video-source-list">
         <div
+          v-if="videoSources.length === 0"
+          class="empty-state"
+        >
+          暂无录制视频，请先录制视频
+        </div>
+        <div
           v-for="video in videoSources"
-          :key="video.id"
-          :class="['video-source-item', { selected: selectedVideo?.id === video.id }]"
+          :key="video.id || video.path"
+          :class="['video-source-item', { selected: selectedVideo?.path === video.path }]"
           @click="selectedVideo = video"
         >
-          <div class="source-name">{{ video.name }}</div>
-          <div class="source-type">{{ video.type }}</div>
+          <div class="source-name">
+            {{ video.name || video.filename || '未命名' }}
+          </div>
+          <div class="source-type">
+            {{ video.duration ? formatDuration(video.duration) : '未知时长' }}
+          </div>
         </div>
       </div>
 
       <div class="settings-section">
-        <div class="section-title">生成设置</div>
+        <div class="section-title">
+          生成设置
+        </div>
         <div class="setting-item">
           <label>识别语言</label>
           <select v-model="videoSubtitleLanguage">
-            <option value="zh-CN">中文</option>
-            <option value="en-US">英文</option>
-            <option value="zh-CN+en-US">中英混合</option>
+            <option value="zh">
+              中文
+            </option>
+            <option value="en">
+              英文
+            </option>
+            <option value="zh+en">
+              中英混合
+            </option>
           </select>
         </div>
         <div class="setting-item">
           <label>识别模型</label>
           <select v-model="videoSubtitleModel">
-            <option value="whisper-tiny">Whisper Tiny（快速）</option>
-            <option value="whisper-base">Whisper Base</option>
-            <option value="whisper-small">Whisper Small</option>
-            <option value="whisper-medium">Whisper Medium（精准）</option>
+            <option value="tiny">
+              Whisper Tiny（快速）
+            </option>
+            <option value="small">
+              Whisper Base
+            </option>
+            <option value="small">
+              Whisper Small
+            </option>
+            <option value="medium">
+              Whisper Medium（精准）
+            </option>
           </select>
         </div>
       </div>
@@ -120,75 +193,140 @@
           <el-icon><VideoPlay v-if="!isGenerating" /><Loading v-else /></el-icon>
           <span>{{ isGenerating ? '生成中...' : '开始生成字幕' }}</span>
         </button>
+        <button
+          v-if="isGenerating"
+          class="action-btn danger"
+          @click="stopGenerateSubtitle"
+        >
+          <el-icon><VideoStop /></el-icon>
+          <span>停止</span>
+        </button>
       </div>
 
-      <div v-if="generatedSubtitles.length > 0" class="result-section">
-        <div class="section-title">生成结果</div>
+      <div
+        v-if="generatedSubtitles.length > 0"
+        class="result-section"
+      >
+        <div class="section-title">
+          生成结果（{{ generatedSubtitles.length }} 条）
+        </div>
         <div class="subtitle-preview">
           <div
-            v-for="(subtitle, index) in generatedSubtitles.slice(0, 5)"
+            v-for="(subtitle, index) in generatedSubtitles.slice(0, 20)"
             :key="index"
             class="subtitle-item"
           >
-            <div class="subtitle-time">{{ subtitle.startTime }}</div>
-            <div class="subtitle-text">{{ subtitle.text }}</div>
+            <div class="subtitle-time">
+              {{ subtitle.startTime }}
+            </div>
+            <div class="subtitle-text">
+              {{ subtitle.text }}
+            </div>
           </div>
         </div>
         <div class="result-actions">
-          <button class="action-btn" @click="viewFullSubtitles">查看全部</button>
-          <button class="action-btn" @click="importSubtitles">导入到编辑器</button>
+          <button
+            class="action-btn"
+            @click="viewFullSubtitles"
+          >
+            查看全部
+          </button>
+          <button
+            class="action-btn"
+            @click="importSubtitles"
+          >
+            导入到字幕库
+          </button>
         </div>
       </div>
     </div>
 
     <!-- 字幕管理功能 -->
-    <div v-if="activeTab === 'manage'" class="tab-content">
+    <div
+      v-if="activeTab === 'manage'"
+      class="tab-content"
+    >
       <div class="filter-section">
         <div class="filter-row">
           <label>搜索字幕</label>
           <input
             v-model="searchText"
             placeholder="输入关键词搜索..."
-            @input="filterSubtitles"
-          />
+            @input="debouncedFilterSubtitles"
+          >
         </div>
         <div class="filter-row">
           <label>日期范围</label>
-          <input type="date" v-model="startDate" />
+          <input
+            v-model="startDate"
+            type="date"
+            @change="debouncedFilterSubtitles"
+          >
           <span>至</span>
-          <input type="date" v-model="endDate" />
+          <input
+            v-model="endDate"
+            type="date"
+            @change="debouncedFilterSubtitles"
+          >
         </div>
       </div>
 
       <div class="subtitle-list">
         <div
-          v-for="subtitle in filteredSubtitles.slice(0, 50)"
+          v-for="subtitle in filteredSubtitles.slice(0, 100)"
           :key="subtitle.id"
           class="subtitle-list-item"
           @click="editSubtitle(subtitle)"
         >
-          <div class="list-time">{{ subtitle.startTime }}</div>
-          <div class="list-text">{{ subtitle.text }}</div>
+          <div class="list-time">
+            {{ subtitle.startTime || '无时间' }}
+          </div>
+          <div class="list-text">
+            {{ subtitle.text }}
+          </div>
           <div class="list-actions">
-            <button class="icon-btn" @click.stop="editSubtitle(subtitle)" title="编辑">
+            <button
+              class="icon-btn"
+              title="编辑"
+              @click.stop="editSubtitle(subtitle)"
+            >
               <el-icon><Edit /></el-icon>
             </button>
-            <button class="icon-btn" @click.stop="deleteSubtitle(subtitle)" title="删除">
+            <button
+              class="icon-btn"
+              title="删除"
+              @click.stop="deleteSubtitle(subtitle)"
+            >
               <el-icon><Delete /></el-icon>
             </button>
           </div>
         </div>
-        <div v-if="filteredSubtitles.length === 0" class="empty-state">
-          暂无字幕数据
+        <div
+          v-if="filteredSubtitles.length === 0"
+          class="empty-state"
+        >
+          {{ subtitleStoreLoading ? '加载中...' : '暂无字幕数据' }}
+        </div>
+        <div
+          v-if="filteredSubtitles.length > 100"
+          class="load-more-hint"
+        >
+          仅显示前 100 条，共 {{ filteredSubtitles.length }} 条
         </div>
       </div>
 
       <div class="batch-actions">
-        <button class="action-btn" @click="exportSubtitles">
+        <button
+          class="action-btn"
+          @click="exportSubtitles"
+        >
           <el-icon><Download /></el-icon>
           <span>导出字幕</span>
         </button>
-        <button class="action-btn danger" @click="clearAllSubtitles">
+        <button
+          class="action-btn danger"
+          @click="clearAllSubtitles"
+        >
           <el-icon><Delete /></el-icon>
           <span>清空全部</span>
         </button>
@@ -196,13 +334,93 @@
     </div>
 
     <!-- 语音助手功能 -->
-    <div v-if="activeTab === 'voice'" class="tab-content">
+    <div
+      v-if="activeTab === 'voice'"
+      class="tab-content"
+    >
+      <!-- 监听状态 -->
+      <div class="assistant-status-section">
+        <div class="assistant-status-item">
+          <span class="status-label">当前状态：</span>
+          <span :class="['status-value', isListening ? 'active' : 'inactive']">
+            {{ assistantStatus }}
+          </span>
+          <span
+            v-if="isListening"
+            class="recognize-count"
+          >识别 {{ recognizeCount }} 次</span>
+        </div>
+
+        <!-- 音频活动指示器 -->
+        <div
+          v-if="isListening"
+          class="audio-activity-bar"
+        >
+          <span class="activity-label">麦克风：</span>
+          <div class="activity-track">
+            <div
+              class="activity-fill"
+              :style="{ width: (audioActivity * 100) + '%' }"
+              :class="{ active: audioActivity > 0.05 }"
+            />
+          </div>
+          <span :class="['activity-status', audioDataCount > 0 ? 'ok' : 'none']">
+            {{ audioDataCount > 0 ? `收音 ${audioDataCount}` : '无输入' }}
+          </span>
+        </div>
+
+        <!-- 麦克风状态指示 -->
+        <div
+          v-if="isListening"
+          :class="['mic-status-bar', micStatusClass]"
+        >
+          <span class="mic-icon">{{ micStatusIcon }}</span>
+          <span class="mic-status-text">{{ micStatusText }}</span>
+        </div>
+
+        <div class="assistant-recognized">
+          <span class="recognized-label">最近识别：</span>
+          <span :class="['recognized-text', lastRecognizedText ? '' : 'placeholder']">
+            {{ lastRecognizedText || '等待语音输入...' }}
+          </span>
+        </div>
+
+        <!-- 唤醒词检测反馈 -->
+        <div
+          v-if="isListening"
+          :class="['wake-word-feedback', { detected: wakeWordDetected }]"
+        >
+          <span class="feedback-icon">{{ wakeWordDetected ? '✨' : '🎤' }}</span>
+          <span class="feedback-text">
+            {{ wakeWordDetected ? '已检测到唤醒词！' : '等待唤醒词...' }}
+          </span>
+        </div>
+
+        <!-- 诊断提示 -->
+        <div
+          v-if="isListening && audioDataCount > 100 && recognizeCount === 0"
+          class="diagnostic-hint"
+        >
+          ⚠ 麦克风有输入但 Whisper 未识别出文字，可能原因：模型精度不足/采样率不匹配/说的太短
+        </div>
+        <div
+          v-if="isListening && recognizeCount > 0 && !lastRecognizedText"
+          class="diagnostic-hint"
+        >
+          ℹ Whisper 已识别但结果为空
+        </div>
+      </div>
+
       <!-- 唤醒词设置 -->
       <div class="settings-section">
-        <div class="section-title">唤醒词设置</div>
+        <div class="section-title">
+          唤醒词设置
+        </div>
         <div class="input-group">
           <label>当前唤醒词：</label>
-          <div class="wake-word-display">{{ wakeWord }}</div>
+          <div class="wake-word-display">
+            {{ wakeWord }}
+          </div>
         </div>
         <div class="input-group">
           <label>修改唤醒词：</label>
@@ -210,45 +428,79 @@
             v-model="newWakeWord"
             placeholder="输入新的唤醒词"
             @keyup.enter="updateWakeWord"
-          />
-          <button class="btn-small" @click="updateWakeWord">确定</button>
+          >
+          <button
+            class="btn-small"
+            @click="updateWakeWord"
+          >
+            确定
+          </button>
         </div>
       </div>
 
       <!-- 语音命令列表 -->
-      <div class="section-title">支持的命令</div>
+      <div class="section-title">
+        支持的命令
+      </div>
       <div class="command-list">
         <div
           v-for="command in voiceCommands"
           :key="command.id"
-          class="command-item"
+          :class="['command-item', { executing: lastCommand === command.id }]"
+          @click="runCommandById(command.id)"
         >
           <div class="command-icon">
             <el-icon><component :is="command.icon" /></el-icon>
           </div>
           <div class="command-info">
-            <div class="command-phrase">「{{ command.phrase }}」</div>
-            <div class="command-desc">{{ command.description }}</div>
+            <div class="command-phrase">
+              「{{ command.phrase }}」
+            </div>
+            <div class="command-desc">
+              {{ command.description }}
+            </div>
           </div>
           <div class="command-status">
-            <span v-if="lastCommand === command.id" class="status-badge success">已执行</span>
+            <span
+              v-if="lastCommand === command.id"
+              class="status-badge success"
+            >已执行</span>
+            <span
+              v-else
+              class="status-badge hint"
+            >点击执行</span>
           </div>
         </div>
       </div>
 
       <!-- 最近执行的命令 -->
-      <div class="section-title" style="margin-top: 16px;">最近命令</div>
-      <div v-if="recentCommands.length === 0" class="empty-state">
+      <div
+        class="section-title"
+        style="margin-top: 16px;"
+      >
+        最近命令
+      </div>
+      <div
+        v-if="recentCommands.length === 0"
+        class="empty-state"
+      >
         暂无执行记录
       </div>
-      <div v-else class="recent-list">
+      <div
+        v-else
+        class="recent-list"
+      >
         <div
           v-for="(cmd, index) in recentCommands"
           :key="index"
           class="recent-item"
         >
-          <div class="recent-time">{{ cmd.time }}</div>
-          <div class="recent-cmd">{{ cmd.command }}</div>
+          <div class="recent-time">
+            {{ cmd.time }}
+          </div>
+          <div class="recent-cmd">
+            {{ cmd.command }}
+          </div>
           <div :class="['recent-result', cmd.success ? 'success' : 'error']">
             {{ cmd.success ? '成功' : '失败' }}
           </div>
@@ -257,11 +509,18 @@
 
       <!-- 快捷操作 -->
       <div class="action-section">
-        <button class="action-btn" @click="toggleListening">
+        <button
+          :class="['action-btn', { active: isListening }]"
+          :disabled="isInitializing"
+          @click="toggleListening"
+        >
           <el-icon><VideoPlay v-if="!isListening" /><VideoStop v-else /></el-icon>
-          <span>{{ isListening ? '停止监听' : '开始监听' }}</span>
+          <span>{{ isInitializing ? '初始化中...' : (isListening ? '停止监听' : '开始监听') }}</span>
         </button>
-        <button class="action-btn" @click="clearHistory">
+        <button
+          class="action-btn"
+          @click="clearHistory"
+        >
           <el-icon><Delete /></el-icon>
           <span>清空记录</span>
         </button>
@@ -269,31 +528,124 @@
     </div>
 
     <!-- 字幕编辑对话框 -->
-    <div v-if="showEditDialog" class="dialog-overlay" @click.self="showEditDialog = false">
+    <div
+      v-if="showEditDialog"
+      class="dialog-overlay"
+      @click.self="showEditDialog = false"
+    >
       <div class="dialog">
         <div class="dialog-header">
-          <div class="dialog-title">编辑字幕</div>
-          <button class="dialog-close" @click="showEditDialog = false">
+          <div class="dialog-title">
+            编辑字幕
+          </div>
+          <button
+            class="dialog-close"
+            @click="showEditDialog = false"
+          >
             <el-icon><Close /></el-icon>
           </button>
         </div>
         <div class="dialog-body">
           <div class="form-group">
             <label>开始时间</label>
-            <input v-model="editingSubtitle.startTime" type="text" />
+            <input
+              v-model="editingSubtitle.startTime"
+              type="text"
+              placeholder="00:00:00"
+            >
           </div>
           <div class="form-group">
             <label>结束时间</label>
-            <input v-model="editingSubtitle.endTime" type="text" />
+            <input
+              v-model="editingSubtitle.endTime"
+              type="text"
+              placeholder="00:00:00"
+            >
           </div>
           <div class="form-group">
             <label>字幕内容</label>
-            <textarea v-model="editingSubtitle.text" rows="3"></textarea>
+            <textarea
+              v-model="editingSubtitle.text"
+              rows="3"
+            />
           </div>
         </div>
         <div class="dialog-footer">
-          <button class="dialog-btn" @click="showEditDialog = false">取消</button>
-          <button class="dialog-btn primary" @click="saveSubtitle">保存</button>
+          <button
+            class="dialog-btn"
+            @click="showEditDialog = false"
+          >
+            取消
+          </button>
+          <button
+            class="dialog-btn primary"
+            @click="saveSubtitle"
+          >
+            保存
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 导出对话框 -->
+    <div
+      v-if="showExportDialog"
+      class="dialog-overlay"
+      @click.self="showExportDialog = false"
+    >
+      <div class="dialog">
+        <div class="dialog-header">
+          <div class="dialog-title">
+            导出字幕
+          </div>
+          <button
+            class="dialog-close"
+            @click="showExportDialog = false"
+          >
+            <el-icon><Close /></el-icon>
+          </button>
+        </div>
+        <div class="dialog-body">
+          <div class="form-group">
+            <label>导出格式</label>
+            <select
+              v-model="exportFormat"
+              class="export-select"
+            >
+              <option value="srt">
+                SRT 字幕文件
+              </option>
+              <option value="txt">
+                TXT 纯文本
+              </option>
+              <option value="json">
+                JSON 数据
+              </option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>预览</label>
+            <textarea
+              v-model="exportPreview"
+              rows="8"
+              readonly
+              class="export-preview"
+            />
+          </div>
+        </div>
+        <div class="dialog-footer">
+          <button
+            class="dialog-btn"
+            @click="showExportDialog = false"
+          >
+            取消
+          </button>
+          <button
+            class="dialog-btn primary"
+            @click="doExport"
+          >
+            下载文件
+          </button>
         </div>
       </div>
     </div>
@@ -301,15 +653,22 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { invoke } from '@tauri-apps/api/core';
+import { save } from '@tauri-apps/plugin-dialog';
+import { writeFile } from '@tauri-apps/plugin-fs';
 import {
   VideoPlay, VideoPause, VideoStop, Loading, Edit, Delete, Download, Close,
   Microphone, VideoCamera, Document, Grid, Monitor
 } from '@/components/icons';
 import WhisperVoiceInput from '@/components/WhisperVoiceInput.vue';
+import { useVoiceAssistant } from '@/composables/useVoiceAssistant';
+import { useRealtimeSubtitle } from '@/composables/useRealtimeSubtitle';
+import { useSubtitleStore } from '@/stores/subtitleStore';
+import { videoToSubtitleService } from '@/services/videoToSubtitleService';
 
-// 标签页
+// ===== 标签页 =====
 const tabs = [
   { id: 'voice', label: '语音助手', icon: Microphone },
   { id: 'realtime', label: '实时字幕', icon: Microphone },
@@ -318,225 +677,475 @@ const tabs = [
 ];
 const activeTab = ref('voice');
 
-// 实时字幕
-const subtitleEnabled = ref(false);
-const subtitleLanguage = ref('zh-CN');
-const subtitleModel = ref('whisper-base');
-const currentSubtitleText = ref('');
-const subtitleCount = ref(0);
+// ===== 语音助手 =====
+const {
+  isListening,
+  isInitializing,
+  wakeWord,
+  recentCommands,
+  lastCommand,
+  lastRecognizedText,
+  recognizeCount,
+  audioActivity,
+  audioDataCount,
+  assistantStatus,
+  wakeWordDetected,
+  awaitingCommand,
+  micStatus,
+  commandList: voiceCommandDefs,
+  startListening,
+  stopListening,
+  setWakeWord,
+  clearHistory,
+  runCommandById
+} = useVoiceAssistant();
+
+const newWakeWord = ref('');
+
+// 语音命令列表（带图标）
+const voiceCommands = [
+  { id: 'start-stream', phrase: '开始直播', description: '启动直播推流', icon: VideoPlay },
+  { id: 'stop-stream', phrase: '停止直播', description: '停止直播推流', icon: VideoPause },
+  { id: 'start-recording', phrase: '开始录制', description: '启动本地录制', icon: VideoCamera },
+  { id: 'pause-recording', phrase: '暂停录制', description: '暂停录制', icon: VideoPause },
+  { id: 'stop-recording', phrase: '停止录制', description: '停止本地录制', icon: VideoPause },
+  { id: 'next-layout', phrase: '切换下一个场景', description: '切换到下一个布局', icon: Grid },
+  { id: 'show-desktop', phrase: '展示桌面', description: '共享屏幕/桌面', icon: Monitor },
+  { id: 'return-teaching', phrase: '返回示教', description: '返回示教模式', icon: Document },
+  { id: 'quick-record', phrase: '一键录制', description: '快速开始录制', icon: VideoCamera }
+];
+
+// ===== 实时字幕 =====
+const subtitleStore = useSubtitleStore();
+const {
+  isRecognizing: realtimeRecognizing,
+  startRealtimeSubtitle,
+  stopRealtimeSubtitle,
+  toggleRealtimeSubtitle,
+  updateRecognitionSettings
+} = useRealtimeSubtitle();
+
+const subtitleEnabled = computed(() => realtimeRecognizing.value || subtitleStore.isRealtimeSubtitleEnabled);
+const realtimeLoading = ref(false);
+const subtitleLanguage = ref('zh');
+const subtitleModel = ref('small');
+const currentSubtitleText = computed(() => subtitleStore.realtimeSubtitleText || subtitleStore.currentSubtitle || '');
+const subtitleCount = computed(() => subtitleStore.subtitles.length);
 const totalDuration = ref(0);
 
-// 视频生成字幕
+// ===== 麦克风状态相关 =====
+const micStatusClass = computed(() => {
+  const statusMap = {
+    '正常': 'mic-normal',
+    '音量过低': 'mic-low',
+    '无信号': 'mic-none',
+    '未知': 'mic-unknown'
+  };
+  return statusMap[micStatus.value] || 'mic-unknown';
+});
+
+const micStatusIcon = computed(() => {
+  const iconMap = {
+    '正常': '🎤',
+    '音量过低': '🔇',
+    '无信号': '⚠️',
+    '未知': '❓'
+  };
+  return iconMap[micStatus.value] || '❓';
+});
+
+const micStatusText = computed(() => {
+  const textMap = {
+    '正常': '麦克风正常',
+    '音量过低': '音量过低，请靠近麦克风',
+    '无信号': '无信号，请检查麦克风',
+    '未知': '检测中...'
+  };
+  return textMap[micStatus.value] || '检测中...';
+});
+
+// ===== 视频转字幕 =====
 const selectedVideo = ref(null);
 const videoSources = ref([]);
-const videoSubtitleLanguage = ref('zh-CN');
-const videoSubtitleModel = ref('whisper-base');
+const videoSubtitleLanguage = ref('zh');
+const videoSubtitleModel = ref('small');
 const isGenerating = ref(false);
 const generatedSubtitles = ref([]);
+let videoSubtitleListener = null;
+let videoSubtitleTextListener = null;
 
-// 字幕管理
+// ===== 字幕管理 =====
 const searchText = ref('');
 const startDate = ref('');
 const endDate = ref('');
 const filteredSubtitles = ref([]);
+const subtitleStoreLoading = ref(false);
 const showEditDialog = ref(false);
-const editingSubtitle = ref({
-  id: '',
-  startTime: '',
-  endTime: '',
-  text: ''
-});
+const editingSubtitle = ref({ id: '', startTime: '', endTime: '', text: '' });
 
-// 语音助手
-const isListening = ref(false);
-const wakeWord = ref('小助手');
-const newWakeWord = ref('');
-const lastCommand = ref(null);
-const recentCommands = ref([]);
+// ===== 导出对话框 =====
+const showExportDialog = ref(false);
+const exportFormat = ref('srt');
+const exportPreview = ref('');
 
-// 语音命令列表
-const voiceCommands = [
-  {
-    id: 'start-stream',
-    phrase: '开始直播',
-    description: '启动直播推流',
-    icon: VideoPlay
-  },
-  {
-    id: 'stop-stream',
-    phrase: '停止直播',
-    description: '停止直播推流',
-    icon: VideoPause
-  },
-  {
-    id: 'start-recording',
-    phrase: '开始录制',
-    description: '启动本地录制',
-    icon: VideoCamera
-  },
-  {
-    id: 'pause-recording',
-    phrase: '暂停录制',
-    description: '暂停录制',
-    icon: VideoPause
-  },
-  {
-    id: 'stop-recording',
-    phrase: '停止录制',
-    description: '停止本地录制',
-    icon: VideoPause
-  },
-  {
-    id: 'next-layout',
-    phrase: '切换下一个场景',
-    description: '切换到下一个布局',
-    icon: Grid
-  },
-  {
-    id: 'show-desktop',
-    phrase: '展示桌面',
-    description: '共享屏幕/桌面',
-    icon: Monitor
-  },
-  {
-    id: 'return-teaching',
-    phrase: '返回示教',
-    description: '返回示教模式',
-    icon: Document
-  },
-  {
-    id: 'quick-record',
-    phrase: '一键录制',
-    description: '快速开始录制',
-    icon: VideoCamera
+// ===== 切换标签页 =====
+function switchTab(tabId) {
+  activeTab.value = tabId;
+  if (tabId === 'manage') {
+    loadAllSubtitles();
+  } else if (tabId === 'video') {
+    loadVideoSources();
   }
-];
+}
 
-// 切换字幕开关（触发 TeacherWindow 的视频字幕识别）
-const toggleSubtitle = () => {
-  subtitleEnabled.value = !subtitleEnabled.value;
-  window.dispatchEvent(new CustomEvent('toggle-video-subtitle'));
-  console.log('[SubtitlePanel] 触发实时字幕开关:', subtitleEnabled.value);
-};
+// ===== 实时字幕：切换开关 =====
+async function toggleSubtitle() {
+  realtimeLoading.value = true;
+  try {
+    await toggleRealtimeSubtitle();
+  } catch (error) {
+    console.error('[SubtitlePanel] 切换实时字幕失败:', error);
+  } finally {
+    realtimeLoading.value = false;
+  }
+}
 
-// 开始生成字幕
-const startGenerateSubtitle = () => {
+// ===== 实时字幕：应用设置 =====
+async function applyRecognitionSettings() {
+  try {
+    await updateRecognitionSettings({
+      language: subtitleLanguage.value,
+      modelType: subtitleModel.value,
+      sampleRate: 16000
+    });
+  } catch (error) {
+    console.warn('[SubtitlePanel] 更新识别设置失败:', error);
+  }
+}
+
+// ===== 视频转字幕：加载视频源 =====
+async function loadVideoSources() {
+  try {
+    const videos = await invoke('list_recorded_videos');
+    if (Array.isArray(videos)) {
+      videoSources.value = videos.map(v => ({
+        id: v.id || v.path,
+        name: v.name || v.filename || (v.path ? v.path.split(/[\\/]/).pop() : '未命名'),
+        path: v.filePath || v.path || v.url,
+        duration: v.duration || 0,
+        type: v.type || '录制视频'
+      })).filter(v => v.path);
+    }
+    console.log('[SubtitlePanel] 加载视频源:', videoSources.value.length, '个');
+  } catch (error) {
+    console.warn('[SubtitlePanel] 加载视频源失败:', error);
+    videoSources.value = [];
+  }
+}
+
+// ===== 视频转字幕：开始生成 =====
+async function startGenerateSubtitle() {
   if (!selectedVideo.value) {
     ElMessage.warning('请选择视频源');
     return;
   }
 
   isGenerating.value = true;
-  ElMessage.info('开始生成字幕...');
+  generatedSubtitles.value = [];
 
-  setTimeout(() => {
+  try {
+    // 监听识别结果
+    const { listen } = await import('@tauri-apps/api/event');
+    videoSubtitleTextListener = await listen('subtitle_result', (event) => {
+      const text = typeof event.payload === 'string' ? event.payload : (event.payload?.text || '');
+      if (text) {
+        const now = new Date();
+        const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+        generatedSubtitles.value.push({
+          id: Date.now(),
+          startTime: ts,
+          endTime: ts,
+          text,
+          videoId: selectedVideo.value.id
+        });
+      }
+    });
+
+    videoSubtitleListener = await listen('video_speech_result', (event) => {
+      const text = event.payload?.text || '';
+      if (text) {
+        generatedSubtitles.value.push({
+          id: Date.now(),
+          startTime: event.payload.startTime || '00:00:00',
+          endTime: event.payload.endTime || '00:00:00',
+          text,
+          videoId: selectedVideo.value.id
+        });
+      }
+    });
+
+    // 调用视频转字幕服务
+    await videoToSubtitleService.startVideoSubtitle(selectedVideo.value.path, {
+      language: videoSubtitleLanguage.value,
+      modelType: videoSubtitleModel.value,
+      onProgress: (info) => {
+        console.log('[SubtitlePanel] 视频转字幕进度:', info);
+      }
+    });
+
+    ElMessage.success('字幕生成已启动');
+  } catch (error) {
+    console.error('[SubtitlePanel] 启动视频转字幕失败:', error);
     isGenerating.value = false;
-    generatedSubtitles.value = [
-      { id: 1, startTime: '00:00:01', endTime: '00:00:03', text: '欢迎大家来到本次课程' },
-      { id: 2, startTime: '00:00:04', endTime: '00:00:06', text: '今天我们学习的是' },
-      { id: 3, startTime: '00:00:07', endTime: '00:00:10', text: '人工智能的基本概念' }
-    ];
-    ElMessage.success('字幕生成完成');
-  }, 2000);
-};
+    cleanupVideoListeners();
+  }
+}
 
-// 查看全部字幕
-const viewFullSubtitles = () => {
+// ===== 视频转字幕：停止生成 =====
+async function stopGenerateSubtitle() {
+  try {
+    await videoToSubtitleService.stopVideoSubtitle();
+  } catch (error) {
+    console.error('[SubtitlePanel] 停止视频转字幕失败:', error);
+  } finally {
+    isGenerating.value = false;
+    cleanupVideoListeners();
+    if (generatedSubtitles.value.length > 0) {
+      ElMessage.success(`已生成 ${generatedSubtitles.value.length} 条字幕`);
+    }
+  }
+}
+
+function cleanupVideoListeners() {
+  if (videoSubtitleListener) {
+    videoSubtitleListener();
+    videoSubtitleListener = null;
+  }
+  if (videoSubtitleTextListener) {
+    videoSubtitleTextListener();
+    videoSubtitleTextListener = null;
+  }
+}
+
+// ===== 视频转字幕：查看全部 =====
+function viewFullSubtitles() {
   activeTab.value = 'manage';
-};
+  loadAllSubtitles();
+}
 
-// 导入字幕
-const importSubtitles = () => {
-  ElMessage.success('字幕已导入到编辑器');
-};
+// ===== 视频转字幕：导入到字幕库 =====
+async function importSubtitles() {
+  if (generatedSubtitles.value.length === 0) {
+    ElMessage.warning('没有可导入的字幕');
+    return;
+  }
+  try {
+    for (const sub of generatedSubtitles.value) {
+      await subtitleStore.saveSubtitles(sub);
+    }
+    ElMessage.success(`已导入 ${generatedSubtitles.value.length} 条字幕到字幕库`);
+  } catch (error) {
+    console.error('[SubtitlePanel] 导入字幕失败:', error);
+    ElMessage.error('导入字幕失败: ' + error.message);
+  }
+}
 
-// 编辑字幕
-const editSubtitle = (subtitle) => {
+// ===== 字幕管理：加载全部 =====
+async function loadAllSubtitles() {
+  subtitleStoreLoading.value = true;
+  try {
+    const all = await subtitleStore.fetchAllSubtitles();
+    filteredSubtitles.value = [...all];
+  } catch (error) {
+    console.error('[SubtitlePanel] 加载字幕失败:', error);
+  } finally {
+    subtitleStoreLoading.value = false;
+  }
+}
+
+// ===== 字幕管理：搜索过滤（防抖）=====
+let filterTimer = null;
+function debouncedFilterSubtitles() {
+  if (filterTimer) clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    filterSubtitles();
+  }, 300);
+}
+
+async function filterSubtitles() {
+  try {
+    const results = await subtitleStore.searchSubtitles(
+      searchText.value,
+      startDate.value,
+      endDate.value
+    );
+    filteredSubtitles.value = [...results];
+  } catch (error) {
+    console.error('[SubtitlePanel] 搜索字幕失败:', error);
+  }
+}
+
+// ===== 字幕管理：编辑 =====
+function editSubtitle(subtitle) {
   editingSubtitle.value = { ...subtitle };
   showEditDialog.value = true;
-};
+}
 
-// 保存字幕
-const saveSubtitle = () => {
-  showEditDialog.value = false;
-  ElMessage.success('字幕已保存');
-};
-
-// 删除字幕
-const deleteSubtitle = (subtitle) => {
-  const index = filteredSubtitles.value.findIndex(s => s.id === subtitle.id);
-  if (index !== -1) {
-    filteredSubtitles.value.splice(index, 1);
-    ElMessage.success('字幕已删除');
+async function saveSubtitle() {
+  try {
+    await subtitleStore.updateSubtitle(editingSubtitle.value.id, {
+      startTime: editingSubtitle.value.startTime,
+      endTime: editingSubtitle.value.endTime,
+      text: editingSubtitle.value.text
+    });
+    showEditDialog.value = false;
+    ElMessage.success('字幕已保存');
+    await loadAllSubtitles();
+  } catch (error) {
+    console.error('[SubtitlePanel] 保存字幕失败:', error);
+    ElMessage.error('保存字幕失败: ' + error.message);
   }
-};
+}
 
-// 过滤字幕
-const filterSubtitles = () => {
-  filteredSubtitles.value = [...filteredSubtitles.value];
-};
+// ===== 字幕管理：删除 =====
+async function deleteSubtitle(subtitle) {
+  try {
+    await ElMessageBox.confirm('确认删除该条字幕？', '提示', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    });
+    await subtitleStore.deleteSubtitle(subtitle.id);
+    ElMessage.success('字幕已删除');
+    await loadAllSubtitles();
+  } catch (error) {
+    if (error !== 'cancel' && error?.message !== 'cancel') {
+      console.error('[SubtitlePanel] 删除字幕失败:', error);
+    }
+  }
+}
 
-// 导出字幕
-const exportSubtitles = () => {
-  ElMessage.success('字幕已导出');
-};
+// ===== 字幕管理：导出 =====
+async function exportSubtitles() {
+  if (filteredSubtitles.value.length === 0) {
+    ElMessage.warning('没有可导出的字幕');
+    return;
+  }
+  try {
+    exportPreview.value = await subtitleStore.exportAllSubtitles(exportFormat.value);
+    showExportDialog.value = true;
+  } catch (error) {
+    ElMessage.error('生成导出预览失败: ' + error.message);
+  }
+}
 
-// 清空全部字幕
-const clearAllSubtitles = () => {
-  filteredSubtitles.value = [];
-  ElMessage.success('所有字幕已清空');
-};
+// 监听导出格式变化，更新预览
+watch(exportFormat, async () => {
+  if (showExportDialog.value) {
+    try {
+      exportPreview.value = await subtitleStore.exportAllSubtitles(exportFormat.value);
+    } catch (e) {
+      exportPreview.value = '';
+    }
+  }
+});
 
-// 更新唤醒词
-const updateWakeWord = () => {
+async function doExport() {
+  try {
+    const ext = exportFormat.value === 'srt' ? 'srt' : (exportFormat.value === 'json' ? 'json' : 'txt');
+    const filePath = await save({
+      defaultPath: `subtitles_${Date.now()}.${ext}`,
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
+    });
+    if (!filePath) return;
+    await writeFile(filePath, new TextEncoder().encode(exportPreview.value));
+    showExportDialog.value = false;
+    ElMessage.success('字幕已导出到: ' + filePath);
+  } catch (error) {
+    ElMessage.error('导出失败: ' + error.message);
+  }
+}
+
+// ===== 字幕管理：清空全部 =====
+async function clearAllSubtitles() {
+  try {
+    await ElMessageBox.confirm('确认清空全部字幕？此操作不可恢复！', '危险操作', {
+      type: 'error',
+      confirmButtonText: '确认清空',
+      cancelButtonText: '取消'
+    });
+    await subtitleStore.clearAllSubtitles();
+    filteredSubtitles.value = [];
+    ElMessage.success('所有字幕已清空');
+  } catch (error) {
+    if (error !== 'cancel' && error?.message !== 'cancel') {
+      console.error('[SubtitlePanel] 清空字幕失败:', error);
+    }
+  }
+}
+
+// ===== 语音助手：切换监听 =====
+async function toggleListening() {
+  if (isListening.value) {
+    await stopListening();
+    ElMessage.info('语音监听已停止');
+  } else {
+    const ok = await startListening();
+    if (ok) {
+      ElMessage.success('语音监听已启动，说「' + wakeWord.value + '」唤醒');
+    } else {
+      ElMessage.error('语音监听启动失败，请检查麦克风和模型');
+    }
+  }
+}
+
+// ===== 语音助手：更新唤醒词 =====
+function updateWakeWord() {
   if (!newWakeWord.value.trim()) {
     ElMessage.warning('请输入新的唤醒词');
     return;
   }
-  wakeWord.value = newWakeWord.value.trim();
+  setWakeWord(newWakeWord.value.trim());
   newWakeWord.value = '';
   ElMessage.success(`唤醒词已更新为「${wakeWord.value}」`);
-  localStorage.setItem('voiceWakeWord', wakeWord.value);
-  window.dispatchEvent(new CustomEvent('voice-wake-word-changed', { detail: { wakeWord: wakeWord.value } }));
-};
-
-// 切换监听
-const toggleListening = () => {
-  isListening.value = !isListening.value;
-  if (isListening.value) {
-    window.dispatchEvent(new CustomEvent('voice-start-listening'));
-    ElMessage.success('语音监听已启动，说「' + wakeWord.value + '」唤醒');
-  } else {
-    window.dispatchEvent(new CustomEvent('voice-stop-listening'));
-    ElMessage.info('语音监听已停止');
-  }
-};
-
-// 清空历史记录
-const clearHistory = () => {
-  recentCommands.value = [];
-  ElMessage.info('历史记录已清空');
-};
-
-// 语音识别引用
-const whisperVoiceRef = ref(null)
-
-// 语音识别回调
-const handleVoiceRecognized = (data) => {
-  console.log('[SubtitlePanel] 语音识别结果:', data)
-  // 更新当前字幕显示
-  currentSubtitleText.value = data.text
-  subtitleCount.value++
-  totalDuration.value += data.duration / 1000
 }
 
-// 格式化时长
-const formatDuration = (seconds) => {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
+// ===== Whisper 语音识别回调（实时字幕标签页内）=====
+const whisperVoiceRef = ref(null);
+
+function handleVoiceRecognized(data) {
+  console.log('[SubtitlePanel] 语音识别结果:', data);
+  subtitleStore.updateCurrentSubtitle(data.text);
+  totalDuration.value += (data.duration || 0) / 1000;
+}
+
+// ===== 格式化时长 =====
+function formatDuration(seconds) {
+  const s = Math.floor(seconds || 0);
+  const hours = Math.floor(s / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-};
+}
+
+// ===== 生命周期 =====
+onMounted(() => {
+  console.log('[SubtitlePanel] 挂载');
+  // 初始加载字幕数据
+  subtitleStore.fetchAllSubtitles().then(all => {
+    filteredSubtitles.value = [...all];
+  }).catch(() => {});
+});
+
+onUnmounted(() => {
+  console.log('[SubtitlePanel] 卸载');
+  cleanupVideoListeners();
+  if (filterTimer) clearTimeout(filterTimer);
+  // 停止语音助手监听
+  if (isListening.value) {
+    stopListening();
+  }
+});
 </script>
 
 <style lang="scss" scoped>
@@ -664,13 +1273,18 @@ const formatDuration = (seconds) => {
     font-family: inherit;
     font-size: 12px;
 
-    &:hover {
+    &:hover:not(:disabled) {
       background: #778DA9;
     }
 
     &.active {
       background: #4CC9F0;
       color: #0D1B2A;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
 
     .el-icon {
@@ -905,6 +1519,10 @@ const formatDuration = (seconds) => {
       }
     }
 
+    &.active {
+      background: #4CC9F0;
+    }
+
     .el-icon {
       font-size: 18px;
     }
@@ -1070,6 +1688,13 @@ const formatDuration = (seconds) => {
     padding: 30px;
     font-size: 12px;
   }
+
+  .load-more-hint {
+    color: #778DA9;
+    text-align: center;
+    padding: 8px;
+    font-size: 11px;
+  }
 }
 
 .batch-actions {
@@ -1079,6 +1704,198 @@ const formatDuration = (seconds) => {
 }
 
 /* 语音助手 */
+.assistant-status-section {
+  padding: 12px;
+  background: #141f2e;
+  border-radius: 6px;
+  margin-bottom: 12px;
+
+  .assistant-status-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+
+    .status-label {
+      color: #778DA9;
+      font-size: 12px;
+    }
+
+    .status-value {
+      font-size: 12px;
+      font-weight: 500;
+
+      &.active {
+        color: #4CC9F0;
+      }
+
+      &.inactive {
+        color: #778DA9;
+      }
+    }
+
+    .recognize-count {
+      margin-left: auto;
+      color: #778DA9;
+      font-size: 11px;
+      padding: 2px 8px;
+      background: #0D1B2A;
+      border-radius: 10px;
+    }
+  }
+
+  .assistant-recognized {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+
+    .recognized-label {
+      color: #778DA9;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .recognized-text {
+      color: #E0E1DD;
+      font-size: 12px;
+      word-break: break-all;
+
+      &.placeholder {
+        color: #778DA9;
+      }
+    }
+  }
+
+  .audio-activity-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+
+    .activity-label {
+      color: #778DA9;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .activity-track {
+      flex: 1;
+      height: 6px;
+      background: #0D1B2A;
+      border-radius: 3px;
+      overflow: hidden;
+
+      .activity-fill {
+        height: 100%;
+        background: #415A77;
+        border-radius: 3px;
+        transition: width 0.1s;
+
+        &.active {
+          background: #4CC9F0;
+        }
+      }
+    }
+
+    .activity-status {
+      font-size: 10px;
+      flex-shrink: 0;
+
+      &.ok {
+        color: #4CC9F0;
+      }
+
+      &.none {
+        color: #FF5252;
+      }
+    }
+  }
+
+  .mic-status-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    transition: all 0.3s;
+
+    .mic-icon {
+      font-size: 14px;
+    }
+
+    .mic-status-text {
+      flex: 1;
+    }
+
+    &.mic-normal {
+      background: rgba(76, 201, 240, 0.1);
+      color: #4CC9F0;
+      border: 1px solid rgba(76, 201, 240, 0.3);
+    }
+
+    &.mic-low {
+      background: rgba(255, 183, 77, 0.1);
+      color: #FFB74D;
+      border: 1px solid rgba(255, 183, 77, 0.3);
+    }
+
+    &.mic-none {
+      background: rgba(255, 82, 82, 0.1);
+      color: #FF5252;
+      border: 1px solid rgba(255, 82, 82, 0.3);
+    }
+
+    &.mic-unknown {
+      background: rgba(119, 141, 169, 0.1);
+      color: #778DA9;
+      border: 1px solid rgba(119, 141, 169, 0.3);
+    }
+  }
+
+  .diagnostic-hint {
+    color: #FFB74D;
+    font-size: 11px;
+    padding: 6px 8px;
+    background: rgba(255, 183, 77, 0.1);
+    border-radius: 4px;
+    margin-top: 6px;
+  }
+
+  .wake-word-feedback {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    background: #0D1B2A;
+    border-radius: 6px;
+    margin-top: 8px;
+    border: 1px solid #1B263B;
+    transition: all 0.3s ease;
+
+    .feedback-icon {
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+
+    .feedback-text {
+      color: #778DA9;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    &.detected {
+      background: rgba(76, 201, 240, 0.15);
+      border-color: #4CC9F0;
+
+      .feedback-text {
+        color: #4CC9F0;
+      }
+    }
+  }
+}
+
 .command-list {
   max-height: 350px;
   overflow-y: auto;
@@ -1093,6 +1910,16 @@ const formatDuration = (seconds) => {
     border-radius: 6px;
     margin-bottom: 8px;
     border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+      background: #1a2a3e;
+    }
+
+    &.executing {
+      border-color: #4CC9F0;
+    }
 
     &:last-child {
       margin-bottom: 0;
@@ -1138,6 +1965,11 @@ const formatDuration = (seconds) => {
         &.success {
           background: rgba(76, 201, 240, 0.2);
           color: #4CC9F0;
+        }
+
+        &.hint {
+          background: rgba(119, 141, 169, 0.15);
+          color: #778DA9;
         }
       }
     }
@@ -1275,7 +2107,8 @@ const formatDuration = (seconds) => {
       }
 
       input[type="text"],
-      textarea {
+      textarea,
+      select.export-select {
         width: 100%;
         padding: 10px 12px;
         background: #0D1B2A;
@@ -1294,6 +2127,11 @@ const formatDuration = (seconds) => {
           outline: none;
           border-color: #4CC9F0;
         }
+      }
+
+      .export-preview {
+        font-family: 'Consolas', 'Courier New', monospace;
+        font-size: 11px;
       }
     }
   }
@@ -1341,26 +2179,5 @@ const formatDuration = (seconds) => {
   width: 100%;
   height: 40px;
   font-size: 14px;
-}
-
-:deep(.whisper-voice-input .realtime-subtitle) {
-  margin-top: 10px;
-  max-height: 180px;
-}
-
-:deep(.whisper-voice-input .subtitle-content) {
-  max-height: 150px;
-  padding: 8px;
-}
-
-:deep(.whisper-voice-input .current-text) {
-  font-size: 13px;
-  padding: 8px;
-  min-height: 30px;
-}
-
-:deep(.whisper-voice-input .history-section) {
-  margin-top: 5px;
-  padding-top: 5px;
 }
 </style>

@@ -10,6 +10,7 @@
 mod audio_capture;
 mod audio_device;
 mod audio_processor;
+mod network_config;
 
 // ===== 教师端/服务端共用：PTZ + ONVIF =====
 #[cfg(feature = "ptz")]
@@ -73,6 +74,9 @@ mod rtsp_resolver;
 #[cfg(feature = "server-manage")]
 mod server_manager;
 
+// ===== 服务注册表（统一服务编排） =====
+mod service_registry;
+
 // ===== 语音识别（教师端/学生端/接收端） =====
 #[cfg(feature = "speech")]
 mod speech_recognition;
@@ -92,6 +96,8 @@ mod ollama_client;
 mod stream_proxy;
 #[cfg(feature = "streaming-server")]
 mod zlmediakit_manager;
+#[cfg(feature = "streaming-server")]
+mod stream_router;
 
 // ===== 直播推流（教师端/服务端） =====
 #[cfg(feature = "streaming-server")]
@@ -101,6 +107,9 @@ mod live_streaming;
 #[cfg(feature = "streaming-server")]
 mod tcp_streaming;
 
+// ===== H.264 TCP 客户端（接收端用，无需GStreamer） =====
+mod h264_tcp_client;
+
 // ===== 字幕（教师端） =====
 #[cfg(feature = "subtitle")]
 mod video_subtitle;
@@ -109,8 +118,9 @@ mod video_subtitle;
 #[cfg(feature = "tts")]
 mod tts_service;
 
-// ===== WebRTC（教师端） =====
+// ===== WebRTC（教师端，已废弃，使用 Node.js ws://8080/webrtc 替代） =====
 #[cfg(feature = "webrtc")]
+#[allow(dead_code)]
 mod webrtc_service;
 
 // ===== 虚拟摄像头（教师端） =====
@@ -127,6 +137,9 @@ mod background_segmentation;
 #[cfg(feature = "ai-vision")]
 mod gpu_semaphore;
 
+// ===== GPU 类型检测（公共模块，所有角色可用） =====
+mod gpu_detector;
+
 // ===== 低延迟播放器（学生端/接收端） =====
 #[cfg(feature = "low-latency-player")]
 mod low_latency_player;
@@ -134,6 +147,10 @@ mod low_latency_player;
 // ===== 手机屏幕投屏（教师端） =====
 #[cfg(feature = "mobile-screen")]
 mod mobile_screen;
+
+// ===== 移动操控（安卓端远程操控教师端，教师端独有） =====
+#[cfg(feature = "role-teacher")]
+mod mobile_control;
 
 // ===== AirPlay（教师端） =====
 #[cfg(feature = "airplay")]
@@ -232,6 +249,9 @@ use tcp_streaming::{
     TcpStreamingState,
 };
 
+// ===== H.264 TCP 客户端 Use =====
+use h264_tcp_client::{start_h264_tcp_client, stop_h264_tcp_client, H264ClientState};
+
 // ===== TTS Use =====
 #[cfg(feature = "tts")]
 use tts_service::*;
@@ -253,6 +273,9 @@ use python_inference_manager::*;
 use background_segmentation::*;
 #[cfg(feature = "ai-vision")]
 use gpu_semaphore::*;
+
+// GPU 检测公共 use（所有角色可用）
+use gpu_detector::{detect_gpu, get_gpu_info, GpuInfoCache};
 
 // ===== 火焰检测 Use =====
 #[cfg(feature = "fire-detection")]
@@ -289,7 +312,8 @@ use utils::video_naming::generate_video_filename_cmd;
 use utils::video_policy::VideoPolicyState;
 #[cfg(any(feature = "role-teacher", feature = "role-server"))]
 use utils::video_policy::{
-    delete_recorded_video, get_cleanup_policy, list_recorded_videos, set_cleanup_policy,
+    append_video_blob_chunk, begin_video_blob_file, delete_recorded_video, finish_video_blob_file,
+    get_cleanup_policy, list_recorded_videos, save_preview_video_blob, set_cleanup_policy,
 };
 use utils::file_share_server::{
     get_file_share_server_info, start_file_share_server, stop_file_share_server, FileShareServerState,
@@ -300,28 +324,141 @@ use tauri::Manager;
 
 // ===== 主程序入口 =====
 fn get_local_ip_address() -> Option<String> {
+    Some(crate::network_config::get_local_ip())
+}
+
+/// 检测并配置内嵌的 GStreamer 运行时（随安装包分发，无需系统预装）
+#[cfg(all(target_os = "windows", feature = "gstreamer-decoder"))]
+fn setup_bundled_gstreamer() {
+    use std::path::PathBuf;
+
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    // 1. 检查 exe 同级目录是否有 GStreamer 核心 DLL
+    let gst_core_dll = exe_dir.join("gstreamer-1.0-0.dll");
+    if !gst_core_dll.exists() {
+        return;
+    }
+
+    // 2. 设置 GST_PLUGIN_SYSTEM_PATH_1_0 指向插件目录
+    let plugin_path = exe_dir.join("lib").join("gstreamer-1.0");
+    if plugin_path.is_dir() {
+        std::env::set_var("GST_PLUGIN_SYSTEM_PATH_1_0", plugin_path.to_string_lossy().to_string());
+        eprintln!("[GStreamer] 使用内嵌插件目录: {}", plugin_path.display());
+    }
+
+    // DLL 在 exe 同级目录, Windows 自动加载, 无需修改 PATH
+    eprintln!("[GStreamer] 内嵌运行时配置完成（目标机无需预装 GStreamer）");
+}
+
+/// 检测并静默安装 Visual C++ Redistributable（全新电脑首次运行时需此依赖）
+#[cfg(target_os = "windows")]
+fn ensure_vc_redist_installed() {
+    use std::os::windows::process::CommandExt;
+    use std::path::PathBuf;
     use std::process::Command;
-    if let Ok(output) = Command::new("ipconfig").output() {
-        let text = String::from_utf8_lossy(&output.stdout);
-        for line in text.lines() {
-            let line = line.trim();
-            if line.contains("IPv4") || line.contains("ipv4") {
-                if let Some(addr_part) = line.split(':').nth(1) {
-                    let ip = addr_part.trim().to_string();
-                    if !ip.starts_with("127.") && ip.contains('.') {
-                        return Some(ip);
+
+    // 通过注册表判断 VC++ 2015-2022 Redist 是否已安装（x64）
+    let installed = Command::new("reg")
+        .args([
+            "query",
+            r"HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64",
+            "/v", "Installed",
+            "/reg:64",
+        ])
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .output()
+        .map(|out| {
+            let text = String::from_utf8_lossy(&out.stdout);
+            text.contains("0x1")
+        })
+        .unwrap_or(false);
+
+    if installed {
+        return;
+    }
+
+    // 随包 vc_redist.x64.exe 位于 exe 同级目录
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let vc_redist = exe_dir.join("vc_redist.x64.exe");
+
+    if !vc_redist.is_file() {
+        eprintln!("[VC++ Redist] 警告: 未找到随包 vc_redist.x64.exe，跳过自动安装");
+        return;
+    }
+
+    eprintln!(
+        "[VC++ Redist] 检测到系统未安装 VC++ Redist，正在静默安装..."
+    );
+    let result = Command::new(&vc_redist)
+        .args(["/install", "/quiet", "/norestart"])
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .spawn();
+
+    match result {
+        Ok(mut child) => {
+            // 等待安装完成，最多 120 秒
+            let start = std::time::Instant::now();
+            let timeout = std::time::Duration::from_secs(120);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) if status.success() => {
+                        eprintln!("[VC++ Redist] 静默安装成功");
+                        break;
+                    }
+                    Ok(Some(_)) => {
+                        eprintln!("[VC++ Redist] 静默安装返回非零，可能已安装或需重启");
+                        break;
+                    }
+                    Ok(None) if start.elapsed() < timeout => {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
+                    Ok(None) => {
+                        eprintln!("[VC++ Redist] 静默安装超时（120s），继续启动...");
+                        break;
+                    }
+                    Err(e) => {
+                        eprintln!("[VC++ Redist] 检查安装状态失败: {}", e);
+                        break;
                     }
                 }
             }
         }
+        Err(e) => {
+            eprintln!("[VC++ Redist] 启动安装失败: {}", e);
+        }
     }
-    Some("127.0.0.1".to_string())
 }
 
 fn main() {
+    if let Err(e) = run_app() {
+        eprintln!("[FATAL] 应用程序启动失败: {}", e);
+        #[cfg(target_os = "windows")]
+        show_error_dialog("启动失败", &format!("应用程序无法启动：\n\n{}\n\n请查看日志文件获取详细信息。", e));
+        std::process::exit(1);
+    }
+}
+
+fn run_app() -> Result<(), Box<dyn std::error::Error>> {
+    // 确保 VC++ Redistributable 已安装（全新电脑首次运行需要）
+    #[cfg(target_os = "windows")]
+    ensure_vc_redist_installed();
+
+    // GPU 类型检测（启动时一次，结果供 ONNX EP / 编码器 / 并发数等消费）
+    let gpu_info = detect_gpu();
+    let gpu_info_for_setup = gpu_info.clone();
+
     // 初始化 GStreamer 运行时（全局只需一次）
     #[cfg(feature = "gstreamer-decoder")]
     {
+        setup_bundled_gstreamer();
+
         std::env::set_var(
             "GST_PLUGIN_FEATURE_RANK",
             "d3d11h264dec:NONE,d3d11h264device1dec:NONE,d3d11h264device2dec:NONE,\
@@ -330,15 +467,20 @@ fn main() {
              d3d12h265dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
              mf_h264dec:NONE,mfh264dec:NONE,mfh265dec:NONE",
         );
-        if let Err(e) = gstreamer::init() {
-            eprintln!("[Main] GStreamer 初始化失败: {}", e);
-        } else {
-            eprintln!("[Main] GStreamer 全局初始化完成");
-        }
+        gstreamer::init().map_err(|e| format!("GStreamer初始化失败: {}", e))?;
+        eprintln!("[Main] GStreamer 全局初始化完成");
     }
 
     // 初始化日志系统
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
+
+    // 环境诊断（仅在发布模式且首次运行时）
+    #[cfg(not(debug_assertions))]
+    {
+        if std::env::var("SKIP_ENV_CHECK").is_err() {
+            run_environment_check()?;
+        }
+    }
 
     // 解析命令行参数
     let args: Vec<String> = std::env::args().collect();
@@ -346,6 +488,7 @@ fn main() {
     let mut start_as_server = false;
     let mut start_as_license = false;
     let mut start_as_receiver = false;
+    let mut start_as_vms = false;
 
     // 首先检查环境变量（用于 dev 模式绕过命令行参数传递问题）
     if let Ok(mode) = std::env::var("TAURI_APP_MODE") {
@@ -354,12 +497,13 @@ fn main() {
             "server" => start_as_server = true,
             "license" => start_as_license = true,
             "receiver" => start_as_receiver = true,
+            "vms" => start_as_vms = true,
             _ => {}
         }
     }
 
     // 然后检查命令行参数（用于生产模式）
-    if !start_as_student && !start_as_server && !start_as_license && !start_as_receiver {
+    if !start_as_student && !start_as_server && !start_as_license && !start_as_receiver && !start_as_vms {
         for arg in args.iter() {
             if arg == "--student" || arg == "-s" {
                 start_as_student = true;
@@ -377,6 +521,10 @@ fn main() {
                 start_as_receiver = true;
                 break;
             }
+            if arg == "--vms" {
+                start_as_vms = true;
+                break;
+            }
         }
     }
 
@@ -386,10 +534,12 @@ fn main() {
         .manage(MultiCodecManager::new())
         .manage(VideoPolicyState::new())
         .manage(AudioDeviceState::new())
+        .manage(service_registry::ServiceRegistryState::new())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init());
+        .plugin(tauri_plugin_fs::init())
+        .manage(GpuInfoCache::new());
 
     // 服务端管理状态（教师端/服务端）
     #[cfg(feature = "server-manage")]
@@ -453,6 +603,8 @@ fn main() {
             .manage(TcpStreamingState::new());
     }
 
+    builder = builder.manage(H264ClientState::default());
+
     // ===== WebRTC（教师端） =====
     #[cfg(feature = "webrtc")]
     {
@@ -468,11 +620,13 @@ fn main() {
     // ===== 视觉分析 + AI（教师端/服务端） =====
     #[cfg(feature = "ai-vision")]
     {
+        let gpu_concurrency = gpu_info.gpu_type.recommended_gpu_concurrency();
+        println!("[Main] GPU 并发推理数: {} (type={:?})", gpu_concurrency, gpu_info.gpu_type);
         builder = builder
             .manage(VisionServiceState::new())
             .manage(PythonInferenceState::new())
             .manage(SegmentationState::new())
-            .manage(GpuSemaphoreState::new(2));
+            .manage(GpuSemaphoreState::new(gpu_concurrency));
     }
 
     // ===== 低延迟播放器（学生端/接收端） =====
@@ -522,6 +676,9 @@ fn main() {
     #[cfg(feature = "role-teacher")]
     {
         builder = builder.invoke_handler(tauri::generate_handler![
+        get_gpu_info,
+        network_config::get_network_config,
+        network_config::refresh_network_config,
         start_auto_discovery,
         stop_auto_discovery,
         get_discovered_servers,
@@ -538,6 +695,7 @@ fn main() {
         get_registration_status,
         activate_registration,
         deactivate_registration,
+        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -576,6 +734,10 @@ fn main() {
         export_layout,
         import_layout,
         generate_video_filename_cmd,
+        begin_video_blob_file,
+        append_video_blob_chunk,
+        finish_video_blob_file,
+        save_preview_video_blob,
         start_file_share_server,
         stop_file_share_server,
         get_file_share_server_info,
@@ -607,6 +769,8 @@ fn main() {
         get_tcp_live_viewers,
         connect_to_tcp_live,
         test_tcp_live_connection,
+        start_h264_tcp_client,
+        stop_h264_tcp_client,
         init_camera_database,
         save_camera_config,
         get_all_cameras,
@@ -701,6 +865,8 @@ fn main() {
         start_speech_recognition,
         stop_speech_recognition,
         get_speech_recognition_status,
+        process_audio_data,
+        update_recognition_settings,
         init_whisper,
         recognize_audio,
         cleanup_whisper,
@@ -724,6 +890,16 @@ fn main() {
         start_vr_recording,
         start_frame_recording,
         stop_frame_recording,
+        // 录制打点标记
+        start_marker_session,
+        end_marker_session,
+        add_recording_marker,
+        get_markers_for_file,
+        get_all_marker_sessions,
+        remove_recording_marker,
+        update_recording_marker_label,
+        clear_all_markers,
+        load_markers,
         push_canvas_frame,
         get_active_frame_sessions,
         tts_speak,
@@ -799,6 +975,25 @@ fn main() {
         receiver_commands::save_toolbar_position,
         receiver_commands::show_annotation,
         receiver_commands::hide_annotation,
+        // 服务注册表
+        service_registry::init_service_registry,
+        service_registry::get_service_status,
+        service_registry::get_single_service_status,
+        service_registry::start_health_check,
+        service_registry::stop_health_check,
+        service_registry::start_all_services,
+        service_registry::stop_all_services,
+        // 流媒体路由层
+        stream_router::start_stream,
+        stream_router::stop_stream,
+        stream_router::get_stream_status,
+        // 移动操控（安卓端远程控制教师端）
+        mobile_control::start_mobile_control,
+        mobile_control::stop_mobile_control,
+        mobile_control::get_mobile_control_status,
+        mobile_control::refresh_mobile_control_token,
+        mobile_control::set_mobile_control_watching,
+        mobile_control::set_mobile_control_config,
     ]);
     }
 
@@ -806,6 +1001,7 @@ fn main() {
     #[cfg(feature = "role-student")]
     {
         builder = builder.invoke_handler(tauri::generate_handler![
+        get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
         get_discovered_servers,
@@ -822,6 +1018,7 @@ fn main() {
         get_registration_status,
         activate_registration,
         deactivate_registration,
+        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -867,6 +1064,8 @@ fn main() {
         start_speech_recognition,
         stop_speech_recognition,
         get_speech_recognition_status,
+        process_audio_data,
+        update_recognition_settings,
         init_whisper,
         recognize_audio,
         cleanup_whisper,
@@ -893,6 +1092,7 @@ fn main() {
     #[cfg(feature = "role-server")]
     {
         builder = builder.invoke_handler(tauri::generate_handler![
+        get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
         get_discovered_servers,
@@ -909,6 +1109,7 @@ fn main() {
         get_registration_status,
         activate_registration,
         deactivate_registration,
+        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -947,6 +1148,10 @@ fn main() {
         export_layout,
         import_layout,
         generate_video_filename_cmd,
+        begin_video_blob_file,
+        append_video_blob_chunk,
+        finish_video_blob_file,
+        save_preview_video_blob,
         start_file_share_server,
         stop_file_share_server,
         get_file_share_server_info,
@@ -978,6 +1183,8 @@ fn main() {
         get_tcp_live_viewers,
         connect_to_tcp_live,
         test_tcp_live_connection,
+        start_h264_tcp_client,
+        stop_h264_tcp_client,
         init_camera_database,
         save_camera_config,
         get_all_cameras,
@@ -1086,6 +1293,18 @@ fn main() {
         get_segmentation_tracking_status,
         acquire_gpu_semaphore,
         release_gpu_semaphore,
+        // 服务注册表
+        service_registry::init_service_registry,
+        service_registry::get_service_status,
+        service_registry::get_single_service_status,
+        service_registry::start_health_check,
+        service_registry::stop_health_check,
+        service_registry::start_all_services,
+        service_registry::stop_all_services,
+        // 流媒体路由层
+        stream_router::start_stream,
+        stream_router::stop_stream,
+        stream_router::get_stream_status,
     ]);
     }
 
@@ -1093,6 +1312,7 @@ fn main() {
     #[cfg(feature = "role-receiver")]
     {
         builder = builder.invoke_handler(tauri::generate_handler![
+        get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
         get_discovered_servers,
@@ -1109,6 +1329,7 @@ fn main() {
         get_registration_status,
         activate_registration,
         deactivate_registration,
+        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -1161,6 +1382,8 @@ fn main() {
         start_speech_recognition,
         stop_speech_recognition,
         get_speech_recognition_status,
+        process_audio_data,
+        update_recognition_settings,
         init_whisper,
         recognize_audio,
         cleanup_whisper,
@@ -1205,6 +1428,7 @@ fn main() {
     #[cfg(feature = "role-license")]
     {
         builder = builder.invoke_handler(tauri::generate_handler![
+        get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
         get_discovered_servers,
@@ -1221,6 +1445,74 @@ fn main() {
         get_registration_status,
         activate_registration,
         deactivate_registration,
+        verify_license_offline,
+        generate_registration_codes,
+        list_registration_codes,
+        revoke_registration_code,
+        import_registration_codes,
+        export_registration_codes,
+        get_system_info,
+        check_port_available,
+        read_file,
+        write_file,
+        write_binary_file,
+        file_exists,
+        create_dir,
+        list_models,
+        download_model,
+        download_segmentation_model,
+        delete_model,
+        clear_model_cache,
+        download_reid_model,
+        check_reid_model,
+        start_audio_capture,
+        stop_audio_capture,
+        get_audio_capture_status,
+        get_audio_devices,
+        get_input_devices,
+        get_platform_info,
+        is_touch_device,
+        get_linux_distro,
+        get_device_model,
+        check_gpu_acceleration,
+        convert_document_to_pdf,
+        detect_hardware_acceleration,
+        save_layout,
+        load_layout,
+        list_saved_layouts,
+        delete_layout,
+        export_layout,
+        import_layout,
+        generate_video_filename_cmd,
+        start_file_share_server,
+        stop_file_share_server,
+        get_file_share_server_info,
+        get_app_version,
+    ]);
+    }
+
+    // ===== 注册命令处理器（role-vms，按需编译） =====
+    #[cfg(feature = "role-vms")]
+    {
+        builder = builder.invoke_handler(tauri::generate_handler![
+        get_gpu_info,
+        start_auto_discovery,
+        stop_auto_discovery,
+        get_discovered_servers,
+        get_best_server_address,
+        minimize_window,
+        maximize_window,
+        close_window,
+        exit_application,
+        get_settings,
+        save_settings,
+        get_default_recording_path,
+        select_directory,
+        get_machine_code,
+        get_registration_status,
+        activate_registration,
+        deactivate_registration,
+        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -1268,9 +1560,26 @@ fn main() {
 
     builder
         .setup(move |app| {
-            // 窗口启动时自动最大化到工作区域
+            // 缓存 GPU 检测结果到全局状态（供前端 get_gpu_info 命令读取）
+            if let Some(cache) = app.try_state::<GpuInfoCache>() {
+                cache.set(gpu_info_for_setup.clone());
+            }
+
+            // 初始化服务注册表
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = service_registry::init_service_registry(app_handle).await {
+                    eprintln!("[ServiceRegistry] 初始化失败: {}", e);
+                } else {
+                    println!("[ServiceRegistry] 服务注册表已初始化");
+                }
+            });
+
+            // 教师端先以紧凑授权窗口启动，验证通过后再最大化；其他角色保持原有行为。
             if let Some(main_window) = app.get_webview_window("main") {
-                let _ = main_window.maximize();
+                if start_as_receiver || start_as_student || start_as_server || start_as_license || start_as_vms {
+                    let _ = main_window.maximize();
+                }
 
                 // 根据启动参数设置初始URL
                 if start_as_receiver {
@@ -1304,6 +1613,10 @@ fn main() {
                     println!("[Main] 🔑 以授权管理模式启动...");
                     let _ = main_window.eval("window.location.hash = '#/license'");
                     let _ = main_window.set_title("实训教学实践系统 - 授权管理");
+                } else if start_as_vms {
+                    println!("[Main] 📹 以视频管理系统模式启动...");
+                    let _ = main_window.eval("window.location.hash = '#/vms'");
+                    let _ = main_window.set_title("实训教学实践系统 - 视频管理系统");
                 } else {
                     println!("[Main] 👨‍🏫 以教师端模式启动...");
                     let _ = main_window.eval("window.location.hash = '#/teacher'");
@@ -1314,9 +1627,12 @@ fn main() {
                     {
                         let _broadcast_handle = app.handle().clone();
                         tauri::async_runtime::spawn(async move {
-                            let local_ip = get_local_ip_address().unwrap_or_else(|| "127.0.0.1".to_string());
+                            // 本机 IP 与信令服务端口从统一配置（config/network.ini）读取
+                            let cfg = crate::network_config::get_config();
+                            let local_ip = cfg.teacher.public_host.clone();
+                            let server_port = cfg.server.http_port;
                             println!("[Main] 教师端本机 IP: {}", local_ip);
-                            if let Err(e) = udp_discovery::start_teacher_broadcast(local_ip, 8080).await {
+                            if let Err(e) = udp_discovery::start_teacher_broadcast(local_ip, server_port).await {
                                 eprintln!("[Main] UDP 广播启动失败: {}", e);
                             }
                         });
@@ -1368,5 +1684,132 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .map_err(|e| format!("Tauri运行时错误: {}", e))?;
+
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn show_error_dialog(title: &str, message: &str) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("mshta")
+        .args(["vbscript:MsgBox(\"\" & Replace(message, \"\"\", \"'\"\"), 64, \"\" & title)(window.close)"])
+        .env("title", title)
+        .env("message", message)
+        .creation_flags(0x08000000)
+        .spawn();
+}
+
+#[cfg(not(debug_assertions))]
+fn run_environment_check() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "windows")]
+    use std::os::windows::process::CommandExt;
+    use std::path::PathBuf;
+
+    let mut warnings: Vec<String> = Vec::new();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    eprintln!("[EnvCheck] 开始环境诊断...");
+    eprintln!("[EnvCheck] 可执行文件目录: {}", exe_dir.display());
+
+    // 1. 检查 VC++ Redist
+    let vc_check = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64",
+            "/v", "Installed",
+        ])
+        .creation_flags(0x08000000)
+        .output();
+
+    match vc_check {
+        Ok(output) => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            if text.contains("0x1") {
+                eprintln!("[EnvCheck] ✅ VC++ Redistributable 已安装");
+            } else {
+                warnings.push("VC++ Redistributable 未安装（将尝试自动安装）".to_string());
+            }
+        }
+        Err(_) => {
+            warnings.push("无法检测 VC++ Redistributable 状态".to_string());
+        }
+    }
+
+    // 2. 检查 GStreamer
+    let gst_core_dll = exe_dir.join("gstreamer-1.0-0.dll");
+    if gst_core_dll.exists() {
+        eprintln!("[EnvCheck] ✅ 检测到内嵌 GStreamer 运行时");
+
+        let gst_plugins = exe_dir.join("lib").join("gstreamer-1.0");
+        if gst_plugins.is_dir() {
+            eprintln!("[EnvCheck] ✅ GStreamer 插件目录存在");
+        } else {
+            warnings.push("GStreamer 插件目录缺失（lib/gstreamer-1.0/）".to_string());
+        }
+    } else {
+        eprintln!("[EnvCheck] ⚠️ 未检测到内嵌 GStreamer，将依赖系统安装");
+    }
+
+    // 3. 检查 Server EXE
+    let server_exe_candidates = [
+        exe_dir.join("server").join("dist").join("TrainingTeachingSystem-Server.exe"),
+        exe_dir.join("TrainingTeachingSystem-Server.exe"),
+    ];
+
+    let server_found = server_exe_candidates.iter().any(|p| p.exists());
+    if server_found {
+        eprintln!("[EnvCheck] ✅ 后端服务器程序存在");
+    } else {
+        warnings.push("后端服务器程序（TrainingTeachingSystem-Server.exe）未找到".to_string());
+    }
+
+    // 4. 检查 FFmpeg
+    let ffmpeg_exe = exe_dir.join("bin").join("ffmpeg.exe");
+    if ffmpeg_exe.exists() {
+        eprintln!("[EnvCheck] ✅ FFmpeg 存在");
+    } else {
+        warnings.push("FFmpeg 未找到（手机投屏功能可能受限）".to_string());
+    }
+
+    // 5. 检查模型文件
+    let models_dir = exe_dir.join("models");
+    let model_files = ["yolox_s.onnx", "isnet_rmbg.onnx", "ggml-small.bin"];
+    for model in &model_files {
+        let model_path = models_dir.join(model);
+        if model_path.exists() {
+            eprintln!("[EnvCheck] ✅ 模型文件 {} 存在", model);
+        } else {
+            warnings.push(format!("模型文件 {} 缺失", model));
+        }
+    }
+
+    // 6. 系统信息收集
+    eprintln!("[EnvCheck] 📊 系统信息:");
+    if let Ok(hostname) = std::env::var("COMPUTERNAME") {
+        eprintln!("[EnvCheck]   计算机名: {}", hostname);
+    }
+    if let Ok(os) = std::env::var("OS") {
+        eprintln!("[EnvCheck]   操作系统: {}", os);
+    }
+    if let Ok(processor) = std::env::var("PROCESSOR_ARCHITECTURE") {
+        eprintln!("[EnvCheck]   架构: {}", processor);
+    }
+
+    // 输出警告
+    if !warnings.is_empty() {
+        eprintln!("[EnvCheck] ⚠️ 发现 {} 个潜在问题:", warnings.len());
+        for (i, warning) in warnings.iter().enumerate() {
+            eprintln!("[EnvCheck]   {}. {}", i + 1, warning);
+        }
+    } else {
+        eprintln!("[EnvCheck] 🎉 环境检查通过，所有关键组件就绪！");
+    }
+
+    eprintln!("[EnvCheck] 环境诊断完成\n");
+
+    Ok(())
 }

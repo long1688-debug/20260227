@@ -108,7 +108,7 @@ export class RenderSourceNetcam extends RenderSource {
 
   async _startLowLatency(rtspUrl, streamId, resolve, reject) {
     const parentEl = this._videoElement.parentElement;
-    let canvas = document.createElement('canvas');
+    const canvas = document.createElement('canvas');
     if (parentEl) {
       const style = window.getComputedStyle(parentEl);
       if (style.position === 'static') {

@@ -2,11 +2,28 @@
   <div class="server-management">
     <!-- 标题栏 -->
     <div class="title-bar">
-      <div class="title">实训教学实践系统 - 服务端</div>
+      <div class="title">
+        实训教学实践系统 - 服务端
+      </div>
       <div class="window-controls">
-        <button class="control-btn" @click="minimize">－</button>
-        <button class="control-btn" @click="maximize">□</button>
-        <button class="control-btn close" @click="closeApp">×</button>
+        <button
+          class="control-btn"
+          @click="minimize"
+        >
+          －
+        </button>
+        <button
+          class="control-btn"
+          @click="maximize"
+        >
+          □
+        </button>
+        <button
+          class="control-btn close"
+          @click="closeApp"
+        >
+          ×
+        </button>
       </div>
     </div>
 
@@ -29,48 +46,100 @@
       <!-- 内容区域 -->
       <div class="content-area">
         <!-- 概览 -->
-        <div v-if="activeTab === 'overview'" class="panel">
+        <div
+          v-if="activeTab === 'overview'"
+          class="panel"
+        >
           <div class="panel-header">
             <h2>系统概览</h2>
-            <button class="btn-refresh" @click="fetchOverview">刷新</button>
+            <button
+              class="btn-refresh"
+              @click="fetchOverview"
+            >
+              刷新
+            </button>
           </div>
           <div class="stat-cards">
             <div class="stat-card">
-              <div class="stat-icon" style="background: rgba(76,201,240,0.15); color: #4CC9F0;">👥</div>
+              <div
+                class="stat-icon"
+                style="background: rgba(76,201,240,0.15); color: #4CC9F0;"
+              >
+                👥
+              </div>
               <div class="stat-info">
-                <div class="stat-value">{{ overview.onlineUsers }}</div>
-                <div class="stat-label">在线用户</div>
+                <div class="stat-value">
+                  {{ overview.onlineUsers }}
+                </div>
+                <div class="stat-label">
+                  在线用户
+                </div>
               </div>
             </div>
             <div class="stat-card">
-              <div class="stat-icon" style="background: rgba(74,222,128,0.15); color: #4ade80;">🔗</div>
+              <div
+                class="stat-icon"
+                style="background: rgba(74,222,128,0.15); color: #4ade80;"
+              >
+                🔗
+              </div>
               <div class="stat-info">
-                <div class="stat-value">{{ overview.wsConnections }}</div>
-                <div class="stat-label">WebSocket 连接</div>
+                <div class="stat-value">
+                  {{ overview.wsConnections }}
+                </div>
+                <div class="stat-label">
+                  WebSocket 连接
+                </div>
               </div>
             </div>
             <div class="stat-card">
-              <div class="stat-icon" style="background: rgba(250,204,21,0.15); color: #facc15;">📚</div>
+              <div
+                class="stat-icon"
+                style="background: rgba(250,204,21,0.15); color: #facc15;"
+              >
+                📚
+              </div>
               <div class="stat-info">
-                <div class="stat-value">{{ overview.activeClasses }}</div>
-                <div class="stat-label">活跃班级</div>
+                <div class="stat-value">
+                  {{ overview.activeClasses }}
+                </div>
+                <div class="stat-label">
+                  活跃班级
+                </div>
               </div>
             </div>
             <div class="stat-card">
-              <div class="stat-icon" style="background: rgba(239,68,68,0.15); color: #ef4444;">⏱</div>
+              <div
+                class="stat-icon"
+                style="background: rgba(239,68,68,0.15); color: #ef4444;"
+              >
+                ⏱
+              </div>
               <div class="stat-info">
-                <div class="stat-value">{{ overview.uptime }}</div>
-                <div class="stat-label">运行时间</div>
+                <div class="stat-value">
+                  {{ overview.uptime }}
+                </div>
+                <div class="stat-label">
+                  运行时间
+                </div>
               </div>
             </div>
           </div>
         </div>
 
         <!-- 服务状态 -->
-        <div v-if="activeTab === 'services'" class="panel">
+        <div
+          v-if="activeTab === 'services'"
+          class="panel"
+        >
           <div class="panel-header">
             <h2>服务状态</h2>
-            <button class="btn-refresh" @click="fetchServices">刷新</button>
+            <button
+              class="btn-refresh"
+              @click="fetchServices"
+            >
+              刷新
+            </button>
           </div>
           <div class="services-grid">
             <div
@@ -84,7 +153,10 @@
                   <span class="svc-icon">{{ svc.icon }}</span>
                   <span class="svc-name">{{ svc.name }}</span>
                 </div>
-                <span class="status-badge" :class="svc.status === 'running' ? 'badge-online' : 'badge-offline'">
+                <span
+                  class="status-badge"
+                  :class="svc.status === 'running' ? 'badge-online' : 'badge-offline'"
+                >
                   {{ svc.status === 'running' ? '运行中' : '已停止' }}
                 </span>
               </div>
@@ -97,7 +169,10 @@
                   <span class="meta-label">类型</span>
                   <span class="meta-value">{{ svc.type }}</span>
                 </div>
-                <div class="meta-row" v-if="svc.uptime">
+                <div
+                  v-if="svc.uptime"
+                  class="meta-row"
+                >
                   <span class="meta-label">运行时间</span>
                   <span class="meta-value">{{ svc.uptime }}</span>
                 </div>
@@ -107,10 +182,18 @@
         </div>
 
         <!-- 性能监控 -->
-        <div v-if="activeTab === 'performance'" class="panel">
+        <div
+          v-if="activeTab === 'performance'"
+          class="panel"
+        >
           <div class="panel-header">
             <h2>性能监控</h2>
-            <button class="btn-refresh" @click="fetchMetrics">刷新</button>
+            <button
+              class="btn-refresh"
+              @click="fetchMetrics"
+            >
+              刷新
+            </button>
           </div>
           <div class="metrics-grid">
             <div class="metric-card">
@@ -119,7 +202,10 @@
                 <span class="metric-val">{{ metrics.cpu }}%</span>
               </div>
               <div class="progress-track">
-                <div class="progress-fill" :style="{ width: metrics.cpu + '%', background: getPerfColor(metrics.cpu) }"></div>
+                <div
+                  class="progress-fill"
+                  :style="{ width: metrics.cpu + '%', background: getPerfColor(metrics.cpu) }"
+                />
               </div>
             </div>
             <div class="metric-card">
@@ -128,45 +214,88 @@
                 <span class="metric-val">{{ metrics.memoryPercent }}%</span>
               </div>
               <div class="progress-track">
-                <div class="progress-fill" :style="{ width: metrics.memoryPercent + '%', background: getPerfColor(metrics.memoryPercent) }"></div>
+                <div
+                  class="progress-fill"
+                  :style="{ width: metrics.memoryPercent + '%', background: getPerfColor(metrics.memoryPercent) }"
+                />
               </div>
-              <div class="metric-detail">{{ metrics.memoryUsed }} / {{ metrics.memoryTotal }}</div>
+              <div class="metric-detail">
+                {{ metrics.memoryUsed }} / {{ metrics.memoryTotal }}
+              </div>
             </div>
             <div class="metric-card">
               <div class="metric-head">
                 <span class="metric-label">网络流量</span>
                 <span class="metric-val">{{ metrics.networkRx }} RX</span>
               </div>
-              <div class="metric-detail">发送: {{ metrics.networkTx }} | 接收: {{ metrics.networkRx }}</div>
+              <div class="metric-detail">
+                发送: {{ metrics.networkTx }} | 接收: {{ metrics.networkRx }}
+              </div>
             </div>
             <div class="metric-card">
               <div class="metric-head">
                 <span class="metric-label">HTTP 请求数</span>
                 <span class="metric-val">{{ metrics.httpRequests }}</span>
               </div>
-              <div class="metric-detail">WebSocket 消息: {{ metrics.wsMessages }}</div>
+              <div class="metric-detail">
+                WebSocket 消息: {{ metrics.wsMessages }}
+              </div>
             </div>
           </div>
         </div>
 
         <!-- 系统日志 -->
-        <div v-if="activeTab === 'logs'" class="panel">
+        <div
+          v-if="activeTab === 'logs'"
+          class="panel"
+        >
           <div class="panel-header">
             <h2>系统日志</h2>
             <div class="log-actions">
-              <select v-model="logFilter" class="log-filter-select">
-                <option value="all">全部</option>
-                <option value="info">信息</option>
-                <option value="warn">警告</option>
-                <option value="error">错误</option>
+              <select
+                v-model="logFilter"
+                class="log-filter-select"
+              >
+                <option value="all">
+                  全部
+                </option>
+                <option value="info">
+                  信息
+                </option>
+                <option value="warn">
+                  警告
+                </option>
+                <option value="error">
+                  错误
+                </option>
               </select>
-              <button class="btn-action" @click="fetchLogs">刷新</button>
-              <button class="btn-action btn-success" @click="exportLogs">导出</button>
-              <button class="btn-action btn-danger" @click="clearLogs">清空</button>
+              <button
+                class="btn-action"
+                @click="fetchLogs"
+              >
+                刷新
+              </button>
+              <button
+                class="btn-action btn-success"
+                @click="exportLogs"
+              >
+                导出
+              </button>
+              <button
+                class="btn-action btn-danger"
+                @click="clearLogs"
+              >
+                清空
+              </button>
             </div>
           </div>
           <div class="log-list">
-            <div v-if="filteredLogs.length === 0" class="log-empty">暂无日志</div>
+            <div
+              v-if="filteredLogs.length === 0"
+              class="log-empty"
+            >
+              暂无日志
+            </div>
             <div
               v-for="(log, i) in filteredLogs"
               :key="i"
@@ -181,10 +310,18 @@
         </div>
 
         <!-- 用户管理 -->
-        <div v-if="activeTab === 'users'" class="panel">
+        <div
+          v-if="activeTab === 'users'"
+          class="panel"
+        >
           <div class="panel-header">
             <h2>用户管理</h2>
-            <button class="btn-refresh" @click="fetchUsers">刷新</button>
+            <button
+              class="btn-refresh"
+              @click="fetchUsers"
+            >
+              刷新
+            </button>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
@@ -197,23 +334,33 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="u in users" :key="u.username">
+                <tr
+                  v-for="u in users"
+                  :key="u.username"
+                >
                   <td>{{ u.username }}</td>
                   <td><span class="role-tag">{{ u.role }}</span></td>
                   <td>
-                    <span class="status-dot" :class="u.online ? 'dot-online' : 'dot-offline'"></span>
+                    <span
+                      class="status-dot"
+                      :class="u.online ? 'dot-online' : 'dot-offline'"
+                    />
                     {{ u.online ? '在线' : '离线' }}
                   </td>
                   <td>{{ u.lastLogin || '-' }}</td>
                 </tr>
                 <tr v-if="users.length === 0">
-                  <td colspan="4" class="empty-cell">暂无用户数据</td>
+                  <td
+                    colspan="4"
+                    class="empty-cell"
+                  >
+                    暂无用户数据
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
-
       </div>
     </div>
   </div>
@@ -224,7 +371,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js'
 
 // ── API 基础配置 ──
-const API_BASE = 'http://127.0.0.1:8080'
+const API_BASE = `http://${window.location.hostname || '127.0.0.1'}:8080`
 let pollTimer = null
 
 // ── 导航 ──
@@ -264,7 +411,7 @@ const metrics = ref({
 const logFilter = ref('all')
 const logs = ref([])
 const filteredLogs = computed(() => {
-  if (logFilter.value === 'all') return logs.value
+  if (logFilter.value === 'all') {return logs.value}
   return logs.value.filter(l => l.level === logFilter.value)
 })
 
@@ -273,118 +420,104 @@ const users = ref([])
 
 // ── 工具函数 ──
 const getPerfColor = (val) => {
-  if (val < 50) return '#4ade80'
-  if (val < 80) return '#facc15'
+  if (val < 50) {return '#4ade80'}
+  if (val < 80) {return '#facc15'}
   return '#ef4444'
 }
 
-async function apiFetch(path, fallback = null) {
-  try {
-    const res = await fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(5000) })
-    if (!res.ok) return fallback
-    return await res.json()
-  } catch {
-    return fallback
-  }
-}
-
-// ── 数据拉取 ──
-async function fetchOverview() {
-  const data = await apiFetch('/api/status', null)
-  if (data) {
-    overview.value = {
-      onlineUsers: data.onlineUsers ?? data.students?.length ?? 0,
-      wsConnections: data.wsConnections ?? data.connections ?? 0,
-      activeClasses: data.classes?.length ?? data.activeClasses ?? 0,
-      uptime: data.uptime || '-',
-    }
-  }
-}
+// ── 使用服务注册表替代死路由 ──
+const { invoke } = await import('@tauri-apps/api/core')
 
 async function fetchServices() {
-  const data = await apiFetch('/api/monitor/services', [])
-  if (Array.isArray(data) && data.length > 0) {
-    services.value = data.map(s => ({
-      name: s.name || s.service || 'Unknown',
-      icon: s.icon || '⚙️',
-      status: s.status || 'stopped',
-      port: s.port || '-',
-      type: s.type || '-',
-      uptime: s.uptime || '',
-    }))
-  } else {
-    // 手动检测关键服务
-    const [health, zkStatus] = await Promise.all([
-      apiFetch('/api/health', null),
-      apiFetch('/api/status', null),
-    ])
-    services.value = [
-      { name: 'HTTP 服务', icon: '🌐', status: health ? 'running' : 'stopped', port: 8080, type: 'API', uptime: zkStatus?.uptime || '' },
-      { name: 'WebSocket 服务', icon: '🔗', status: zkStatus?.wsConnections > 0 ? 'running' : 'stopped', port: 8082, type: 'WebSocket', uptime: '' },
-      { name: 'ZLMediaKit', icon: '📡', status: 'unknown', port: 801, type: '流媒体', uptime: '' },
-    ]
+  try {
+    const servicesData = await invoke('get_service_status')
+    if (Array.isArray(servicesData) && servicesData.length > 0) {
+      services.value = servicesData.map(s => ({
+        name: s.name || 'Unknown',
+        icon: s.name === 'node_server' ? '🌐' : s.name === 'zlmediakit' ? '📡' : s.name === 'webrtc_signaling' ? '🔗' : '⚙️',
+        status: s.status === 'Running' ? 'running' : 'stopped',
+        port: s.port || '-',
+        type: s.protocol || '-',
+        uptime: '',
+      }))
+    }
+  } catch (e) {
+    console.warn('[ServerManagement] 获取服务状态失败:', e)
+    services.value = []
+  }
+}
+
+async function fetchOverview() {
+  // 通过服务注册表获取状态
+  try {
+    const servicesData = await invoke('get_service_status')
+    const nodeServer = servicesData.find(s => s.name === 'node_server')
+    const isRunning = nodeServer?.status === 'Running'
+
+    overview.value = {
+      onlineUsers: 0, // 需要从 WebSocket 连接数获取，暂时留空
+      wsConnections: 0,
+      activeClasses: 0,
+      uptime: isRunning ? '运行中' : '未启动',
+    }
+  } catch (e) {
+    console.warn('[ServerManagement] 获取概览数据失败:', e)
   }
 }
 
 async function fetchMetrics() {
-  const data = await apiFetch('/api/monitor/metrics', null)
-  if (data) {
+  // 性能指标暂时通过浏览器 API 获取（Node.js monitor 路由不存在）
+  if (performance && performance.memory) {
     metrics.value = {
-      cpu: Math.round(data.cpu?.usage ?? data.cpu ?? 0),
-      memoryPercent: Math.round(data.memory?.usagePercent ?? data.memoryPercent ?? 0),
-      memoryUsed: data.memory?.used ?? data.memoryUsed ?? '-',
-      memoryTotal: data.memory?.total ?? data.memoryTotal ?? '-',
-      networkRx: data.network?.rx ?? data.networkRx ?? '-',
-      networkTx: data.network?.tx ?? data.networkTx ?? '-',
-      httpRequests: data.http?.requests ?? data.httpRequests ?? 0,
-      wsMessages: data.websocket?.messages ?? data.wsMessages ?? 0,
+      cpu: 0, // 浏览器无法直接获取 CPU
+      memoryPercent: Math.round((performance.memory.usedJSHeapSize / performance.memory.totalJSHeapSize) * 100),
+      memoryUsed: `${Math.round(performance.memory.usedJSHeapSize / 1024 / 1024)}MB`,
+      memoryTotal: `${Math.round(performance.memory.totalJSHeapSize / 1024 / 1024)}MB`,
+      networkRx: '-',
+      networkTx: '-',
+      httpRequests: 0,
+      wsMessages: 0,
+    }
+  } else {
+    metrics.value = {
+      cpu: 0,
+      memoryPercent: 0,
+      memoryUsed: '-',
+      memoryTotal: '-',
+      networkRx: '-',
+      networkTx: '-',
+      httpRequests: 0,
+      wsMessages: 0,
     }
   }
 }
 
 async function fetchLogs() {
-  const data = await apiFetch('/api/monitor/logs', [])
-  if (Array.isArray(data)) {
-    logs.value = data.map(l => ({
-      timestamp: l.timestamp || l.time || '-',
-      level: l.level || 'info',
-      message: l.message || l.msg || '',
-    }))
-  }
+  // 日志数据暂时为空（/api/monitor/logs 路由不存在）
+  logs.value = []
 }
 
 async function clearLogs() {
-  try {
-    await fetch(`${API_BASE}/api/monitor/logs/clear`, { method: 'POST' })
-    logs.value = []
-  } catch { /* ignore */ }
+  logs.value = []
 }
 
 async function exportLogs() {
+  // 导出本地日志
   try {
-    const res = await fetch(`${API_BASE}/api/monitor/logs/export`)
-    if (res.ok) {
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `server-logs-${new Date().toISOString().slice(0,10)}.json`
-      a.click()
-      URL.revokeObjectURL(url)
-    }
+    const logData = JSON.stringify(logs.value, null, 2)
+    const blob = new Blob([logData], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `server-logs-${new Date().toISOString().slice(0,10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
   } catch { /* ignore */ }
 }
 
 async function fetchUsers() {
-  const data = await apiFetch('/api/users', [])
-  if (Array.isArray(data)) {
-    users.value = data.map(u => ({
-      username: u.username || u.name || '-',
-      role: u.role || 'user',
-      online: u.online ?? false,
-      lastLogin: u.lastLogin || u.loginTime || '-',
-    }))
-  }
+  // /api/users 路由存在但需要认证，暂时返回空列表
+  users.value = []
 }
 
 // ── 轮询刷新 ──
@@ -402,7 +535,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (pollTimer) clearInterval(pollTimer)
+  if (pollTimer) {clearInterval(pollTimer)}
 })
 
 // ── 窗口控制 ──

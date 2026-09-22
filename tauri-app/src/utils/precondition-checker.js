@@ -2,7 +2,7 @@ function fetchWithTimeout(url, timeoutMs) {
   return new Promise((resolve) => {
     let settled = false;
     const timer = setTimeout(() => {
-      if (settled) return;
+      if (settled) {return;}
       settled = true;
       resolve({ ok: false, error: 'timeout' });
     }, timeoutMs);
@@ -10,19 +10,19 @@ function fetchWithTimeout(url, timeoutMs) {
     try {
       fetch(url, { method: 'GET', mode: 'no-cors', cache: 'no-cache' })
         .then((resp) => {
-          if (settled) return;
+          if (settled) {return;}
           settled = true;
           clearTimeout(timer);
           resolve({ ok: true, status: resp.status });
         })
         .catch((err) => {
-          if (settled) return;
+          if (settled) {return;}
           settled = true;
           clearTimeout(timer);
           resolve({ ok: false, error: err && err.message ? err.message : 'fetch failed' });
         });
     } catch (e) {
-      if (settled) return;
+      if (settled) {return;}
       settled = true;
       clearTimeout(timer);
       resolve({ ok: false, error: e.message || 'fetch exception' });

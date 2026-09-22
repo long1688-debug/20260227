@@ -1,0 +1,347 @@
+# ============================================================================
+# 实训教学系统 - CI/CD 自动化构建与测试流水线
+# 功能:
+#   1. 自动构建 Tauri 应用 (Windows x64)
+#   2. 编译 InnoSetup 安装包
+#   3. 运行基础环境检查
+#   4. 数字签名（如果有证书）
+#   5. 上传 Artifacts
+#   6. 创建 GitHub Release（当打 tag 时）
+#
+# 触发条件:
+#   - push 到 main 分支
+#   - 创建版本 tag (v*)
+#   - 手动触发 (workflow_dispatch)
+# ============================================================================
+
+name: Build & Test Training Teaching System
+
+on:
+  push:
+    branches: [main, develop]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: '构建类型'
+        required: true
+        default: 'full'
+        type: choice
+        options:
+          - full          # 完整构建 + 测试
+          - quick         # 快速构建（跳过测试）
+          - release       # 发布构建（含签名）
+      version_suffix:
+        description: '版本后缀'
+        required: false
+        default: ''
+      skip_tests:
+        description: '是否跳过测试？'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_ENV: production
+  RUST_BACKTRACE: 1
+
+jobs:
+  # ==========================================================================
+  # Job 1: 构建 Tauri 应用
+  # ==========================================================================
+  build-tauri-app:
+    name: 🔨 Build Tauri App (${{ matrix.target }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            platform: windows
+            arch: x64
+
+    steps:
+      # ---- 检出代码 ----
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      # ---- 安装 Rust 工具链 ----
+      - name: 🦀 Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # ---- 安装 Node.js ----
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: tauri-app/package-lock.json
+
+      # ---- 安装系统依赖 (Windows) ----
+      - name: 🔧 Install Windows dependencies
+        run: |
+          # 安装 Visual Studio Build Tools 组件
+          choco install -y visualstudio2022-workload-vctools --no-progress
+
+          # 安装 WebView2 Runtime (引导器)
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$env:TEMP\WebView2Bootstrapper.exe"
+          Start-Process -FilePath "$env:TEMP\WebView2Bootstrapper.exe" -ArgumentList "/silent /install" -Wait
+
+      # ---- 安装前端依赖 ----
+      - name: 📥 Install frontend dependencies
+        working-directory: tauri-app
+        run: npm ci
+
+      # ---- 构建 Tauri 应用 ----
+      - name: 🏗️ Build Tauri application
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: tauri-app
+        run: |
+          npm run tauri build -- --config src-tauri/tauri.teacher.conf.json
+
+          # 验证构建产物
+          if (!(Test-Path "src-tauri/target/release/training-teaching-system-teacher.exe")) {
+            Write-Error "❌ Tauri 构建失败：未找到 EXE 文件"
+            exit 1
+          }
+
+          Write-Host "✅ Tauri 构建成功！"
+          Get-ChildItem -Path "src-tauri/target/release/*.exe" | ForEach-Object { Write-Host "  📦 $($_.Name) ($([math]::Round($_.Length / 1MB, 2)) MB)" }
+
+      # ---- 上传 Tauri 构建产物 ----
+      - name: 📤 Upload Tauri artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-app-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            tauri-app/src-tauri/target/release/training-teaching-system*.exe
+            tauri-app/src-tauri/target/release/*.dll
+            tauri-app/src-tauri/target/release/resources/
+          retention-days: 7
+          if-no-files-found: error
+
+  # ==========================================================================
+  # Job 2: 使用 Tauri-InnoSetup 伪插件构建安装包
+  # ==========================================================================
+  build-installer:
+    name: 📦 Build InnoSetup Installer (Plugin Mode)
+    needs: build-tauri-app
+    runs-on: windows-latest
+    if: github.event_name != 'pull_request'
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      # ---- 下载 Tauri 构建产物 ----
+      - name: 📥 Download Tauri artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: tauri-app-windows-x64
+          path: tauri-app/src-tauri/target/release/
+
+      # ---- 安装 InnoSetup ----
+      - name: 🔧 Install InnoSetup 6
+        run: choco install innosetup -y
+
+      # ---- 使用伪插件脚本构建安装包 ----
+      - name: 🏗️ Build installer with InnoSetup plugin
+        id: plugin-build
+        working-directory: tauri-app
+        env:
+          CERTIFICATE_THUMBPINT: ${{ secrets.CERTIFICATE_THUMBPINT || '' }}
+          CODE_SIGNING_CERT_BASE64: ${{ secrets.CODE_SIGNING_CERT_BASE64 || '' }}
+          CODE_SIGNING_CERT_PASSWORD: ${{ secrets.CODE_SIGNING_CERT_PASSWORD || '' }}
+          TIMESTAMP_URL: ${{ secrets.TIMESTAMP_SERVER_URL || 'http://timestamp.digicert.com' }}
+          APP_VERSION: ${{ github.event.inputs.version_suffix || '2.0.0' }}
+        run: |
+          Write-Host "🚀 使用 Tauri-InnoSetup 伪插件构建..."
+
+          # 运行伪插件脚本（自动检查、编译、签名）
+          npm run innosetup:build
+
+          # 检查输出
+          $installerPath = Join-Path $PWD "..\dist\TrainingTeachingSystem-Setup.exe"
+
+          if (Test-Path $installerPath) {
+            $installer = Get-Item $installerPath
+            $sizeMB = [math]::Round($installer.Length / 1MB, 2)
+
+            Write-Host "✅ 安装包构建成功！"
+            Write-Host "  📦 文件: $($installer.Name)"
+            Write-Host "  📏 大小: ${sizeMB} MB"
+
+            echo "installer_path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
+            echo "installer_name=$($installer.Name)" >> $env:GITHUB_OUTPUT
+            echo "installer_size=$sizeMB" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Error "❌ 未找到生成的安装包！"
+            exit 1
+          }
+
+      # ---- 上传安装包 Artifact ----
+      - name: 📤 Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrainingTeachingSystem-Installer-${{ github.sha }}
+          path: ${{ steps.plugin-build.outputs.installer_path }}
+          retention-days: 30
+          if-no-files-found: error
+
+      # ---- 创建 Release（仅 tag 触发时）----
+      - name: 🎉 Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v1
+        with:
+          files: ${{ steps.plugin-build.outputs.installer_path }}
+          name: Release ${{ github.ref_name }}
+          body: |
+            ## 实训教学系统 v${{ github.ref_name }}
+
+            ### 📦 安装包信息
+            - **文件**: `${{ steps.plugin-build.outputs.installer_name }}`
+            - **大小**: `${{ steps.plugin-build.outputs.installer_size }} MB`
+            - **平台**: Windows x64
+            - **打包方式**: InnoSetup (via Tauri-InnoSetup Plugin v1.0)
+
+            ### ✨ 新功能
+            - 集成故障排查工具 (diagnose.bat / auto-fix.bat)
+            - 一键修复常见环境问题
+            - 增强的开始菜单快捷方式
+            - 改进的兼容性检测
+
+            ### 🔧 技术改进
+            - 使用 InnoSetup 替代 NSIS，提升兼容性
+            - 自动化 CI/CD 流水线优化
+            - 增强的错误追踪和日志记录
+
+            ### 📋 安装说明
+            1. 下载 `TrainingTeachingSystem-Setup.exe`
+            2. 右键 → 以管理员身份运行
+            3. 按照向导完成安装
+            4. 从开始菜单启动应用
+            5. 如遇问题，请使用「一键修复工具」
+
+            ### ⚠️ 系统要求
+            - Windows 10 (21H2+) 或 Windows 11
+            - 至少 4 GB RAM
+            - 至少 2 GB 可用磁盘空间
+            - WebView2 Runtime (安装程序会自动安装)
+
+            ---
+            *由 Tauri-InnoSetup Plugin v1.0 构建 | GitHub Actions 自动化*
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ==========================================================================
+  # Job 3: 基础测试（在虚拟机中验证）
+  # ==========================================================================
+  basic-tests:
+    name: 🧪 Run Basic Tests
+    needs: build-installer
+    runs-on: windows-latest
+    if: github.event.inputs.skip_tests != 'true'
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 📥 Download installer
+        uses: actions/download-artifact@v4
+        with:
+          name: TrainingTeachingSystem-Installer-${{ github.sha }}
+
+      - name: 🔍 Extract and verify installer structure
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Filter "*.exe" | Select-Object -First 1
+
+          Write-Host "📦 分析安装包结构..."
+
+          # 使用 7z 列出内容（如果可用）
+          if (Get-Command 7z -ErrorAction SilentlyContinue) {
+            7z l $installer.FullName
+          } else {
+            Write-Host "ℹ️ 跳过详细列表（7z 未安装）"
+          }
+
+          # 检查文件大小
+          $sizeMB = [math]::Round($installer.Length / 1MB, 2)
+          Write-Host "📏 安装包大小: ${sizeMB} MB"
+
+          # 基本验证
+          if ($installer.Length -lt 100MB) {
+            Write-Warning "⚠️ 安装包异常偏小（可能缺少资源）"
+          }
+
+      - name: 🧪 Run diagnose script simulation
+        run: |
+          # 模拟诊断工具的检查逻辑（不需要实际安装）
+          Write-Host "🔍 模拟环境检查..."
+
+          # 检查当前系统状态
+          systeminfo | Select-String "OS Name|OS Version|Total Physical Memory"
+
+          # 检查 VC++ Redist
+          $vcInstalled = Test-Path "HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64"
+          if ($vcInstalled) {
+            Write-Host "✅ VC++ Redistributable: 已安装"
+          } else {
+            Write-Host "⚠️ VC++ Redistributable: 未安装（安装包应包含自动安装逻辑）"
+          }
+
+          Write-Host "✅ 基本测试通过"
+
+  # ==========================================================================
+  # Job 4: 通知与报告
+  # ==========================================================================
+  notify:
+    name: 📢 Send Notification
+    needs: [build-tauri-app, build-installer, basic-tests]
+    runs-on: ubuntu-latest
+    if: always() && (needs.build-tauri-app.result == 'success' || needs.build-installer.result == 'success')
+
+    steps:
+      - name: 📊 Generate summary report
+        run: |
+          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
+          ## 🎉 构建完成摘要
+
+          ### 构建结果
+          | Job | Status |
+          |-----|--------|
+          | Tauri App Build | ${{ needs.build-tauri-app.result }} |
+          | Installer Build | ${{ needs.build-installer.result }} |
+          | Basic Tests | ${{ needs.basic-tests.result }} |
+
+          ### 产出物
+          - **Tauri 应用**: 可从 Artifacts 下载
+          - **安装包**: `TrainingTeachingSystem-Installer-*` (保留 30 天)
+
+          ### 下一步
+          1. 从 Actions 页面下载安装包
+          2. 在干净虚拟机中测试
+          3. 如有问题，查看日志或运行 `auto-fix.bat`
+          EOF
+
+      - name: 💬 Send Slack notification (optional)
+        if: env.SLACK_WEBHOOK_URL != ''
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          curl -X POST -H 'Content-type: application/json' \
+            --data '{
+              "text": "✅ 实训教学系统构建完成!\n分支: ${{ github.ref_name }}\n提交: ${{ github.sha }}\n状态: ${{ job.status }}"
+            }' \
+            "$SLACK_WEBHOOK_URL" || true

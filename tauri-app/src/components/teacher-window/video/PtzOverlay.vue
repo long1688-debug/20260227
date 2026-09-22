@@ -1,15 +1,31 @@
 <template>
-  <div v-if="visible" class="ptz-overlay" @click.self="close">
+  <div
+    v-if="visible"
+    class="ptz-overlay"
+    @click.self="close"
+  >
     <!-- 半透明遮罩 -->
-    <div class="ptz-backdrop"></div>
+    <div class="ptz-backdrop" />
 
     <!-- 控制面板 -->
-    <div class="ptz-panel" @click.stop>
+    <div
+      class="ptz-panel"
+      @click.stop
+    >
       <!-- 标题栏 -->
       <div class="ptz-header">
         <span class="ptz-title">云台控制</span>
-        <span class="ptz-device-name" v-if="deviceName">{{ deviceName }}</span>
-        <button class="ptz-close-btn" @click="close" title="关闭">✕</button>
+        <span
+          v-if="deviceName"
+          class="ptz-device-name"
+        >{{ deviceName }}</span>
+        <button
+          class="ptz-close-btn"
+          title="关闭"
+          @click="close"
+        >
+          ✕
+        </button>
       </div>
 
       <!-- 方向控制十字键 -->
@@ -18,34 +34,34 @@
         <div class="dpad-row">
           <button
             class="dpad-btn corner"
+            title="左上"
             @mousedown="startContinuous('up_left')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('up_left')"
             @touchend.prevent="stopContinuous"
-            title="左上"
           >
             <span>↖</span>
           </button>
           <button
             class="dpad-btn"
+            title="上"
             @mousedown="startContinuous('up')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('up')"
             @touchend.prevent="stopContinuous"
-            title="上"
           >
             <span>▲</span>
           </button>
           <button
             class="dpad-btn corner"
+            title="右上"
             @mousedown="startContinuous('up_right')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('up_right')"
             @touchend.prevent="stopContinuous"
-            title="右上"
           >
             <span>↗</span>
           </button>
@@ -55,26 +71,30 @@
         <div class="dpad-row">
           <button
             class="dpad-btn"
+            title="左"
             @mousedown="startContinuous('left')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('left')"
             @touchend.prevent="stopContinuous"
-            title="左"
           >
             <span>◀</span>
           </button>
-          <button class="dpad-btn center-btn" @click="stopAll" title="停止">
+          <button
+            class="dpad-btn center-btn"
+            title="停止"
+            @click="stopAll"
+          >
             <span class="center-icon">■</span>
           </button>
           <button
             class="dpad-btn"
+            title="右"
             @mousedown="startContinuous('right')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('right')"
             @touchend.prevent="stopContinuous"
-            title="右"
           >
             <span>▶</span>
           </button>
@@ -84,34 +104,34 @@
         <div class="dpad-row">
           <button
             class="dpad-btn corner"
+            title="左下"
             @mousedown="startContinuous('down_left')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('down_left')"
             @touchend.prevent="stopContinuous"
-            title="左下"
           >
             <span>↙</span>
           </button>
           <button
             class="dpad-btn"
+            title="下"
             @mousedown="startContinuous('down')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('down')"
             @touchend.prevent="stopContinuous"
-            title="下"
           >
             <span>▼</span>
           </button>
           <button
             class="dpad-btn corner"
+            title="右下"
             @mousedown="startContinuous('down_right')"
             @mouseup="stopContinuous"
             @mouseleave="stopContinuous"
             @touchstart.prevent="startContinuous('down_right')"
             @touchend.prevent="stopContinuous"
-            title="右下"
           >
             <span>↘</span>
           </button>
@@ -120,33 +140,57 @@
 
       <!-- 变焦/光圈控制 -->
       <div class="ptz-zoom-row">
-        <button class="zoom-btn zoom-out" @click="stepZoom(-0.5)" title="缩小">
+        <button
+          class="zoom-btn zoom-out"
+          title="缩小"
+          @click="stepZoom(-0.5)"
+        >
           <span>🔍−</span>
         </button>
         <div class="zoom-info">
           <span class="zoom-label">变焦</span>
           <span class="zoom-value">{{ zoomLevel.toFixed(1) }}x</span>
         </div>
-        <button class="zoom-btn zoom-in" @click="stepZoom(0.5)" title="放大">
+        <button
+          class="zoom-btn zoom-in"
+          title="放大"
+          @click="stepZoom(0.5)"
+        >
           <span>🔍+</span>
         </button>
       </div>
 
       <!-- 底部操作按钮 -->
       <div class="ptz-actions">
-        <button class="action-btn preset-btn" @click="handlePreset(1)" title="预置位1">
+        <button
+          class="action-btn preset-btn"
+          title="预置位1"
+          @click="handlePreset(1)"
+        >
           <span>📍</span> 预置1
         </button>
-        <button class="action-btn preset-btn" @click="handlePreset(2)" title="预置位2">
+        <button
+          class="action-btn preset-btn"
+          title="预置位2"
+          @click="handlePreset(2)"
+        >
           <span>📍</span> 预置2
         </button>
-        <button class="action-btn reset-btn" @click="handleReset" title="复位">
+        <button
+          class="action-btn reset-btn"
+          title="复位"
+          @click="handleReset"
+        >
           <span>🏠</span> 复位
         </button>
       </div>
 
       <!-- 状态提示 -->
-      <div v-if="statusText" class="ptz-status" :class="{ error: isStatusError }">
+      <div
+        v-if="statusText"
+        class="ptz-status"
+        :class="{ error: isStatusError }"
+      >
         {{ statusText }}
       </div>
     </div>
@@ -202,10 +246,10 @@ async function startContinuous(direction) {
     showStatus('未选择设备', true)
     return
   }
-  if (isMoving.value) return
+  if (isMoving.value) {return}
 
   const cmd = directionMap[direction]
-  if (!cmd) return
+  if (!cmd) {return}
 
   isMoving.value = true
   try {
@@ -221,7 +265,7 @@ async function startContinuous(direction) {
 }
 
 async function stopContinuous() {
-  if (!isMoving.value || !props.deviceId) return
+  if (!isMoving.value || !props.deviceId) {return}
   isMoving.value = false
 
   try {
@@ -233,7 +277,7 @@ async function stopContinuous() {
 
 async function stopAll() {
   isMoving.value = false
-  if (!props.deviceId) return
+  if (!props.deviceId) {return}
 
   try {
     await invoke('ptz_stop', { deviceId: props.deviceId })
@@ -244,7 +288,7 @@ async function stopAll() {
 }
 
 async function stepZoom(delta) {
-  if (!props.deviceId) return
+  if (!props.deviceId) {return}
 
   zoomLevel.value = Math.max(1, Math.min(10, zoomLevel.value + delta))
 
@@ -262,7 +306,7 @@ async function stepZoom(delta) {
 }
 
 async function handlePreset(num) {
-  if (!props.deviceId) return
+  if (!props.deviceId) {return}
 
   try {
     await invoke('ptz_goto_preset', {
@@ -276,7 +320,7 @@ async function handlePreset(num) {
 }
 
 async function handleReset() {
-  if (!props.deviceId) return
+  if (!props.deviceId) {return}
 
   try {
     // 优先使用标准 ONVIF GotoHomePosition

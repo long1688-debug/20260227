@@ -67,21 +67,21 @@ export interface DownloadProgress {
 
 export const AVAILABLE_MODELS: WhisperModel[] = [
   {
-    id: 'base',
-    name: 'Base',
-    description: '快速，精度一般（74M）- 已内置',
-    size: '74 MB',
+    id: 'small',
+    name: 'Small',
+    description: '较慢，精度较好（244M）- 已内置，适合中文识别',
+    size: '244 MB',
     downloaded: true,
     downloading: false,
     progress: 100,
-    localPath: 'models/ggml-base.bin'
+    localPath: 'models/ggml-small.bin'
   }
 ]
 
 // ==================== 状态管理 ====================
 
 const models = reactive<WhisperModel[]>([...AVAILABLE_MODELS])
-const currentModel = ref<string>('base')
+const currentModel = ref<string>('small')
 const isInitializing = ref(false)
 
 // 从 localStorage 加载模型状态
@@ -289,7 +289,7 @@ export async function deleteModel(modelId: string) {
 
     // 如果删除的是当前模型，切换到 base
     if (currentModel.value === modelId) {
-      currentModel.value = 'base'
+      currentModel.value = 'small'
     }
 
     saveModelState()
@@ -385,7 +385,7 @@ export function getStorageUsage() {
  */
 async function simulateDownload(model: WhisperModel, _onProgress?: (progress: DownloadProgress) => void) {
   throw new Error(
-    `离线模式：模型 ${model.name} 未在本地找到。请通过 Rust 后端 download_whisper_model 命令检查本地模型，或预装模型文件后重试。`
+    `离线模式：模型 ${model.name} 未预装。请将 ggml-${model.id}.bin 文件放入 models/ 目录后重启应用。`
   )
 }
 

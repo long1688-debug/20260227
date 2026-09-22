@@ -4,11 +4,29 @@ const path = require('path');
 const url = require('url');
 const bcrypt = require('bcryptjs');
 
-// 配置
+// 配置（从 config/network.ini 统一加载，环境变量优先）
+const netConfigLoader = require('./utils/config-loader');
+const NET_CONFIG = netConfigLoader.loadConfig();
+
 const CONFIG = {
-    httpPort: parseInt(process.env.LICENSE_PORT || '8083', 10),
+    httpPort: parseInt(process.env.LICENSE_PORT || NET_CONFIG.license.port || '8083', 10),
+    publicHost: NET_CONFIG.license.public_host || NET_CONFIG.host_ip,
     licenseDataDir: path.join(__dirname, 'license_data')
 };
+
+// 获取本机局域网 IPv4 地址
+function getLocalIP() {
+    const os = require('os');
+    const interfaces = os.networkInterfaces();
+    for (const name of Object.keys(interfaces)) {
+        for (const iface of interfaces[name]) {
+            if (iface.family === 'IPv4' && !iface.internal && !iface.address.startsWith('127.')) {
+                return iface.address;
+            }
+        }
+    }
+    return '127.0.0.1';
+}
 
 // 产品分类：teacher=教师端 / vms=视频管理系统
 // 签发时可写入签名 payload 做产品隔离；留空即通用码（存量码行为）
@@ -1165,10 +1183,12 @@ else if (pathname === '/license-manager') {
     });
 
 server.listen(CONFIG.httpPort, '::', () => {
-        console.log(`✓ 服务器运行在 http://localhost:${CONFIG.httpPort}`);
-        console.log(`✓ 授权管理页面: http://localhost:${CONFIG.httpPort}/license-manager`);
-        console.log(`✓ 注册码管理界面: http://localhost:${CONFIG.httpPort}/admin`);
-        console.log(`✓ API 状态: http://localhost:${CONFIG.httpPort}/api`);
+        const localIP = CONFIG.publicHost || getLocalIP();
+        const hostDisplay = CONFIG.httpPort === 80 ? localIP : `${localIP}:${CONFIG.httpPort}`;
+        console.log(`✓ 服务器运行在 http://${hostDisplay}`);
+        console.log(`✓ 授权管理页面: http://${hostDisplay}/license-manager`);
+        console.log(`✓ 注册码管理界面: http://${hostDisplay}/admin`);
+        console.log(`✓ API 状态: http://${hostDisplay}/api`);
         console.log(`✓ 激活接口: /api/activate-code | 校验接口: /api/verify-code`);
         console.log();
         console.log('默认管理员账户:');

@@ -1,22 +1,43 @@
 <template>
-  <div class="layer-panel" :class="{ 'collapsed': isCollapsed }">
+  <div
+    class="layer-panel"
+    :class="{ 'collapsed': isCollapsed }"
+  >
     <!-- 折叠/展开切换 -->
-    <div class="panel-toggle" @click="isCollapsed = !isCollapsed">
+    <div
+      class="panel-toggle"
+      @click="isCollapsed = !isCollapsed"
+    >
       <el-icon><component :is="isCollapsed ? 'Expand' : 'Fold'" /></el-icon>
-      <span v-if="!isCollapsed" class="panel-title">图层</span>
-      <span v-if="!isCollapsed" class="layer-count">{{ sortedLayers.length }}</span>
+      <span
+        v-if="!isCollapsed"
+        class="panel-title"
+      >图层</span>
+      <span
+        v-if="!isCollapsed"
+        class="layer-count"
+      >{{ sortedLayers.length }}</span>
     </div>
 
     <!-- 图层列表 -->
     <transition name="slide">
-      <div v-show="!isCollapsed" class="panel-body">
-        <div v-if="sortedLayers.length === 0" class="empty-tip">
+      <div
+        v-show="!isCollapsed"
+        class="panel-body"
+      >
+        <div
+          v-if="sortedLayers.length === 0"
+          class="empty-tip"
+        >
           <el-icon><PictureFilled /></el-icon>
           <span>暂无图层</span>
           <span class="empty-sub">从预览区拖入信号源</span>
         </div>
 
-        <div v-else class="layer-list">
+        <div
+          v-else
+          class="layer-list"
+        >
           <div
             v-for="(layer, index) in sortedLayers"
             :key="layer.id"
@@ -47,7 +68,10 @@
             </div>
 
             <!-- 名称 -->
-            <div class="layer-name" :title="layer.name">
+            <div
+              class="layer-name"
+              :title="layer.name"
+            >
               {{ layer.name }}
             </div>
 
@@ -81,13 +105,21 @@
             </div>
 
             <!-- 层级序号 -->
-            <div class="layer-index">{{ sortedLayers.length - index }}</div>
+            <div class="layer-index">
+              {{ sortedLayers.length - index }}
+            </div>
           </div>
         </div>
 
         <!-- 底部操作栏 -->
-        <div v-if="sortedLayers.length > 0" class="panel-footer">
-          <el-tooltip content="上移一层 (Ctrl+])" placement="top">
+        <div
+          v-if="sortedLayers.length > 0"
+          class="panel-footer"
+        >
+          <el-tooltip
+            content="上移一层 (Ctrl+])"
+            placement="top"
+          >
             <el-button
               size="small"
               :disabled="!canMoveUp"
@@ -96,7 +128,10 @@
               <el-icon><Top /></el-icon>
             </el-button>
           </el-tooltip>
-          <el-tooltip content="下移一层 (Ctrl+[)" placement="top">
+          <el-tooltip
+            content="下移一层 (Ctrl+[)"
+            placement="top"
+          >
             <el-button
               size="small"
               :disabled="!canMoveDown"
@@ -105,7 +140,10 @@
               <el-icon><Bottom /></el-icon>
             </el-button>
           </el-tooltip>
-          <el-tooltip content="置顶 (Ctrl+Shift+])" placement="top">
+          <el-tooltip
+            content="置顶 (Ctrl+Shift+])"
+            placement="top"
+          >
             <el-button
               size="small"
               :disabled="!canMoveUp"
@@ -114,7 +152,10 @@
               <el-icon><SortUp /></el-icon>
             </el-button>
           </el-tooltip>
-          <el-tooltip content="置底 (Ctrl+Shift+[)" placement="top">
+          <el-tooltip
+            content="置底 (Ctrl+Shift+[)"
+            placement="top"
+          >
             <el-button
               size="small"
               :disabled="!canMoveDown"
@@ -180,7 +221,7 @@ const onDragStart = (e, id) => {
 };
 
 const onDragOver = (e, targetId) => {
-  if (!dragState.id || dragState.id === targetId) return;
+  if (!dragState.id || dragState.id === targetId) {return;}
 
   const rect = e.currentTarget.getBoundingClientRect();
   const midY = rect.top + rect.height / 2;
@@ -219,7 +260,7 @@ const onDrop = (e, targetId) => {
 
   sorted.forEach((s, i) => {
     const src = canvasStore.sources.find(x => x.id === s.id);
-    if (src) src.zIndex = i + 1;
+    if (src) {src.zIndex = i + 1;}
   });
 
   onDragEnd();

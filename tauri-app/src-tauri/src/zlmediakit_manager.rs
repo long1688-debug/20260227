@@ -17,9 +17,10 @@ pub struct ZLMediaKitState {
 
 impl ZLMediaKitState {
     pub fn new() -> Self {
-        let http_port = 801;
-        let rtsp_port = 554;
-        let rtmp_port = 1935;
+        let cfg = crate::network_config::get_config();
+        let http_port = cfg.zlmediakit.http_port;
+        let rtsp_port = cfg.zlmediakit.rtsp_port;
+        let rtmp_port = cfg.zlmediakit.rtmp_port;
         
         println!(
             "[ZLMediaKit] 初始化端口: HTTP={}, RTSP={}, RTMP={}",
@@ -28,11 +29,11 @@ impl ZLMediaKitState {
         
         Self {
             process: Mutex::new(None),
-            host: "127.0.0.1".to_string(),
+            host: cfg.zlmediakit.host,
             port: http_port,
             rtsp_port,
             rtmp_port,
-            secret: "8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3".to_string(),
+            secret: cfg.zlmediakit.api_secret,
         }
     }
 }
@@ -97,8 +98,9 @@ pub async fn start_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
         println!("[ZLMediaKit] 创建配置目录: {}", conf_dir.display());
     }
 
-    // 复制配置文件（使用动态端口）
-    copy_config_file(&conf_dir, state.port, state.rtsp_port, state.rtmp_port)?;
+    // 复制配置文件（使用动态端口 + 按 GPU 类型选择编码器）
+    let gpu_type = crate::gpu_detector::get_gpu_type_from_handle(&app_handle);
+    copy_config_file(&conf_dir, state.port, state.rtsp_port, state.rtmp_port, gpu_type)?;
 
     // 启动 ZLMediaKit 进程
     let mut child = Command::new(&zlmediakit_path)
@@ -600,7 +602,17 @@ pub async fn get_zlmediakit_info(app_handle: AppHandle) -> Result<serde_json::Va
     Ok(json)
 }
 
-fn generate_config_content(http_port: u16, rtsp_port: u16, rtmp_port: u16) -> String {
+fn generate_config_content(
+    http_port: u16,
+    rtsp_port: u16,
+    rtmp_port: u16,
+    gpu_type: crate::gpu_detector::GpuType,
+) -> String {
+    let video_encoder = gpu_type.recommended_zlm_encoder();
+    println!(
+        "[ZLMediaKit] 视频编码器: {} (GPU 类型: {:?})",
+        video_encoder, gpu_type
+    );
     format!(
         r#"[http]
 port={}
@@ -672,18 +684,24 @@ low_latency=1
 [ffmpeg]
 enable_hwaccel=0
 hwaccel_type=cuda
-video_encoder=h264_nvenc
+video_encoder={video_encoder}
 audio_encoder=aac
 crf=23
 preset=ultrafast
 "#,
-        http_port, rtsp_port, rtmp_port
+        http_port, rtsp_port, rtmp_port, video_encoder = video_encoder
     )
 }
 
 /// 复制配置文件到 ZLMediaKit 的 conf 目录
-fn copy_config_file(conf_dir: &std::path::Path, http_port: u16, rtsp_port: u16, rtmp_port: u16) -> Result<(), String> {
-    let config_content = generate_config_content(http_port, rtsp_port, rtmp_port);
+fn copy_config_file(
+    conf_dir: &std::path::Path,
+    http_port: u16,
+    rtsp_port: u16,
+    rtmp_port: u16,
+    gpu_type: crate::gpu_detector::GpuType,
+) -> Result<(), String> {
+    let config_content = generate_config_content(http_port, rtsp_port, rtmp_port, gpu_type);
 
     let config_path = conf_dir.join("config.ini");
 

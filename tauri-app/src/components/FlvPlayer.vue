@@ -43,8 +43,9 @@ const initFlvPlayer = (streamUrl) => {
   try {
     if (!flvjs.isSupported()) {
       console.warn('[FlvPlayer] 浏览器不支持 FLV.js，回退到原生播放');
-      props.videoRef.value.src = streamUrl;
-      props.videoRef.value.load();
+      const videoEl = props.videoRef.value;
+      videoEl.src = streamUrl;
+      videoEl.load();
       isStreaming.value = true;
       streamType.value = 'Native';
       emit('stream-start', { streamUrl, sourceId: props.sourceId });
@@ -89,10 +90,11 @@ const initFlvPlayer = (streamUrl) => {
 };
 
 const fallbackToNative = (streamUrl) => {
-  if (!props.videoRef?.value) return;
+  if (!props.videoRef?.value) {return;}
   
-  props.videoRef.value.src = streamUrl;
-  props.videoRef.value.load();
+  const videoEl = props.videoRef.value;
+  videoEl.src = streamUrl;
+  videoEl.load();
   isStreaming.value = true;
   streamType.value = 'Native';
   console.log('[FlvPlayer] 回退到原生播放');

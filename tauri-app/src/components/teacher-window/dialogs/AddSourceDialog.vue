@@ -5,36 +5,59 @@
     fullscreen
     :close-on-click-modal="false"
     class="add-source-dialog-wrapper"
-    @close="handleClose"
     :z-index="2000"
     :modal="true"
     append-to-body
+    @close="handleClose"
   >
     <div class="add-source-dialog">
       <!-- 信号源列表 -->
       <div class="source-list-section">
         <div class="source-list-header">
           <h4>已添加的信号源 ({{ sources.length }})</h4>
-          <el-button type="info" size="small" @click="handleRefreshSources">
+          <el-button
+            type="info"
+            size="small"
+            @click="handleRefreshSources"
+          >
             <el-icon><Refresh /></el-icon> 刷新
           </el-button>
         </div>
         <div class="source-list-in-dialog">
-          <div v-if="sources.length === 0" class="source-list-empty">
-            <el-empty description="暂无信号源" :image-size="60" />
+          <div
+            v-if="sources.length === 0"
+            class="source-list-empty"
+          >
+            <el-empty
+              description="暂无信号源"
+              :image-size="60"
+            />
           </div>
-          <div v-else class="source-list">
-            <div v-for="source in sources" :key="source.id" class="source-list-item">
+          <div
+            v-else
+            class="source-list"
+          >
+            <div
+              v-for="source in sources"
+              :key="source.id"
+              class="source-list-item"
+            >
               <div class="source-item-content">
                 <div class="source-item-info">
                   <span class="source-type-icon">{{ getSourceTypeIcon(source.type) }}</span>
                   <span class="source-name">{{ source.name }}</span>
-                  <el-tag :type="getSourceTypeTag(source.type)" size="small">
+                  <el-tag
+                    :type="getSourceTypeTag(source.type)"
+                    size="small"
+                  >
                     {{ getSourceTypeLabel(source.type) }}
                   </el-tag>
                 </div>
                 <div class="source-item-status">
-                  <span class="status-dot" :class="{ online: source.status === 'online' }"></span>
+                  <span
+                    class="status-dot"
+                    :class="{ online: source.status === 'online' }"
+                  />
                   <span class="status-text">{{ source.status === 'online' ? '在线' : '离线' }}</span>
                 </div>
               </div>
@@ -59,15 +82,23 @@
                   v-if="source.type === 'networkCamera'"
                   type="success"
                   size="small"
-                  @click="handleEditNetworkCamera(source)"
                   title="编辑摄像机信息"
+                  @click="handleEditNetworkCamera(source)"
                 >
                   <el-icon><Edit /></el-icon> 编辑
                 </el-button>
-                <el-button type="warning" size="small" @click="handleRenameSource(source)">
+                <el-button
+                  type="warning"
+                  size="small"
+                  @click="handleRenameSource(source)"
+                >
                   <el-icon><Edit /></el-icon> 重命名
                 </el-button>
-                <el-button type="danger" size="small" @click="handleDeleteSource(source.id)">
+                <el-button
+                  type="danger"
+                  size="small"
+                  @click="handleDeleteSource(source.id)"
+                >
                   <el-icon><Delete /></el-icon> 删除
                 </el-button>
               </div>
@@ -84,7 +115,11 @@
 
         <!-- 信号源类型选择 -->
         <div class="source-type-selector-grouped">
-          <div v-for="group in sourceTypeGroups" :key="group.name" class="source-type-group">
+          <div
+            v-for="group in sourceTypeGroups"
+            :key="group.name"
+            class="source-type-group"
+          >
             <div class="group-title">
               <span class="group-icon">{{ group.icon }}</span>
               <span class="group-name">{{ group.name }}</span>
@@ -117,17 +152,36 @@
             <!-- 本地设备（统一包含摄像头、采集卡、高拍仪） -->
             <template v-if="form.type === 'localDevice'">
               <!-- 设备类型选择 -->
-              <el-form-item label="设备类型" prop="deviceCategory">
-                <el-select v-model="form.deviceCategory" placeholder="请选择设备类型" style="width: 100%"
-                  @change="handleDeviceCategoryChange">
-                  <el-option label="USB摄像头" value="camera" />
-                  <el-option label="采集卡" value="captureCard" />
-                  <el-option label="高拍仪" value="scanner" />
+              <el-form-item
+                label="设备类型"
+                prop="deviceCategory"
+              >
+                <el-select
+                  v-model="form.deviceCategory"
+                  placeholder="请选择设备类型"
+                  style="width: 100%"
+                  @change="handleDeviceCategoryChange"
+                >
+                  <el-option
+                    label="USB摄像头"
+                    value="camera"
+                  />
+                  <el-option
+                    label="采集卡"
+                    value="captureCard"
+                  />
+                  <el-option
+                    label="高拍仪"
+                    value="scanner"
+                  />
                 </el-select>
               </el-form-item>
 
               <!-- 设备选择 -->
-              <el-form-item label="选择设备" prop="deviceId">
+              <el-form-item
+                label="选择设备"
+                prop="deviceId"
+              >
                 <el-select
                   v-model="form.deviceId"
                   placeholder="请选择设备"
@@ -144,7 +198,12 @@
                     >
                       <div class="device-option">
                         <span class="device-name">{{ device.label || device.deviceId }}</span>
-                        <el-tag size="small" type="success">USB</el-tag>
+                        <el-tag
+                          size="small"
+                          type="success"
+                        >
+                          USB
+                        </el-tag>
                       </div>
                     </el-option>
                   </template>
@@ -159,8 +218,14 @@
                       <div class="device-option">
                         <span class="device-name">{{ device.name }}</span>
                         <span class="device-info">
-                          <el-tag size="small" type="info">{{ device.interface_type || '未知' }}</el-tag>
-                          <span v-if="device.resolution" class="device-resolution">{{ device.resolution }}</span>
+                          <el-tag
+                            size="small"
+                            type="info"
+                          >{{ device.interface_type || '未知' }}</el-tag>
+                          <span
+                            v-if="device.resolution"
+                            class="device-resolution"
+                          >{{ device.resolution }}</span>
                         </span>
                       </div>
                     </el-option>
@@ -176,8 +241,14 @@
                       <div class="device-option">
                         <span class="device-name">{{ device.name }}</span>
                         <span class="device-info">
-                          <el-tag size="small" type="success">{{ device.interface_type || 'USB' }}</el-tag>
-                          <span v-if="device.resolution" class="device-resolution">{{ device.resolution }}</span>
+                          <el-tag
+                            size="small"
+                            type="success"
+                          >{{ device.interface_type || 'USB' }}</el-tag>
+                          <span
+                            v-if="device.resolution"
+                            class="device-resolution"
+                          >{{ device.resolution }}</span>
                         </span>
                       </div>
                     </el-option>
@@ -186,50 +257,123 @@
               </el-form-item>
 
               <!-- 空状态提示 -->
-              <div v-if="currentDevices.length === 0" class="empty-tip">
+              <div
+                v-if="currentDevices.length === 0"
+                class="empty-tip"
+              >
                 <el-icon><Warning /></el-icon>
                 <span>未检测到{{ getDeviceCategoryLabel(form.deviceCategory) }}设备，请检查设备连接</span>
               </div>
 
               <!-- 采集卡专用配置 -->
               <template v-if="form.deviceCategory === 'captureCard'">
-                <el-form-item label="输入接口" prop="inputInterface">
-                  <el-select v-model="form.inputInterface" placeholder="请选择输入接口" style="width: 100%">
-                    <el-option label="HDMI" value="hdmi" />
-                    <el-option label="SDI" value="sdi" />
-                    <el-option label="DVI" value="dvi" />
-                    <el-option label="VGA" value="vga" />
-                    <el-option label="USB" value="usb" />
+                <el-form-item
+                  label="输入接口"
+                  prop="inputInterface"
+                >
+                  <el-select
+                    v-model="form.inputInterface"
+                    placeholder="请选择输入接口"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      label="HDMI"
+                      value="hdmi"
+                    />
+                    <el-option
+                      label="SDI"
+                      value="sdi"
+                    />
+                    <el-option
+                      label="DVI"
+                      value="dvi"
+                    />
+                    <el-option
+                      label="VGA"
+                      value="vga"
+                    />
+                    <el-option
+                      label="USB"
+                      value="usb"
+                    />
                   </el-select>
                 </el-form-item>
-                <el-form-item label="分辨率" prop="resolution">
-                  <el-select v-model="form.resolution" placeholder="请选择分辨率" style="width: 100%">
-                    <el-option label="1920x1080 (1080p)" value="1920x1080" />
-                    <el-option label="1280x720 (720p)" value="1280x720" />
-                    <el-option label="3840x2160 (4K)" value="3840x2160" />
-                    <el-option label="自动检测" value="auto" />
+                <el-form-item
+                  label="分辨率"
+                  prop="resolution"
+                >
+                  <el-select
+                    v-model="form.resolution"
+                    placeholder="请选择分辨率"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      label="1920x1080 (1080p)"
+                      value="1920x1080"
+                    />
+                    <el-option
+                      label="1280x720 (720p)"
+                      value="1280x720"
+                    />
+                    <el-option
+                      label="3840x2160 (4K)"
+                      value="3840x2160"
+                    />
+                    <el-option
+                      label="自动检测"
+                      value="auto"
+                    />
                   </el-select>
                 </el-form-item>
               </template>
 
               <!-- 高拍仪专用配置 -->
               <template v-if="form.deviceCategory === 'scanner'">
-                <el-form-item label="扫描模式" prop="scanMode">
-                  <el-select v-model="form.scanMode" placeholder="请选择扫描模式" style="width: 100%">
-                    <el-option label="单页扫描" value="single" />
-                    <el-option label="连续扫描" value="continuous" />
-                    <el-option label="自动对焦" value="autofocus" />
+                <el-form-item
+                  label="扫描模式"
+                  prop="scanMode"
+                >
+                  <el-select
+                    v-model="form.scanMode"
+                    placeholder="请选择扫描模式"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      label="单页扫描"
+                      value="single"
+                    />
+                    <el-option
+                      label="连续扫描"
+                      value="continuous"
+                    />
+                    <el-option
+                      label="自动对焦"
+                      value="autofocus"
+                    />
                   </el-select>
                 </el-form-item>
-                <el-form-item label="图像增强" prop="imageEnhance">
-                  <el-checkbox v-model="form.autoEnhance">自动增强</el-checkbox>
-                  <el-checkbox v-model="form.autoCrop">自动裁剪</el-checkbox>
+                <el-form-item
+                  label="图像增强"
+                  prop="imageEnhance"
+                >
+                  <el-checkbox v-model="form.autoEnhance">
+                    自动增强
+                  </el-checkbox>
+                  <el-checkbox v-model="form.autoCrop">
+                    自动裁剪
+                  </el-checkbox>
                 </el-form-item>
               </template>
 
               <!-- 信号源名称 -->
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
@@ -238,33 +382,59 @@
               <!-- 简化的扫描界面 -->
               <div class="simple-scan-container">
                 <!-- 扫描模式选择 -->
-                <div class="scan-mode-selector" style="margin-bottom: 15px;">
-                  <el-radio-group v-model="scanMode" size="default">
-                    <el-radio-button value="auto">🔍 自动扫描</el-radio-button>
-                    <el-radio-button value="cross_subnet"> 跨网段扫描</el-radio-button>
+                <div
+                  class="scan-mode-selector"
+                  style="margin-bottom: 15px;"
+                >
+                  <el-radio-group
+                    v-model="scanMode"
+                    size="default"
+                  >
+                    <el-radio-button value="auto">
+                      🔍 自动扫描
+                    </el-radio-button>
+                    <el-radio-button value="cross_subnet">
+                      跨网段扫描
+                    </el-radio-button>
                   </el-radio-group>
                 </div>
 
                 <!-- 一键扫描区域 -->
                 <div class="quick-scan-section">
-                  <div class="scan-icon">📷</div>
-                  <div class="scan-title">发现网络摄像机</div>
-                  <div class="scan-description">自动扫描局域网内的摄像机设备</div>
+                  <div class="scan-icon">
+                    📷
+                  </div>
+                  <div class="scan-title">
+                    发现网络摄像机
+                  </div>
+                  <div class="scan-description">
+                    自动扫描局域网内的摄像机设备
+                  </div>
                   <el-button
                     type="primary"
                     size="large"
                     :loading="isScanning"
-                    @click="handleQuickScan"
                     class="quick-scan-btn"
+                    @click="handleQuickScan"
                   >
                     <el-icon><Search /></el-icon> {{ isScanning ? '扫描中...' : '开始扫描' }}
                   </el-button>
                 </div>
 
                 <!-- 跨网段扫描配置 -->
-                <div v-if="scanMode === 'cross_subnet'" class="cross-subnet-config">
-                  <el-alert title="跨网段扫描说明" type="info" :closable="false" class="mb-3">
-                    <p style="margin: 8px 0;">跨网段扫描可以探测其他网段的摄像机设备，需要：</p>
+                <div
+                  v-if="scanMode === 'cross_subnet'"
+                  class="cross-subnet-config"
+                >
+                  <el-alert
+                    title="跨网段扫描说明"
+                    type="info"
+                    :closable="false"
+                    class="mb-3"
+                  >
+                    <p style="margin: 8px 0;">
+                      跨网段扫描可以探测其他网段的摄像机设备，需要：
+                    </p>
                     <ul style="margin: 8px 0; padding-left: 20px;">
                       <li>网络路由可达（防火墙允许访问目标网段）</li>
                       <li>配置目标网段列表（CIDR格式，如 192.168.2.0/24）</li>
@@ -281,66 +451,117 @@
                   </el-form-item>
 
                   <el-form-item>
-                    <el-button size="small" @click="loadExampleSubnets">
+                    <el-button
+                      size="small"
+                      @click="loadExampleSubnets"
+                    >
                       <el-icon><InfoFilled /></el-icon> 加载示例
                     </el-button>
-                    <el-button size="small" @click="clearSubnets">
+                    <el-button
+                      size="small"
+                      @click="clearSubnets"
+                    >
                       <el-icon><Delete /></el-icon> 清空
                     </el-button>
                   </el-form-item>
                 </div>
 
                 <!-- 扫描结果表格 -->
-                <div v-if="discoveredCameras.length > 0" class="discovered-cameras-section">
+                <div
+                  v-if="discoveredCameras.length > 0"
+                  class="discovered-cameras-section"
+                >
                   <div class="section-header">
                     <span>找到 {{ discoveredCameras.length }} 台设备</span>
-                    <el-button size="small" @click="clearScanResults">清空</el-button>
+                    <el-button
+                      size="small"
+                      @click="clearScanResults"
+                    >
+                      清空
+                    </el-button>
                   </div>
                   <div class="discovered-cameras-table">
                     <el-table
                       :data="discoveredCameras"
-                      @row-click="selectDiscoveredCamera"
-                      @row-dblclick="handleDoubleClickCamera"
                       border
                       stripe
                       highlight-current-row
+                      @row-click="selectDiscoveredCamera"
+                      @row-dblclick="handleDoubleClickCamera"
                     >
-                      <el-table-column label="序号" width="60">
-                        <template #default="{ $index }">{{ $index + 1 }}</template>
+                      <el-table-column
+                        label="序号"
+                        width="60"
+                      >
+                        <template #default="{ $index }">
+                          {{ $index + 1 }}
+                        </template>
                       </el-table-column>
-                      <el-table-column label="IP地址" prop="address">
+                      <el-table-column
+                        label="IP地址"
+                        prop="address"
+                      >
                         <template #default="{ row }">
                           <el-input
                             v-if="editingCamera?.address === row.address"
+                            ref="editInput"
                             v-model="editingCamera.address"
                             size="small"
                             @blur="saveCameraEdit"
                             @keyup.enter="saveCameraEdit"
-                            ref="editInput"
                           />
                           <span v-else>{{ row.address }}</span>
                         </template>
                       </el-table-column>
-                      <el-table-column label="MAC地址" prop="mac" width="180">
-                        <template #default="{ row }">{{ row.mac || '-' }}</template>
+                      <el-table-column
+                        label="MAC地址"
+                        prop="mac"
+                        width="180"
+                      >
+                        <template #default="{ row }">
+                          {{ row.mac || '-' }}
+                        </template>
                       </el-table-column>
-                      <el-table-column label="设备名称" prop="name" width="150">
-                        <template #default="{ row }">{{ row.name || '未知设备' }}</template>
+                      <el-table-column
+                        label="设备名称"
+                        prop="name"
+                        width="150"
+                      >
+                        <template #default="{ row }">
+                          {{ row.name || '未知设备' }}
+                        </template>
                       </el-table-column>
-                      <el-table-column label="设备型号" prop="model" width="150">
-                        <template #default="{ row }">{{ row.model || '-' }}</template>
+                      <el-table-column
+                        label="设备型号"
+                        prop="model"
+                        width="150"
+                      >
+                        <template #default="{ row }">
+                          {{ row.model || '-' }}
+                        </template>
                       </el-table-column>
-                      <el-table-column label="协议类型" width="120">
+                      <el-table-column
+                        label="协议类型"
+                        width="120"
+                      >
                         <template #default="{ row }">
                           <el-tag :type="getProtocolType(row)">
                             {{ row.protocol || '未知' }}
                           </el-tag>
                         </template>
                       </el-table-column>
-                      <el-table-column label="端口" width="80">
-                        <template #default="{ row }">{{ row.port || '-' }}</template>
+                      <el-table-column
+                        label="端口"
+                        width="80"
+                      >
+                        <template #default="{ row }">
+                          {{ row.port || '-' }}
+                        </template>
                       </el-table-column>
-                      <el-table-column label="操作" width="200">
+                      <el-table-column
+                        label="操作"
+                        width="200"
+                      >
                         <template #default="{ row }">
                           <el-button
                             size="small"
@@ -364,224 +585,446 @@
                 <!-- 手动添加入口 -->
                 <div class="manual-add-section">
                   <span>找不到摄像机？</span>
-                  <el-button size="small" @click="showManualInput = !showManualInput">
+                  <el-button
+                    size="small"
+                    @click="showManualInput = !showManualInput"
+                  >
                     {{ showManualInput ? '收起' : '手动输入' }}
                   </el-button>
                 </div>
 
                 <!-- 手动输入表单（可折叠） -->
-                <div v-if="showManualInput" class="manual-input-form">
+                <div
+                  v-if="showManualInput"
+                  class="manual-input-form"
+                >
                   <el-divider />
-              <el-form-item label="协议类型" prop="protocol">
-                <el-select v-model="form.protocol" placeholder="请选择协议" style="width: 100%">
-                  <el-option label="RTSP" value="rtsp" />
-                  <el-option label="RTMP" value="rtmp" />
-                  <el-option label="HLS" value="hls" />
-                  <el-option label="HTTP-FLV" value="http-flv" />
-                  <el-option label="ONVIF" value="onvif" />
-                </el-select>
-              </el-form-item>
-
-              <!-- ONVIF设备服务地址 -->
-              <el-form-item v-if="form.protocol === 'onvif'" label="IP地址" prop="cameraIp">
-                <el-input
-                  v-model="form.cameraIp"
-                  placeholder="例如：192.168.1.118"
-                >
-                  <template #prepend>IP</template>
-                </el-input>
-              </el-form-item>
-
-              <!--  新增：品牌选择 -->
-              <el-form-item v-if="form.protocol === 'onvif'" label="摄像头品牌">
-                <el-select v-model="form.brand" placeholder="自动识别（可选）" style="width: 100%" clearable>
-                  <el-option label="自动识别" value="" />
-                  <!-- 🚫 品牌选项已删除，强制使用 ONVIF 协议获取真实 RTSP 地址 -->
-                  <el-option label="雄迈 (Xiongmai)" value="xiongmai" />
-                  <el-option label="TP-Link" value="tplink" />
-                  <el-option label="其他/未知" value="generic" />
-                </el-select>
-                <div class="form-tip text-sm text-gray-500 mt-1">
-                  选择品牌可提高 RTSP 地址获取成功率
-                </div>
-              </el-form-item>
-
-              <el-form-item v-if="form.protocol === 'onvif'" label="ONVIF端口" prop="onvifPort">
-                <el-input-number
-                  v-model="form.onvifPort"
-                  :min="1"
-                  :max="65535"
-                  :step="1"
-                  placeholder="2000"
-                  style="width: 100%"
-                />
-                <div class="form-tip text-sm text-gray-500 mt-1">
-                  常见端口：80, 8000, 8080, 8899
-                </div>
-              </el-form-item>
-
-              <!-- ONVIF服务地址（可选，用于手动指定） -->
-              <el-form-item v-if="form.protocol === 'onvif'" label="ONVIF服务地址" prop="onvifUrl">
-                <el-input
-                  v-model="form.onvifUrl"
-                  placeholder="例如：http://192.168.1.118:80/onvif/device_service（可选）"
-                >
-                  <template #prepend>ONVIF</template>
-                  <template #append>
-                    <el-button @click="copyOnvifExample" title="复制示例格式">
-                      <el-icon><DocumentCopy /></el-icon>
-                    </el-button>
-                  </template>
-                </el-input>
-                <div class="onvif-examples mt-2">
-                  <div class="example-label mb-1 text-sm text-gray-600">常见ONVIF格式：</div>
-                  <el-button-group size="small">
-                    <el-button @click="setOnvifExample('default')">默认格式</el-button>
-                  </el-button-group>
-                </div>
-              </el-form-item>
-
-              <!-- ONVIF获取流地址按钮 -->
-              <el-form-item v-if="form.protocol === 'onvif'" label="获取流地址">
-                <div class="flex gap-2">
-                  <el-button
-                    type="primary"
-                    @click="fetchOnvifStreamUrl"
-                    :loading="fetchingOnvifStream"
-                    :disabled="!form.cameraIp || !form.username || !form.password"
+                  <el-form-item
+                    label="协议类型"
+                    prop="protocol"
                   >
-                    <el-icon><VideoPlay /></el-icon>
-                    {{ fetchingOnvifStream ? '正在获取...' : '自动获取RTSP地址' }}
-                  </el-button>
-                  <el-button
-                    type="success"
-                    @click="detectOnvifServices"
-                    :loading="detectingOnvifServices"
-                    :disabled="!form.cameraIp || !form.username || !form.password"
+                    <el-select
+                      v-model="form.protocol"
+                      placeholder="请选择协议"
+                      style="width: 100%"
+                    >
+                      <el-option
+                        label="RTSP"
+                        value="rtsp"
+                      />
+                      <el-option
+                        label="RTMP"
+                        value="rtmp"
+                      />
+                      <el-option
+                        label="HLS"
+                        value="hls"
+                      />
+                      <el-option
+                        label="HTTP-FLV"
+                        value="http-flv"
+                      />
+                      <el-option
+                        label="ONVIF"
+                        value="onvif"
+                      />
+                    </el-select>
+                  </el-form-item>
+
+                  <!-- ONVIF设备服务地址 -->
+                  <el-form-item
+                    v-if="form.protocol === 'onvif'"
+                    label="IP地址"
+                    prop="cameraIp"
                   >
-                    <el-icon><Search /></el-icon>
-                    {{ detectingOnvifServices ? '检测中...' : '高级检测' }}
-                  </el-button>
-                </div>
-                <div class="form-tip text-sm text-gray-500 mt-1">
-                  点击按钮通过ONVIF协议自动从摄像机获取RTSP流地址，或使用"高级检测"查看完整的服务路径信息
-                </div>
-              </el-form-item>
+                    <el-input
+                      v-model="form.cameraIp"
+                      placeholder="例如：192.168.1.118"
+                    >
+                      <template #prepend>
+                        IP
+                      </template>
+                    </el-input>
+                  </el-form-item>
 
-              <el-form-item label="流媒体地址" prop="streamUrl">
-                <el-input v-model="form.streamUrl" placeholder="例如：rtsp://192.168.1.100:554/stream" />
+                  <!--  新增：品牌选择 -->
+                  <el-form-item
+                    v-if="form.protocol === 'onvif'"
+                    label="摄像头品牌"
+                  >
+                    <el-select
+                      v-model="form.brand"
+                      placeholder="自动识别（可选）"
+                      style="width: 100%"
+                      clearable
+                    >
+                      <el-option
+                        label="自动识别"
+                        value=""
+                      />
+                      <!-- 🚫 品牌选项已删除，强制使用 ONVIF 协议获取真实 RTSP 地址 -->
+                      <el-option
+                        label="雄迈 (Xiongmai)"
+                        value="xiongmai"
+                      />
+                      <el-option
+                        label="TP-Link"
+                        value="tplink"
+                      />
+                      <el-option
+                        label="其他/未知"
+                        value="generic"
+                      />
+                    </el-select>
+                    <div class="form-tip text-sm text-gray-500 mt-1">
+                      选择品牌可提高 RTSP 地址获取成功率
+                    </div>
+                  </el-form-item>
 
-                <!-- RTSP URL 模板选择器 -->
-                <div v-if="form.protocol === 'rtsp'" class="rtsp-url-templates mt-2">
-                  <!-- 🚫 品牌模板按钮已删除，强制使用 ONVIF 协议获取真实 RTSP 地址 -->
-                </div>
-              </el-form-item>
+                  <el-form-item
+                    v-if="form.protocol === 'onvif'"
+                    label="ONVIF端口"
+                    prop="onvifPort"
+                  >
+                    <el-input-number
+                      v-model="form.onvifPort"
+                      :min="1"
+                      :max="65535"
+                      :step="1"
+                      placeholder="2000"
+                      style="width: 100%"
+                    />
+                    <div class="form-tip text-sm text-gray-500 mt-1">
+                      常见端口：80, 8000, 8080, 8899
+                    </div>
+                  </el-form-item>
 
-              <el-form-item label="认证" prop="needAuth">
-                <el-checkbox v-model="form.needAuth">需要认证</el-checkbox>
-              </el-form-item>
+                  <!-- ONVIF服务地址（可选，用于手动指定） -->
+                  <el-form-item
+                    v-if="form.protocol === 'onvif'"
+                    label="ONVIF服务地址"
+                    prop="onvifUrl"
+                  >
+                    <el-input
+                      v-model="form.onvifUrl"
+                      placeholder="例如：http://192.168.1.118:80/onvif/device_service（可选）"
+                    >
+                      <template #prepend>
+                        ONVIF
+                      </template>
+                      <template #append>
+                        <el-button
+                          title="复制示例格式"
+                          @click="copyOnvifExample"
+                        >
+                          <el-icon><DocumentCopy /></el-icon>
+                        </el-button>
+                      </template>
+                    </el-input>
+                    <div class="onvif-examples mt-2">
+                      <div class="example-label mb-1 text-sm text-gray-600">
+                        常见ONVIF格式：
+                      </div>
+                      <el-button-group size="small">
+                        <el-button @click="setOnvifExample('default')">
+                          默认格式
+                        </el-button>
+                      </el-button-group>
+                    </div>
+                  </el-form-item>
 
-              <el-form-item v-if="form.needAuth" label="用户名" prop="username">
-                <el-input v-model="form.username" placeholder="请输入用户名" />
-              </el-form-item>
+                  <!-- ONVIF获取流地址按钮 -->
+                  <el-form-item
+                    v-if="form.protocol === 'onvif'"
+                    label="获取流地址"
+                  >
+                    <div class="flex gap-2">
+                      <el-button
+                        type="primary"
+                        :loading="fetchingOnvifStream"
+                        :disabled="!form.cameraIp || !form.username || !form.password"
+                        @click="fetchOnvifStreamUrl"
+                      >
+                        <el-icon><VideoPlay /></el-icon>
+                        {{ fetchingOnvifStream ? '正在获取...' : '自动获取RTSP地址' }}
+                      </el-button>
+                      <el-button
+                        type="success"
+                        :loading="detectingOnvifServices"
+                        :disabled="!form.cameraIp || !form.username || !form.password"
+                        @click="detectOnvifServices"
+                      >
+                        <el-icon><Search /></el-icon>
+                        {{ detectingOnvifServices ? '检测中...' : '高级检测' }}
+                      </el-button>
+                    </div>
+                    <div class="form-tip text-sm text-gray-500 mt-1">
+                      点击按钮通过ONVIF协议自动从摄像机获取RTSP流地址，或使用"高级检测"查看完整的服务路径信息
+                    </div>
+                  </el-form-item>
 
-              <el-form-item v-if="form.needAuth" label="密码" prop="password">
-                <el-input
-                  v-model="form.password"
-                  type="password"
-                  show-password
-                  placeholder="请输入密码"
-                />
-              </el-form-item>
+                  <el-form-item
+                    label="流媒体地址"
+                    prop="streamUrl"
+                  >
+                    <el-input
+                      v-model="form.streamUrl"
+                      placeholder="例如：rtsp://192.168.1.100:554/stream"
+                    />
 
-              <!-- IP修改提示 -->
-              <el-alert
-                v-if="selectedCamera && form.protocol === 'rtsp'"
-                title="提示：如需修改IP地址，请直接在流媒体地址中编辑"
-                type="info"
-                show-icon
-                :closable="false"
-                class="mb-3"
-              />
+                    <!-- RTSP URL 模板选择器 -->
+                    <div
+                      v-if="form.protocol === 'rtsp'"
+                      class="rtsp-url-templates mt-2"
+                    >
+                      <!-- 🚫 品牌模板按钮已删除，强制使用 ONVIF 协议获取真实 RTSP 地址 -->
+                    </div>
+                  </el-form-item>
 
-              <!-- 认证信息提示 -->
-              <el-alert
-                v-if="form.needAuth && !form.username"
-                title="警告：需要认证但未填写用户名和密码"
-                type="warning"
-                show-icon
-                :closable="false"
-                class="mb-3"
-              />
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
-              </el-form-item>
+                  <el-form-item
+                    label="认证"
+                    prop="needAuth"
+                  >
+                    <el-checkbox v-model="form.needAuth">
+                      需要认证
+                    </el-checkbox>
+                  </el-form-item>
+
+                  <el-form-item
+                    v-if="form.needAuth"
+                    label="用户名"
+                    prop="username"
+                  >
+                    <el-input
+                      v-model="form.username"
+                      placeholder="请输入用户名"
+                    />
+                  </el-form-item>
+
+                  <el-form-item
+                    v-if="form.needAuth"
+                    label="密码"
+                    prop="password"
+                  >
+                    <el-input
+                      v-model="form.password"
+                      type="password"
+                      show-password
+                      placeholder="请输入密码"
+                    />
+                  </el-form-item>
+
+                  <!-- IP修改提示 -->
+                  <el-alert
+                    v-if="selectedCamera && form.protocol === 'rtsp'"
+                    title="提示：如需修改IP地址，请直接在流媒体地址中编辑"
+                    type="info"
+                    show-icon
+                    :closable="false"
+                    class="mb-3"
+                  />
+
+                  <!-- 认证信息提示 -->
+                  <el-alert
+                    v-if="form.needAuth && !form.username"
+                    title="警告：需要认证但未填写用户名和密码"
+                    type="warning"
+                    show-icon
+                    :closable="false"
+                    class="mb-3"
+                  />
+                  <el-form-item
+                    label="信号源名称"
+                    prop="name"
+                  >
+                    <el-input
+                      v-model="form.name"
+                      placeholder="留空则自动生成"
+                    />
+                  </el-form-item>
                 </div> <!-- 关闭手动输入表单 -->
               </div> <!-- 关闭simple-scan-container -->
             </template>
 
             <!-- MR摄像机 -->
             <template v-else-if="form.type === 'mrCamera'">
-              <el-form-item label="MR设备类型" prop="mrType">
-                <el-select v-model="form.mrType" placeholder="请选择MR设备类型" style="width: 100%">
-                  <el-option label="Microsoft HoloLens" value="hololens" />
-                  <el-option label="Meta Quest" value="quest" />
-                  <el-option label="HTC Vive" value="vive" />
-                  <el-option label="自定义MR设备" value="custom" />
+              <el-form-item
+                label="MR设备类型"
+                prop="mrType"
+              >
+                <el-select
+                  v-model="form.mrType"
+                  placeholder="请选择MR设备类型"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="Microsoft HoloLens"
+                    value="hololens"
+                  />
+                  <el-option
+                    label="Meta Quest"
+                    value="quest"
+                  />
+                  <el-option
+                    label="HTC Vive"
+                    value="vive"
+                  />
+                  <el-option
+                    label="自定义MR设备"
+                    value="custom"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="连接方式" prop="connectionType">
-                <el-select v-model="form.connectionType" placeholder="请选择连接方式" style="width: 100%">
-                  <el-option label="WiFi无线" value="wifi" />
-                  <el-option label="USB有线" value="usb" />
-                  <el-option label="网络串流" value="stream" />
+              <el-form-item
+                label="连接方式"
+                prop="connectionType"
+              >
+                <el-select
+                  v-model="form.connectionType"
+                  placeholder="请选择连接方式"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="WiFi无线"
+                    value="wifi"
+                  />
+                  <el-option
+                    label="USB有线"
+                    value="usb"
+                  />
+                  <el-option
+                    label="网络串流"
+                    value="stream"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item v-if="form.connectionType === 'stream'" label="串流地址" prop="streamUrl">
-                <el-input v-model="form.streamUrl" placeholder="MR设备串流地址" />
+              <el-form-item
+                v-if="form.connectionType === 'stream'"
+                label="串流地址"
+                prop="streamUrl"
+              >
+                <el-input
+                  v-model="form.streamUrl"
+                  placeholder="MR设备串流地址"
+                />
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
 
             <!-- 远程桌面摄像头 -->
             <template v-else-if="form.type === 'remoteCamera'">
-              <el-form-item label="远程桌面ID" prop="desktopId">
-                <el-input v-model="form.desktopId" placeholder="关联的远程桌面ID或地址" />
+              <el-form-item
+                label="远程桌面ID"
+                prop="desktopId"
+              >
+                <el-input
+                  v-model="form.desktopId"
+                  placeholder="关联的远程桌面ID或地址"
+                />
               </el-form-item>
-              <el-form-item label="摄像头索引" prop="cameraIndex">
-                <el-input-number v-model="form.cameraIndex" :min="0" :max="10" placeholder="远程摄像头索引" />
+              <el-form-item
+                label="摄像头索引"
+                prop="cameraIndex"
+              >
+                <el-input-number
+                  v-model="form.cameraIndex"
+                  :min="0"
+                  :max="10"
+                  placeholder="远程摄像头索引"
+                />
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
             <!-- 手机/平板摄像头 -->
             <template v-else-if="form.type === 'mobileCamera'">
-              <el-form-item label="连接方式" prop="mobileConnection">
-                <el-select v-model="form.mobileConnection" placeholder="请选择连接方式" style="width: 100%">
-                  <el-option label="WiFi局域网" value="wifi" />
-                  <el-option label="USB数据线" value="usb" />
-                  <el-option label="二维码扫码" value="qrcode" />
+              <el-form-item
+                label="连接方式"
+                prop="mobileConnection"
+              >
+                <el-select
+                  v-model="form.mobileConnection"
+                  placeholder="请选择连接方式"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="WiFi局域网"
+                    value="wifi"
+                  />
+                  <el-option
+                    label="USB数据线"
+                    value="usb"
+                  />
+                  <el-option
+                    label="二维码扫码"
+                    value="qrcode"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item v-if="form.mobileConnection === 'wifi'" label="设备IP地址" prop="mobileIp">
-                <el-input v-model="form.mobileIp" placeholder="例如：192.168.1.100" />
+              <el-form-item
+                v-if="form.mobileConnection === 'wifi'"
+                label="设备IP地址"
+                prop="mobileIp"
+              >
+                <el-input
+                  v-model="form.mobileIp"
+                  placeholder="例如：192.168.1.100"
+                />
               </el-form-item>
-              <el-form-item v-if="form.mobileConnection === 'usb'" label="ADB端口" prop="adbPort">
-                <el-input v-model="form.adbPort" placeholder="默认5555" />
+              <el-form-item
+                v-if="form.mobileConnection === 'usb'"
+                label="ADB端口"
+                prop="adbPort"
+              >
+                <el-input
+                  v-model="form.adbPort"
+                  placeholder="默认5555"
+                />
               </el-form-item>
-              <el-form-item label="摄像头方向" prop="cameraDirection">
-                <el-select v-model="form.cameraDirection" placeholder="请选择摄像头" style="width: 100%">
-                  <el-option label="前置摄像头" value="front" />
-                  <el-option label="后置摄像头" value="back" />
+              <el-form-item
+                label="摄像头方向"
+                prop="cameraDirection"
+              >
+                <el-select
+                  v-model="form.cameraDirection"
+                  placeholder="请选择摄像头"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="前置摄像头"
+                    value="front"
+                  />
+                  <el-option
+                    label="后置摄像头"
+                    value="back"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
@@ -600,33 +1043,75 @@
                 </ul>
               </el-alert>
 
-              <el-form-item label="连接方式" prop="mobileConnection">
-                <el-select v-model="form.mobileConnection" placeholder="请选择连接方式" style="width: 100%">
-                  <el-option label="WiFi局域网" value="wifi">
+              <el-form-item
+                label="连接方式"
+                prop="mobileConnection"
+              >
+                <el-select
+                  v-model="form.mobileConnection"
+                  placeholder="请选择连接方式"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="WiFi局域网"
+                    value="wifi"
+                  >
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <span>📶 WiFi局域网</span>
-                      <el-tag size="small" type="success">推荐</el-tag>
+                      <el-tag
+                        size="small"
+                        type="success"
+                      >
+                        推荐
+                      </el-tag>
                     </div>
                   </el-option>
-                  <el-option label="USB数据线(暂不可用)" value="usb" disabled>
+                  <el-option
+                    label="USB数据线(暂不可用)"
+                    value="usb"
+                    disabled
+                  >
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <span>🔌 USB数据线</span>
-                      <el-tag size="small" type="info">暂不可用</el-tag>
+                      <el-tag
+                        size="small"
+                        type="info"
+                      >
+                        暂不可用
+                      </el-tag>
                     </div>
                   </el-option>
-                  <el-option label="二维码扫码" value="qrcode">
+                  <el-option
+                    label="二维码扫码"
+                    value="qrcode"
+                  >
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <span>📱 二维码扫码</span>
-                      <el-tag size="small" type="success">推荐</el-tag>
+                      <el-tag
+                        size="small"
+                        type="success"
+                      >
+                        推荐
+                      </el-tag>
                     </div>
                   </el-option>
                 </el-select>
               </el-form-item>
 
-              <el-form-item v-if="form.mobileConnection === 'wifi'" label="设备IP地址" prop="mobileIp">
-                <el-input v-model="form.mobileIp" placeholder="例如：192.168.1.100">
+              <el-form-item
+                v-if="form.mobileConnection === 'wifi'"
+                label="设备IP地址"
+                prop="mobileIp"
+              >
+                <el-input
+                  v-model="form.mobileIp"
+                  placeholder="例如：192.168.1.100"
+                >
                   <template #append>
-                    <el-button @click="autoDetectMobileIp" :loading="detectingIp">
+                    <el-button
+                      :loading="detectingIp"
+                      @click="autoDetectMobileIp"
+                    >
                       <el-icon><Search /></el-icon> 自动检测
                     </el-button>
                   </template>
@@ -636,202 +1121,499 @@
                 </div>
               </el-form-item>
 
-              <el-form-item v-if="form.mobileConnection === 'usb'" label="ADB端口" prop="adbPort">
-                <el-input v-model="form.adbPort" placeholder="默认5555" />
+              <el-form-item
+                v-if="form.mobileConnection === 'usb'"
+                label="ADB端口"
+                prop="adbPort"
+              >
+                <el-input
+                  v-model="form.adbPort"
+                  placeholder="默认5555"
+                />
                 <div class="form-tip text-sm text-gray-500 mt-1">
                   提示：确保手机已开启开发者选项和USB调试
                 </div>
               </el-form-item>
 
-              <el-form-item v-if="form.mobileConnection === 'qrcode'" label="扫码投屏">
+              <el-form-item
+                v-if="form.mobileConnection === 'qrcode'"
+                label="扫码投屏"
+              >
                 <div class="qrcode-status">
-                  <el-button type="primary" @click="generateCastQrCode" :loading="generatingCastQr">
+                  <el-button
+                    type="primary"
+                    :loading="generatingCastQr"
+                    @click="generateCastQrCode"
+                  >
                     📱 生成投屏二维码
                   </el-button>
-                  <div v-if="castQrCodeUrl" class="qrcode-display mt-2">
-                    <img :src="castQrCodeUrl" alt="投屏二维码" style="max-width: 200px; border-radius: 8px;" />
-                    <p class="text-sm text-gray-500 mt-1">请用手机浏览器扫描此二维码开始投屏</p>
-                    <p class="text-xs text-gray-400">无需安装应用，手机浏览器直接共享屏幕</p>
+                  <div
+                    v-if="castQrCodeUrl"
+                    class="qrcode-display mt-2"
+                  >
+                    <img
+                      :src="castQrCodeUrl"
+                      alt="投屏二维码"
+                      style="max-width: 200px; border-radius: 8px;"
+                    >
+                    <p class="text-sm text-gray-500 mt-1">
+                      请用手机浏览器扫描此二维码开始投屏
+                    </p>
+                    <p class="text-xs text-gray-400">
+                      无需安装应用，手机浏览器直接共享屏幕
+                    </p>
                   </div>
-                  <div v-else class="text-sm text-gray-500 mt-2">
+                  <div
+                    v-else
+                    class="text-sm text-gray-500 mt-2"
+                  >
                     点击按钮生成二维码，手机扫码后即可投屏到教室
                   </div>
                 </div>
               </el-form-item>
 
-              <el-form-item label="分辨率" prop="resolution">
-                <el-select v-model="form.resolution" placeholder="请选择分辨率" style="width: 100%">
-                  <el-option label="1280x720 (720p)" value="1280x720" />
-                  <el-option label="1920x1080 (1080p)" value="1920x1080" />
-                  <el-option label="960x540 (540p 低带宽)" value="960x540" />
+              <el-form-item
+                label="分辨率"
+                prop="resolution"
+              >
+                <el-select
+                  v-model="form.resolution"
+                  placeholder="请选择分辨率"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="1280x720 (720p)"
+                    value="1280x720"
+                  />
+                  <el-option
+                    label="1920x1080 (1080p)"
+                    value="1920x1080"
+                  />
+                  <el-option
+                    label="960x540 (540p 低带宽)"
+                    value="960x540"
+                  />
                 </el-select>
               </el-form-item>
 
-              <el-form-item label="帧率" prop="frameRate">
-                <el-select v-model="form.frameRate" placeholder="请选择帧率" style="width: 100%">
-                  <el-option label="60 fps" :value="60" />
-                  <el-option label="30 fps" :value="30" />
-                  <el-option label="15 fps" :value="15" />
+              <el-form-item
+                label="帧率"
+                prop="frameRate"
+              >
+                <el-select
+                  v-model="form.frameRate"
+                  placeholder="请选择帧率"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="60 fps"
+                    :value="60"
+                  />
+                  <el-option
+                    label="30 fps"
+                    :value="30"
+                  />
+                  <el-option
+                    label="15 fps"
+                    :value="15"
+                  />
                 </el-select>
               </el-form-item>
 
-              <el-form-item label="音频" prop="captureAudio">
+              <el-form-item
+                label="音频"
+                prop="captureAudio"
+              >
                 <el-switch v-model="form.captureAudio" /> 捕获系统音频
               </el-form-item>
 
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
             <!-- 网络串流 -->
             <template v-else-if="form.type === 'networkStream'">
-              <el-form-item label="流媒体协议" prop="protocol">
-                <el-select v-model="form.protocol" placeholder="请选择协议" style="width: 100%">
-                  <el-option label="RTMP" value="rtmp" />
-                  <el-option label="RTSP" value="rtsp" />
-                  <el-option label="HLS (m3u8)" value="hls" />
-                  <el-option label="HTTP-FLV" value="http-flv" />
-                  <el-option label="WebSocket-FLV" value="ws-flv" />
-                  <el-option label="SRT" value="srt" />
-                  <el-option label="WebRTC" value="webrtc" />
+              <el-form-item
+                label="流媒体协议"
+                prop="protocol"
+              >
+                <el-select
+                  v-model="form.protocol"
+                  placeholder="请选择协议"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="RTMP"
+                    value="rtmp"
+                  />
+                  <el-option
+                    label="RTSP"
+                    value="rtsp"
+                  />
+                  <el-option
+                    label="HLS (m3u8)"
+                    value="hls"
+                  />
+                  <el-option
+                    label="HTTP-FLV"
+                    value="http-flv"
+                  />
+                  <el-option
+                    label="WebSocket-FLV"
+                    value="ws-flv"
+                  />
+                  <el-option
+                    label="SRT"
+                    value="srt"
+                  />
+                  <el-option
+                    label="WebRTC"
+                    value="webrtc"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="流媒体地址" prop="streamUrl">
-                <el-input v-model="form.streamUrl" placeholder="例如：rtmp://live.example.com/stream/key" />
+              <el-form-item
+                label="流媒体地址"
+                prop="streamUrl"
+              >
+                <el-input
+                  v-model="form.streamUrl"
+                  placeholder="例如：rtmp://live.example.com/stream/key"
+                />
               </el-form-item>
-              <el-form-item label="缓冲时间(ms)" prop="bufferTime">
-                <el-input-number v-model="form.bufferTime" :min="0" :max="5000" :step="100" />
+              <el-form-item
+                label="缓冲时间(ms)"
+                prop="bufferTime"
+              >
+                <el-input-number
+                  v-model="form.bufferTime"
+                  :min="0"
+                  :max="5000"
+                  :step="100"
+                />
               </el-form-item>
-              <el-form-item label="认证" prop="needAuth">
-                <el-checkbox v-model="form.needAuth">需要认证</el-checkbox>
+              <el-form-item
+                label="认证"
+                prop="needAuth"
+              >
+                <el-checkbox v-model="form.needAuth">
+                  需要认证
+                </el-checkbox>
               </el-form-item>
-              <el-form-item v-if="form.needAuth" label="Token/密钥" prop="authToken">
-                <el-input v-model="form.authToken" type="password" placeholder="请输入认证Token" show-password />
+              <el-form-item
+                v-if="form.needAuth"
+                label="Token/密钥"
+                prop="authToken"
+              >
+                <el-input
+                  v-model="form.authToken"
+                  type="password"
+                  placeholder="请输入认证Token"
+                  show-password
+                />
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
             <!-- 本地视频 -->
             <template v-else-if="form.type === 'localVideo'">
-              <el-form-item label="选择视频文件" prop="filePath">
-                <el-input v-model="form.filePath" placeholder="请选择视频文件">
+              <el-form-item
+                label="选择视频文件"
+                prop="filePath"
+              >
+                <el-input
+                  v-model="form.filePath"
+                  placeholder="请选择视频文件"
+                >
                   <template #append>
-                    <el-button @click="handleSelectVideoFile">选择文件</el-button>
+                    <el-button @click="handleSelectVideoFile">
+                      选择文件
+                    </el-button>
                   </template>
                 </el-input>
               </el-form-item>
-              <el-form-item label="循环播放" prop="loop">
+              <el-form-item
+                label="循环播放"
+                prop="loop"
+              >
                 <el-switch v-model="form.loop" />
               </el-form-item>
-              <el-form-item label="自动播放" prop="autoPlay">
+              <el-form-item
+                label="自动播放"
+                prop="autoPlay"
+              >
                 <el-switch v-model="form.autoPlay" />
               </el-form-item>
-              <el-form-item label="静音播放" prop="muted">
+              <el-form-item
+                label="静音播放"
+                prop="muted"
+              >
                 <el-switch v-model="form.muted" />
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
             <!-- 屏幕共享 -->
             <template v-else-if="form.type === 'remoteDesktop'">
-              <el-form-item label="共享方式" prop="shareMode">
-                <el-select v-model="form.shareMode" placeholder="请选择共享方式" style="width: 100%">
-                  <el-option label="整个屏幕" value="screen" />
-                  <el-option label="应用程序窗口" value="window" />
-                  <el-option label="浏览器标签页" value="browser" />
+              <el-form-item
+                label="共享方式"
+                prop="shareMode"
+              >
+                <el-select
+                  v-model="form.shareMode"
+                  placeholder="请选择共享方式"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="整个屏幕"
+                    value="screen"
+                  />
+                  <el-option
+                    label="应用程序窗口"
+                    value="window"
+                  />
+                  <el-option
+                    label="浏览器标签页"
+                    value="browser"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="分辨率" prop="resolution">
-                <el-select v-model="form.resolution" placeholder="请选择分辨率" style="width: 100%">
-                  <el-option label="1920x1080" value="1920x1080" />
-                  <el-option label="1280x720" value="1280x720" />
-                  <el-option label="3840x2160" value="3840x2160" />
-                  <el-option label="原分辨率" value="original" />
+              <el-form-item
+                label="分辨率"
+                prop="resolution"
+              >
+                <el-select
+                  v-model="form.resolution"
+                  placeholder="请选择分辨率"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="1920x1080"
+                    value="1920x1080"
+                  />
+                  <el-option
+                    label="1280x720"
+                    value="1280x720"
+                  />
+                  <el-option
+                    label="3840x2160"
+                    value="3840x2160"
+                  />
+                  <el-option
+                    label="原分辨率"
+                    value="original"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="帧率" prop="frameRate">
-                <el-select v-model="form.frameRate" placeholder="请选择帧率" style="width: 100%">
-                  <el-option label="60 fps" :value="60" />
-                  <el-option label="30 fps" :value="30" />
-                  <el-option label="15 fps" :value="15" />
+              <el-form-item
+                label="帧率"
+                prop="frameRate"
+              >
+                <el-select
+                  v-model="form.frameRate"
+                  placeholder="请选择帧率"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="60 fps"
+                    :value="60"
+                  />
+                  <el-option
+                    label="30 fps"
+                    :value="30"
+                  />
+                  <el-option
+                    label="15 fps"
+                    :value="15"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="音频" prop="captureAudio">
+              <el-form-item
+                label="音频"
+                prop="captureAudio"
+              >
                 <el-switch v-model="form.captureAudio" /> 捕获系统音频
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
             <!-- PPT课件 -->
             <template v-else-if="form.type === 'ppt'">
-              <el-form-item label="选择PPT文件" prop="filePath">
-                <el-input v-model="form.filePath" placeholder="请选择PPT文件">
+              <el-form-item
+                label="选择PPT文件"
+                prop="filePath"
+              >
+                <el-input
+                  v-model="form.filePath"
+                  placeholder="请选择PPT文件"
+                >
                   <template #append>
-                    <el-button @click="handleSelectPPTFile">选择文件</el-button>
+                    <el-button @click="handleSelectPPTFile">
+                      选择文件
+                    </el-button>
                   </template>
                 </el-input>
               </el-form-item>
-              <el-form-item label="显示模式" prop="displayMode">
-                <el-select v-model="form.displayMode" placeholder="请选择显示模式" style="width: 100%">
-                  <el-option label="幻灯片模式" value="slideshow" />
-                  <el-option label="大纲模式" value="outline" />
-                  <el-option label="阅读模式" value="reading" />
+              <el-form-item
+                label="显示模式"
+                prop="displayMode"
+              >
+                <el-select
+                  v-model="form.displayMode"
+                  placeholder="请选择显示模式"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="幻灯片模式"
+                    value="slideshow"
+                  />
+                  <el-option
+                    label="大纲模式"
+                    value="outline"
+                  />
+                  <el-option
+                    label="阅读模式"
+                    value="reading"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="自动播放" prop="autoPlay">
+              <el-form-item
+                label="自动播放"
+                prop="autoPlay"
+              >
                 <el-switch v-model="form.autoPlay" />
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
             <!-- Word文档 -->
             <template v-else-if="form.type === 'word'">
-              <el-form-item label="选择Word文件" prop="filePath">
-                <el-input v-model="form.filePath" placeholder="请选择Word文件">
+              <el-form-item
+                label="选择Word文件"
+                prop="filePath"
+              >
+                <el-input
+                  v-model="form.filePath"
+                  placeholder="请选择Word文件"
+                >
                   <template #append>
-                    <el-button @click="handleSelectWordFile">选择文件</el-button>
+                    <el-button @click="handleSelectWordFile">
+                      选择文件
+                    </el-button>
                   </template>
                 </el-input>
               </el-form-item>
-              <el-form-item label="显示模式" prop="displayMode">
-                <el-select v-model="form.displayMode" placeholder="请选择显示模式" style="width: 100%">
-                  <el-option label="页面视图" value="print" />
-                  <el-option label="阅读视图" value="web" />
-                  <el-option label="大纲视图" value="outline" />
+              <el-form-item
+                label="显示模式"
+                prop="displayMode"
+              >
+                <el-select
+                  v-model="form.displayMode"
+                  placeholder="请选择显示模式"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="页面视图"
+                    value="print"
+                  />
+                  <el-option
+                    label="阅读视图"
+                    value="web"
+                  />
+                  <el-option
+                    label="大纲视图"
+                    value="outline"
+                  />
                 </el-select>
               </el-form-item>
-              <el-form-item label="缩放" prop="zoom">
-                <el-slider v-model="form.zoom" :min="50" :max="200" :step="25" />
+              <el-form-item
+                label="缩放"
+                prop="zoom"
+              >
+                <el-slider
+                  v-model="form.zoom"
+                  :min="50"
+                  :max="200"
+                  :step="25"
+                />
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
 
             <!-- PDF文档 -->
             <template v-else-if="form.type === 'pdf'">
-              <el-form-item label="选择文档文件" prop="filePath">
-                <el-input v-model="form.filePath" placeholder="请选择文档文件（支持Word/Excel/PPT/PDF等格式）">
+              <el-form-item
+                label="选择文档文件"
+                prop="filePath"
+              >
+                <el-input
+                  v-model="form.filePath"
+                  placeholder="请选择文档文件（支持Word/Excel/PPT/PDF等格式）"
+                >
                   <template #append>
-                    <el-button @click="handleSelectPdfFile">选择文件</el-button>
+                    <el-button @click="handleSelectPdfFile">
+                      选择文件
+                    </el-button>
                   </template>
                 </el-input>
               </el-form-item>
-              <el-form-item label="信号源名称" prop="name">
-                <el-input v-model="form.name" placeholder="留空则自动生成" />
+              <el-form-item
+                label="信号源名称"
+                prop="name"
+              >
+                <el-input
+                  v-model="form.name"
+                  placeholder="留空则自动生成"
+                />
               </el-form-item>
             </template>
-
-
           </el-form>
         </div>
       </div>
@@ -839,27 +1621,50 @@
 
     <!-- 摄像机编辑对话框 -->
     <el-dialog
-      title="编辑摄像机"
       v-model="showEditDialog"
+      title="编辑摄像机"
       width="500px"
       :close-on-click-modal="false"
     >
-      <el-form :model="editingCameraData" label-width="100px" class="edit-camera-form">
-        <el-form-item label="协议类型" prop="protocol">
-          <el-select v-model="editingCameraData.protocol" placeholder="请选择协议" style="width: 100%">
-            <el-option label="RTSP - 实时流" value="rtsp" />
-            <el-option label="ONVIF - 标准协议" value="onvif" />
+      <el-form
+        :model="editingCameraData"
+        label-width="100px"
+        class="edit-camera-form"
+      >
+        <el-form-item
+          label="协议类型"
+          prop="protocol"
+        >
+          <el-select
+            v-model="editingCameraData.protocol"
+            placeholder="请选择协议"
+            style="width: 100%"
+          >
+            <el-option
+              label="RTSP - 实时流"
+              value="rtsp"
+            />
+            <el-option
+              label="ONVIF - 标准协议"
+              value="onvif"
+            />
             <!-- 🚫 品牌选项已删除，强制使用 ONVIF 协议获取真实 RTSP 地址 -->
           </el-select>
         </el-form-item>
-        <el-form-item label="IP地址" prop="address">
+        <el-form-item
+          label="IP地址"
+          prop="address"
+        >
           <el-input
             v-model="editingCameraData.address"
             placeholder="例如：192.168.1.100"
             @input="handleIpChange"
           />
         </el-form-item>
-        <el-form-item label="流地址" prop="streamUrl">
+        <el-form-item
+          label="流地址"
+          prop="streamUrl"
+        >
           <el-input
             v-model="editingCameraData.streamUrl"
             :placeholder="getStreamUrlPlaceholder"
@@ -868,26 +1673,41 @@
             {{ getStreamUrlTip }}
           </div>
         </el-form-item>
-        <el-form-item label="需要认证" prop="needAuth">
+        <el-form-item
+          label="需要认证"
+          prop="needAuth"
+        >
           <el-switch
             v-model="editingCameraData.needAuth"
             :disabled="editingCameraData.protocol === 'rtsp'"
           />
-          <span v-if="editingCameraData.protocol === 'rtsp'" class="auth-hint">
+          <span
+            v-if="editingCameraData.protocol === 'rtsp'"
+            class="auth-hint"
+          >
             RTSP认证在添加时设置
           </span>
-          <span v-if="editingCameraData.protocol === 'onvif'" class="auth-hint">
+          <span
+            v-if="editingCameraData.protocol === 'onvif'"
+            class="auth-hint"
+          >
             ONVIF通常需要认证
           </span>
         </el-form-item>
         <template v-if="editingCameraData.needAuth">
-          <el-form-item label="用户名" prop="username">
+          <el-form-item
+            label="用户名"
+            prop="username"
+          >
             <el-input
               v-model="editingCameraData.username"
               placeholder="默认：admin"
             />
           </el-form-item>
-          <el-form-item label="密码" prop="password">
+          <el-form-item
+            label="密码"
+            prop="password"
+          >
             <el-input
               v-model="editingCameraData.password"
               type="password"
@@ -898,8 +1718,15 @@
         </template>
       </el-form>
       <template #footer>
-        <el-button @click="closeEditDialog">取消</el-button>
-        <el-button type="primary" @click="saveCameraChanges">保存</el-button>
+        <el-button @click="closeEditDialog">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="saveCameraChanges"
+        >
+          保存
+        </el-button>
       </template>
     </el-dialog>
 
@@ -910,16 +1737,31 @@
       width="900px"
       :close-on-click-modal="false"
     >
-      <div v-if="onvifDetectionResult" class="onvif-detection-result">
+      <div
+        v-if="onvifDetectionResult"
+        class="onvif-detection-result"
+      >
         <!-- 🎯 设备信息 -->
-        <el-card v-if="onvifDetectionResult.device_info" class="mb-4" shadow="hover">
+        <el-card
+          v-if="onvifDetectionResult.device_info"
+          class="mb-4"
+          shadow="hover"
+        >
           <template #header>
             <div class="card-header">
               <span>📷 设备信息 (GetDeviceInfo)</span>
-              <el-tag type="success" size="small">✓ 验证成功</el-tag>
+              <el-tag
+                type="success"
+                size="small"
+              >
+                ✓ 验证成功
+              </el-tag>
             </div>
           </template>
-          <el-descriptions :column="3" border>
+          <el-descriptions
+            :column="3"
+            border
+          >
             <el-descriptions-item label="制造商">
               {{ onvifDetectionResult.device_info.manufacturer }}
             </el-descriptions-item>
@@ -929,7 +1771,10 @@
             <el-descriptions-item label="固件版本">
               {{ onvifDetectionResult.device_info.firmware_version }}
             </el-descriptions-item>
-            <el-descriptions-item label="序列号" :span="2">
+            <el-descriptions-item
+              label="序列号"
+              :span="2"
+            >
               {{ onvifDetectionResult.device_info.serial_number }}
             </el-descriptions-item>
             <el-descriptions-item label="硬件ID">
@@ -939,45 +1784,81 @@
         </el-card>
 
         <!-- 设备基本信息 -->
-        <el-card class="mb-4" shadow="hover">
+        <el-card
+          class="mb-4"
+          shadow="hover"
+        >
           <template #header>
             <div class="card-header">
               <span>📷 设备信息</span>
             </div>
           </template>
-          <el-descriptions :column="2" border>
-            <el-descriptions-item label="IP地址">{{ onvifDetectionResult.ip }}</el-descriptions-item>
-            <el-descriptions-item label="端口">{{ onvifDetectionResult.port }}</el-descriptions-item>
+          <el-descriptions
+            :column="2"
+            border
+          >
+            <el-descriptions-item label="IP地址">
+              {{ onvifDetectionResult.ip }}
+            </el-descriptions-item>
+            <el-descriptions-item label="端口">
+              {{ onvifDetectionResult.port }}
+            </el-descriptions-item>
             <el-descriptions-item label="设备服务URL">
-              <el-tag v-if="onvifDetectionResult.device_service_url" type="success" size="small">
+              <el-tag
+                v-if="onvifDetectionResult.device_service_url"
+                type="success"
+                size="small"
+              >
                 {{ onvifDetectionResult.device_service_url }}
               </el-tag>
-              <el-tag v-else type="info" size="small">未找到</el-tag>
+              <el-tag
+                v-else
+                type="info"
+                size="small"
+              >
+                未找到
+              </el-tag>
             </el-descriptions-item>
             <el-descriptions-item label="媒体服务URL">
-              <el-tag v-if="onvifDetectionResult.media_service_url" type="success" size="small">
+              <el-tag
+                v-if="onvifDetectionResult.media_service_url"
+                type="success"
+                size="small"
+              >
                 {{ onvifDetectionResult.media_service_url }}
               </el-tag>
-              <el-tag v-else type="info" size="small">未找到</el-tag>
+              <el-tag
+                v-else
+                type="info"
+                size="small"
+              >
+                未找到
+              </el-tag>
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
 
         <!-- 推荐配置 -->
-        <el-card class="mb-4" shadow="hover">
+        <el-card
+          class="mb-4"
+          shadow="hover"
+        >
           <template #header>
             <div class="card-header">
               <span>✨ 推荐配置</span>
               <el-tag
                 :type="onvifDetectionResult.recommended_config.confidence === 'high' ? 'success' :
-                       onvifDetectionResult.recommended_config.confidence === 'medium' ? 'warning' : 'danger'"
+                  onvifDetectionResult.recommended_config.confidence === 'medium' ? 'warning' : 'danger'"
                 size="small"
               >
                 置信度: {{ onvifDetectionResult.recommended_config.confidence }}
               </el-tag>
             </div>
           </template>
-          <el-descriptions :column="2" border>
+          <el-descriptions
+            :column="2"
+            border
+          >
             <el-descriptions-item label="设备服务路径">
               <code>{{ onvifDetectionResult.recommended_config.device_service_path }}</code>
             </el-descriptions-item>
@@ -987,11 +1868,20 @@
             <el-descriptions-item label="Profile Token">
               <code>{{ onvifDetectionResult.recommended_config.profile_token }}</code>
             </el-descriptions-item>
-            <el-descriptions-item label="RTSP流地址" :span="2">
-              <el-tag v-if="onvifDetectionResult.rtsp_stream_url" type="success">
+            <el-descriptions-item
+              label="RTSP流地址"
+              :span="2"
+            >
+              <el-tag
+                v-if="onvifDetectionResult.rtsp_stream_url"
+                type="success"
+              >
                 {{ onvifDetectionResult.rtsp_stream_url }}
               </el-tag>
-              <span v-else class="text-gray-400">未获取到</span>
+              <span
+                v-else
+                class="text-gray-400"
+              >未获取到</span>
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
@@ -1002,13 +1892,24 @@
             <div class="card-header">
               <span>🔍 服务路径测试 (共 {{ onvifDetectionResult.service_tests.length }} 个)</span>
               <div class="test-summary">
-                <el-tag type="success" size="small" class="mr-2">
+                <el-tag
+                  type="success"
+                  size="small"
+                  class="mr-2"
+                >
                   成功: {{ onvifDetectionResult.service_tests.filter(t => t.status === 'success').length }}
                 </el-tag>
-                <el-tag type="danger" size="small" class="mr-2">
+                <el-tag
+                  type="danger"
+                  size="small"
+                  class="mr-2"
+                >
                   失败: {{ onvifDetectionResult.service_tests.filter(t => t.status === 'failed').length }}
                 </el-tag>
-                <el-tag type="warning" size="small">
+                <el-tag
+                  type="warning"
+                  size="small"
+                >
                   超时: {{ onvifDetectionResult.service_tests.filter(t => t.status === 'timeout').length }}
                 </el-tag>
               </div>
@@ -1021,39 +1922,71 @@
             stripe
             style="width: 100%"
           >
-            <el-table-column prop="path" label="路径" min-width="200">
+            <el-table-column
+              prop="path"
+              label="路径"
+              min-width="200"
+            >
               <template #default="{ row }">
                 <code class="text-xs">{{ row.path }}</code>
               </template>
             </el-table-column>
-            <el-table-column prop="protocol" label="协议" width="80">
+            <el-table-column
+              prop="protocol"
+              label="协议"
+              width="80"
+            >
               <template #default="{ row }">
-                <el-tag size="small">{{ row.protocol }}</el-tag>
+                <el-tag size="small">
+                  {{ row.protocol }}
+                </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="100">
+            <el-table-column
+              prop="status"
+              label="状态"
+              width="100"
+            >
               <template #default="{ row }">
                 <el-tag
                   :type="row.status === 'success' ? 'success' :
-                         row.status === 'timeout' ? 'warning' : 'danger'"
+                    row.status === 'timeout' ? 'warning' : 'danger'"
                   size="small"
                 >
                   {{ row.status === 'success' ? '成功' : row.status === 'timeout' ? '超时' : '失败' }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="status_code" label="状态码" width="100">
+            <el-table-column
+              prop="status_code"
+              label="状态码"
+              width="100"
+            >
               <template #default="{ row }">
-                <span v-if="row.status_code" class="text-sm">{{ row.status_code }}</span>
-                <span v-else class="text-gray-400">-</span>
+                <span
+                  v-if="row.status_code"
+                  class="text-sm"
+                >{{ row.status_code }}</span>
+                <span
+                  v-else
+                  class="text-gray-400"
+                >-</span>
               </template>
             </el-table-column>
-            <el-table-column prop="response_time_ms" label="响应时间" width="120">
+            <el-table-column
+              prop="response_time_ms"
+              label="响应时间"
+              width="120"
+            >
               <template #default="{ row }">
                 <span class="text-sm">{{ row.response_time_ms }}ms</span>
               </template>
             </el-table-column>
-            <el-table-column prop="is_device_service" label="类型" width="120">
+            <el-table-column
+              prop="is_device_service"
+              label="类型"
+              width="120"
+            >
               <template #default="{ row }">
                 <el-tag
                   :type="row.is_device_service ? 'primary' : 'success'"
@@ -1063,19 +1996,33 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="error_message" label="错误信息" min-width="150">
+            <el-table-column
+              prop="error_message"
+              label="错误信息"
+              min-width="150"
+            >
               <template #default="{ row }">
-                <span v-if="row.error_message" class="text-xs text-red-500">
+                <span
+                  v-if="row.error_message"
+                  class="text-xs text-red-500"
+                >
                   {{ row.error_message.substring(0, 50) }}...
                 </span>
-                <span v-else class="text-green-500">✓</span>
+                <span
+                  v-else
+                  class="text-green-500"
+                >✓</span>
               </template>
             </el-table-column>
           </el-table>
         </el-card>
 
         <!-- Profile 列表 -->
-        <el-card v-if="onvifDetectionResult.profiles && onvifDetectionResult.profiles.length > 0" class="mt-4" shadow="hover">
+        <el-card
+          v-if="onvifDetectionResult.profiles && onvifDetectionResult.profiles.length > 0"
+          class="mt-4"
+          shadow="hover"
+        >
           <template #header>
             <div class="card-header">
               <span>📋 Profiles (共 {{ onvifDetectionResult.profiles.length }} 个)</span>
@@ -1095,11 +2042,13 @@
       </div>
 
       <template #footer>
-        <el-button @click="showOnvifDetectionResult = false">关闭</el-button>
+        <el-button @click="showOnvifDetectionResult = false">
+          关闭
+        </el-button>
         <el-button
           type="primary"
-          @click="applyRecommendedConfig"
           :disabled="!onvifDetectionResult || !onvifDetectionResult.rtsp_stream_url"
+          @click="applyRecommendedConfig"
         >
           应用推荐配置
         </el-button>
@@ -1108,16 +2057,24 @@
 
     <template #footer>
       <el-form-item>
-        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
-        <el-button @click="handleClose">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="submitting"
+          @click="handleSubmit"
+        >
+          确定
+        </el-button>
+        <el-button @click="handleClose">
+          取消
+        </el-button>
 
         <!-- 测试按钮 -->
         <el-button
           v-if="form.protocol === 'rtsp' && form.streamUrl"
           type="success"
-          @click="testRtspStream"
           :loading="testingStream"
           class="ml-2"
+          @click="testRtspStream"
         >
           测试连接
         </el-button>
@@ -1173,7 +2130,7 @@ const emit = defineEmits([
  * 清理 URL 中的反引号和多余空格
  */
 function cleanUrl(url) {
-  if (!url) return url;
+  if (!url) {return url;}
   return url.trim().replace(/^`\s*/, '').replace(/\s*`$/, '');
 }
 
@@ -1198,9 +2155,9 @@ function getSuggestedRtspUrl(camera) {
     return `rtsp://${ip}:${port}/axis-media/media.amp`;
   } else if (port === 8899) {
     return `rtsp://${ip}:554/cam/realmonitor?channel=1&subtype=0`;
-  } else {
+  } 
     return `rtsp://${ip}:${port}/h264/ch1/main/av_stream`;
-  }
+  
 }
 
 // ==================== State ====================
@@ -1239,7 +2196,7 @@ const crossSubnetList = ref('');
 
 // 一键快速扫描
 async function handleQuickScan() {
-  if (isScanning.value) return;
+  if (isScanning.value) {return;}
 
   isScanning.value = true;
   scanError.value = '';
@@ -1909,7 +2866,7 @@ async function handleSelectPdfFile() {
 }
 
 async function handleSubmit() {
-  if (submitting.value) return; // 防止重复提交
+  if (submitting.value) {return;} // 防止重复提交
 
   try {
     submitting.value = true;
@@ -1958,7 +2915,7 @@ async function handleSubmit() {
  * 扫描局域网摄像机设备（优化版）
  */
 async function handleScanCameras() {
-  if (isScanning.value) return;
+  if (isScanning.value) {return;}
 
   isScanning.value = true;
   scanError.value = '';
@@ -2382,7 +3339,7 @@ function resetForm() {
  * 获取USB摄像头设备显示标签
  */
 function getCameraDeviceLabel(device) {
-  if (!device) return '';
+  if (!device) {return '';}
   return device.label || device.deviceId || '未知设备';
 }
 
@@ -2390,7 +3347,7 @@ function getCameraDeviceLabel(device) {
  * 获取采集卡设备显示标签
  */
 function getCaptureDeviceLabel(device) {
-  if (!device) return '';
+  if (!device) {return '';}
   const interfaceInfo = device.interface_type ? ` (${device.interface_type})` : '';
   const resolutionInfo = device.resolution ? ` - ${device.resolution}` : '';
   return `${device.name}${interfaceInfo}${resolutionInfo}`;
@@ -2400,7 +3357,7 @@ function getCaptureDeviceLabel(device) {
  * 获取高拍仪设备显示标签
  */
 function getScannerDeviceLabel(device) {
-  if (!device) return '';
+  if (!device) {return '';}
   const interfaceInfo = device.interface_type ? ` (${device.interface_type})` : '';
   const resolutionInfo = device.resolution ? ` - ${device.resolution}` : '';
   return `${device.name}${interfaceInfo}${resolutionInfo}`;

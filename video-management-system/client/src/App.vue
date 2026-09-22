@@ -114,12 +114,15 @@
       </el-main>
     </el-container>
   </el-container>
+  <!-- 30 分钟使用限制：剩余时间提示 + 到期全屏遮罩阻断 -->
+  <TrialLimitOverlay />
 </template>
 
 <script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from './stores/user'
+import TrialLimitOverlay from './components/TrialLimitOverlay.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -164,5 +167,11 @@ body {
 
 .el-menu {
   border-right: none !important;
+}
+
+/* 去掉 header 中 dropdown 触发器的 focus 轮廓 */
+.el-header .el-dropdown:focus-visible,
+.el-header .el-dropdown *:focus-visible {
+  outline: none;
 }
 </style>

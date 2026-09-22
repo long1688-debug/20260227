@@ -6,23 +6,58 @@
 // 全局变量覆盖
 :root {
   --el-color-primary: #4CC9F0;
+  --el-color-primary-light-3: #7dd8f5;
+  --el-color-primary-light-5: #a5e4f8;
+  --el-color-primary-light-7: #cdeffa;
+  --el-color-primary-light-8: #e0f5fc;
+  --el-color-primary-light-9: #f0faff;
+  --el-color-primary-dark-2: #3db8e0;
+
   --el-color-success: #4ade80;
+  --el-color-success-light-3: #7de8a8;
+  --el-color-success-light-5: #a5f0c0;
+  --el-color-success-light-7: #cdf8d8;
+  --el-color-success-light-8: #e0fcea;
+  --el-color-success-light-9: #f0fef5;
+  --el-color-success-dark-2: #3dc870;
+
   --el-color-warning: #facc15;
+  --el-color-warning-light-3: #fdd84a;
+  --el-color-warning-light-5: #fde472;
+  --el-color-warning-light-7: #fef09a;
+  --el-color-warning-light-8: #fef5b2;
+  --el-color-warning-light-9: #fefbe6;
+  --el-color-warning-dark-2: #eab308;
+
   --el-color-danger: #ef4444;
-  
+  --el-color-danger-light-3: #f27272;
+  --el-color-danger-light-5: #f59a9a;
+  --el-color-danger-light-7: #f8c2c2;
+  --el-color-danger-light-8: #fad4d4;
+  --el-color-danger-light-9: #fdeaea;
+  --el-color-danger-dark-2: #dc2626;
+
+  --el-color-info: #8B949E;
+  --el-color-info-light-3: #a8b0b8;
+  --el-color-info-light-5: #c0c7cd;
+  --el-color-info-light-7: #d8dde2;
+  --el-color-info-light-8: #e4e8ec;
+  --el-color-info-light-9: #f4f5f6;
+  --el-color-info-dark-2: #6E7681;
+
   --el-bg-color: #0D1B2A;
   --el-bg-color-page: #0D1B2A;
   --el-bg-color-overlay: #1B263B;
-  
+
   --el-text-color-primary: #E0E1DD;
   --el-text-color-regular: #C9D1D9;
   --el-text-color-secondary: #8B949E;
   --el-text-color-placeholder: #6E7681;
   --el-text-color-disabled: #484F58;
-  
+
   --el-border-color: #21262D;
   --el-border-color-light: #30363D;
-  
+
   --el-table-bg-color: #0D1B2A;
   --el-table-header-bg-color: #141f2e;
   --el-table-row-bg-color: #0D1B2A;
@@ -36,15 +71,55 @@
 // 强制覆盖 Element Plus 默认样式
 body {
   --el-color-primary: #4CC9F0 !important;
+  --el-color-primary-light-3: #7dd8f5 !important;
+  --el-color-primary-light-5: #a5e4f8 !important;
+  --el-color-primary-light-7: #cdeffa !important;
+  --el-color-primary-light-8: #e0f5fc !important;
+  --el-color-primary-light-9: #f0faff !important;
+  --el-color-primary-dark-2: #3db8e0 !important;
+
+  --el-color-success: #4ade80 !important;
+  --el-color-success-light-3: #7de8a8 !important;
+  --el-color-success-light-5: #a5f0c0 !important;
+  --el-color-success-light-7: #cdf8d8 !important;
+  --el-color-success-light-8: #e0fcea !important;
+  --el-color-success-light-9: #f0fef5 !important;
+  --el-color-success-dark-2: #3dc870 !important;
+
+  --el-color-warning: #facc15 !important;
+  --el-color-warning-light-3: #fdd84a !important;
+  --el-color-warning-light-5: #fde472 !important;
+  --el-color-warning-light-7: #fef09a !important;
+  --el-color-warning-light-8: #fef5b2 !important;
+  --el-color-warning-light-9: #fefbe6 !important;
+  --el-color-warning-dark-2: #eab308 !important;
+
+  --el-color-danger: #ef4444 !important;
+  --el-color-danger-light-3: #f27272 !important;
+  --el-color-danger-light-5: #f59a9a !important;
+  --el-color-danger-light-7: #f8c2c2 !important;
+  --el-color-danger-light-8: #fad4d4 !important;
+  --el-color-danger-light-9: #fdeaea !important;
+  --el-color-danger-dark-2: #dc2626 !important;
+
+  --el-color-info: #8B949E !important;
+  --el-color-info-light-3: #a8b0b8 !important;
+  --el-color-info-light-5: #c0c7cd !important;
+  --el-color-info-light-7: #d8dde2 !important;
+  --el-color-info-light-8: #e4e8ec !important;
+  --el-color-info-light-9: #f4f5f6 !important;
+  --el-color-info-dark-2: #6E7681 !important;
+
   --el-bg-color: #0D1B2A !important;
   --el-bg-color-page: #0D1B2A !important;
   --el-bg-color-overlay: #1B263B !important;
+
   --el-text-color-primary: #E0E1DD !important;
   --el-text-color-regular: #C9D1D9 !important;
   --el-text-color-secondary: #8B949E !important;
   --el-border-color: #21262D !important;
   --el-border-color-light: #30363D !important;
-  
+
   --el-table-bg-color: #0D1B2A !important;
   --el-table-header-bg-color: #141f2e !important;
   --el-table-row-bg-color: #0D1B2A !important;
@@ -53,6 +128,72 @@ body {
   --el-table-header-text-color: #E0E1DD !important;
   --el-table-text-color: #E0E1DD !important;
   --el-table-border-color: #1A2A3A !important;
+
+  // ========== 按钮颜色变量（覆盖 Element Plus 默认按钮色） ==========
+  // 主按钮 - 天蓝色
+  --el-button-bg-color: #4CC9F0 !important;
+  --el-button-border-color: #4CC9F0 !important;
+  --el-button-text-color: #0D1B2A !important;
+  --el-button-hover-bg-color: #3db8e0 !important;
+  --el-button-hover-border-color: #3db8e0 !important;
+  --el-button-hover-text-color: #0D1B2A !important;
+  --el-button-active-bg-color: #2ea7d0 !important;
+  --el-button-active-border-color: #2ea7d0 !important;
+  --el-button-active-text-color: #0D1B2A !important;
+
+  --el-button-primary-bg-color: #4CC9F0 !important;
+  --el-button-primary-border-color: #4CC9F0 !important;
+  --el-button-primary-text-color: #0D1B2A !important;
+  --el-button-primary-hover-bg-color: #3db8e0 !important;
+  --el-button-primary-hover-border-color: #3db8e0 !important;
+  --el-button-primary-hover-text-color: #0D1B2A !important;
+  --el-button-primary-active-bg-color: #2ea7d0 !important;
+  --el-button-primary-active-border-color: #2ea7d0 !important;
+  --el-button-primary-active-text-color: #0D1B2A !important;
+
+  // 警告按钮 - 黄色
+  --el-button-warning-bg-color: #facc15 !important;
+  --el-button-warning-border-color: #facc15 !important;
+  --el-button-warning-text-color: #0D1B2A !important;
+  --el-button-warning-hover-bg-color: #eab308 !important;
+  --el-button-warning-hover-border-color: #eab308 !important;
+  --el-button-warning-hover-text-color: #0D1B2A !important;
+  --el-button-warning-active-bg-color: #ca8a04 !important;
+  --el-button-warning-active-border-color: #ca8a04 !important;
+  --el-button-warning-active-text-color: #0D1B2A !important;
+
+  // 危险按钮 - 红色
+  --el-button-danger-bg-color: #ef4444 !important;
+  --el-button-danger-border-color: #ef4444 !important;
+  --el-button-danger-text-color: #E0E1DD !important;
+  --el-button-danger-hover-bg-color: #dc2626 !important;
+  --el-button-danger-hover-border-color: #dc2626 !important;
+  --el-button-danger-hover-text-color: #E0E1DD !important;
+  --el-button-danger-active-bg-color: #b91c1c !important;
+  --el-button-danger-active-border-color: #b91c1c !important;
+  --el-button-danger-active-text-color: #E0E1DD !important;
+
+  // 成功按钮 - 绿色
+  --el-button-success-bg-color: #4ade80 !important;
+  --el-button-success-border-color: #4ade80 !important;
+  --el-button-success-text-color: #0D1B2A !important;
+  --el-button-success-hover-bg-color: #3dc870 !important;
+  --el-button-success-hover-border-color: #3dc870 !important;
+  --el-button-success-hover-text-color: #0D1B2A !important;
+  --el-button-success-active-bg-color: #22c55e !important;
+  --el-button-success-active-border-color: #22c55e !important;
+  --el-button-success-active-text-color: #0D1B2A !important;
+
+  // 信息按钮
+  --el-button-info-bg-color: #8B949E !important;
+  --el-button-info-border-color: #8B949E !important;
+  --el-button-info-text-color: #0D1B2A !important;
+  --el-button-info-hover-bg-color: #6E7681 !important;
+  --el-button-info-hover-border-color: #6E7681 !important;
+  --el-button-info-hover-text-color: #E0E1DD !important;
+  --el-button-info-active-bg-color: #484F58 !important;
+  --el-button-info-active-border-color: #484F58 !important;
+  --el-button-info-active-text-color: #E0E1DD !important;
 }
 
 // ============ 表格样式强制覆盖 - 使用最强选择器优先级 ============
@@ -70,23 +211,23 @@ body :deep(.el-table),
   --el-table-header-text-color: #E0E1DD !important;
   --el-table-text-color: #E0E1DD !important;
   --el-table-border-color: #1A2A3A !important;
-  
+
   background-color: #0D1B2A !important;
   border-color: #1A2A3A !important;
   color: #E0E1DD !important;
-  
+
   &::before {
     background-color: transparent !important;
     height: 0 !important;
   }
-  
+
   // 直接覆盖内部元素
   & th {
     background-color: #141f2e !important;
     color: #E0E1DD !important;
     border-bottom-color: #2d3a4f !important;
   }
-  
+
   & td {
     background-color: #0D1B2A !important;
     color: #E0E1DD !important;
@@ -180,24 +321,24 @@ body :deep(.el-table__body-wrapper .el-table__row),
 .teacher-window :deep(.el-table__body-wrapper .el-table__row),
 *:deep(.el-table__body-wrapper .el-table__row) {
   background-color: #0D1B2A !important;
-  
+
   &.el-table__row--striped {
     background-color: #141f2e !important;
-    
+
     .el-table__cell {
       background-color: #141f2e !important;
     }
   }
-  
+
   .el-table__cell {
     background-color: inherit !important;
     color: #E0E1DD !important;
     border-bottom-color: #1A2A3A !important;
   }
-  
+
   &:hover {
     background-color: rgba(255, 255, 255, 0.05) !important;
-    
+
     .el-table__cell {
       background-color: rgba(255, 255, 255, 0.05) !important;
     }
@@ -210,7 +351,7 @@ body :deep(.el-table__empty-block),
 .teacher-window :deep(.el-table__empty-block),
 *:deep(.el-table__empty-block) {
   background-color: #0D1B2A !important;
-  
+
   .el-empty__text {
     color: #6c757d !important;
   }

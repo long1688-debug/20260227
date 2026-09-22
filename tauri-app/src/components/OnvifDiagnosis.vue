@@ -8,68 +8,114 @@
     <div class="input-form">
       <div class="form-group">
         <label>摄像机 IP 地址：</label>
-        <input v-model="ip" placeholder="192.168.1.100" />
+        <input
+          v-model="ip"
+          placeholder="192.168.1.100"
+        >
       </div>
 
       <div class="form-group">
         <label>端口：</label>
-        <input v-model="port" type="number" placeholder="80" />
+        <input
+          v-model="port"
+          type="number"
+          placeholder="80"
+        >
       </div>
 
       <div class="form-group">
         <label>用户名：</label>
-        <input v-model="username" placeholder="admin" />
+        <input
+          v-model="username"
+          placeholder="admin"
+        >
       </div>
 
       <div class="form-group">
         <label>密码：</label>
-        <input v-model="password" type="password" placeholder="admin" />
+        <input
+          v-model="password"
+          type="password"
+          placeholder="admin"
+        >
       </div>
 
-      <button @click="runDiagnosis" :disabled="isRunning">
+      <button
+        :disabled="isRunning"
+        @click="runDiagnosis"
+      >
         {{ isRunning ? '诊断中...' : '开始诊断' }}
       </button>
     </div>
 
-    <div v-if="isRunning" class="loading">
-      <div class="spinner"></div>
+    <div
+      v-if="isRunning"
+      class="loading"
+    >
+      <div class="spinner" />
       <p>正在执行 ONVIF 诊断流程...</p>
     </div>
 
-    <div v-if="error" class="error">
+    <div
+      v-if="error"
+      class="error"
+    >
       <strong>错误：</strong> {{ error }}
     </div>
 
-    <div v-if="result" class="result">
+    <div
+      v-if="result"
+      class="result"
+    >
       <h4>诊断结果</h4>
 
-      <div class="step" :class="{ success: result.success }">
+      <div
+        class="step"
+        :class="{ success: result.success }"
+      >
         <span class="step-icon">{{ result.success ? '✅' : '❌' }}</span>
         <span class="step-text">{{ result.success ? '完整流程成功' : '流程失败' }}</span>
       </div>
 
-      <div v-if="result.media_service_url" class="step success">
+      <div
+        v-if="result.media_service_url"
+        class="step success"
+      >
         <span class="step-icon">✅</span>
         <span class="step-text">步骤1: GetCapabilities → Media URL: {{ result.media_service_url }}</span>
       </div>
 
-      <div v-if="result.rtsp_uri" class="step success">
+      <div
+        v-if="result.rtsp_uri"
+        class="step success"
+      >
         <span class="step-icon">✅</span>
         <span class="step-text">步骤3: GetStreamUri → RTSP: {{ result.rtsp_uri }}</span>
       </div>
 
       <div v-if="result.steps">
-        <div v-for="(step, index) in result.steps" :key="index" class="step-detail">
+        <div
+          v-for="(step, index) in result.steps"
+          :key="index"
+          class="step-detail"
+        >
           <h5>步骤 {{ step.step }}: {{ step.name }}</h5>
           <pre>{{ JSON.stringify(step, null, 2) }}</pre>
         </div>
       </div>
     </div>
 
-    <div class="log-output" v-if="logs.length > 0">
+    <div
+      v-if="logs.length > 0"
+      class="log-output"
+    >
       <h4>详细日志</h4>
       <div class="log-entries">
-        <div v-for="(log, index) in logs" :key="index" class="log-entry">
+        <div
+          v-for="(log, index) in logs"
+          :key="index"
+          class="log-entry"
+        >
           {{ log }}
         </div>
       </div>

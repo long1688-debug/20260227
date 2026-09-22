@@ -1,26 +1,59 @@
 <template>
-  <div class="low-latency-player" ref="containerRef">
+  <div
+    ref="containerRef"
+    class="low-latency-player"
+  >
     <!-- 加载状态 -->
-    <div v-if="status === 'loading'" class="state-container loading">
-      <el-icon class="is-loading" :size="48"><Loading /></el-icon>
+    <div
+      v-if="status === 'loading'"
+      class="state-container loading"
+    >
+      <el-icon
+        class="is-loading"
+        :size="48"
+      >
+        <Loading />
+      </el-icon>
       <p>正在连接低延迟流...</p>
       <small>{{ loadingMessage }}</small>
     </div>
 
     <!-- 错误状态 -->
-    <div v-else-if="status === 'error'" class="state-container error">
-      <el-icon :size="48"><Warning /></el-icon>
+    <div
+      v-else-if="status === 'error'"
+      class="state-container error"
+    >
+      <el-icon :size="48">
+        <Warning />
+      </el-icon>
       <p>{{ errorMessage }}</p>
-      <el-button size="small" @click="reconnect">重新连接</el-button>
-      <el-button v-if="fallbackEnabled" size="small" @click="useFallback">
+      <el-button
+        size="small"
+        @click="reconnect"
+      >
+        重新连接
+      </el-button>
+      <el-button
+        v-if="fallbackEnabled"
+        size="small"
+        @click="useFallback"
+      >
         使用标准模式
       </el-button>
     </div>
 
     <!-- 播放状态 -->
-    <div v-else-if="status === 'playing'" class="player-container">
+    <div
+      v-else-if="status === 'playing'"
+      class="player-container"
+    >
       <!-- MJPEG 流渲染（<img> 直接加载 MJPEG HTTP 推流） -->
-      <img ref="imgRef" class="render-img" :src="mjpegSrc" alt="低延迟视频流" />
+      <img
+        ref="imgRef"
+        class="render-img"
+        :src="mjpegSrc"
+        alt="低延迟视频流"
+      >
 
       <!-- 视频信息覆盖层 -->
       <div class="info-overlay">
@@ -31,7 +64,10 @@
         <div class="stats-row">
           <span class="stat">
             <span class="label">延迟:</span>
-            <span class="value" :class="{ 'good': latency < 50, 'warning': latency >= 50 && latency < 100 }">
+            <span
+              class="value"
+              :class="{ 'good': latency < 50, 'warning': latency >= 50 && latency < 100 }"
+            >
               {{ latency }}ms
             </span>
           </span>
@@ -47,12 +83,25 @@
       </div>
 
       <!-- 控制栏 -->
-      <div v-if="showControls" class="control-bar">
+      <div
+        v-if="showControls"
+        class="control-bar"
+      >
         <el-button-group>
-          <el-button size="small" @click="togglePlay" :icon="isPaused ? 'VideoPlay' : 'VideoPause'">
+          <el-button
+            size="small"
+            :icon="isPaused ? 'VideoPlay' : 'VideoPause'"
+            @click="togglePlay"
+          >
             {{ isPaused ? '播放' : '暂停' }}
           </el-button>
-          <el-button size="small" @click="stop" icon="VideoPause">停止</el-button>
+          <el-button
+            size="small"
+            icon="VideoPause"
+            @click="stop"
+          >
+            停止
+          </el-button>
         </el-button-group>
 
         <el-switch
@@ -62,32 +111,59 @@
           @change="onHwAccelChange"
         />
 
-        <el-button size="small" type="primary" link @click="showSettings = true">
+        <el-button
+          size="small"
+          type="primary"
+          link
+          @click="showSettings = true"
+        >
           设置
         </el-button>
       </div>
     </div>
 
     <!-- 空状态 -->
-    <div v-else class="state-container empty">
-      <el-icon :size="48"><VideoCamera /></el-icon>
+    <div
+      v-else
+      class="state-container empty"
+    >
+      <el-icon :size="48">
+        <VideoCamera />
+      </el-icon>
       <p>低延迟播放器</p>
       <small>配置视频源以开始播放</small>
-      <el-button v-if="fallbackEnabled" size="small" @click="useFallback">
+      <el-button
+        v-if="fallbackEnabled"
+        size="small"
+        @click="useFallback"
+      >
         使用标准模式
       </el-button>
     </div>
 
     <!-- 设置对话框 -->
-    <el-dialog v-model="showSettings" title="低延迟播放设置" width="400px">
+    <el-dialog
+      v-model="showSettings"
+      title="低延迟播放设置"
+      width="400px"
+    >
       <el-form label-width="120px">
         <el-form-item label="最大延迟">
-          <el-input-number v-model="settings.maxDelay" :min="10" :max="200" :step="10" />
+          <el-input-number
+            v-model="settings.maxDelay"
+            :min="10"
+            :max="200"
+            :step="10"
+          />
           <span class="form-tip">ms，值越小延迟越低但可能卡顿</span>
         </el-form-item>
 
         <el-form-item label="缓冲区大小">
-          <el-input-number v-model="settings.bufferSize" :min="1" :max="30" />
+          <el-input-number
+            v-model="settings.bufferSize"
+            :min="1"
+            :max="30"
+          />
           <span class="form-tip">帧数，越小延迟越低</span>
         </el-form-item>
 
@@ -103,8 +179,15 @@
       </el-form>
 
       <template #footer>
-        <el-button @click="showSettings = false">取消</el-button>
-        <el-button type="primary" @click="applySettings">应用</el-button>
+        <el-button @click="showSettings = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="applySettings"
+        >
+          应用
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -234,8 +317,8 @@ const initPlayer = async () => {
     player.on('stats', (stats) => {
       latency.value = stats.latency_ms || 0;
       fps.value = stats.fps || 0;
-      if (stats.width) width.value = stats.width;
-      if (stats.height) height.value = stats.height;
+      if (stats.width) {width.value = stats.width;}
+      if (stats.height) {height.value = stats.height;}
       emit('stats', stats);
     });
 
@@ -351,7 +434,7 @@ const stop = async () => {
  * 切换播放/暂停
  */
 const togglePlay = async () => {
-  if (!player) return;
+  if (!player) {return;}
 
   if (isPaused.value) {
     await player.resume();

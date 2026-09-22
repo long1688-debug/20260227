@@ -60,8 +60,9 @@ impl RtspStreamManager {
         let output_dir = temp_dir.join("tauri-rtsp-streams");
         std::fs::create_dir_all(&output_dir).map_err(|e| format!("创建目录失败: {}", e))?;
 
-        let http_port = self.find_available_port(8080).await?;
-        let output_path = format!("http://127.0.0.1:{}/stream.mjpg", http_port);
+        let http_port = self.find_available_port(crate::network_config::get_config().server.http_port).await?;
+        let teacher_ip = crate::network_config::get_local_ip();
+        let output_path = format!("http://{}:{}/stream.mjpg", teacher_ip, http_port);
 
         // 更新会话状态
         {

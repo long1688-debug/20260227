@@ -1,13 +1,22 @@
 <template>
   <div class="status-panel">
     <div class="panel-header">
-      <h3 class="panel-title">状态监控</h3>
-      <el-button size="small" @click="handleRefresh">刷新</el-button>
+      <h3 class="panel-title">
+        状态监控
+      </h3>
+      <el-button
+        size="small"
+        @click="handleRefresh"
+      >
+        刷新
+      </el-button>
     </div>
 
     <div class="panel-content">
       <div class="status-section">
-        <h4 class="section-title">系统状态</h4>
+        <h4 class="section-title">
+          系统状态
+        </h4>
         <div class="status-grid">
           <div class="status-card">
             <span class="status-label">摄像头</span>
@@ -37,7 +46,9 @@
       </div>
 
       <div class="status-section">
-        <h4 class="section-title">网络状态</h4>
+        <h4 class="section-title">
+          网络状态
+        </h4>
         <div class="network-info">
           <div class="info-item">
             <span class="info-label">上传速度:</span>
@@ -55,9 +66,15 @@
       </div>
 
       <div class="status-section">
-        <h4 class="section-title">最近事件</h4>
+        <h4 class="section-title">
+          最近事件
+        </h4>
         <div class="events-list">
-          <div v-for="event in recentEvents" :key="event.id" class="event-item">
+          <div
+            v-for="event in recentEvents"
+            :key="event.id"
+            class="event-item"
+          >
             <span class="event-time">{{ event.time }}</span>
             <span class="event-message">{{ event.message }}</span>
           </div>

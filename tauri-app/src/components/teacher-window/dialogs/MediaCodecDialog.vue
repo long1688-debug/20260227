@@ -6,24 +6,36 @@
     top="3vh"
     :close-on-click-modal="false"
     class="media-codec-dialog-wrapper"
-    @close="handleClose"
     :z-index="2000"
     append-to-body
+    @close="handleClose"
   >
     <div class="media-codec-dialog">
       <!-- 硬件加速状态 -->
       <div class="section hardware-status">
         <h3>🖥️ 硬件加速能力</h3>
-        <div v-if="hardwareCaps" class="caps-grid">
-          <div class="cap-item" :class="{ active: hardwareCaps.has_nvidia }">
+        <div
+          v-if="hardwareCaps"
+          class="caps-grid"
+        >
+          <div
+            class="cap-item"
+            :class="{ active: hardwareCaps.has_nvidia }"
+          >
             <span>NVIDIA NVENC</span>
             <span class="status">{{ hardwareCaps.has_nvidia ? '✅' : '❌' }}</span>
           </div>
-          <div class="cap-item" :class="{ active: hardwareCaps.has_intel_qsv }">
+          <div
+            class="cap-item"
+            :class="{ active: hardwareCaps.has_intel_qsv }"
+          >
             <span>Intel QSV</span>
             <span class="status">{{ hardwareCaps.has_intel_qsv ? '✅' : '❌' }}</span>
           </div>
-          <div class="cap-item" :class="{ active: hardwareCaps.has_amd_amf }">
+          <div
+            class="cap-item"
+            :class="{ active: hardwareCaps.has_amd_amf }"
+          >
             <span>AMD AMF</span>
             <span class="status">{{ hardwareCaps.has_amd_amf ? '✅' : '❌' }}</span>
           </div>
@@ -31,7 +43,10 @@
             <span>推荐编码器</span>
             <span class="value">{{ hardwareCaps.recommended_encoder }}</span>
           </div>
-          <div v-if="hardwareCaps.gpu_memory_mb" class="cap-item">
+          <div
+            v-if="hardwareCaps.gpu_memory_mb"
+            class="cap-item"
+          >
             <span>GPU 显存</span>
             <span class="value">{{ hardwareCaps.gpu_memory_mb }} MB</span>
           </div>
@@ -39,8 +54,8 @@
         <el-button 
           type="primary" 
           size="small"
-          @click="detectHardware" 
-          :loading="detecting"
+          :loading="detecting" 
+          @click="detectHardware"
         >
           {{ detecting ? '检测中...' : '重新检测' }}
         </el-button>
@@ -52,7 +67,11 @@
         
         <!-- 视频流列表 -->
         <div class="stream-list">
-          <div v-for="(stream, index) in videoStreams" :key="index" class="stream-item">
+          <div
+            v-for="(stream, index) in videoStreams"
+            :key="index"
+            class="stream-item"
+          >
             <div class="stream-header">
               <span class="stream-title">流 {{ index + 1 }}</span>
               <el-button 
@@ -65,13 +84,31 @@
               </el-button>
             </div>
             
-            <el-form label-width="100px" size="small">
+            <el-form
+              label-width="100px"
+              size="small"
+            >
               <el-form-item label="源类型:">
-                <el-select v-model="stream.source_type" style="width: 100%">
-                  <el-option label="摄像头" value="camera" />
-                  <el-option label="屏幕捕获" value="screen" />
-                  <el-option label="RTSP 流" value="rtsp" />
-                  <el-option label="视频文件" value="file" />
+                <el-select
+                  v-model="stream.source_type"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="摄像头"
+                    value="camera"
+                  />
+                  <el-option
+                    label="屏幕捕获"
+                    value="screen"
+                  />
+                  <el-option
+                    label="RTSP 流"
+                    value="rtsp"
+                  />
+                  <el-option
+                    label="视频文件"
+                    value="file"
+                  />
                 </el-select>
               </el-form-item>
               
@@ -85,10 +122,22 @@
               <el-row :gutter="10">
                 <el-col :span="12">
                   <el-form-item label="分辨率:">
-                    <el-select v-model="stream.resolution" style="width: 100%">
-                      <el-option label="1920×1080" value="1920x1080" />
-                      <el-option label="1280×720" value="1280x720" />
-                      <el-option label="640×480" value="640x480" />
+                    <el-select
+                      v-model="stream.resolution"
+                      style="width: 100%"
+                    >
+                      <el-option
+                        label="1920×1080"
+                        value="1920x1080"
+                      />
+                      <el-option
+                        label="1280×720"
+                        value="1280x720"
+                      />
+                      <el-option
+                        label="640×480"
+                        value="640x480"
+                      />
                     </el-select>
                   </el-form-item>
                 </el-col>
@@ -105,11 +154,26 @@
               </el-row>
               
               <el-form-item label="硬件加速:">
-                <el-select v-model="stream.hardware_accel" style="width: 100%">
-                  <el-option label="无 (CPU)" value="None" />
-                  <el-option label="NVIDIA NVENC" value="NVENC" />
-                  <el-option label="Intel QSV" value="QSV" />
-                  <el-option label="AMD AMF" value="AMF" />
+                <el-select
+                  v-model="stream.hardware_accel"
+                  style="width: 100%"
+                >
+                  <el-option
+                    label="无 (CPU)"
+                    value="None"
+                  />
+                  <el-option
+                    label="NVIDIA NVENC"
+                    value="NVENC"
+                  />
+                  <el-option
+                    label="Intel QSV"
+                    value="QSV"
+                  />
+                  <el-option
+                    label="AMD AMF"
+                    value="AMF"
+                  />
                 </el-select>
               </el-form-item>
             </el-form>
@@ -117,8 +181,8 @@
           
           <el-button 
             type="success" 
-            @click="addVideoStream"
             style="width: 100%; margin-top: 10px"
+            @click="addVideoStream"
           >
             + 添加视频流
           </el-button>
@@ -126,20 +190,35 @@
 
         <!-- 输出设置 -->
         <div class="output-settings">
-          <el-form label-width="100px" size="small">
+          <el-form
+            label-width="100px"
+            size="small"
+          >
             <el-form-item label="输出目录:">
-              <el-input v-model="outputDir" placeholder="选择输出目录" readonly>
+              <el-input
+                v-model="outputDir"
+                placeholder="选择输出目录"
+                readonly
+              >
                 <template #append>
-                  <el-button @click="selectOutputDir">浏览...</el-button>
+                  <el-button @click="selectOutputDir">
+                    浏览...
+                  </el-button>
                 </template>
               </el-input>
             </el-form-item>
             
             <el-form-item label="录制模式:">
               <el-radio-group v-model="recordingMode">
-                <el-radio value="multi">多路独立录制</el-radio>
-                <el-radio value="pip">画中画混流</el-radio>
-                <el-radio value="grid">网格布局混流</el-radio>
+                <el-radio value="multi">
+                  多路独立录制
+                </el-radio>
+                <el-radio value="pip">
+                  画中画混流
+                </el-radio>
+                <el-radio value="grid">
+                  网格布局混流
+                </el-radio>
               </el-radio-group>
             </el-form-item>
           </el-form>
@@ -151,38 +230,45 @@
         <el-button 
           type="primary" 
           size="large"
-          @click="startRecording" 
-          :disabled="isRecording || !canStart"
+          :disabled="isRecording || !canStart" 
           :loading="starting"
+          @click="startRecording"
         >
           ▶️ 开始录制
         </el-button>
         <el-button 
-          @click="pauseRecording" 
-          :disabled="!isRecording || isPaused"
+          :disabled="!isRecording || isPaused" 
+          @click="pauseRecording"
         >
           ⏸️ 暂停
         </el-button>
         <el-button 
-          @click="resumeRecording" 
-          :disabled="!isPaused"
+          :disabled="!isPaused" 
+          @click="resumeRecording"
         >
           ▶️ 恢复
         </el-button>
         <el-button 
           type="danger"
-          @click="stopRecording" 
-          :disabled="!isRecording"
+          :disabled="!isRecording" 
           :loading="stopping"
+          @click="stopRecording"
         >
           ⏹️ 停止
         </el-button>
       </div>
 
       <!-- 活动会话列表 -->
-      <div class="section active-sessions" v-if="activeSessions.length > 0">
+      <div
+        v-if="activeSessions.length > 0"
+        class="section active-sessions"
+      >
         <h3>📹 活动会话 ({{ activeSessions.length }})</h3>
-        <div v-for="session in activeSessions" :key="session.session_id" class="session-card">
+        <div
+          v-for="session in activeSessions"
+          :key="session.session_id"
+          class="session-card"
+        >
           <div class="session-header">
             <span class="session-id">{{ session.session_id }}</span>
             <el-tag 
@@ -197,7 +283,9 @@
             <p>视频流数: {{ session.video_streams.length }}</p>
             <p>音频流数: {{ session.audio_streams.length }}</p>
             <p>时长: {{ formatDuration(session.duration) }}</p>
-            <p class="output-path">输出: {{ session.output_path }}</p>
+            <p class="output-path">
+              输出: {{ session.output_path }}
+            </p>
           </div>
           <div class="session-actions">
             <el-button 
@@ -212,34 +300,54 @@
       </div>
 
       <!-- 性能监控面板 -->
-      <div class="section performance-monitor" v-if="performanceStats">
+      <div
+        v-if="performanceStats"
+        class="section performance-monitor"
+      >
         <h3>📊 性能监控</h3>
         <div class="stats-grid">
           <div class="stat-item">
             <label>当前 FPS</label>
-            <div class="stat-value">{{ performanceStats.fps_current.toFixed(1) }}</div>
+            <div class="stat-value">
+              {{ performanceStats.fps_current.toFixed(1) }}
+            </div>
           </div>
           <div class="stat-item">
             <label>平均 FPS</label>
-            <div class="stat-value">{{ performanceStats.fps_average.toFixed(1) }}</div>
+            <div class="stat-value">
+              {{ performanceStats.fps_average.toFixed(1) }}
+            </div>
           </div>
           <div class="stat-item">
             <label>CPU 使用率</label>
-            <div class="stat-value" :class="{ warning: performanceStats.cpu_usage_percent > 80 }">
+            <div
+              class="stat-value"
+              :class="{ warning: performanceStats.cpu_usage_percent > 80 }"
+            >
               {{ performanceStats.cpu_usage_percent.toFixed(1) }}%
             </div>
           </div>
-          <div class="stat-item" v-if="performanceStats.gpu_usage_percent !== undefined">
+          <div
+            v-if="performanceStats.gpu_usage_percent !== undefined"
+            class="stat-item"
+          >
             <label>GPU 使用率</label>
-            <div class="stat-value">{{ performanceStats.gpu_usage_percent.toFixed(1) }}%</div>
+            <div class="stat-value">
+              {{ performanceStats.gpu_usage_percent.toFixed(1) }}%
+            </div>
           </div>
           <div class="stat-item">
             <label>实际码率</label>
-            <div class="stat-value">{{ performanceStats.bitrate_actual }} kbps</div>
+            <div class="stat-value">
+              {{ performanceStats.bitrate_actual }} kbps
+            </div>
           </div>
           <div class="stat-item">
             <label>丢帧数</label>
-            <div class="stat-value" :class="{ error: performanceStats.dropped_frames > 100 }">
+            <div
+              class="stat-value"
+              :class="{ error: performanceStats.dropped_frames > 100 }"
+            >
               {{ performanceStats.dropped_frames }}
             </div>
           </div>
@@ -254,7 +362,7 @@
                     low: performanceStats.buffer_health < 0.3,
                     medium: performanceStats.buffer_health >= 0.3 && performanceStats.buffer_health < 0.7
                   }"
-                ></div>
+                />
               </div>
               <span>{{ (performanceStats.buffer_health * 100).toFixed(0) }}%</span>
             </div>
@@ -264,7 +372,9 @@
     </div>
 
     <template #footer>
-      <el-button @click="handleClose">关闭</el-button>
+      <el-button @click="handleClose">
+        关闭
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -475,7 +585,7 @@ async function startRecording() {
 }
 
 async function pauseRecording() {
-  if (!currentSessionId.value) return
+  if (!currentSessionId.value) {return}
   
   try {
     await pauseCodecSession(currentSessionId.value)
@@ -487,7 +597,7 @@ async function pauseRecording() {
 }
 
 async function resumeRecording() {
-  if (!currentSessionId.value) return
+  if (!currentSessionId.value) {return}
   
   try {
     await resumeCodecSession(currentSessionId.value)
@@ -499,7 +609,7 @@ async function resumeRecording() {
 }
 
 async function stopRecording() {
-  if (!currentSessionId.value) return
+  if (!currentSessionId.value) {return}
   
   stopping.value = true
   

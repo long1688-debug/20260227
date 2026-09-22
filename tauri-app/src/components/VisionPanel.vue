@@ -14,7 +14,10 @@
     </div>
 
     <!-- COCO 数据集管理 -->
-    <div v-if="activeTab === 'coco'" class="tab-content">
+    <div
+      v-if="activeTab === 'coco'"
+      class="tab-content"
+    >
       <div class="section">
         <h3>📁 COCO 数据集配置</h3>
         <div class="form-group">
@@ -25,16 +28,39 @@
               type="text" 
               class="form-input"
               placeholder="输入 COCO 数据集路径"
-            />
-            <button class="btn btn-secondary" @click="browseDatasetPath">浏览</button>
+            >
+            <button
+              class="btn btn-secondary"
+              @click="browseDatasetPath"
+            >
+              浏览
+            </button>
           </div>
-          <button class="btn btn-primary" @click="saveDatasetPath">保存路径</button>
+          <button
+            class="btn btn-primary"
+            @click="saveDatasetPath"
+          >
+            保存路径
+          </button>
         </div>
 
-        <button class="btn btn-info" @click="validateDataset">验证数据集</button>
-        <button class="btn btn-info" @click="getDatasetStats">获取统计</button>
+        <button
+          class="btn btn-info"
+          @click="validateDataset"
+        >
+          验证数据集
+        </button>
+        <button
+          class="btn btn-info"
+          @click="getDatasetStats"
+        >
+          获取统计
+        </button>
 
-        <div v-if="validationResult" class="result-card">
+        <div
+          v-if="validationResult"
+          class="result-card"
+        >
           <h4>验证结果</h4>
           <div class="validation-checks">
             <div 
@@ -47,12 +73,18 @@
               <span class="status">{{ check.exists ? '✓' : '✗' }}</span>
             </div>
           </div>
-          <div class="valid-badge" :class="{ valid: validationResult.is_valid }">
+          <div
+            class="valid-badge"
+            :class="{ valid: validationResult.is_valid }"
+          >
             {{ validationResult.is_valid ? '✓ 数据集完整' : '✗ 数据集不完整' }}
           </div>
         </div>
 
-        <div v-if="datasetStats" class="stats-card">
+        <div
+          v-if="datasetStats"
+          class="stats-card"
+        >
           <h4>数据集统计</h4>
           <div class="stats-grid">
             <div class="stat-item">
@@ -73,14 +105,37 @@
         <div class="search-section">
           <h4>🔍 按类别搜索</h4>
           <div class="search-input-group">
-            <select v-model="searchCategory" class="form-input">
-              <option value="">选择类别</option>
-              <option v-for="label in cocoLabels" :key="label" :value="label">{{ label }}</option>
+            <select
+              v-model="searchCategory"
+              class="form-input"
+            >
+              <option value="">
+                选择类别
+              </option>
+              <option
+                v-for="label in cocoLabels"
+                :key="label"
+                :value="label"
+              >
+                {{ label }}
+              </option>
             </select>
-            <button class="btn btn-primary" @click="searchImages">搜索</button>
+            <button
+              class="btn btn-primary"
+              @click="searchImages"
+            >
+              搜索
+            </button>
           </div>
-          <div v-if="searchResults.length > 0" class="search-results">
-            <div v-for="(img, idx) in searchResults" :key="idx" class="result-item">
+          <div
+            v-if="searchResults.length > 0"
+            class="search-results"
+          >
+            <div
+              v-for="(img, idx) in searchResults"
+              :key="idx"
+              class="result-item"
+            >
               {{ img.name }}
             </div>
           </div>
@@ -89,7 +144,10 @@
     </div>
 
     <!-- 智能视觉分析 -->
-    <div v-if="activeTab === 'analysis'" class="tab-content">
+    <div
+      v-if="activeTab === 'analysis'"
+      class="tab-content"
+    >
       <div class="section">
         <h3>🔍 智能视觉分析</h3>
         
@@ -101,19 +159,36 @@
               type="text" 
               class="form-input"
               placeholder="输入图片路径"
-            />
-            <button class="btn btn-secondary" @click="browseImage">浏览</button>
+            >
+            <button
+              class="btn btn-secondary"
+              @click="browseImage"
+            >
+              浏览
+            </button>
           </div>
-          <button class="btn btn-primary" @click="analyzeImage">开始分析</button>
+          <button
+            class="btn btn-primary"
+            @click="analyzeImage"
+          >
+            开始分析
+          </button>
         </div>
 
-        <div v-if="analysisResult" class="result-card">
+        <div
+          v-if="analysisResult"
+          class="result-card"
+        >
           <h4>分析结果</h4>
           <div class="analysis-results">
             <div class="result-section">
               <h5>👤 人脸检测 ({{ analysisResult.faces.length }})</h5>
               <div v-if="analysisResult.faces.length > 0">
-                <div v-for="(face, idx) in analysisResult.faces" :key="idx" class="detected-item">
+                <div
+                  v-for="(face, idx) in analysisResult.faces"
+                  :key="idx"
+                  class="detected-item"
+                >
                   人脸 {{ idx + 1 }}: 置信度 {{ (face.confidence * 100).toFixed(1) }}%
                 </div>
               </div>
@@ -122,7 +197,11 @@
             <div class="result-section">
               <h5>📦 物体检测 ({{ analysisResult.objects.length }})</h5>
               <div v-if="analysisResult.objects.length > 0">
-                <div v-for="(obj, idx) in analysisResult.objects" :key="idx" class="detected-item">
+                <div
+                  v-for="(obj, idx) in analysisResult.objects"
+                  :key="idx"
+                  class="detected-item"
+                >
                   <span class="label">{{ obj.label }}</span>
                   <span class="confidence">{{ (obj.confidence * 100).toFixed(1) }}%</span>
                 </div>
@@ -132,7 +211,10 @@
             <div class="result-section">
               <h5>🎯 专注度</h5>
               <div class="attention-bar">
-                <div class="attention-fill" :style="{ width: analysisResult.attention_score + '%' }"></div>
+                <div
+                  class="attention-fill"
+                  :style="{ width: analysisResult.attention_score + '%' }"
+                />
                 <span class="attention-text">{{ analysisResult.attention_score.toFixed(1) }}%</span>
               </div>
             </div>
@@ -140,7 +222,11 @@
             <div class="result-section">
               <h5>😊 情绪分析</h5>
               <div v-if="analysisResult.emotions.length > 0">
-                <div v-for="(emotion, idx) in analysisResult.emotions" :key="idx" class="emotion-item">
+                <div
+                  v-for="(emotion, idx) in analysisResult.emotions"
+                  :key="idx"
+                  class="emotion-item"
+                >
                   人脸 {{ idx + 1 }}: {{ emotion.dominant_emotion }}
                 </div>
               </div>
@@ -150,9 +236,21 @@
 
         <div class="history-section">
           <h4>📜 分析历史 ({{ analysisHistory.length }})</h4>
-          <button class="btn btn-danger" @click="clearHistory">清除历史</button>
-          <div v-if="analysisHistory.length > 0" class="history-list">
-            <div v-for="(item, idx) in analysisHistory.slice(0, 5)" :key="idx" class="history-item">
+          <button
+            class="btn btn-danger"
+            @click="clearHistory"
+          >
+            清除历史
+          </button>
+          <div
+            v-if="analysisHistory.length > 0"
+            class="history-list"
+          >
+            <div
+              v-for="(item, idx) in analysisHistory.slice(0, 5)"
+              :key="idx"
+              class="history-item"
+            >
               <span>{{ item.timestamp }}</span>
               <span>{{ item.objects.length }} 个物体</span>
             </div>
@@ -162,17 +260,31 @@
     </div>
 
     <!-- AI 评估系统 -->
-    <div v-if="activeTab === 'evaluation'" class="tab-content">
+    <div
+      v-if="activeTab === 'evaluation'"
+      class="tab-content"
+    >
       <div class="section">
         <h3>🏆 AI 评估系统</h3>
 
         <div class="form-group">
           <h4>考试配置</h4>
           <label>考试时长 (秒):</label>
-          <input v-model.number="examConfig.duration" type="number" class="form-input small" />
+          <input
+            v-model.number="examConfig.duration"
+            type="number"
+            class="form-input small"
+          >
           
           <label>最小置信度:</label>
-          <input v-model.number="examConfig.min_confidence" type="number" step="0.1" min="0" max="1" class="form-input small" />
+          <input
+            v-model.number="examConfig.min_confidence"
+            type="number"
+            step="0.1"
+            min="0"
+            max="1"
+            class="form-input small"
+          >
           
           <label>需要检测的物体:</label>
           <div class="object-tags">
@@ -182,25 +294,54 @@
               class="tag"
             >
               {{ obj }}
-              <button @click="removeObject(idx)">×</button>
+              <button @click="removeObject(idx)">
+                ×
+              </button>
             </div>
           </div>
           <div class="add-object">
-            <input v-model="newObject" type="text" placeholder="输入物体名称" class="form-input" />
-            <button class="btn btn-secondary" @click="addObject">添加</button>
+            <input
+              v-model="newObject"
+              type="text"
+              placeholder="输入物体名称"
+              class="form-input"
+            >
+            <button
+              class="btn btn-secondary"
+              @click="addObject"
+            >
+              添加
+            </button>
           </div>
-          <button class="btn btn-primary" @click="saveExamConfig">保存配置</button>
+          <button
+            class="btn btn-primary"
+            @click="saveExamConfig"
+          >
+            保存配置
+          </button>
         </div>
 
         <div class="batch-section">
           <h4>📊 批量测试</h4>
           <div class="form-group">
             <label>测试图片数量:</label>
-            <input v-model.number="batchCount" type="number" class="form-input small" />
-            <button class="btn btn-primary" @click="startBatchTest">开始测试</button>
+            <input
+              v-model.number="batchCount"
+              type="number"
+              class="form-input small"
+            >
+            <button
+              class="btn btn-primary"
+              @click="startBatchTest"
+            >
+              开始测试
+            </button>
           </div>
 
-          <div v-if="batchResult" class="result-card">
+          <div
+            v-if="batchResult"
+            class="result-card"
+          >
             <h4>测试结果</h4>
             <div class="batch-stats">
               <div class="batch-stat">
@@ -225,22 +366,37 @@
 
         <div class="exam-section">
           <h4>📝 考试检测评分</h4>
-          <button class="btn btn-primary" :disabled="isExamRecording" @click="runSimulatedExam">
+          <button
+            class="btn btn-primary"
+            :disabled="isExamRecording"
+            @click="runSimulatedExam"
+          >
             {{ isExamRecording ? '检测中...' : '运行考试检测' }}
           </button>
           
-          <div v-if="examScore" class="result-card">
+          <div
+            v-if="examScore"
+            class="result-card"
+          >
             <h4>考试评分结果</h4>
             <div class="score-display">
-              <div class="final-score">{{ examScore.score }}</div>
-              <div class="score-label">最终得分</div>
+              <div class="final-score">
+                {{ examScore.score }}
+              </div>
+              <div class="score-label">
+                最终得分
+              </div>
             </div>
             <div v-if="examScore.object_scores.length > 0">
               <h5>各物体得分:</h5>
-              <div v-for="obj in examScore.object_scores" :key="obj.object" class="object-score">
+              <div
+                v-for="obj in examScore.object_scores"
+                :key="obj.object"
+                class="object-score"
+              >
                 <span>{{ obj.object }}</span>
                 <span class="score-bar">
-                  <div :style="{ width: obj.score + '%' }"></div>
+                  <div :style="{ width: obj.score + '%' }" />
                 </span>
                 <span>{{ obj.score }}分</span>
               </div>
@@ -321,7 +477,7 @@ const getDatasetStats = async () => {
 };
 const searchImages = async () => {
  if (!searchCategory.value)
- return;
+ {return;}
  try {
  searchResults.value = await tauriVision.coco.searchImagesByCategory(searchCategory.value, 5);
  }
@@ -342,7 +498,7 @@ const browseImage = async () => {
 };
 const analyzeImage = async () => {
  if (!imagePath.value)
- return;
+ {return;}
  try {
  analysisResult.value = await tauriVision.analysis.analyzeImage(imagePath.value);
  await loadHistory();

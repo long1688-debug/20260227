@@ -11,24 +11,62 @@
   >
     <div class="subtitle-manager-dialog">
       <!-- 字幕列表 -->
-      <div v-if="subtitles.length > 0" class="subtitle-manager-content">
+      <div
+        v-if="subtitles.length > 0"
+        class="subtitle-manager-content"
+      >
         <el-tabs v-model="activeTab">
-          <el-tab-pane label="字幕列表" name="list">
+          <el-tab-pane
+            label="字幕列表"
+            name="list"
+          >
             <div class="subtitle-list-container">
-              <div v-for="(videoSub, index) in subtitles" :key="index" class="video-subtitle-group">
+              <div
+                v-for="(videoSub, index) in subtitles"
+                :key="index"
+                class="video-subtitle-group"
+              >
                 <h4>{{ videoSub.videoName }} ({{ videoSub.subtitles?.length || 0 }} 条字幕)</h4>
-                <el-table :data="videoSub.subtitles" style="width: 100%" max-height="400">
-                  <el-table-column prop="index" label="序号" width="70" />
-                  <el-table-column label="时间" width="240">
+                <el-table
+                  :data="videoSub.subtitles"
+                  style="width: 100%"
+                  max-height="400"
+                >
+                  <el-table-column
+                    prop="index"
+                    label="序号"
+                    width="70"
+                  />
+                  <el-table-column
+                    label="时间"
+                    width="240"
+                  >
                     <template #default="scope">
                       {{ scope.row.startTime }} → {{ scope.row.endTime }}
                     </template>
                   </el-table-column>
-                  <el-table-column prop="text" label="字幕内容" />
-                  <el-table-column label="操作" width="120">
+                  <el-table-column
+                    prop="text"
+                    label="字幕内容"
+                  />
+                  <el-table-column
+                    label="操作"
+                    width="120"
+                  >
                     <template #default="scope">
-                      <el-button size="small" @click="handleEditSubtitle(index, scope.$index)">编辑</el-button>
-                      <el-button size="small" type="danger" @click="handleDeleteSubtitle(index, scope.$index)">删除</el-button>
+                      <el-button
+                        size="small"
+                        @click="handleEditSubtitle(index, scope.$index)"
+                      >
+                        编辑
+                      </el-button>
+                      <el-button
+                        size="small"
+                        type="danger"
+                        @click="handleDeleteSubtitle(index, scope.$index)"
+                      >
+                        删除
+                      </el-button>
                     </template>
                   </el-table-column>
                 </el-table>
@@ -36,38 +74,75 @@
             </div>
           </el-tab-pane>
 
-          <el-tab-pane label="导出字幕" name="export">
+          <el-tab-pane
+            label="导出字幕"
+            name="export"
+          >
             <div class="subtitle-export-container">
               <h4>导出格式选择</h4>
-              <el-radio-group v-model="exportFormat" style="margin-bottom: 20px;">
-                <el-radio value="srt">SRT 格式 (标准字幕格式)</el-radio>
-                <el-radio value="json">JSON 格式 (数据结构)</el-radio>
-                <el-radio value="txt">TXT 格式 (纯文本)</el-radio>
+              <el-radio-group
+                v-model="exportFormat"
+                style="margin-bottom: 20px;"
+              >
+                <el-radio value="srt">
+                  SRT 格式 (标准字幕格式)
+                </el-radio>
+                <el-radio value="json">
+                  JSON 格式 (数据结构)
+                </el-radio>
+                <el-radio value="txt">
+                  TXT 格式 (纯文本)
+                </el-radio>
               </el-radio-group>
 
-              <el-button type="primary" @click="handleExportSubtitles" :loading="isExporting">
+              <el-button
+                type="primary"
+                :loading="isExporting"
+                @click="handleExportSubtitles"
+              >
                 导出字幕
               </el-button>
 
-              <div class="export-preview" v-if="exportPreview">
+              <div
+                v-if="exportPreview"
+                class="export-preview"
+              >
                 <h5>预览:</h5>
                 <pre>{{ exportPreview }}</pre>
               </div>
             </div>
           </el-tab-pane>
 
-          <el-tab-pane label="字幕统计" name="stats">
+          <el-tab-pane
+            label="字幕统计"
+            name="stats"
+          >
             <div class="subtitle-stats-container">
-              <el-descriptions title="字幕统计信息" :column="2" border>
-                <el-descriptions-item label="视频数量">{{ subtitles.length }}</el-descriptions-item>
-                <el-descriptions-item label="总字幕数量">{{ totalSubtitleCount }}</el-descriptions-item>
-                <el-descriptions-item label="平均每个视频字幕数">{{ avgSubtitleCount }}</el-descriptions-item>
-                <el-descriptions-item label="总时长">{{ totalDuration }}</el-descriptions-item>
+              <el-descriptions
+                title="字幕统计信息"
+                :column="2"
+                border
+              >
+                <el-descriptions-item label="视频数量">
+                  {{ subtitles.length }}
+                </el-descriptions-item>
+                <el-descriptions-item label="总字幕数量">
+                  {{ totalSubtitleCount }}
+                </el-descriptions-item>
+                <el-descriptions-item label="平均每个视频字幕数">
+                  {{ avgSubtitleCount }}
+                </el-descriptions-item>
+                <el-descriptions-item label="总时长">
+                  {{ totalDuration }}
+                </el-descriptions-item>
               </el-descriptions>
             </div>
           </el-tab-pane>
 
-          <el-tab-pane label="导入字幕" name="import">
+          <el-tab-pane
+            label="导入字幕"
+            name="import"
+          >
             <div class="subtitle-import-container">
               <h4>导入字幕文件</h4>
               <el-upload
@@ -79,7 +154,9 @@
                 accept=".srt,.json,.txt"
                 drag
               >
-                <el-icon class="el-icon--upload"><upload-filled /></el-icon>
+                <el-icon class="el-icon--upload">
+                  <upload-filled />
+                </el-icon>
                 <div class="el-upload__text">
                   将字幕文件拖到此处，或<em>点击上传</em>
                 </div>
@@ -90,21 +167,43 @@
                 </template>
               </el-upload>
 
-              <div class="import-actions" v-if="importedSubtitles.length > 0">
+              <div
+                v-if="importedSubtitles.length > 0"
+                class="import-actions"
+              >
                 <h5>预览导入的字幕 ({{ importedSubtitles.length }} 条)</h5>
-                <el-table :data="importedSubtitles" max-height="200" style="width: 100%">
-                  <el-table-column prop="index" label="序号" width="70" />
-                  <el-table-column label="时间" width="200">
+                <el-table
+                  :data="importedSubtitles"
+                  max-height="200"
+                  style="width: 100%"
+                >
+                  <el-table-column
+                    prop="index"
+                    label="序号"
+                    width="70"
+                  />
+                  <el-table-column
+                    label="时间"
+                    width="200"
+                  >
                     <template #default="{ row }">
                       {{ row.startTime }} → {{ row.endTime }}
                     </template>
                   </el-table-column>
-                  <el-table-column prop="text" label="字幕内容" />
+                  <el-table-column
+                    prop="text"
+                    label="字幕内容"
+                  />
                 </el-table>
 
                 <div class="import-buttons">
-                  <el-button @click="importedSubtitles = []">取消</el-button>
-                  <el-button type="primary" @click="handleConfirmImport">
+                  <el-button @click="importedSubtitles = []">
+                    取消
+                  </el-button>
+                  <el-button
+                    type="primary"
+                    @click="handleConfirmImport"
+                  >
                     确认导入 {{ importedSubtitles.length }} 条字幕
                   </el-button>
                 </div>
@@ -114,13 +213,18 @@
         </el-tabs>
       </div>
 
-      <div v-else class="no-subtitles-message">
+      <div
+        v-else
+        class="no-subtitles-message"
+      >
         <el-empty description="还没有字幕数据，请先生成或导入字幕" />
       </div>
     </div>
 
     <template #footer>
-      <el-button @click="visible = false">关闭</el-button>
+      <el-button @click="visible = false">
+        关闭
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -176,7 +280,7 @@ const totalSubtitleCount = computed(() => {
 });
 
 const avgSubtitleCount = computed(() => {
-  if (props.subtitles.length === 0) return 0;
+  if (props.subtitles.length === 0) {return 0;}
   return Math.round(totalSubtitleCount.value / props.subtitles.length);
 });
 
@@ -219,7 +323,7 @@ async function handleExportSubtitles() {
 }
 
 function generateSRTPreview() {
-  if (props.subtitles.length === 0) return '';
+  if (props.subtitles.length === 0) {return '';}
 
   let srt = '';
   let counter = 1;
@@ -237,7 +341,7 @@ function generateSRTPreview() {
 }
 
 function generateTXTPreview() {
-  if (props.subtitles.length === 0) return '';
+  if (props.subtitles.length === 0) {return '';}
 
   let txt = '';
   props.subtitles.forEach(videoSub => {
@@ -353,7 +457,7 @@ function readFile(file) {
 }
 
 function handleConfirmImport() {
-  if (importedSubtitles.value.length === 0) return;
+  if (importedSubtitles.value.length === 0) {return;}
 
   emit('import-subtitles', {
     videoName: '导入的字幕',

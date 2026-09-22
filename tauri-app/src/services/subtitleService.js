@@ -38,7 +38,7 @@ export class SpeechRecognitionService {
   }
 
   setupEventListeners() {
-    if (!this.recognition) return;
+    if (!this.recognition) {return;}
 
     this.recognition.onresult = (event) => {
       let interimTranscript = '';

@@ -114,12 +114,81 @@ impl OllamaSidecar {
 }
 
 fn spawn_ollama(bin_path: &std::path::Path, port: u16) -> Result<Child, std::io::Error> {
+    let parent = bin_path.parent();
+
+    // 尝试定位或创建 ollama_runners 目录
+    let runners_path = parent
+        .filter(|p| p.join("ollama_runners").exists())
+        .map(|p| p.join("ollama_runners"))
+        .or_else(|| {
+            // 检查 bin/ 下是否有 cpu/ cpu_avx/ 等子目录
+            parent
+                .filter(|p| {
+                    p.join("cpu").exists()
+                        || p.join("cpu_avx").exists()
+                        || p.join("cpu_avx2").exists()
+                })
+                .map(|p| p.to_path_buf())
+        })
+        .or_else(|| {
+            // 如果不存在，尝试从 src-tauri/bin/ollama_runners 复制
+            if let Some(p) = parent {
+                let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bin/ollama_runners");
+                if source.exists() {
+                    let target = p.join("ollama_runners");
+                    if !target.exists() {
+                        println!("[Ollama Sidecar] 创建 ollama_runners 目录...");
+                        let _ = copy_dir_all(&source, &target);
+                    }
+                    if target.exists() {
+                        return Some(target);
+                    }
+                }
+            }
+            None
+        });
+
     let mut cmd = Command::new(bin_path);
     cmd.arg("serve")
-        .env("OLLAMA_HOST", format!("127.0.0.1:{}", port))
-        .stdout(Stdio::null())
+        .env("OLLAMA_HOST", format!("127.0.0.1:{}", port));
+
+    // 注入 runners 路径，使 Ollama 能找到 CPU runner
+    if let Some(ref path) = runners_path {
+        cmd.env("OLLAMA_RUNNERS_PATH", path);
+        println!("[Ollama Sidecar] 设置 OLLAMA_RUNNERS_PATH: {}", path.display());
+    } else {
+        // 如果找不到 runners 目录，输出调试信息
+        if let Some(p) = parent {
+            println!("[Ollama Sidecar] 警告: 未找到 ollama_runners 目录，检查路径: {}", p.display());
+            // 列出目录内容帮助调试
+            if let Ok(entries) = std::fs::read_dir(p) {
+                for entry in entries.flatten() {
+                    println!("[Ollama Sidecar]   - {:?}", entry.file_name());
+                }
+            }
+        }
+    }
+
+    cmd.stdout(Stdio::null())
         .stderr(Stdio::null());
     cmd.spawn()
+}
+
+/// 递归复制目录
+fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_all(&src_path, &dst_path)?;
+        } else {
+            std::fs::copy(&src_path, &dst_path)?;
+        }
+    }
+    Ok(())
 }
 
 impl Drop for OllamaSidecar {

@@ -280,8 +280,8 @@ const machineCode = ref('')
 
 // 服务器状态
 const licenseServerStatus = ref('unconfigured')
-// 许可证服务器默认地址（license-final-server.js 默认监听 8083）
-const DEFAULT_AUTH_SERVER_URL = 'http://localhost:8083'
+// 许可证服务器默认地址（license-final-server.js 默认监听 8083，从统一配置读取）
+const DEFAULT_AUTH_SERVER_URL = 'http://127.0.0.1:8083'
 const SERVER_ADDR_STORAGE_KEY = 'license.serverAddress'
 const serverAddress = ref(localStorage.getItem(SERVER_ADDR_STORAGE_KEY) ?? DEFAULT_AUTH_SERVER_URL)
 
@@ -365,6 +365,19 @@ const maximize = () => maximizeWindow()
 const closeWindow = () => closeApp()
 
 onMounted(async () => {
+  // 若用户未手动配置过服务器地址，从统一配置（config/network.ini）更新默认地址
+  if (!localStorage.getItem(SERVER_ADDR_STORAGE_KEY)) {
+    try {
+      const { getServiceUrl } = await import('../utils/networkConfig.js')
+      const url = await getServiceUrl('license')
+      if (url) {
+        DEFAULT_AUTH_SERVER_URL = url
+        serverAddress.value = url
+      }
+    } catch (e) {
+      console.warn('[License] 读取授权服务器配置失败，使用默认地址:', e?.message)
+    }
+  }
   await loadMachineCode()
   await checkLicenseServer()
   await loadRecords()

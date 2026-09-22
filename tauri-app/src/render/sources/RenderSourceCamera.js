@@ -12,7 +12,7 @@ const isUsableStream = (stream) => {
 };
 
 const cloneMediaStream = (stream) => {
-  if (!stream || typeof stream.getTracks !== 'function') return null;
+  if (!stream || typeof stream.getTracks !== 'function') {return null;}
 
   try {
     const clonedStream = new MediaStream();
@@ -47,7 +47,7 @@ const releaseSharedCameraStream = (deviceId, stream) => {
   const key = deviceId || 'default-camera';
   const record = sharedCameraStreams.get(key);
 
-  if (!record || record.stream !== stream) return;
+  if (!record || record.stream !== stream) {return;}
 
   record.users -= 1;
 

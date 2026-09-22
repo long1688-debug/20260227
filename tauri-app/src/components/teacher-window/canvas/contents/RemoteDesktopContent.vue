@@ -1,7 +1,10 @@
 <template>
   <div class="remote-desktop-content">
     <!-- 远程桌面连接成功 -->
-    <div v-if="isConnected" class="remote-desktop-container">
+    <div
+      v-if="isConnected"
+      class="remote-desktop-container"
+    >
       <!-- 远程桌面画面 -->
       <video
         ref="videoRef"
@@ -9,11 +12,14 @@
         :style="videoStyle"
         autoplay
         playsinline
-      ></video>
+      />
 
       <!-- 连接信息覆盖层 -->
       <div class="connection-info">
-        <el-tag size="small" type="success">
+        <el-tag
+          size="small"
+          type="success"
+        >
           <el-icon><CircleCheck /></el-icon>
           已连接
         </el-tag>
@@ -31,7 +37,10 @@
             <el-icon><RefreshRight /></el-icon>
             Ctrl+Alt+Del
           </el-button>
-          <el-button @click="disconnect" type="danger">
+          <el-button
+            type="danger"
+            @click="disconnect"
+          >
             <el-icon><SwitchButton /></el-icon>
             断开
           </el-button>
@@ -40,23 +49,43 @@
     </div>
 
     <!-- 连接中 -->
-    <div v-else-if="isConnecting" class="connecting-state">
-      <el-icon class="is-loading" :size="64"><Loading /></el-icon>
+    <div
+      v-else-if="isConnecting"
+      class="connecting-state"
+    >
+      <el-icon
+        class="is-loading"
+        :size="64"
+      >
+        <Loading />
+      </el-icon>
       <p>正在连接远程桌面...</p>
       <small>{{ connectionAddress }}</small>
     </div>
 
     <!-- 连接失败 -->
-    <div v-else-if="hasError" class="error-state">
-      <el-icon :size="64"><WarningFilled /></el-icon>
+    <div
+      v-else-if="hasError"
+      class="error-state"
+    >
+      <el-icon :size="64">
+        <WarningFilled />
+      </el-icon>
       <p>连接失败</p>
       <small>{{ errorMessage }}</small>
       <div class="error-actions">
-        <el-button size="small" type="primary" @click="retryConnect">
+        <el-button
+          size="small"
+          type="primary"
+          @click="retryConnect"
+        >
           <el-icon><Refresh /></el-icon>
           重试
         </el-button>
-        <el-button size="small" @click="editConfig">
+        <el-button
+          size="small"
+          @click="editConfig"
+        >
           <el-icon><Edit /></el-icon>
           编辑配置
         </el-button>
@@ -64,11 +93,21 @@
     </div>
 
     <!-- 默认占位符 -->
-    <div v-else class="placeholder">
-      <el-icon :size="64"><Monitor /></el-icon>
+    <div
+      v-else
+      class="placeholder"
+    >
+      <el-icon :size="64">
+        <Monitor />
+      </el-icon>
       <p>远程桌面</p>
       <small>支持 RDP, VNC, SSH 协议</small>
-      <el-button size="small" type="primary" style="margin-top: 12px" @click="handleConnect">
+      <el-button
+        size="small"
+        type="primary"
+        style="margin-top: 12px"
+        @click="handleConnect"
+      >
         连接远程桌面
       </el-button>
     </div>
@@ -158,7 +197,7 @@ const disconnect = () => {
  * 切换全屏
  */
 const toggleFullscreen = () => {
-  if (!videoRef.value) return;
+  if (!videoRef.value) {return;}
 
   if (!document.fullscreenElement) {
     videoRef.value.requestFullscreen().catch(err => {

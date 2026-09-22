@@ -23,19 +23,19 @@ const canvasRef = ref(null)
 
 function draw() {
   const canvas = canvasRef.value
-  if (!canvas) return
+  if (!canvas) {return}
   const ctx = canvas.getContext('2d')
   ctx.clearRect(0, 0, canvas.width, canvas.height)
 
-  if (!props.keypoints || props.keypoints.length < 17) return
+  if (!props.keypoints || props.keypoints.length < 17) {return}
 
   // 绘制骨架连线
   ctx.lineWidth = 2
   for (const [i, j] of COCO_SKELETON) {
     const kp1 = props.keypoints[i]
     const kp2 = props.keypoints[j]
-    if (!kp1 || !kp2) continue
-    if (kp1.confidence < props.minConfidence || kp2.confidence < props.minConfidence) continue
+    if (!kp1 || !kp2) {continue}
+    if (kp1.confidence < props.minConfidence || kp2.confidence < props.minConfidence) {continue}
 
     ctx.strokeStyle = '#4ECDC4'
     ctx.beginPath()
@@ -47,7 +47,7 @@ function draw() {
   // 绘制关键点
   for (let i = 0; i < props.keypoints.length && i < COCO_KEYPOINTS.length; i++) {
     const kp = props.keypoints[i]
-    if (kp.confidence < props.minConfidence) continue
+    if (kp.confidence < props.minConfidence) {continue}
 
     const meta = COCO_KEYPOINTS[i]
 

@@ -2,115 +2,214 @@
   <div class="web-functions-view">
     <!-- 标题栏 -->
     <div class="title-bar">
-      <div class="title">实训教学系统 - 视觉分析</div>
+      <div class="title">
+        实训教学系统 - 视觉分析
+      </div>
       <div class="window-controls">
-        <button class="control-btn" @click="goBack">← 返回</button>
-        <button class="control-btn" @click="minimize"><span>－</span></button>
-        <button class="control-btn" @click="maximize"><span>□</span></button>
-        <button class="control-btn close" @click="close"><span>×</span></button>
+        <button
+          class="control-btn"
+          @click="goBack"
+        >
+          ← 返回
+        </button>
+        <button
+          class="control-btn"
+          @click="minimize"
+        >
+          <span>－</span>
+        </button>
+        <button
+          class="control-btn"
+          @click="maximize"
+        >
+          <span>□</span>
+        </button>
+        <button
+          class="control-btn close"
+          @click="close"
+        >
+          <span>×</span>
+        </button>
       </div>
     </div>
 
     <!-- Web功能中心视图 -->
-    <div class="main-content" v-show="!showAnalysisPanel && !showWebPageOpen">
+    <div
+      v-show="!showAnalysisPanel && !showWebPageOpen"
+      class="main-content"
+    >
       <div class="header">
         <h1>Web 功能中心</h1>
-        <p class="subtitle">Training Teaching System - Web Features</p>
+        <p class="subtitle">
+          Training Teaching System - Web Features
+        </p>
       </div>
 
       <div class="features-grid">
         <div class="feature-card student-training">
-          <div class="card-icon">👨‍🎓</div>
+          <div class="card-icon">
+            👨‍🎓
+          </div>
           <div class="card-content">
             <h2>学生实训</h2>
             <p>在线实训课程、提交实验报告、查看学习进度</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openStudentTraining">进入实训</el-button>
-              <el-button @click="viewTrainingInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openStudentTraining"
+              >
+                进入实训
+              </el-button>
+              <el-button @click="viewTrainingInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
 
         <div class="feature-card teacher-management">
-          <div class="card-icon">👨‍🏫</div>
+          <div class="card-icon">
+            👨‍🏫
+          </div>
           <div class="card-content">
             <h2>教师管理</h2>
             <p>管理班级、分配任务、查看学生进度、批改作业</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openTeacherManagement">进入管理</el-button>
-              <el-button @click="viewManagementInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openTeacherManagement"
+              >
+                进入管理
+              </el-button>
+              <el-button @click="viewManagementInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
 
         <div class="feature-card vision-analysis active">
-          <div class="card-icon">👁️</div>
+          <div class="card-icon">
+            👁️
+          </div>
           <div class="card-content">
             <h2>视觉分析</h2>
             <p>AI 视觉分析、学生专注度监测、行为分析报告</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openVisionAnalysis">开始分析</el-button>
-              <el-button @click="viewVisionInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openVisionAnalysis"
+              >
+                开始分析
+              </el-button>
+              <el-button @click="viewVisionInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
 
         <div class="feature-card api-test">
-          <div class="card-icon">🔧</div>
+          <div class="card-icon">
+            🔧
+          </div>
           <div class="card-content">
             <h2>API 测试</h2>
             <p>接口测试、性能监控、日志查看、调试工具</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openApiTest">打开测试</el-button>
-              <el-button @click="viewApiInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openApiTest"
+              >
+                打开测试
+              </el-button>
+              <el-button @click="viewApiInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
 
         <div class="feature-card coco-docs">
-          <div class="card-icon">📊</div>
+          <div class="card-icon">
+            📊
+          </div>
           <div class="card-content">
             <h2>COCO API 文档</h2>
             <p>COCO 数据集统计、接口文档、API 调试</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openCocoDocs">打开文档</el-button>
-              <el-button @click="viewCocoInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openCocoDocs"
+              >
+                打开文档
+              </el-button>
+              <el-button @click="viewCocoInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
 
         <div class="feature-card subtitle-generator">
-          <div class="card-icon">🎬</div>
+          <div class="card-icon">
+            🎬
+          </div>
           <div class="card-content">
             <h2>字幕生成器</h2>
             <p>音视频转写、字幕导出、字幕同步预览</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openSubtitleGenerator">打开生成器</el-button>
-              <el-button @click="viewSubtitleInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openSubtitleGenerator"
+              >
+                打开生成器
+              </el-button>
+              <el-button @click="viewSubtitleInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
 
         <div class="feature-card system-home">
-          <div class="card-icon">🏠</div>
+          <div class="card-icon">
+            🏠
+          </div>
           <div class="card-content">
             <h2>系统首页</h2>
             <p>系统概览、快速导航、状态监控、通知中心</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openSystemHome">进入首页</el-button>
-              <el-button @click="viewSystemInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openSystemHome"
+              >
+                进入首页
+              </el-button>
+              <el-button @click="viewSystemInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
 
         <div class="feature-card service-status">
-          <div class="card-icon">🔍</div>
+          <div class="card-icon">
+            🔍
+          </div>
           <div class="card-content">
             <h2>服务状态</h2>
             <p>服务运行状态、资源使用情况、连接数统计、性能指标</p>
             <div class="card-actions">
-              <el-button type="primary" @click="openServiceStatus">查看状态</el-button>
-              <el-button @click="viewStatusInfo">详情</el-button>
+              <el-button
+                type="primary"
+                @click="openServiceStatus"
+              >
+                查看状态
+              </el-button>
+              <el-button @click="viewStatusInfo">
+                详情
+              </el-button>
             </div>
           </div>
         </div>
@@ -160,24 +259,51 @@
     </div>
 
     <!-- 内嵌 Web 页面视图 -->
-    <div class="web-embed-panel" v-show="showWebPageOpen">
+    <div
+      v-show="showWebPageOpen"
+      class="web-embed-panel"
+    >
       <div class="embed-toolbar">
-        <div class="embed-title">{{ activeWebTitle }}</div>
+        <div class="embed-title">
+          {{ activeWebTitle }}
+        </div>
         <div class="embed-actions">
-          <el-button size="small" type="primary" @click="closeWebPage">关闭</el-button>
-          <a class="open-browser-link" :href="activeWebUrl" target="_blank" rel="noreferrer">在浏览器中打开</a>
+          <el-button
+            size="small"
+            type="primary"
+            @click="closeWebPage"
+          >
+            关闭
+          </el-button>
+          <a
+            class="open-browser-link"
+            :href="activeWebUrl"
+            target="_blank"
+            rel="noreferrer"
+          >在浏览器中打开</a>
         </div>
       </div>
-      <iframe class="web-iframe" :src="activeWebUrl"></iframe>
+      <iframe
+        class="web-iframe"
+        :src="activeWebUrl"
+      />
     </div>
 
     <!-- 视觉分析控制台视图 -->
-    <div class="analysis-panel-container" v-show="showAnalysisPanel && !showWebPageOpen">
+    <div
+      v-show="showAnalysisPanel && !showWebPageOpen"
+      class="analysis-panel-container"
+    >
       <div class="analysis-header">
-        <button class="back-btn" @click="exitAnalysisPanel">
+        <button
+          class="back-btn"
+          @click="exitAnalysisPanel"
+        >
           ← 返回 Web 功能中心
         </button>
-        <h2 class="analysis-title">AI 视觉分析控制台</h2>
+        <h2 class="analysis-title">
+          AI 视觉分析控制台
+        </h2>
         <!-- YOLO 双模式状态显示 -->
         <div class="yolo-mode-status">
           <span class="status-item">
@@ -189,7 +315,12 @@
             <span class="status-icon">{{ getModeIcon(visionStore.detectionMode) }}</span>
             <span>{{ visionStore.detectionModeText }}</span>
           </span>
-          <el-button size="small" type="primary" @click="reloadYoloModel" class="reload-btn">
+          <el-button
+            size="small"
+            type="primary"
+            class="reload-btn"
+            @click="reloadYoloModel"
+          >
             🔄 重载模型
           </el-button>
         </div>
@@ -210,7 +341,11 @@
           </button>
         </div>
         <div class="camera-controls">
-          <button class="camera-btn" @click="toggleCamera" :class="{ active: cameraActive }">
+          <button
+            class="camera-btn"
+            :class="{ active: cameraActive }"
+            @click="toggleCamera"
+          >
             {{ cameraActive ? '📷 已连接' : '📷 连接摄像头' }}
           </button>
         </div>
@@ -222,74 +357,161 @@
           <!-- 基础分析模式 -->
           <template v-if="analysisMode === 'basic'">
             <div class="control-section">
-              <div class="section-title">检测配置</div>
+              <div class="section-title">
+                检测配置
+              </div>
               <div class="config-item">
-                <input type="checkbox" id="face-detect" v-model="visionConfig.faceDetect">
+                <input
+                  id="face-detect"
+                  v-model="visionConfig.faceDetect"
+                  type="checkbox"
+                >
                 <label for="face-detect">人脸检测</label>
               </div>
               <div class="config-item">
-                <input type="checkbox" id="object-detect" v-model="visionConfig.objectDetect">
+                <input
+                  id="object-detect"
+                  v-model="visionConfig.objectDetect"
+                  type="checkbox"
+                >
                 <label for="object-detect">物体检测</label>
               </div>
               <div class="config-item">
-                <input type="checkbox" id="attention-monitor" v-model="visionConfig.attentionMonitor">
+                <input
+                  id="attention-monitor"
+                  v-model="visionConfig.attentionMonitor"
+                  type="checkbox"
+                >
                 <label for="attention-monitor">专注度监测</label>
               </div>
               <div class="config-item">
-                <input type="checkbox" id="emotion-analysis" v-model="visionConfig.emotionAnalysis">
+                <input
+                  id="emotion-analysis"
+                  v-model="visionConfig.emotionAnalysis"
+                  type="checkbox"
+                >
                 <label for="emotion-analysis">情绪分析</label>
               </div>
             </div>
 
             <div class="control-section">
-              <div class="section-title">视频源</div>
-              <button class="source-btn" @click="loadLocalImage">📷 加载本地图片</button>
-              <button class="source-btn" @click="loadLocalVideo">🎬 加载本地视频</button>
-              <button class="source-btn" @click="loadNetworkVideo">🔗 加载网络视频</button>
+              <div class="section-title">
+                视频源
+              </div>
+              <button
+                class="source-btn"
+                @click="loadLocalImage"
+              >
+                📷 加载本地图片
+              </button>
+              <button
+                class="source-btn"
+                @click="loadLocalVideo"
+              >
+                🎬 加载本地视频
+              </button>
+              <button
+                class="source-btn"
+                @click="loadNetworkVideo"
+              >
+                🔗 加载网络视频
+              </button>
               <div class="url-input-wrapper">
-                <input type="text" v-model="videoUrl" placeholder="rtsp:// 或 http:// 视频地址" class="url-input">
-                <button class="source-btn small" @click="connectCamera">连接摄像头</button>
+                <input
+                  v-model="videoUrl"
+                  type="text"
+                  placeholder="rtsp:// 或 http:// 视频地址"
+                  class="url-input"
+                >
+                <button
+                  class="source-btn small"
+                  @click="connectCamera"
+                >
+                  连接摄像头
+                </button>
               </div>
             </div>
 
             <div class="control-section">
               <div class="section-title">
                 <span>分析控制</span>
-                <span class="status-badge" :class="detectionStatus">{{ detectionStatus }}</span>
+                <span
+                  class="status-badge"
+                  :class="detectionStatus"
+                >{{ detectionStatus }}</span>
               </div>
               <div class="detection-commands">
-                <button class="cmd-btn" @click="startDetection" :disabled="isAnalyzing">▶️ 开始检测</button>
-                <button class="cmd-btn" @click="stopDetection" :disabled="!isAnalyzing">⏹️ 停止检测</button>
-                <button class="cmd-btn" @click="clearResults">🗑️ 清除结果</button>
+                <button
+                  class="cmd-btn"
+                  :disabled="isAnalyzing"
+                  @click="startDetection"
+                >
+                  ▶️ 开始检测
+                </button>
+                <button
+                  class="cmd-btn"
+                  :disabled="!isAnalyzing"
+                  @click="stopDetection"
+                >
+                  ⏹️ 停止检测
+                </button>
+                <button
+                  class="cmd-btn"
+                  @click="clearResults"
+                >
+                  🗑️ 清除结果
+                </button>
               </div>
             </div>
 
             <div class="control-section">
-              <div class="section-title">分析间隔</div>
+              <div class="section-title">
+                分析间隔
+              </div>
               <div class="interval-slider">
-                <input type="range" v-model="analysisInterval" min="100" max="2000" step="100">
+                <input
+                  v-model="analysisInterval"
+                  type="range"
+                  min="100"
+                  max="2000"
+                  step="100"
+                >
                 <span class="interval-value">{{ analysisInterval }}ms</span>
               </div>
             </div>
 
             <div class="control-section">
-              <div class="section-title">快捷操作</div>
-              <button class="action-btn stop-btn" @click="stopDetection">
+              <div class="section-title">
+                快捷操作
+              </div>
+              <button
+                class="action-btn stop-btn"
+                @click="stopDetection"
+              >
                 <span class="btn-icon">⏹️</span>
                 <span>停止分析</span>
               </button>
-              <button class="action-btn export-btn" @click="exportData">
+              <button
+                class="action-btn export-btn"
+                @click="exportData"
+              >
                 <span class="btn-icon">📊</span>
                 <span>导出数据</span>
               </button>
-              <button class="action-btn annotation-btn" @click="toggleAnnotation" :class="{ active: annotationEnabled }">
+              <button
+                class="action-btn annotation-btn"
+                :class="{ active: annotationEnabled }"
+                @click="toggleAnnotation"
+              >
                 <span class="btn-icon">✏️</span>
                 <span>{{ annotationEnabled ? '关闭批注' : '开启批注' }}</span>
               </button>
             </div>
 
             <div class="control-section status-section">
-              <div class="section-title">当前状态</div>
+              <div class="section-title">
+                当前状态
+              </div>
               <div class="status-grid">
                 <div class="status-item">
                   <span class="status-label">检测到人脸</span>
@@ -301,7 +523,10 @@
                 </div>
                 <div class="status-item">
                   <span class="status-label">专注度</span>
-                  <span class="status-value attention" :class="attentionClass">{{ attentionScore }}%</span>
+                  <span
+                    class="status-value attention"
+                    :class="attentionClass"
+                  >{{ attentionScore }}%</span>
                 </div>
                 <div class="status-item">
                   <span class="status-label">情绪</span>
@@ -314,42 +539,88 @@
           <!-- 实验评分模式 -->
           <template v-if="analysisMode === 'experiment'">
             <div class="control-section">
-              <div class="section-title">检测配置</div>
+              <div class="section-title">
+                检测配置
+              </div>
               <div class="config-item">
-                <input type="checkbox" id="face-detect-exp" v-model="visionConfig.faceDetect">
+                <input
+                  id="face-detect-exp"
+                  v-model="visionConfig.faceDetect"
+                  type="checkbox"
+                >
                 <label for="face-detect-exp">人脸检测 (LBP)</label>
               </div>
               <div class="config-item">
-                <input type="checkbox" id="object-detect-exp" v-model="visionConfig.objectDetect">
+                <input
+                  id="object-detect-exp"
+                  v-model="visionConfig.objectDetect"
+                  type="checkbox"
+                >
                 <label for="object-detect-exp">实验操作分析 (YOLOv8)</label>
               </div>
             </div>
 
             <div class="control-section">
-              <div class="section-title">视频源</div>
-              <button class="source-btn" @click="loadLocalVideo">🎬 加载本地视频</button>
-              <button class="source-btn" @click="loadNetworkVideo">🔗 加载网络视频</button>
+              <div class="section-title">
+                视频源
+              </div>
+              <button
+                class="source-btn"
+                @click="loadLocalVideo"
+              >
+                🎬 加载本地视频
+              </button>
+              <button
+                class="source-btn"
+                @click="loadNetworkVideo"
+              >
+                🔗 加载网络视频
+              </button>
               <div class="url-input-wrapper">
-                <input type="text" v-model="videoUrl" placeholder="rtsp:// 或 http:// 视频地址" class="url-input">
+                <input
+                  v-model="videoUrl"
+                  type="text"
+                  placeholder="rtsp:// 或 http:// 视频地址"
+                  class="url-input"
+                >
               </div>
             </div>
 
             <div class="control-section">
               <div class="section-title">
                 <span>实验命令</span>
-                <span class="status-badge" :class="yoloStatusClass">{{ yoloStatus }}</span>
+                <span
+                  class="status-badge"
+                  :class="yoloStatusClass"
+                >{{ yoloStatus }}</span>
               </div>
               <div class="experiment-commands">
-                <button class="exp-cmd-btn" @click="sendExperimentCommand('检查完毕')" :disabled="isAnalyzing">
+                <button
+                  class="exp-cmd-btn"
+                  :disabled="isAnalyzing"
+                  @click="sendExperimentCommand('检查完毕')"
+                >
                   📋 检查完毕
                 </button>
-                <button class="exp-cmd-btn" @click="sendExperimentCommand('染色完成')" :disabled="isAnalyzing">
+                <button
+                  class="exp-cmd-btn"
+                  :disabled="isAnalyzing"
+                  @click="sendExperimentCommand('染色完成')"
+                >
                   🧪 染色完成
                 </button>
-                <button class="exp-cmd-btn" @click="sendExperimentCommand('显微镜对准')" :disabled="isAnalyzing">
+                <button
+                  class="exp-cmd-btn"
+                  :disabled="isAnalyzing"
+                  @click="sendExperimentCommand('显微镜对准')"
+                >
                   🔬 显微镜对准
                 </button>
-                <button class="exp-cmd-btn" @click="sendExperimentCommand('清洁完毕')" :disabled="isAnalyzing">
+                <button
+                  class="exp-cmd-btn"
+                  :disabled="isAnalyzing"
+                  @click="sendExperimentCommand('清洁完毕')"
+                >
                   ✨ 清洁完毕
                 </button>
               </div>
@@ -358,29 +629,51 @@
             <div class="control-section">
               <div class="section-title">
                 <span>分析控制</span>
-                <span class="status-badge" :class="detectionStatus">{{ detectionStatus }}</span>
+                <span
+                  class="status-badge"
+                  :class="detectionStatus"
+                >{{ detectionStatus }}</span>
               </div>
               <div class="detection-commands">
-                <button class="cmd-btn success" @click="startExperimentDetection" :disabled="isAnalyzing">
+                <button
+                  class="cmd-btn success"
+                  :disabled="isAnalyzing"
+                  @click="startExperimentDetection"
+                >
                   ▶️ 开始检测
                 </button>
-                <button class="cmd-btn danger" @click="stopExperimentDetection" :disabled="!isAnalyzing">
+                <button
+                  class="cmd-btn danger"
+                  :disabled="!isAnalyzing"
+                  @click="stopExperimentDetection"
+                >
                   ⏹️ 停止实验
                 </button>
               </div>
             </div>
 
             <div class="control-section">
-              <div class="section-title">快捷操作</div>
-              <button class="action-btn confirm-btn" @click="confirmExperimentResults">
+              <div class="section-title">
+                快捷操作
+              </div>
+              <button
+                class="action-btn confirm-btn"
+                @click="confirmExperimentResults"
+              >
                 <span class="btn-icon">✅</span>
                 <span>确认结果</span>
               </button>
-              <button class="action-btn export-btn" @click="exportExperimentData">
+              <button
+                class="action-btn export-btn"
+                @click="exportExperimentData"
+              >
                 <span class="btn-icon">📊</span>
                 <span>导出数据</span>
               </button>
-              <button class="action-btn reset-btn" @click="resetExperimentScores">
+              <button
+                class="action-btn reset-btn"
+                @click="resetExperimentScores"
+              >
                 <span class="btn-icon">🔄</span>
                 <span>重置评分</span>
               </button>
@@ -388,35 +681,69 @@
 
             <!-- 实验评分状态 -->
             <div class="control-section experiment-status-section">
-              <div class="section-title">评分状态</div>
+              <div class="section-title">
+                评分状态
+              </div>
               <div class="experiment-status-grid">
-                <div class="exp-status-item" :class="{ completed: experimentSteps.checkCompleted }">
+                <div
+                  class="exp-status-item"
+                  :class="{ completed: experimentSteps.checkCompleted }"
+                >
                   <span class="exp-status-icon">📋</span>
                   <span class="exp-status-text">步骤验证</span>
-                  <span class="exp-status-badge" v-if="experimentSteps.checkCompleted">✓</span>
+                  <span
+                    v-if="experimentSteps.checkCompleted"
+                    class="exp-status-badge"
+                  >✓</span>
                 </div>
-                <div class="exp-status-item" :class="{ error: experimentSteps.deduction > 0 }">
+                <div
+                  class="exp-status-item"
+                  :class="{ error: experimentSteps.deduction > 0 }"
+                >
                   <span class="exp-status-icon">❌</span>
                   <span class="exp-status-text">扣分项</span>
-                  <span class="exp-status-value" v-if="experimentSteps.deduction > 0">-{{ experimentSteps.deduction }}</span>
+                  <span
+                    v-if="experimentSteps.deduction > 0"
+                    class="exp-status-value"
+                  >-{{ experimentSteps.deduction }}</span>
                 </div>
               </div>
               <div class="experiment-progress">
-                <div class="progress-label">完成进度</div>
-                <div class="progress-bar-wrapper">
-                  <div class="progress-bar-fill" :style="{ width: experimentProgress + '%' }"></div>
+                <div class="progress-label">
+                  完成进度
                 </div>
-                <div class="progress-text">{{ experimentProgress }}%</div>
+                <div class="progress-bar-wrapper">
+                  <div
+                    class="progress-bar-fill"
+                    :style="{ width: experimentProgress + '%' }"
+                  />
+                </div>
+                <div class="progress-text">
+                  {{ experimentProgress }}%
+                </div>
               </div>
             </div>
 
             <div class="control-section log-section">
               <div class="section-title">
                 <span>输出日志</span>
-                <button class="clear-log-btn" @click="clearLogs">清除</button>
+                <button
+                  class="clear-log-btn"
+                  @click="clearLogs"
+                >
+                  清除
+                </button>
               </div>
-              <div class="log-content" ref="logContent">
-                <div v-for="(log, index) in logs" :key="index" class="log-item" :class="getLogClass(log)">
+              <div
+                ref="logContent"
+                class="log-content"
+              >
+                <div
+                  v-for="(log, index) in logs"
+                  :key="index"
+                  class="log-item"
+                  :class="getLogClass(log)"
+                >
                   <span class="log-time">{{ log.time }}</span>
                   <span class="log-message">{{ log.message }}</span>
                 </div>
@@ -426,11 +753,17 @@
         </div>
 
         <!-- 中心主显示区 -->
-        <div class="main-display" ref="mainDisplayRef">
+        <div
+          ref="mainDisplayRef"
+          class="main-display"
+        >
           <!-- 基础分析模式 -->
           <template v-if="analysisMode === 'basic'">
             <!-- 视频显示层 -->
-            <div class="video-layer" ref="videoLayerRef">
+            <div
+              ref="videoLayerRef"
+              class="video-layer"
+            >
               <!-- 网络视频 -->
               <video
                 v-if="currentVideoSource === 'network' && networkVideoUrl"
@@ -441,7 +774,7 @@
                 loop
                 muted
                 playsinline
-              ></video>
+              />
 
               <!-- 本地视频 -->
               <video
@@ -454,7 +787,7 @@
                 muted
                 playsinline
                 controls
-              ></video>
+              />
 
               <!-- 本地图片 -->
               <img
@@ -472,10 +805,13 @@
                 autoplay
                 playsinline
                 muted
-              ></video>
+              />
 
               <!-- 默认占位 -->
-              <div v-if="!currentVideoSource || currentVideoSource === 'none'" class="video-placeholder">
+              <div
+                v-if="!currentVideoSource || currentVideoSource === 'none'"
+                class="video-placeholder"
+              >
                 <div class="placeholder-content">
                   <span class="placeholder-icon">🎥</span>
                   <span class="placeholder-text">请选择视频源</span>
@@ -484,10 +820,16 @@
               </div>
 
               <!-- 检测结果覆盖层 -->
-              <canvas ref="overlayCanvasRef" class="overlay-canvas"></canvas>
+              <canvas
+                ref="overlayCanvasRef"
+                class="overlay-canvas"
+              />
 
               <!-- 批注层 -->
-              <div class="annotation-layer" v-if="annotationEnabled">
+              <div
+                v-if="annotationEnabled"
+                class="annotation-layer"
+              >
                 <AnnotationToolbar
                   v-if="annotationEnabled"
                   :enabled="annotationEnabled"
@@ -521,38 +863,99 @@
                 <span class="waiting-text">{{ experimentStatus }}</span>
               </div>
               <div class="status-right">
-                <div class="attention-indicator" :class="attentionClass">
+                <div
+                  class="attention-indicator"
+                  :class="attentionClass"
+                >
                   <span class="indicator-icon">🧠</span>
                   <span class="indicator-value">专注度: {{ attentionScore }}%</span>
                   <div class="attention-bar">
-                    <div class="attention-fill" :style="{ width: attentionScore + '%' }"></div>
+                    <div
+                      class="attention-fill"
+                      :style="{ width: attentionScore + '%' }"
+                    />
                   </div>
                 </div>
               </div>
             </div>
 
             <!-- 底部播放控制栏 -->
-            <div class="playback-bar" v-if="currentVideoSource !== 'camera'">
-              <div class="timestamp">{{ currentTime }}</div>
-              <div class="progress-bar" @click="seekVideo" ref="progressBarRef">
-                <div class="progress-fill" :style="{ width: progress + '%' }"></div>
-                <div class="progress-thumb" :style="{ left: progress + '%' }"></div>
+            <div
+              v-if="currentVideoSource !== 'camera'"
+              class="playback-bar"
+            >
+              <div class="timestamp">
+                {{ currentTime }}
               </div>
-              <div class="timestamp">{{ duration }}</div>
+              <div
+                ref="progressBarRef"
+                class="progress-bar"
+                @click="seekVideo"
+              >
+                <div
+                  class="progress-fill"
+                  :style="{ width: progress + '%' }"
+                />
+                <div
+                  class="progress-thumb"
+                  :style="{ left: progress + '%' }"
+                />
+              </div>
+              <div class="timestamp">
+                {{ duration }}
+              </div>
 
               <div class="playback-controls">
-                <button class="control-btn" @click="skipBackward">⏮️</button>
-                <button class="control-btn" @click="rewind">⏪</button>
-                <button class="control-btn play-btn" @click="togglePlay">
+                <button
+                  class="control-btn"
+                  @click="skipBackward"
+                >
+                  ⏮️
+                </button>
+                <button
+                  class="control-btn"
+                  @click="rewind"
+                >
+                  ⏪
+                </button>
+                <button
+                  class="control-btn play-btn"
+                  @click="togglePlay"
+                >
                   {{ isPlaying ? '⏸️' : '▶️' }}
                 </button>
-                <button class="control-btn" @click="fastForward">⏩</button>
-                <button class="control-btn" @click="skipForward">⏭️</button>
-                <button class="control-btn" @click="toggleMute">{{ isMuted ? '🔇' : '🔊' }}</button>
-                <input type="range" class="volume-slider" v-model="volume" min="0" max="100" @input="setVolume">
+                <button
+                  class="control-btn"
+                  @click="fastForward"
+                >
+                  ⏩
+                </button>
+                <button
+                  class="control-btn"
+                  @click="skipForward"
+                >
+                  ⏭️
+                </button>
+                <button
+                  class="control-btn"
+                  @click="toggleMute"
+                >
+                  {{ isMuted ? '🔇' : '🔊' }}
+                </button>
+                <input
+                  v-model="volume"
+                  type="range"
+                  class="volume-slider"
+                  min="0"
+                  max="100"
+                  @input="setVolume"
+                >
               </div>
 
-              <div class="video-info" v-if="videoFileHash">
+              <div
+                v-if="videoFileHash"
+                class="video-info"
+              >
                 <span class="file-hash">{{ videoFileHash }}</span>
               </div>
             </div>
@@ -565,7 +968,10 @@
               <span class="experiment-title">{{ experimentTitle }}</span>
               <div class="final-score-display">
                 <span class="score-label">最终得分</span>
-                <span class="score-value" :class="scoreClass">{{ experimentScore }}</span>
+                <span
+                  class="score-value"
+                  :class="scoreClass"
+                >{{ experimentScore }}</span>
               </div>
             </div>
 
@@ -573,7 +979,9 @@
             <div class="experiment-video-section">
               <!-- 左侧：原始画面 -->
               <div class="experiment-video-container left-video">
-                <div class="video-label">原始画面</div>
+                <div class="video-label">
+                  原始画面
+                </div>
                 <div class="video-wrapper">
                   <video
                     v-if="experimentVideoUrl"
@@ -584,8 +992,11 @@
                     loop
                     muted
                     playsinline
-                  ></video>
-                  <div v-else class="video-placeholder">
+                  />
+                  <div
+                    v-else
+                    class="video-placeholder"
+                  >
                     <span class="placeholder-text">等待输入...</span>
                   </div>
                 </div>
@@ -593,10 +1004,18 @@
 
               <!-- 右侧：AI识别画面 -->
               <div class="experiment-video-container right-video">
-                <div class="video-label">AI 识别画面</div>
+                <div class="video-label">
+                  AI 识别画面
+                </div>
                 <div class="video-wrapper">
-                  <canvas ref="experimentOverlayRef" class="experiment-overlay-canvas"></canvas>
-                  <div v-if="!isAnalyzing" class="video-placeholder">
+                  <canvas
+                    ref="experimentOverlayRef"
+                    class="experiment-overlay-canvas"
+                  />
+                  <div
+                    v-if="!isAnalyzing"
+                    class="video-placeholder"
+                  >
                     <span class="placeholder-text">等待检测...</span>
                   </div>
                 </div>
@@ -604,10 +1023,19 @@
             </div>
 
             <!-- 扣分原因显示 -->
-            <div class="deduction-panel" v-if="deductionReasons.length > 0">
-              <div class="deduction-title">扣分原因：</div>
+            <div
+              v-if="deductionReasons.length > 0"
+              class="deduction-panel"
+            >
+              <div class="deduction-title">
+                扣分原因：
+              </div>
               <div class="deduction-list">
-                <div v-for="(reason, index) in deductionReasons" :key="index" class="deduction-item">
+                <div
+                  v-for="(reason, index) in deductionReasons"
+                  :key="index"
+                  class="deduction-item"
+                >
                   <span class="deduction-icon">❌</span>
                   <span class="deduction-text">{{ reason }}</span>
                   <span class="deduction-score">-{{ getDeductionScore(reason) }}分</span>
@@ -617,26 +1045,78 @@
 
             <!-- 底部播放控制栏 -->
             <div class="playback-bar experiment-playback">
-              <div class="timestamp">{{ currentTime }}</div>
-              <div class="progress-bar" @click="seekVideo" ref="progressBarRef">
-                <div class="progress-fill" :style="{ width: progress + '%' }"></div>
-                <div class="progress-thumb" :style="{ left: progress + '%' }"></div>
+              <div class="timestamp">
+                {{ currentTime }}
               </div>
-              <div class="timestamp">{{ duration }}</div>
+              <div
+                ref="progressBarRef"
+                class="progress-bar"
+                @click="seekVideo"
+              >
+                <div
+                  class="progress-fill"
+                  :style="{ width: progress + '%' }"
+                />
+                <div
+                  class="progress-thumb"
+                  :style="{ left: progress + '%' }"
+                />
+              </div>
+              <div class="timestamp">
+                {{ duration }}
+              </div>
 
               <div class="playback-controls">
-                <button class="control-btn" @click="skipBackward">⏮️</button>
-                <button class="control-btn" @click="rewind">⏪</button>
-                <button class="control-btn play-btn" @click="togglePlay">
+                <button
+                  class="control-btn"
+                  @click="skipBackward"
+                >
+                  ⏮️
+                </button>
+                <button
+                  class="control-btn"
+                  @click="rewind"
+                >
+                  ⏪
+                </button>
+                <button
+                  class="control-btn play-btn"
+                  @click="togglePlay"
+                >
                   {{ isPlaying ? '⏸️' : '▶️' }}
                 </button>
-                <button class="control-btn" @click="fastForward">⏩</button>
-                <button class="control-btn" @click="skipForward">⏭️</button>
-                <button class="control-btn" @click="toggleMute">{{ isMuted ? '🔇' : '🔊' }}</button>
-                <input type="range" class="volume-slider" v-model="volume" min="0" max="100" @input="setVolume">
+                <button
+                  class="control-btn"
+                  @click="fastForward"
+                >
+                  ⏩
+                </button>
+                <button
+                  class="control-btn"
+                  @click="skipForward"
+                >
+                  ⏭️
+                </button>
+                <button
+                  class="control-btn"
+                  @click="toggleMute"
+                >
+                  {{ isMuted ? '🔇' : '🔊' }}
+                </button>
+                <input
+                  v-model="volume"
+                  type="range"
+                  class="volume-slider"
+                  min="0"
+                  max="100"
+                  @input="setVolume"
+                >
               </div>
 
-              <div class="video-info" v-if="videoFileHash">
+              <div
+                v-if="videoFileHash"
+                class="video-info"
+              >
                 <span class="file-hash">{{ videoFileHash }}</span>
               </div>
             </div>
@@ -647,20 +1127,40 @@
         <div class="result-panel">
           <!-- 基础分析模式结果 -->
           <template v-if="analysisMode === 'basic'">
-            <div class="panel-title">📊 AI 识别/分析结果</div>
+            <div class="panel-title">
+              📊 AI 识别/分析结果
+            </div>
 
             <!-- 专注度总览 -->
             <div class="attention-overview">
               <div class="attention-score">
-                <div class="score-label">专注度评分</div>
-                <div class="score-value" :class="attentionClass">{{ attentionScore }}</div>
-                <div class="score-level">{{ attentionLevel }}</div>
+                <div class="score-label">
+                  专注度评分
+                </div>
+                <div
+                  class="score-value"
+                  :class="attentionClass"
+                >
+                  {{ attentionScore }}
+                </div>
+                <div class="score-level">
+                  {{ attentionLevel }}
+                </div>
               </div>
               <div class="attention-chart">
                 <div class="chart-bar">
-                  <div class="chart-fill high" :style="{ width: highPercentage + '%' }"></div>
-                  <div class="chart-fill medium" :style="{ width: mediumPercentage + '%' }"></div>
-                  <div class="chart-fill low" :style="{ width: lowPercentage + '%' }"></div>
+                  <div
+                    class="chart-fill high"
+                    :style="{ width: highPercentage + '%' }"
+                  />
+                  <div
+                    class="chart-fill medium"
+                    :style="{ width: mediumPercentage + '%' }"
+                  />
+                  <div
+                    class="chart-fill low"
+                    :style="{ width: lowPercentage + '%' }"
+                  />
                 </div>
                 <div class="chart-legend">
                   <span class="legend-item high">高 {{ highPercentage }}%</span>
@@ -672,30 +1172,57 @@
 
             <!-- 检测结果列表 -->
             <div class="result-content">
-              <div v-if="detectionResults.length === 0" class="empty-result">
+              <div
+                v-if="detectionResults.length === 0"
+                class="empty-result"
+              >
                 <span class="empty-icon">🔍</span>
                 <p>暂无检测结果</p>
-                <p class="empty-hint">开始分析后将显示检测结果</p>
+                <p class="empty-hint">
+                  开始分析后将显示检测结果
+                </p>
               </div>
 
-              <div v-for="(result, index) in detectionResults" :key="index" class="result-item">
+              <div
+                v-for="(result, index) in detectionResults"
+                :key="index"
+                class="result-item"
+              >
                 <div class="result-header">
                   <span class="result-time">{{ result.time }}</span>
-                  <span class="result-badge" v-if="result.faces && result.faces.length > 0">
+                  <span
+                    v-if="result.faces && result.faces.length > 0"
+                    class="result-badge"
+                  >
                     👤 {{ result.faces.length }}
                   </span>
-                  <span class="result-badge" v-if="result.attention">
+                  <span
+                    v-if="result.attention"
+                    class="result-badge"
+                  >
                     🧠 {{ result.attention }}%
                   </span>
                 </div>
 
                 <!-- 人脸检测结果 -->
-                <div class="result-section" v-if="result.faces && result.faces.length > 0">
-                  <div class="result-section-title">人脸检测</div>
-                  <div v-for="(face, fi) in result.faces" :key="fi" class="face-item">
+                <div
+                  v-if="result.faces && result.faces.length > 0"
+                  class="result-section"
+                >
+                  <div class="result-section-title">
+                    人脸检测
+                  </div>
+                  <div
+                    v-for="(face, fi) in result.faces"
+                    :key="fi"
+                    class="face-item"
+                  >
                     <span class="face-label">人脸 {{ fi + 1 }}</span>
                     <span class="face-confidence">{{ (face.confidence * 100).toFixed(1) }}%</span>
-                    <div class="face-bbox" v-if="face.boundingBox">
+                    <div
+                      v-if="face.boundingBox"
+                      class="face-bbox"
+                    >
                       位置: {{ face.boundingBox.x?.toFixed(0) }}, {{ face.boundingBox.y?.toFixed(0) }}
                       ({{ face.boundingBox.width?.toFixed(0) }}×{{ face.boundingBox.height?.toFixed(0) }})
                     </div>
@@ -703,35 +1230,68 @@
                 </div>
 
                 <!-- 物体检测结果 -->
-                <div class="result-section" v-if="result.objects && result.objects.length > 0">
-                  <div class="result-section-title">物体检测</div>
-                  <div v-for="(obj, oi) in result.objects" :key="oi" class="object-item">
+                <div
+                  v-if="result.objects && result.objects.length > 0"
+                  class="result-section"
+                >
+                  <div class="result-section-title">
+                    物体检测
+                  </div>
+                  <div
+                    v-for="(obj, oi) in result.objects"
+                    :key="oi"
+                    class="object-item"
+                  >
                     <span class="object-label">{{ obj.label }}</span>
                     <span class="object-confidence">{{ (obj.confidence * 100).toFixed(1) }}%</span>
                   </div>
                 </div>
 
                 <!-- 专注度结果 -->
-                <div class="result-section" v-if="result.attention">
-                  <div class="result-section-title">专注度</div>
+                <div
+                  v-if="result.attention"
+                  class="result-section"
+                >
+                  <div class="result-section-title">
+                    专注度
+                  </div>
                   <div class="attention-item">
                     <div class="attention-bar-mini">
-                      <div class="attention-fill-mini" :style="{ width: result.attention + '%' }"></div>
+                      <div
+                        class="attention-fill-mini"
+                        :style="{ width: result.attention + '%' }"
+                      />
                     </div>
                     <span class="attention-value">{{ result.attention }}%</span>
                   </div>
                 </div>
 
                 <!-- 情绪结果 -->
-                <div class="result-section" v-if="result.emotions && result.emotions.length > 0">
-                  <div class="result-section-title">情绪分析</div>
-                  <div v-for="(emotion, ei) in result.emotions" :key="ei" class="emotion-item">
+                <div
+                  v-if="result.emotions && result.emotions.length > 0"
+                  class="result-section"
+                >
+                  <div class="result-section-title">
+                    情绪分析
+                  </div>
+                  <div
+                    v-for="(emotion, ei) in result.emotions"
+                    :key="ei"
+                    class="emotion-item"
+                  >
                     <span class="emotion-face">👤</span>
                     <div class="emotion-bars">
-                      <div v-for="(e, index) in emotion.emotions" :key="index" class="emotion-bar-row">
+                      <div
+                        v-for="(e, index) in emotion.emotions"
+                        :key="index"
+                        class="emotion-bar-row"
+                      >
                         <span class="emotion-name">{{ e.emotion }}</span>
                         <div class="emotion-bar-bg">
-                          <div class="emotion-bar-fill" :style="{ width: (e.confidence * 100) + '%' }"></div>
+                          <div
+                            class="emotion-bar-fill"
+                            :style="{ width: (e.confidence * 100) + '%' }"
+                          />
                         </div>
                         <span class="emotion-value">{{ (e.confidence * 100).toFixed(0) }}%</span>
                       </div>
@@ -744,13 +1304,22 @@
 
           <!-- 实验评分模式结果 -->
           <template v-if="analysisMode === 'experiment'">
-            <div class="panel-title">🧪 AI 实验评分</div>
+            <div class="panel-title">
+              🧪 AI 实验评分
+            </div>
 
             <!-- 实验评分总览 -->
             <div class="experiment-score-overview">
               <div class="exp-score-circle">
                 <svg viewBox="0 0 100 100">
-                  <circle cx="50" cy="50" r="45" fill="none" stroke="#2D4A6F" stroke-width="8"/>
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="45"
+                    fill="none"
+                    stroke="#2D4A6F"
+                    stroke-width="8"
+                  />
                   <circle
                     cx="50"
                     cy="50"
@@ -763,14 +1332,20 @@
                     transform="rotate(-90 50 50)"
                   />
                 </svg>
-                <div class="exp-score-value">{{ experimentScore }}</div>
+                <div class="exp-score-value">
+                  {{ experimentScore }}
+                </div>
               </div>
-              <div class="exp-score-label">最终得分</div>
+              <div class="exp-score-label">
+                最终得分
+              </div>
             </div>
 
             <!-- 实验步骤列表 -->
             <div class="experiment-steps-list">
-              <div class="steps-title">实验步骤</div>
+              <div class="steps-title">
+                实验步骤
+              </div>
               <div
                 v-for="(step, index) in experimentStepList"
                 :key="index"
@@ -785,32 +1360,58 @@
 
             <!-- 实验检测结果 -->
             <div class="experiment-result-content">
-              <div v-if="experimentResults.length === 0" class="empty-result">
+              <div
+                v-if="experimentResults.length === 0"
+                class="empty-result"
+              >
                 <span class="empty-icon">🔬</span>
                 <p>暂无检测结果</p>
-                <p class="empty-hint">开始实验后将显示AI检测结果</p>
+                <p class="empty-hint">
+                  开始实验后将显示AI检测结果
+                </p>
               </div>
 
-              <div v-for="(result, index) in experimentResults" :key="index" class="result-item">
+              <div
+                v-for="(result, index) in experimentResults"
+                :key="index"
+                class="result-item"
+              >
                 <div class="result-header">
                   <span class="result-time">{{ result.time }}</span>
-                  <span class="result-badge" v-if="result.detectedObjects && result.detectedObjects.length > 0">
+                  <span
+                    v-if="result.detectedObjects && result.detectedObjects.length > 0"
+                    class="result-badge"
+                  >
                     🔬 {{ result.detectedObjects.length }}
                   </span>
                 </div>
 
                 <!-- 检测到的物体 -->
-                <div class="result-section" v-if="result.detectedObjects && result.detectedObjects.length > 0">
-                  <div class="result-section-title">检测到的操作</div>
-                  <div v-for="(obj, oi) in result.detectedObjects" :key="oi" class="object-item">
+                <div
+                  v-if="result.detectedObjects && result.detectedObjects.length > 0"
+                  class="result-section"
+                >
+                  <div class="result-section-title">
+                    检测到的操作
+                  </div>
+                  <div
+                    v-for="(obj, oi) in result.detectedObjects"
+                    :key="oi"
+                    class="object-item"
+                  >
                     <span class="object-label">{{ obj.label }}</span>
                     <span class="object-confidence">{{ (obj.confidence * 100).toFixed(1) }}%</span>
                   </div>
                 </div>
 
                 <!-- 操作分析 -->
-                <div class="result-section" v-if="result.action">
-                  <div class="result-section-title">操作分析</div>
+                <div
+                  v-if="result.action"
+                  class="result-section"
+                >
+                  <div class="result-section-title">
+                    操作分析
+                  </div>
                   <div class="action-item">
                     <span class="action-icon">🔍</span>
                     <span class="action-text">{{ result.action }}</span>
@@ -1035,14 +1636,14 @@ onUnmounted(() => {
 const isAnalyzing = ref(false)
 const analysisInterval = ref(500)
 const detectionStatus = computed(() => {
-  if (isAnalyzing.value) return '运行中'
+  if (isAnalyzing.value) {return '运行中'}
   return '未开启'
 })
 
 let analysisTimer = null
 
 const startDetection = async () => {
-  if (isAnalyzing.value) return
+  if (isAnalyzing.value) {return}
 
   // 检查是否有视频源
   if (!currentVideoSource.value || currentVideoSource.value === 'none') {
@@ -1115,18 +1716,18 @@ const experimentStepList = computed(() => [
 // 实验进度
 const experimentProgress = computed(() => {
   let completed = 0
-  if (experimentSteps.checkCompleted) completed++
-  if (experimentSteps.dyeingCompleted) completed++
-  if (experimentSteps.microscopeAligned) completed++
-  if (experimentSteps.cleaningCompleted) completed++
+  if (experimentSteps.checkCompleted) {completed++}
+  if (experimentSteps.dyeingCompleted) {completed++}
+  if (experimentSteps.microscopeAligned) {completed++}
+  if (experimentSteps.cleaningCompleted) {completed++}
   return (completed / 4) * 100
 })
 
 // YOLO 状态
 const yoloStatus = ref('未启动')
 const yoloStatusClass = computed(() => {
-  if (yoloStatus.value === 'YOLO 已就绪') return 'success'
-  if (yoloStatus.value === '运行中') return 'running'
+  if (yoloStatus.value === 'YOLO 已就绪') {return 'success'}
+  if (yoloStatus.value === '运行中') {return 'running'}
   return ''
 })
 
@@ -1152,15 +1753,15 @@ const getDeductionScore = (reason) => {
 
 // 得分颜色
 const scoreColor = computed(() => {
-  if (experimentScore.value >= 15) return '#10B981'
-  if (experimentScore.value >= 10) return '#F59E0B'
+  if (experimentScore.value >= 15) {return '#10B981'}
+  if (experimentScore.value >= 10) {return '#F59E0B'}
   return '#EF4444'
 })
 
 // 得分样式类
 const scoreClass = computed(() => {
-  if (experimentScore.value >= 15) return 'high'
-  if (experimentScore.value >= 10) return 'medium'
+  if (experimentScore.value >= 15) {return 'high'}
+  if (experimentScore.value >= 10) {return 'medium'}
   return 'low'
 })
 
@@ -1194,17 +1795,17 @@ const calculateExperimentScore = () => {
   let score = 20
   let deduction = 0
 
-  if (experimentSteps.checkCompleted) score -= 0
-  else deduction += 5
+  if (experimentSteps.checkCompleted) {score -= 0}
+  else {deduction += 5}
 
-  if (experimentSteps.dyeingCompleted) score -= 0
-  else deduction += 5
+  if (experimentSteps.dyeingCompleted) {score -= 0}
+  else {deduction += 5}
 
-  if (experimentSteps.microscopeAligned) score -= 0
-  else deduction += 5
+  if (experimentSteps.microscopeAligned) {score -= 0}
+  else {deduction += 5}
 
-  if (experimentSteps.cleaningCompleted) score -= 0
-  else deduction += 5
+  if (experimentSteps.cleaningCompleted) {score -= 0}
+  else {deduction += 5}
 
   experimentScore.value = Math.max(0, score)
   experimentSteps.deduction = deduction
@@ -1212,7 +1813,7 @@ const calculateExperimentScore = () => {
 
 // 开始实验检测
 const startExperimentDetection = async () => {
-  if (isAnalyzing.value) return
+  if (isAnalyzing.value) {return}
 
   if (!experimentVideoUrl.value) {
     ElMessage.warning('请先加载实验视频')
@@ -1320,13 +1921,13 @@ const loadVideoElement = (url) => {
 
 // 实验分析循环
 const experimentAnalysisLoop = () => {
-  if (!isAnalyzing.value) return
+  if (!isAnalyzing.value) {return}
   requestAnimationFrame(experimentAnalysisLoop)
 }
 
 // 绘制实验覆盖层
 const drawExperimentOverlay = (result) => {
-  if (!experimentOverlayRef.value) return
+  if (!experimentOverlayRef.value) {return}
 
   const canvas = experimentOverlayRef.value
   const ctx = canvas.getContext('2d')
@@ -1491,7 +2092,7 @@ const performAnalysis = async () => {
 
 // 持续分析循环
 const analysisLoop = () => {
-  if (!isAnalyzing.value) return
+  if (!isAnalyzing.value) {return}
   requestAnimationFrame(analysisLoop)
 }
 
@@ -1656,9 +2257,9 @@ const togglePlay = () => {
 }
 
 const getCurrentVideo = () => {
-  if (currentVideoSource.value === 'network') return networkVideoRef.value
-  if (currentVideoSource.value === 'localVideo') return localVideoRef.value
-  if (currentVideoSource.value === 'camera') return cameraVideoRef.value
+  if (currentVideoSource.value === 'network') {return networkVideoRef.value}
+  if (currentVideoSource.value === 'localVideo') {return localVideoRef.value}
+  if (currentVideoSource.value === 'camera') {return cameraVideoRef.value}
   return null
 }
 
@@ -1673,33 +2274,33 @@ const seekVideo = (e) => {
 
 const skipBackward = () => {
   const video = getCurrentVideo()
-  if (video) video.currentTime = 0
+  if (video) {video.currentTime = 0}
 }
 
 const skipForward = () => {
   const video = getCurrentVideo()
-  if (video && video.duration) video.currentTime = video.duration
+  if (video && video.duration) {video.currentTime = video.duration}
 }
 
 const rewind = () => {
   const video = getCurrentVideo()
-  if (video) video.currentTime = Math.max(0, video.currentTime - 10)
+  if (video) {video.currentTime = Math.max(0, video.currentTime - 10)}
 }
 
 const fastForward = () => {
   const video = getCurrentVideo()
-  if (video && video.duration) video.currentTime = Math.min(video.duration, video.currentTime + 10)
+  if (video && video.duration) {video.currentTime = Math.min(video.duration, video.currentTime + 10)}
 }
 
 const toggleMute = () => {
   isMuted.value = !isMuted.value
   const video = getCurrentVideo()
-  if (video) video.muted = isMuted.value
+  if (video) {video.muted = isMuted.value}
 }
 
 const setVolume = () => {
   const video = getCurrentVideo()
-  if (video) video.volume = volume.value / 100
+  if (video) {video.volume = volume.value / 100}
 }
 
 // 视频时间格式化
@@ -1733,14 +2334,14 @@ const attentionScore = ref(0)
 const dominantEmotion = ref('未知')
 
 const attentionLevel = computed(() => {
-  if (attentionScore.value >= 80) return '高度专注'
-  if (attentionScore.value >= 50) return '一般专注'
+  if (attentionScore.value >= 80) {return '高度专注'}
+  if (attentionScore.value >= 50) {return '一般专注'}
   return '注意力分散'
 })
 
 const attentionClass = computed(() => {
-  if (attentionScore.value >= 80) return 'high'
-  if (attentionScore.value >= 50) return 'medium'
+  if (attentionScore.value >= 80) {return 'high'}
+  if (attentionScore.value >= 50) {return 'medium'}
   return 'low'
 })
 
@@ -1753,19 +2354,19 @@ const attentionHistory = computed(() => {
 })
 
 const highPercentage = computed(() => {
-  if (attentionHistory.value.length === 0) return 0
+  if (attentionHistory.value.length === 0) {return 0}
   const high = attentionHistory.value.filter(s => s >= 80).length
   return Math.round((high / attentionHistory.value.length) * 100)
 })
 
 const mediumPercentage = computed(() => {
-  if (attentionHistory.value.length === 0) return 0
+  if (attentionHistory.value.length === 0) {return 0}
   const medium = attentionHistory.value.filter(s => s >= 50 && s < 80).length
   return Math.round((medium / attentionHistory.value.length) * 100)
 })
 
 const lowPercentage = computed(() => {
-  if (attentionHistory.value.length === 0) return 0
+  if (attentionHistory.value.length === 0) {return 0}
   const low = attentionHistory.value.filter(s => s < 50).length
   return Math.round((low / attentionHistory.value.length) * 100)
 })
@@ -1901,7 +2502,7 @@ const initOverlayCanvas = () => {
 }
 
 const drawOverlay = () => {
-  if (!overlayCanvasRef.value) return
+  if (!overlayCanvasRef.value) {return}
 
   const canvas = overlayCanvasRef.value
   const ctx = canvas.getContext('2d')

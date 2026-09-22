@@ -12,7 +12,10 @@
         :value="device.name"
       >
         <span>{{ device.name }}</span>
-        <span v-if="device.isDefault" class="default-badge">默认</span>
+        <span
+          v-if="device.isDefault"
+          class="default-badge"
+        >默认</span>
       </el-option>
     </el-select>
   </div>

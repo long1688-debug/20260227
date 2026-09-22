@@ -1,9 +1,15 @@
 <template>
   <div class="excel-content">
     <!-- Excel 表格内容 -->
-    <div v-if="sheets.length > 0" class="spreadsheet-viewer">
+    <div
+      v-if="sheets.length > 0"
+      class="spreadsheet-viewer"
+    >
       <!-- 工作表标签 -->
-      <div class="sheet-tabs" v-if="sheets.length > 1">
+      <div
+        v-if="sheets.length > 1"
+        class="sheet-tabs"
+      >
         <el-button
           v-for="(sheet, index) in sheets"
           :key="index"
@@ -17,9 +23,15 @@
       
       <!-- 表格内容 -->
       <div class="table-container">
-        <table v-if="currentSheetData" class="excel-table">
+        <table
+          v-if="currentSheetData"
+          class="excel-table"
+        >
           <tbody>
-            <tr v-for="(row, rowIndex) in currentSheetData" :key="rowIndex">
+            <tr
+              v-for="(row, rowIndex) in currentSheetData"
+              :key="rowIndex"
+            >
               <td 
                 v-for="(cell, colIndex) in row" 
                 :key="colIndex"
@@ -31,27 +43,43 @@
           </tbody>
         </table>
         
-        <div v-else class="empty-sheet">
+        <div
+          v-else
+          class="empty-sheet"
+        >
           <p>当前工作表为空</p>
         </div>
       </div>
     </div>
     
     <!-- 加载状态 -->
-    <div v-else-if="loading" class="loading-state">
-      <el-icon class="is-loading"><Loading /></el-icon>
+    <div
+      v-else-if="loading"
+      class="loading-state"
+    >
+      <el-icon class="is-loading">
+        <Loading />
+      </el-icon>
       <p>正在解析 Excel 文件...</p>
     </div>
     
     <!-- 错误状态 -->
-    <div v-else-if="error" class="error-state">
+    <div
+      v-else-if="error"
+      class="error-state"
+    >
       <el-icon><Warning /></el-icon>
       <p>{{ error }}</p>
     </div>
     
     <!-- 空状态 -->
-    <div v-else class="empty-state">
-      <el-icon :size="64"><Document /></el-icon>
+    <div
+      v-else
+      class="empty-state"
+    >
+      <el-icon :size="64">
+        <Document />
+      </el-icon>
       <p>暂无 Excel 文件内容</p>
     </div>
   </div>
@@ -77,13 +105,13 @@ const error = ref('');
 
 // 计算属性
 const currentSheetData = computed(() => {
-  if (sheets.value.length === 0) return null;
+  if (sheets.value.length === 0) {return null;}
   return sheets.value[currentSheetIndex.value]?.data || [];
 });
 
 // 方法
 const loadExcel = async () => {
-  if (!props.source) return;
+  if (!props.source) {return;}
 
   loading.value = true;
   error.value = '';

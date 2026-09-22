@@ -18,15 +18,30 @@
 
 
     <!-- 错误状态 -->
-    <div v-if="error && !hasVideoSource" class="state-container error">
-      <el-icon :size="48"><Warning /></el-icon>
+    <div
+      v-if="error && !hasVideoSource"
+      class="state-container error"
+    >
+      <el-icon :size="48">
+        <Warning />
+      </el-icon>
       <p>{{ error }}</p>
-      <el-button size="small" @click="loadVideo">重新加载</el-button>
+      <el-button
+        size="small"
+        @click="loadVideo"
+      >
+        重新加载
+      </el-button>
     </div>
 
     <!-- 空状态 -->
-    <div v-if="!hasVideoSource && !error" class="state-container empty">
-      <el-icon :size="48"><VideoPlay /></el-icon>
+    <div
+      v-if="!hasVideoSource && !error"
+      class="state-container empty"
+    >
+      <el-icon :size="48">
+        <VideoPlay />
+      </el-icon>
       <p>本地视频</p>
       <small>请选择视频文件</small>
     </div>
@@ -142,7 +157,7 @@ const cleanupBlobUrl = () => {
 
 // 🎯 注册视频到同步系统
 const registerToSyncSystem = () => {
-  if (!videoRef.value || !props.source.id || isSyncRegistered) return;
+  if (!videoRef.value || !props.source.id || isSyncRegistered) {return;}
 
   // 使用 source.id 作为 canvasId（FreeCanvas 中每个源有唯一 ID）
   const canvasId = props.source.id;
@@ -153,7 +168,7 @@ const registerToSyncSystem = () => {
 
 // 🎯 从同步系统注销
 const unregisterFromSyncSystem = () => {
-  if (!isSyncRegistered) return;
+  if (!isSyncRegistered) {return;}
 
   const canvasId = props.source.id;
   unregisterSlaveVideo(canvasId, props.source);

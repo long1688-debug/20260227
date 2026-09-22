@@ -1,0 +1,905 @@
+package com.training.mobilecontrol
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
+import java.net.URI
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 操控页：
+ *  - 下行：教师端桌面 JPEG 帧 → ImageView
+ *  - 上行：触摸（移动/左键/右键/滚轮）、快捷键、软键盘文字 → 输入事件
+ *  - 上行：安卓摄像头（CameraX）与安卓桌面（MediaProjection）回传
+ */
+class ControlActivity : AppCompatActivity(),
+    TeacherClient.Listener,
+    CameraStreamer.FrameSink {
+
+    companion object {
+        const val EXTRA_IP = "ip"
+        const val EXTRA_PORT = "port"
+        const val EXTRA_TOKEN = "token"
+        private const val TAG = "MctrlControl"
+        /** 构建标识：报错时会带上，用于确认手机上跑的是哪个包 */
+        private const val BUILD_STAMP = "0927-2056"
+        private const val PING_INTERVAL_MS = 20_000L
+        private const val LONG_PRESS_MS = 550L
+        private const val MOVE_THROTTLE_MS = 16L
+        private const val WHEEL_STEP_PX = 26f
+        private const val PREFS = "mobile_control"
+    }
+
+    private lateinit var desktopView: ImageView
+    private lateinit var tipOverlay: TextView
+    private lateinit var btnCamera: Button
+    private lateinit var btnScreen: Button
+    private lateinit var btnDisconnect: Button
+    private lateinit var btnColumn: LinearLayout
+
+    private var client: TeacherClient? = null
+    private lateinit var cameraStreamer: CameraStreamer
+    private val decodeExecutor = Executors.newSingleThreadExecutor()
+    private val frameDecoding = AtomicBoolean(false)
+    private val handler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var connected = false
+
+    /** 投屏服务启动中（startForegroundService 到 onStartCommand 有延迟） */
+    @Volatile
+    private var screenStarting = false
+
+    private val pingRunnable = object : Runnable {
+        override fun run() {
+            client?.sendHeartbeat()
+            handler.postDelayed(this, PING_INTERVAL_MS)
+        }
+    }
+
+    // ------------------------------------------------------------- 触摸状态
+
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+    private var tapPending = false
+    private var dragging = false
+    private var leftDown = false
+    private var twoFingerPending = false
+    private var scrollMode = false
+    private var lastMoveAt = 0L
+    private var lastX = 0f
+    private var lastY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var prevCenterY = 0f
+    private var wheelAcc = 0f
+    private var longPressed = false
+
+    private val longPressRunnable = Runnable {
+        if (tapPending && !dragging && !scrollMode) {
+            tapPending = false
+            longPressed = true
+            sendMove(lastX, lastY)
+            client?.sendEvents(Events.click(2))
+        }
+    }
+
+    // ------------------------------------------------------------- 权限
+
+    private val cameraPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startCameraCast()
+            else Toast.makeText(this, R.string.camera_permission_denied, Toast.LENGTH_SHORT).show()
+        }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* 忽略结果 */ }
+
+    private val projectionLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val data = result.data
+            if (result.resultCode == RESULT_OK && data != null) {
+                startProjectionService(result.resultCode, data, 0)
+            } else {
+                Toast.makeText(this, "已取消桌面投屏", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    /** 桌面投屏回传系统声音所需的录音权限（Android 10+，不含麦克风） */
+    private val audioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            launchProjection()
+        }
+
+    private fun launchProjection() {
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        projectionLauncher.launch(mpm.createScreenCaptureIntent())
+    }
+
+    /**
+     * 启动录屏服务：授权数据放进进程内静态字段（避免部分机型 Intent extras 序列化失败）；
+     * startForegroundService 偶发会因系统刚关闭授权弹窗被判为后台而抛异常，这里稍后重试一次，
+     * 仍失败则把具体异常类名与信息提示出来。
+     */
+    private fun startProjectionService(resultCode: Int, data: Intent, attempt: Int) {
+        ProjectionService.pendingResultCode = resultCode
+        ProjectionService.pendingData = data
+        ProjectionService.lastError = null
+        try {
+            // 授权双通道下发：Intent extras（跨实例可靠）+ 进程内静态字段（extras 序列化
+            // 失败时兜底），任一通道可用即可启动
+            val intent = Intent(this, ProjectionService::class.java)
+                .putExtra(ProjectionService.EXTRA_RESULT_CODE, resultCode)
+                .putExtra(ProjectionService.EXTRA_RESULT_DATA, data)
+            ContextCompat.startForegroundService(this, intent)
+            screenStarting = true
+            Session.screenOn = true
+            syncMediaStatus()
+            updateButtons()
+            Toast.makeText(this, "正在启动桌面投屏（含系统声音）…", Toast.LENGTH_SHORT).show()
+            val baseline = Session.screenFrames
+            // 服务启动有延迟，稍后核对真实状态
+            handler.postDelayed({ verifyScreenCast(baseline) }, 1800)
+        } catch (e: Exception) {
+            Log.w(TAG, "startForegroundService 失败(第${attempt + 1}次): $e")
+            if (attempt < 1) {
+                // 授权系统弹窗刚关闭时可能被判为后台，稍后重试一次
+                handler.postDelayed({ startProjectionService(resultCode, data, attempt + 1) }, 600)
+            } else {
+                screenStarting = false
+                Session.screenOn = false
+                syncMediaStatus()
+                updateButtons()
+                Toast.makeText(
+                    this,
+                    "桌面投屏启动失败：${e.javaClass.simpleName}: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    /** 校验投屏服务是否真的跑起来了，避免「点了没反应」 */
+    private fun verifyScreenCast(baseline: Long) {
+        screenStarting = false
+        if (ProjectionService.running) {
+            Session.screenOn = true
+            syncMediaStatus()
+            updateButtons()
+            if (Session.screenFrames > baseline) {
+                Toast.makeText(this, "桌面投屏已开启，画面与声音正在教师端全屏显示", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(
+                    this,
+                    "桌面投屏已开启但未发出画面，请确认教师端服务在线",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        } else if (Session.screenOn) {
+            Session.screenOn = false
+            syncMediaStatus()
+            updateButtons()
+            Toast.makeText(
+                this,
+                (ProjectionService.lastError ?: "桌面投屏启动失败，请重试") + "（$BUILD_STAMP）",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        updateButtons()
+    }
+
+    // ------------------------------------------------------------- 生命周期
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_control)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // 全屏沉浸：隐藏系统状态栏/手势条，顶栏可完整展示（AppCompat 的 windowFullscreen 在
+        // Android 15+ 边到边模式下可能不生效，这里显式隐藏）
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        desktopView = findViewById(R.id.desktopView)
+        tipOverlay = findViewById(R.id.tipOverlay)
+        btnCamera = findViewById(R.id.btnCamera)
+        btnScreen = findViewById(R.id.btnScreen)
+        btnDisconnect = findViewById(R.id.btnDisconnect)
+        btnColumn = findViewById(R.id.btnColumn)
+
+        cameraStreamer = CameraStreamer(this).also { it.sink = this }
+
+        setupTouch()
+        setupButtons()
+        applyInsets()
+        initDiagnostics()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        connect()
+    }
+
+    /** 避开系统状态栏 / 刘海 / 手势条，保证右侧按钮完整可见、可点 */
+    private var colBase: IntArray = intArrayOf(0, 0, 0, 0)
+
+    private fun applyInsets() {
+        colBase = intArrayOf(
+            btnColumn.paddingLeft, btnColumn.paddingTop,
+            btnColumn.paddingRight, btnColumn.paddingBottom
+        )
+        val root = findViewById<View>(R.id.rootView)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            applyInsetsTo(insets)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
+        // 备份通道：直接在 decorView 上挂平台监听，确保横屏侧边栏（导航条/挖孔）insets 一定能拿到
+        window.decorView.setOnApplyWindowInsetsListener { _, insets ->
+            applyInsetsTo(WindowInsetsCompat.toWindowInsetsCompat(insets))
+            insets
+        }
+        window.decorView.requestApplyInsets()
+        applySystemInsetsFallback()
+    }
+
+    /**
+     * 兜底：部分机型的 root 不回调 insets，直接从 decorView 当前值取；
+     * 获得焦点后（系统栏隐藏/恢复之后）再补一次，避免按钮被状态栏或刘海切掉。
+     */
+    private fun applySystemInsetsFallback() {
+        val ri = window.decorView.rootWindowInsets ?: return
+        applyInsetsTo(WindowInsetsCompat.toWindowInsetsCompat(ri))
+    }
+
+    private fun applyInsetsTo(insets: WindowInsetsCompat) {
+        val sys = WindowInsetsCompat.Type.systemBars()
+        val visible = insets.getInsets(sys)
+        // 部分机型在系统栏「可见但 inset 被报成 0」时会漏算，导致内容被导航条/状态栏盖住，
+        // 这里用「忽略可见性」的值兜底；只有系统栏确实全部隐藏时才按 0 处理（保持满屏）
+        val anyBarVisible = insets.isVisible(WindowInsetsCompat.Type.statusBars()) ||
+            insets.isVisible(WindowInsetsCompat.Type.navigationBars())
+        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                insets.getInsetsIgnoringVisibility(sys)
+            } catch (e: IllegalArgumentException) {
+                visible
+            }
+        } else {
+            visible
+        }
+        val src = if (anyBarVisible) ignoring else visible
+        val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+        val l = maxOf(src.left, cut.left)
+        val t = maxOf(src.top, cut.top)
+        val r = maxOf(src.right, cut.right)
+        val b = maxOf(src.bottom, cut.bottom)
+        lastBars = "$l,$t,$r,$b vis=$anyBarVisible"
+        if (l == 0 && t == 0 && r == 0 && b == 0) {
+            enforceColumnSafeArea()
+            return
+        }
+        btnColumn.setPadding(
+            colBase[0], colBase[1] + t,
+            colBase[2] + r, colBase[3] + b
+        )
+        desktopView.setPadding(l, t, r, b)
+        enforceColumnSafeArea()
+    }
+
+    /**
+     * 兜底钳位：窗口按「屏幕坐标」对齐——
+     * ① 横屏时系统可能把窗口横向偏移/加宽到超出可见屏幕（挖孔侧只偏移不收缩），
+     *    此时按钮列和教师端镜像会一起被切出右侧，需整棵树左移补齐；
+     * ② 按钮列右缘至少离屏幕右缘 24dp，保证「摄像直播 / 桌面投屏 / 断开」文字完整可读。
+     */
+    private fun enforceColumnSafeArea() {
+        btnColumn.post {
+            val root = findViewById<View>(R.id.rootView) ?: return@post
+            val dm = resources.displayMetrics
+            val screenW = screenWidth()
+            if (screenW <= 400) return@post
+
+            // 只修「小幅度错位」（系统把窗口横向偏移几十~几百 px 的情况）；
+            // 数值异常大说明屏幕宽度取错了，宁可不修，避免把整块内容推飞
+            val rootLoc = IntArray(2)
+            root.getLocationOnScreen(rootLoc)
+            val rootBaseLeft = rootLoc[0] - root.translationX
+            val winOverflow = rootBaseLeft + root.width - screenW
+            root.translationX = if (winOverflow > 0f && winOverflow <= 400f) -winOverflow else 0f
+
+            // 按钮列右缘至少离「屏幕」右缘 24dp（文字本身再内缩 18dp，合计 42dp）
+            val minEdge = (24 * dm.density).toInt()
+            val colLoc = IntArray(2)
+            btnColumn.getLocationOnScreen(colLoc)
+            val colBaseRight = colLoc[0] + btnColumn.width - btnColumn.translationX
+            lastRawCol = colBaseRight.toInt()
+            val overflow = colBaseRight - (screenW - minEdge)
+            btnColumn.translationX = if (overflow > 0f && overflow <= 600f) -overflow else 0f
+            updateDiagnostics()
+        }
+    }
+
+    /** 当前朝向下的屏幕宽度：优先取显示真实尺寸，避免 displayMetrics 在旋转后过期 */
+    private fun screenWidth(): Int {
+        try {
+            val p = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealSize(p)
+            if (p.x in 400..20000) return p.x
+        } catch (_: Exception) {
+        }
+        val dm = resources.displayMetrics
+        return if (dm.widthPixels in 400..20000) dm.widthPixels else dm.heightPixels
+    }
+
+    // ------------------------------------------- 临时诊断浮层（定位横屏截断，联调后删除）
+
+    private var diagView: TextView? = null
+    private var lastBars: String = "-"
+    /** 按钮列右缘在「钳位前」的屏幕坐标；raw > scr 即证明窗口错位超出屏幕 */
+    private var lastRawCol: Int = -1
+
+    private fun initDiagnostics() {
+        val root = findViewById<FrameLayout>(R.id.rootView) ?: return
+        val tv = TextView(this)
+        tv.setTextColor(0xFFFFFFFF.toInt())
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10f)
+        tv.alpha = 0.55f
+        tv.setBackgroundColor(0x99000000.toInt())
+        tv.setPadding(6, 4, 6, 4)
+        root.addView(
+            tv,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            )
+        )
+        diagView = tv
+        updateDiagnostics()
+        btnColumn.post { updateDiagnostics() }
+    }
+
+    private fun updateDiagnostics() {
+        val tv = diagView ?: return
+        val root = findViewById<View>(R.id.rootView) ?: return
+        val dm = resources.displayMetrics
+        val screenW = screenWidth()
+        val decorLoc = IntArray(2)
+        window.decorView.getLocationOnScreen(decorLoc)
+        val colLoc = IntArray(2)
+        btnColumn.getLocationOnScreen(colLoc)
+        val colScr = colLoc[0] + btnColumn.width
+        tv.text = "build $BUILD_STAMP  scr=$screenW  win=${root.width}x${root.height}" +
+            "  dm=${dm.widthPixels}x${dm.heightPixels} d=${dm.density}\n" +
+            "winXY=${decorLoc[0]},${decorLoc[1]}  bars=$lastBars\n" +
+            "col r=${btnColumn.right}  raw=$lastRawCol  colScr=$colScr" +
+            "  pad=${btnColumn.paddingRight}  tx=${btnColumn.translationX.toInt()}"
+    }
+
+    /**
+     * manifest 声明了 configChanges，旋转 / 180° 翻转不会重建 Activity：
+     * 挖孔会换到另一条短边，必须重新取 insets 并复位钳位，否则按钮列沿用上一朝向的排布。
+     */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val root = findViewById<View>(R.id.rootView)
+        btnColumn.translationX = 0f
+        root?.translationX = 0f
+        window.decorView.requestApplyInsets()
+        if (root != null) ViewCompat.requestApplyInsets(root)
+        applySystemInsetsFallback()
+        enforceColumnSafeArea()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applySystemInsetsFallback()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 系统状态栏可手动停止投屏，这里同步一次真实状态
+        if (Session.screenOn && !ProjectionService.running) {
+            Session.screenOn = false
+            syncMediaStatus()
+        }
+        updateButtons()
+        applySystemInsetsFallback()
+    }
+
+    override fun onDestroy() {
+        teardown()
+        super.onDestroy()
+    }
+
+    override fun onBackPressed() {
+        confirmAndFinish()
+    }
+
+    // ------------------------------------------------------------- 连接
+
+    private fun connect() {
+        val ip = intent.getStringExtra(EXTRA_IP) ?: Session.ip
+        val port = intent.getIntExtra(EXTRA_PORT, Session.port)
+        val token = intent.getStringExtra(EXTRA_TOKEN) ?: Session.token
+        if (ip.isBlank() || port <= 0 || token.isBlank()) {
+            Toast.makeText(this, "缺少连接参数", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        Session.ip = ip
+        Session.port = port
+        Session.token = token
+
+        setOverlay(getString(R.string.status_connecting), false)
+
+        val name = Build.MODEL?.take(24) ?: "Android"
+        val uri = URI("ws://$ip:$port")
+        val c = TeacherClient(uri, token, name, this)
+        client = c
+        Session.client = c
+        c.connect()
+        updateButtons()
+    }
+
+    private fun reconnect() {
+        if (client != null) return
+        connect()
+    }
+
+    private fun teardown() {
+        handler.removeCallbacksAndMessages(null)
+        try {
+            cameraStreamer.release()
+        } catch (_: Exception) {
+        }
+        if (Session.screenOn || ProjectionService.running) {
+            try {
+                stopService(Intent(this, ProjectionService::class.java))
+            } catch (_: Exception) {
+            }
+        }
+        val c = client
+        client = null
+        Session.reset()
+        try {
+            c?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            decodeExecutor.shutdownNow()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun confirmAndFinish() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.btn_disconnect)
+            .setMessage("确定断开并退出操控吗？")
+            .setPositiveButton("断开") { _, _ -> finish() }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ----------------------------------------------------- TeacherClient 回调
+
+    override fun onSocketOpen() {
+        runOnUiThread {
+            connected = true
+            setOverlay(getString(R.string.waiting_desktop), false)
+            handler.removeCallbacks(pingRunnable)
+            handler.postDelayed(pingRunnable, PING_INTERVAL_MS)
+            syncMediaStatus()
+            updateButtons()
+        }
+    }
+
+    override fun onSocketMessage(text: String) {
+        try {
+            val json = JSONObject(text)
+            when (json.optString("type")) {
+                "error" -> runOnUiThread {
+                    Toast.makeText(this, json.optString("message", "连接错误"), Toast.LENGTH_LONG)
+                        .show()
+                }
+                "welcome" -> Log.i(TAG, "收到 welcome: $text")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "消息解析失败: ${e.message}")
+        }
+    }
+
+    override fun onSocketFrame(data: ByteArray) {
+        if (data.isEmpty()) return
+        if (data[0].toInt() and 0xFF != Session.FRAME_DESKTOP) return
+        if (data.size < 3) return
+        if (!frameDecoding.compareAndSet(false, true)) return
+        try {
+            decodeExecutor.execute {
+                val bmp = try {
+                    BitmapFactory.decodeByteArray(data, 1, data.size - 1)
+                } catch (e: Exception) {
+                    Log.w(TAG, "桌面帧解码失败: ${e.message}")
+                    null
+                } finally {
+                    frameDecoding.set(false)
+                }
+                runOnUiThread {
+                    if (bmp != null) {
+                        desktopView.setImageBitmap(bmp)
+                        if (tipOverlay.visibility == View.VISIBLE) {
+                            tipOverlay.visibility = View.GONE
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            frameDecoding.set(false)
+            Log.w(TAG, "提交解码任务失败: ${e.message}")
+        }
+    }
+
+    override fun onSocketClosed(code: Int, reason: String, remote: Boolean) {
+        runOnUiThread {
+            connected = false
+            handler.removeCallbacks(pingRunnable)
+            setOverlay(getString(R.string.status_closed, code, reason.ifBlank { "closed" }), true)
+            // 关掉本地回传，避免对着断开的连接空转
+            if (cameraStreamer.isRunning()) cameraStreamer.stop()
+            Session.cameraOn = false
+            if (ProjectionService.running) {
+                stopService(Intent(this, ProjectionService::class.java))
+            }
+            Session.screenOn = false
+            client = null
+            Session.client = null
+            updateButtons()
+        }
+    }
+
+    override fun onSocketError(e: Throwable) {
+        Log.e(TAG, "WebSocket 错误: ${e.message}")
+        runOnUiThread {
+            if (!connected) {
+                setOverlay("连接失败：${e.message ?: "未知错误"}\n点击画面重试", true)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- 画面
+
+    private fun setOverlay(text: CharSequence, clickable: Boolean) {
+        tipOverlay.text = text
+        tipOverlay.visibility = View.VISIBLE
+        tipOverlay.isClickable = clickable
+        tipOverlay.setOnClickListener {
+            if (clickable) {
+                tipOverlay.visibility = View.GONE
+                tipOverlay.setOnClickListener(null)
+                if (client == null) reconnect()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- 触摸
+
+    private fun setupTouch() {
+        desktopView.setOnTouchListener { v, ev ->
+            if (desktopView.drawable == null) return@setOnTouchListener false
+            val count = ev.pointerCount
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    lastX = ev.x
+                    lastY = ev.y
+                    tapPending = true
+                    dragging = false
+                    leftDown = false
+                    longPressed = false
+                    twoFingerPending = false
+                    scrollMode = false
+                    wheelAcc = 0f
+                    sendMove(ev.x, ev.y)
+                    handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    if (count == 2 && !dragging) {
+                        twoFingerPending = true
+                        tapPending = false
+                        prevCenterY = centerY(ev)
+                    }
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    lastX = ev.x
+                    lastY = ev.y
+                    if (count >= 2) {
+                        val cy = centerY(ev)
+                        if (scrollMode || kotlin.math.abs(cy - prevCenterY) > touchSlop ||
+                            kotlin.math.abs(ev.x - downX) > touchSlop
+                        ) {
+                            twoFingerPending = false
+                            if (!scrollMode) {
+                                handler.removeCallbacks(longPressRunnable)
+                                scrollMode = true
+                                prevCenterY = cy
+                                wheelAcc = 0f
+                            } else {
+                                wheelAcc += (prevCenterY - cy)
+                                prevCenterY = cy
+                                while (wheelAcc >= WHEEL_STEP_PX) {
+                                    client?.sendSingle(Events.wheel(120))
+                                    wheelAcc -= WHEEL_STEP_PX
+                                }
+                                while (wheelAcc <= -WHEEL_STEP_PX) {
+                                    client?.sendSingle(Events.wheel(-120))
+                                    wheelAcc += WHEEL_STEP_PX
+                                }
+                            }
+                        }
+                    } else {
+                        if (tapPending &&
+                            (kotlin.math.abs(ev.x - downX) > touchSlop ||
+                                kotlin.math.abs(ev.y - downY) > touchSlop)
+                        ) {
+                            tapPending = false
+                            handler.removeCallbacks(longPressRunnable)
+                            dragging = true
+                            client?.sendSingle(Events.down(0))
+                            leftDown = true
+                        }
+                        if (dragging) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastMoveAt >= MOVE_THROTTLE_MS) {
+                                lastMoveAt = now
+                                sendMove(ev.x, ev.y)
+                            }
+                        }
+                    }
+                }
+
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (ev.actionIndex == 1 || count > 2) {
+                        scrollMode = false
+                        twoFingerPending = false
+                        wheelAcc = 0f
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    when {
+                        twoFingerPending -> {
+                            // 双指点按 = 右键
+                            sendMove(lastX, lastY)
+                            client?.sendEvents(Events.click(2))
+                        }
+                        tapPending && !longPressed -> {
+                            sendMove(ev.x, ev.y)
+                            client?.sendEvents(Events.click(0))
+                        }
+                        leftDown -> {
+                            sendMove(ev.x, ev.y)
+                            client?.sendSingle(Events.up(0))
+                        }
+                    }
+                    tapPending = false
+                    twoFingerPending = false
+                    scrollMode = false
+                    dragging = false
+                    leftDown = false
+                    wheelAcc = 0f
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    if (leftDown) client?.sendSingle(Events.up(0))
+                    tapPending = false
+                    twoFingerPending = false
+                    scrollMode = false
+                    dragging = false
+                    leftDown = false
+                }
+            }
+            true
+        }
+    }
+
+    private fun centerY(ev: MotionEvent): Float {
+        var sum = 0f
+        for (i in 0 until ev.pointerCount) sum += ev.getY(i)
+        return sum / ev.pointerCount
+    }
+
+    /** 触摸点 → 归一化坐标（考虑 fitCenter 的留白） */
+    private fun sendMove(x: Float, y: Float) {
+        val d = desktopView.drawable ?: return
+        val padL = desktopView.paddingLeft.toFloat()
+        val padT = desktopView.paddingTop.toFloat()
+        val vw = (desktopView.width - desktopView.paddingLeft - desktopView.paddingRight).toFloat()
+        val vh = (desktopView.height - desktopView.paddingTop - desktopView.paddingBottom).toFloat()
+        var dw = d.intrinsicWidth.toFloat()
+        var dh = d.intrinsicHeight.toFloat()
+        if (dw <= 0f || dh <= 0f) {
+            dw = vw
+            dh = vh
+        }
+        if (vw <= 0f || vh <= 0f) return
+        val scale = minOf(vw / dw, vh / dh)
+        val dispW = dw * scale
+        val dispH = dh * scale
+        val left = padL + (vw - dispW) / 2f
+        val top = padT + (vh - dispH) / 2f
+        val nx = if (dispW > 0f) ((x - left) / dispW).coerceIn(0f, 1f) else 0f
+        val ny = if (dispH > 0f) ((y - top) / dispH).coerceIn(0f, 1f) else 0f
+        client?.sendSingle(Events.move(nx, ny))
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val k = KeyMap.map(keyCode) ?: return super.onKeyDown(keyCode, event)
+        client?.sendSingle(Events.key(k.vk, true, k.ext))
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val k = KeyMap.map(keyCode) ?: return super.onKeyUp(keyCode, event)
+        client?.sendSingle(Events.key(k.vk, false, k.ext))
+        return true
+    }
+
+    // ------------------------------------------------------------- 顶栏按钮
+
+    private fun setupButtons() {
+        btnDisconnect.setOnClickListener { confirmAndFinish() }
+
+        btnCamera.setOnClickListener {
+            if (cameraStreamer.isRunning()) {
+                cameraStreamer.stop()
+                Session.cameraOn = false
+                syncMediaStatus()
+                updateButtons()
+                Toast.makeText(this, "摄像直播已关闭", Toast.LENGTH_SHORT).show()
+            } else {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                    == PackageManager.PERMISSION_GRANTED
+                ) startCameraCast()
+                else cameraPermission.launch(Manifest.permission.CAMERA)
+            }
+        }
+
+        btnCamera.setOnLongClickListener {
+            if (cameraStreamer.isRunning()) {
+                cameraStreamer.switchFacing(this) { ok, msg ->
+                    runOnUiThread {
+                        Session.cameraOn = ok
+                        syncMediaStatus()
+                        updateButtons()
+                        if (!ok) Toast.makeText(
+                            this, msg ?: "切换摄像头失败", Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                Toast.makeText(this, "已切换前后摄像头", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "长按可切换前后摄像头", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+
+        btnScreen.setOnClickListener {
+            if (Session.screenOn || ProjectionService.running) {
+                screenStarting = false
+                stopService(Intent(this, ProjectionService::class.java))
+                Session.screenOn = false
+                syncMediaStatus()
+                updateButtons()
+                Toast.makeText(this, "桌面投屏已关闭", Toast.LENGTH_SHORT).show()
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    launchProjection()
+                }
+            }
+        }
+    }
+
+    private fun startCameraCast() {
+        cameraStreamer.start(this) { ok, msg ->
+            runOnUiThread {
+                Session.cameraOn = ok
+                syncMediaStatus()
+                updateButtons()
+                if (ok) {
+                    val baseline = Session.cameraFrames
+                    Toast.makeText(this, "正在启动摄像直播…", Toast.LENGTH_SHORT).show()
+                    handler.postDelayed({ verifyCameraCast(baseline) }, 1800)
+                } else {
+                    Toast.makeText(this, msg ?: "摄像直播启动失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    /** 校验摄像头帧是否真的发出去了 */
+    private fun verifyCameraCast(baseline: Long) {
+        if (!cameraStreamer.isRunning()) return
+        if (Session.cameraFrames > baseline) {
+            Toast.makeText(this, "摄像直播已开启，画面正在教师端全屏显示", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                this,
+                "摄像直播已开启但未发出画面，请确认教师端服务在线",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun syncMediaStatus() {
+        client?.sendMediaStatus(Session.cameraOn, Session.screenOn)
+    }
+
+    private fun updateButtons() {
+        val camOn = cameraStreamer.isRunning()
+        Session.cameraOn = camOn
+        val scrOn = ProjectionService.running || screenStarting
+        Session.screenOn = scrOn
+
+        btnCamera.backgroundTintList =
+            ContextCompat.getColorStateList(this, if (camOn) R.color.accent else R.color.panel_border)
+        btnScreen.backgroundTintList =
+            ContextCompat.getColorStateList(this, if (scrOn) R.color.accent else R.color.panel_border)
+    }
+
+    // ------------------------------------------------------------- 回传接口
+
+    override fun isReady(): Boolean = client?.isOpen == true && Session.cameraOn
+
+    override fun onCameraFrame(jpeg: ByteArray) {
+        client?.sendMedia(Session.FRAME_CAMERA, jpeg)
+        Session.cameraFrames += 1
+    }
+}

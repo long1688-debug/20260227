@@ -10,7 +10,7 @@
     @touchstart.prevent="handleTouchStart"
     @touchmove.prevent="handleTouchMove"
     @touchend="stopDrawing"
-  ></canvas>
+  />
 </template>
 
 <script setup>
@@ -44,7 +44,7 @@ const lastY = ref(0);
 let ctx = null;
 
 const initCanvas = () => {
-  if (!canvasRef.value) return;
+  if (!canvasRef.value) {return;}
 
   const canvas = canvasRef.value;
   const parent = canvas.parentElement;
@@ -81,7 +81,7 @@ const getPosition = (event) => {
 };
 
 const startDrawing = (event) => {
-  if (!props.enabled) return;
+  if (!props.enabled) {return;}
 
   isDrawing.value = true;
   const pos = getPosition(event);
@@ -95,7 +95,7 @@ const startDrawing = (event) => {
 };
 
 const draw = (event) => {
-  if (!isDrawing.value || !props.enabled) return;
+  if (!isDrawing.value || !props.enabled) {return;}
 
   const pos = getPosition(event);
 
@@ -130,7 +130,7 @@ const handleTouchMove = (event) => {
 };
 
 const clearCanvas = () => {
-  if (!ctx || !canvasRef.value) return;
+  if (!ctx || !canvasRef.value) {return;}
   ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height);
 };
 

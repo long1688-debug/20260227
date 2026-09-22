@@ -1,9 +1,17 @@
 <template>
-  <div class="region-selector-overlay" @click.self="onCancel">
+  <div
+    class="region-selector-overlay"
+    @click.self="onCancel"
+  >
     <div class="region-selector-dialog">
       <div class="selector-header">
         <h4>📐 设置跟踪区域</h4>
-        <button class="close-btn" @click="onCancel">✕</button>
+        <button
+          class="close-btn"
+          @click="onCancel"
+        >
+          ✕
+        </button>
       </div>
       <p class="selector-hint">
         {{ hasRegion ? '拖拽矩形调整位置，拖拽边框调整大小' : '在画面上拖拽绘制跟踪区域' }}
@@ -23,10 +31,13 @@
           class="video-element"
           alt="视频流"
           @error="videoError = true"
-        />
-        <div v-else class="video-placeholder">
+        >
+        <div
+          v-else
+          class="video-placeholder"
+        >
           <!-- 棋盘格背景，便于感知画面边界 -->
-          <div class="grid-background"></div>
+          <div class="grid-background" />
           <span class="placeholder-text">
             {{
               !videoSource ? '未选择设备' :
@@ -37,7 +48,10 @@
         </div>
 
         <!-- 遮罩层：区域外变暗 -->
-        <div class="overlay-mask" :style="maskStyle"></div>
+        <div
+          class="overlay-mask"
+          :style="maskStyle"
+        />
 
         <!-- 已绘制的区域矩形 -->
         <div
@@ -54,7 +68,7 @@
             :class="'handle-' + handle.position"
             :style="handle.style"
             @mousedown.stop="onHandleMouseDown(handle.position, $event)"
-          ></div>
+          />
         </div>
       </div>
 
@@ -66,9 +80,25 @@
           </span>
         </div>
         <div class="selector-actions">
-          <button class="btn btn-secondary" @click="onCancel">取消</button>
-          <button class="btn btn-info" @click="onReset">恢复全屏</button>
-          <button class="btn btn-primary" @click="onConfirm" :disabled="!hasRegion">确认</button>
+          <button
+            class="btn btn-secondary"
+            @click="onCancel"
+          >
+            取消
+          </button>
+          <button
+            class="btn btn-info"
+            @click="onReset"
+          >
+            恢复全屏
+          </button>
+          <button
+            class="btn btn-primary"
+            :disabled="!hasRegion"
+            @click="onConfirm"
+          >
+            确认
+          </button>
         </div>
       </div>
     </div>
@@ -100,7 +130,7 @@ const hasRegion = computed(() => currentRegion.value.width > 0 && currentRegion.
 // 视频流URL：优先复用已有 LowLatencyPlayer 的 MJPEG 流
 const videoUrl = computed(() => {
   const src = props.videoSource
-  if (!src) return null
+  if (!src) {return null}
   // 复用已有 LowLatencyPlayer 的 MJPEG URL（避免额外 RTSP 连接）
   if (src._lowLatencyPlayer?.getMjpegUrl) {
     return src._lowLatencyPlayer.getMjpegUrl()
@@ -154,7 +184,7 @@ const rectStyle = computed(() => {
 })
 
 const maskStyle = computed(() => {
-  if (!hasRegion.value) return { display: 'none' }
+  if (!hasRegion.value) {return { display: 'none' }}
   const r = currentRegion.value
   // CSS clip-path 或 4 个遮罩块实现区域外变暗
   // 使用 polygon 遮罩：矩形外区域
@@ -201,7 +231,7 @@ function getMousePercent(event) {
 
 // 鼠标按下：开始绘制或拖拽
 function onMouseDown(event) {
-  if (event.target.closest('.region-rect') || event.target.closest('.resize-handle')) return
+  if (event.target.closest('.region-rect') || event.target.closest('.resize-handle')) {return}
 
   const pos = getMousePercent(event)
   isDrawing.value = true
@@ -211,7 +241,7 @@ function onMouseDown(event) {
 
 // 拖拽矩形（移动位置）
 function onRectMouseDown(event) {
-  if (isResizing.value) return
+  if (isResizing.value) {return}
   isDragging.value = true
   dragStart.value = getMousePercent(event)
   regionStart.value = { ...currentRegion.value }
@@ -322,7 +352,7 @@ function onMouseUp() {
 
 // 操作按钮
 function onConfirm() {
-  if (!hasRegion.value) return
+  if (!hasRegion.value) {return}
   emit('confirm', { ...currentRegion.value })
 }
 

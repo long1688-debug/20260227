@@ -18,34 +18,85 @@
 <template>
   <div class="tasks-panel">
     <div class="panel-header">
-      <h3 class="panel-title">任务管理</h3>
+      <h3 class="panel-title">
+        任务管理
+      </h3>
       <div class="panel-actions">
-        <el-button type="primary" size="small" @click="handleAddTask">新建任务</el-button>
+        <el-button
+          type="primary"
+          size="small"
+          @click="handleAddTask"
+        >
+          新建任务
+        </el-button>
       </div>
     </div>
 
     <div class="panel-content">
-      <el-table :data="tasks" height="100%" stripe>
-        <el-table-column prop="id" label="ID" width="50" />
-        <el-table-column prop="name" label="任务名称" width="150" />
-        <el-table-column prop="type" label="类型" width="80">
+      <el-table
+        :data="tasks"
+        height="100%"
+        stripe
+      >
+        <el-table-column
+          prop="id"
+          label="ID"
+          width="50"
+        />
+        <el-table-column
+          prop="name"
+          label="任务名称"
+          width="150"
+        />
+        <el-table-column
+          prop="type"
+          label="类型"
+          width="80"
+        >
           <template #default="{ row }">
             <el-tag>{{ row.type }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="80">
+        <el-table-column
+          prop="status"
+          label="状态"
+          width="80"
+        >
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)">
               {{ row.status }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="deadline" label="截止时间" width="150" />
-        <el-table-column label="操作" fixed="right" width="180">
+        <el-table-column
+          prop="deadline"
+          label="截止时间"
+          width="150"
+        />
+        <el-table-column
+          label="操作"
+          fixed="right"
+          width="180"
+        >
           <template #default="{ row }">
-            <button class="table-action-btn table-action-btn-default" @click="handleEdit(row)">编辑</button>
-            <button class="table-action-btn table-action-btn-primary" @click="handlePublish(row)">发布</button>
-            <button class="table-action-btn table-action-btn-danger" @click="handleDelete(row)">删除</button>
+            <button
+              class="table-action-btn table-action-btn-default"
+              @click="handleEdit(row)"
+            >
+              编辑
+            </button>
+            <button
+              class="table-action-btn table-action-btn-primary"
+              @click="handlePublish(row)"
+            >
+              发布
+            </button>
+            <button
+              class="table-action-btn table-action-btn-danger"
+              @click="handleDelete(row)"
+            >
+              删除
+            </button>
           </template>
         </el-table-column>
       </el-table>

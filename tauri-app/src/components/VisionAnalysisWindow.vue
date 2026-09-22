@@ -28,7 +28,9 @@
         <div class="alarm-info">
           <h2>{{ fireAlarmType === 'fire' ? '检测到火焰！' : '检测到烟雾！' }}</h2>
           <p>{{ fireAlarmType === 'fire' ? '请立即检查现场，确认是否有火灾风险' : '请检查是否有烟雾产生，确认安全' }}</p>
-          <p class="alarm-time">检测时间: {{ fireAlarmTime }}</p>
+          <p class="alarm-time">
+            检测时间: {{ fireAlarmTime }}
+          </p>
         </div>
         <el-alert
           :title="fireAlarmType === 'fire' ? '火灾风险警告' : '烟雾警告'"
@@ -38,7 +40,10 @@
         />
       </div>
       <template #footer>
-        <el-button type="danger" @click="showFireAlarmDialog = false">
+        <el-button
+          type="danger"
+          @click="showFireAlarmDialog = false"
+        >
           我已知悉，继续监控
         </el-button>
       </template>
@@ -47,8 +52,10 @@
     <!-- 顶部栏 -->
     <div class="top-bar">
       <div class="title-section">
-        <h1 class="main-title">🤖 智能视觉分析</h1>
-        <span class="subtitle">YOLO检测 + 考试评判 + 实训管理</span>
+        <h1 class="main-title">
+          🤖 智能视觉分析
+        </h1>
+        <span class="subtitle">YOLO检测 + 专家比对 + 考试评判 + 实训管理</span>
       </div>
 
       <div class="mode-tabs">
@@ -64,10 +71,18 @@
       </div>
 
       <div class="top-actions">
-        <button class="action-btn" @click="handleMinimize" title="最小化">
+        <button
+          class="action-btn"
+          title="最小化"
+          @click="handleMinimize"
+        >
           <span>─</span>
         </button>
-        <button class="action-btn close-btn" @click="handleClose" title="关闭">
+        <button
+          class="action-btn close-btn"
+          title="关闭"
+          @click="handleClose"
+        >
           <span>✕</span>
         </button>
       </div>
@@ -77,28 +92,33 @@
     <div class="main-content">
       <!-- 左侧：视频预览 -->
       <div class="video-section">
-        <div class="video-container" ref="videoContainer" @dragover.prevent @drop.prevent="handleCameraDrop">
+        <div
+          ref="videoContainer"
+          class="video-container"
+          @dragover.prevent
+          @drop.prevent="handleCameraDrop"
+        >
           <!-- 图片显示（带 canvas 回退） -->
           <img
             v-show="sourceType === 'image' && sourceUrl && !imageCanvasActive"
+            ref="sourceImage"
             :src="sourceUrl"
             class="source-image"
-            ref="sourceImage"
             @load="onImageLoaded"
             @error="onImageError"
-          />
+          >
           <!-- 图片 canvas（当 <img> 在 WebView2 下不渲染时使用） -->
           <canvas
             v-show="sourceType === 'image' && imageCanvasActive"
             ref="imageCanvas"
             class="image-canvas"
-          ></canvas>
+          />
           <!-- canvas 渲染层：用于摄像头和视频文件（绕过 WebView2 渲染 bug） -->
           <canvas
             v-show="(sourceType === 'camera' || sourceType === 'video') && cameraCanvasActive"
             ref="cameraCanvas"
             class="camera-canvas"
-          ></canvas>
+          />
           <!-- 视频元素：摄像头和视频文件模式均显示 -->
           <!-- WebView2 修复：filter:brightness(1) 强制软件渲染，绕过 GPU 合成 bug -->
           <video
@@ -113,10 +133,13 @@
             @play="onVideoPlay"
             @pause="onVideoPause"
             @error="onVideoError"
-          ></video>
+          />
 
           <!-- 占位（仅在无源时显示） -->
-          <div v-if="!hasActiveSource" class="video-placeholder">
+          <div
+            v-if="!hasActiveSource"
+            class="video-placeholder"
+          >
             <div class="placeholder-content">
               <span class="placeholder-icon">📹</span>
               <p>{{ placeholderText }}</p>
@@ -124,35 +147,67 @@
           </div>
 
           <!-- 检测结果画布 -->
-          <canvas ref="canvasOverlay" class="detection-overlay"></canvas>
+          <canvas
+            ref="canvasOverlay"
+            class="detection-overlay"
+          />
 
           <!-- 检测通知横幅（检测到新物体时显示） -->
           <transition name="notification-fade">
-            <div v-if="detectionNotification" class="detection-notification">
+            <div
+              v-if="detectionNotification"
+              class="detection-notification"
+            >
               <span class="notification-icon">🔍</span>
               <span class="notification-text">{{ detectionNotification }}</span>
             </div>
           </transition>
 
           <!-- 专注度指示器 -->
-          <div v-if="showFocusIndicator && focusScore !== null" class="focus-indicator">
-            <div class="focus-label">专注度</div>
-            <div class="focus-bar">
-              <div class="focus-fill" :style="{ width: focusScore + '%', background: getFocusColor(focusScore) }"></div>
+          <div
+            v-if="showFocusIndicator && focusScore !== null"
+            class="focus-indicator"
+          >
+            <div class="focus-label">
+              专注度
             </div>
-            <div class="focus-value" :style="{ color: getFocusColor(focusScore) }">{{ focusScore }}%</div>
+            <div class="focus-bar">
+              <div
+                class="focus-fill"
+                :style="{ width: focusScore + '%', background: getFocusColor(focusScore) }"
+              />
+            </div>
+            <div
+              class="focus-value"
+              :style="{ color: getFocusColor(focusScore) }"
+            >
+              {{ focusScore }}%
+            </div>
           </div>
 
           <!-- 考试评判标注 -->
-          <div v-if="currentMode === 'exam'" class="exam-overlay">
-            <div class="exam-timer" v-if="isExamRunning">
+          <div
+            v-if="currentMode === 'exam'"
+            class="exam-overlay"
+          >
+            <div
+              v-if="isExamRunning"
+              class="exam-timer"
+            >
               <span class="timer-icon">⏱️</span>
               <span>{{ formatTime(examTime) }}</span>
             </div>
 
-            <div class="exam-step-info" v-if="currentExamStep">
-              <div class="step-name">{{ currentExamStep.name }}</div>
-              <div class="step-score">+{{ currentExamStep.score }}分</div>
+            <div
+              v-if="currentExamStep"
+              class="exam-step-info"
+            >
+              <div class="step-name">
+                {{ currentExamStep.name }}
+              </div>
+              <div class="step-score">
+                +{{ currentExamStep.score }}分
+              </div>
             </div>
           </div>
 
@@ -166,6 +221,20 @@
               :width="videoDimensions.width"
               :height="videoDimensions.height"
               :show-labels="poseConfig.showLabels"
+            />
+          </div>
+
+          <!-- 🎯 专家骨骼对比叠加层 -->
+          <div
+            v-if="currentMode === 'expertComparison' && expertComparison.isComparing"
+            class="skeleton-comparison-container"
+          >
+            <SkeletonComparisonOverlay
+              :current-keypoints="expertComparison.currentKeypoints"
+              :standard-keypoints="expertComparison.standardKeypoints"
+              :deviation-details="expertComparison.currentDeviation?.deviationDetails || []"
+              :width="videoDimensions.width"
+              :height="videoDimensions.height"
             />
           </div>
         </div>
@@ -195,11 +264,27 @@
 
           <div class="control-actions">
             <!-- YOLO 模型状态指示器 -->
-            <span v-if="currentMode === 'detection'" class="model-status" :class="yoloStatus">
-              <span v-if="yoloStatus === 'loading'" class="status-dot loading"></span>
-              <span v-else-if="yoloStatus === 'ready'" class="status-dot ready"></span>
-              <span v-else-if="yoloStatus === 'error'" class="status-dot error"></span>
-              <span v-else class="status-dot idle"></span>
+            <span
+              v-if="currentMode === 'detection'"
+              class="model-status"
+              :class="yoloStatus"
+            >
+              <span
+                v-if="yoloStatus === 'loading'"
+                class="status-dot loading"
+              />
+              <span
+                v-else-if="yoloStatus === 'ready'"
+                class="status-dot ready"
+              />
+              <span
+                v-else-if="yoloStatus === 'error'"
+                class="status-dot error"
+              />
+              <span
+                v-else
+                class="status-dot idle"
+              />
               {{ yoloStatus === 'loading' ? '模型加载中...' : yoloStatus === 'ready' ? (detectionMode === 'online' ? '在线模型' : detectionMode === 'local' ? '本地模型' : '降级模式') : yoloStatus === 'error' ? '模型错误' : '模型未加载' }}
             </span>
 
@@ -215,9 +300,15 @@
               class="control-btn primary"
               @click="startDetection"
             >
-              <template v-if="currentMode === 'fireDetection'">🔥 开始火焰检测</template>
-              <template v-else-if="currentMode === 'poseAnalysis'">🧍 开始姿态分析</template>
-              <template v-else>🔍 开始检测</template>
+              <template v-if="currentMode === 'fireDetection'">
+                🔥 开始火焰检测
+              </template>
+              <template v-else-if="currentMode === 'poseAnalysis'">
+                🧍 开始姿态分析
+              </template>
+              <template v-else>
+                🔍 开始检测
+              </template>
             </button>
 
             <button
@@ -234,7 +325,10 @@
       <!-- 右侧：控制面板 -->
       <div class="control-panel">
         <!-- 🔬 检测模式 -->
-        <div v-if="currentMode === 'detection'" class="panel-section">
+        <div
+          v-if="currentMode === 'detection'"
+          class="panel-section"
+        >
           <div class="section-header">
             <h3>🔬 YOLO检测配置</h3>
           </div>
@@ -244,15 +338,24 @@
             <label class="config-label">检测类型</label>
             <div class="checkbox-group">
               <label class="checkbox-item">
-                <input type="checkbox" v-model="detectionConfig.detectObjects" />
+                <input
+                  v-model="detectionConfig.detectObjects"
+                  type="checkbox"
+                >
                 <span>物体检测</span>
               </label>
               <label class="checkbox-item">
-                <input type="checkbox" v-model="detectionConfig.detectFaces" />
+                <input
+                  v-model="detectionConfig.detectFaces"
+                  type="checkbox"
+                >
                 <span>人脸检测</span>
               </label>
               <label class="checkbox-item">
-                <input type="checkbox" v-model="detectionConfig.analyzeFocus" />
+                <input
+                  v-model="detectionConfig.analyzeFocus"
+                  type="checkbox"
+                >
                 <span>专注度分析</span>
               </label>
             </div>
@@ -262,13 +365,13 @@
           <div class="config-group">
             <label class="config-label">置信度阈值: {{ detectionConfig.confidenceThreshold }}</label>
             <input
-              type="range"
               v-model.number="detectionConfig.confidenceThreshold"
+              type="range"
               min="0.1"
               max="1"
               step="0.05"
               class="slider"
-            />
+            >
           </div>
 
           <!-- 实时检测结果 -->
@@ -277,32 +380,54 @@
             <div class="detection-toggles">
               <button
                 :class="['toggle-btn', { active: voicePromptEnabled }]"
-                @click="voicePromptEnabled = !voicePromptEnabled"
                 :title="voicePromptEnabled ? '语音播报已开启' : '语音播报已关闭'"
+                @click="voicePromptEnabled = !voicePromptEnabled"
               >
                 🔊
               </button>
             </div>
           </div>
 
-          <div class="detection-results" v-if="detections.length > 0">
-            <div v-for="(det, index) in detections.slice(0, 10)" :key="index" class="detection-item">
+          <div
+            v-if="detections.length > 0"
+            class="detection-results"
+          >
+            <div
+              v-for="(det, index) in detections.slice(0, 10)"
+              :key="index"
+              class="detection-item"
+            >
               <span class="det-class">{{ det.class }}</span>
               <span class="det-confidence">{{ (det.confidence * 100).toFixed(1) }}%</span>
             </div>
           </div>
-          <div v-else class="empty-results">
+          <div
+            v-else
+            class="empty-results"
+          >
             <p>暂无检测结果</p>
           </div>
 
           <!-- 检测记录 -->
-          <div v-if="detectionLog.length > 0" class="detection-log-section">
+          <div
+            v-if="detectionLog.length > 0"
+            class="detection-log-section"
+          >
             <div class="section-header">
               <h3>📝 检测记录</h3>
-              <button class="clear-log-btn" @click="detectionLog = []">清空</button>
+              <button
+                class="clear-log-btn"
+                @click="detectionLog = []"
+              >
+                清空
+              </button>
             </div>
             <div class="detection-log">
-              <div v-for="(entry, index) in detectionLog.slice(0, 20)" :key="index" class="log-item">
+              <div
+                v-for="(entry, index) in detectionLog.slice(0, 20)"
+                :key="index"
+                class="log-item"
+              >
                 <span class="log-time">{{ entry.time }}</span>
                 <span class="log-objects">{{ entry.text }}</span>
               </div>
@@ -310,7 +435,10 @@
           </div>
 
           <!-- 专注度分析 -->
-          <div v-if="detectionConfig.analyzeFocus && focusHistory.length > 0" class="focus-analysis">
+          <div
+            v-if="detectionConfig.analyzeFocus && focusHistory.length > 0"
+            class="focus-analysis"
+          >
             <div class="section-header">
               <h3>📈 专注度趋势</h3>
             </div>
@@ -320,7 +448,7 @@
                 :key="index"
                 :class="['focus-bar-item', { low: score < 50 }]"
                 :style="{ height: score + '%' }"
-              ></div>
+              />
             </div>
             <div class="focus-summary">
               <span>平均: {{ averageFocus.toFixed(1) }}%</span>
@@ -330,7 +458,10 @@
         </div>
 
         <!-- 🧍 姿态分析模式 -->
-        <div v-if="currentMode === 'poseAnalysis'" class="panel-section">
+        <div
+          v-if="currentMode === 'poseAnalysis'"
+          class="panel-section"
+        >
           <div class="section-header">
             <h3>🧍 姿态分析配置</h3>
           </div>
@@ -340,22 +471,34 @@
             <label class="config-label">检测选项</label>
             <div class="checkbox-group">
               <label class="checkbox-item">
-                <input type="checkbox" v-model="poseConfig.enabled" />
+                <input
+                  v-model="poseConfig.enabled"
+                  type="checkbox"
+                >
                 <span>启用姿态检测</span>
               </label>
               <label class="checkbox-item">
-                <input type="checkbox" v-model="poseConfig.showSkeleton" />
+                <input
+                  v-model="poseConfig.showSkeleton"
+                  type="checkbox"
+                >
                 <span>显示骨架</span>
               </label>
               <label class="checkbox-item">
-                <input type="checkbox" v-model="poseConfig.showLabels" />
+                <input
+                  v-model="poseConfig.showLabels"
+                  type="checkbox"
+                >
                 <span>显示关键点标签</span>
               </label>
             </div>
           </div>
 
           <!-- 实时姿态状态 -->
-          <div v-if="poseConfig.enabled" class="config-group">
+          <div
+            v-if="poseConfig.enabled"
+            class="config-group"
+          >
             <label class="config-label">实时姿态状态</label>
             <div class="pose-status-grid">
               <div class="pose-status-item">
@@ -368,13 +511,19 @@
               </div>
               <div class="pose-status-item">
                 <span class="status-label">眼睛开合度</span>
-                <span class="status-value" :class="{ low: visionStore.eyeOpenness < 0.3 }">
+                <span
+                  class="status-value"
+                  :class="{ low: visionStore.eyeOpenness < 0.3 }"
+                >
                   {{ (visionStore.eyeOpenness * 100).toFixed(0) }}%
                 </span>
               </div>
               <div class="pose-status-item">
                 <span class="status-label">头部偏航</span>
-                <span class="status-value" :class="{ warn: Math.abs(visionStore.headYaw) > 35 }">
+                <span
+                  class="status-value"
+                  :class="{ warn: Math.abs(visionStore.headYaw) > 35 }"
+                >
                   {{ visionStore.headYaw.toFixed(1) }}°
                 </span>
               </div>
@@ -386,7 +535,10 @@
           </div>
 
           <!-- 规则评估结果 -->
-          <div v-if="poseConfig.enabled && visionStore.poseRuleResults.length > 0" class="config-group">
+          <div
+            v-if="poseConfig.enabled && visionStore.poseRuleResults.length > 0"
+            class="config-group"
+          >
             <div class="section-header">
               <h3>📋 规则评估结果</h3>
             </div>
@@ -406,7 +558,10 @@
           </div>
 
           <!-- 匹配告警 -->
-          <div v-if="visionStore.matchedRules.length > 0" class="pose-alert">
+          <div
+            v-if="visionStore.matchedRules.length > 0"
+            class="pose-alert"
+          >
             <span class="alert-icon">⚠️</span>
             <span class="alert-text">
               触发: {{ visionStore.matchedRules.map(r => r.name).join(', ') }}
@@ -428,8 +583,111 @@
           </div>
         </div>
 
+        <!-- 🎯 专家动作比对模式 -->
+        <div
+          v-if="currentMode === 'expertComparison'"
+          class="panel-section"
+        >
+          <div class="section-header">
+            <h3>🎯 专家动作比对</h3>
+            <el-button
+              size="small"
+              :type="showExpertLibrary ? 'primary' : 'default'"
+              @click="showExpertLibrary = !showExpertLibrary"
+            >
+              {{ showExpertLibrary ? '返回比对' : '专家库管理' }}
+            </el-button>
+          </div>
+
+          <!-- 专家库管理 -->
+          <ExpertLibraryPanel v-if="showExpertLibrary" />
+
+          <!-- 实时比对面板 -->
+          <template v-else>
+            <!-- 当前场景信息 -->
+            <div
+              v-if="expertComparison.activeScenario"
+              class="config-group"
+            >
+              <div class="expert-scenario-info">
+                <h4>📚 {{ expertComparison.activeScenario.name }}</h4>
+                <p>{{ expertComparison.activeScenario.description }}</p>
+                <div class="scenario-steps">
+                  <span
+                    v-for="(step, idx) in expertComparison.activeScenario.steps"
+                    :key="step.id"
+                    :class="['step-indicator', { active: idx === expertComparison.currentStepIndex }]"
+                    @click="expertComparison.goToStep(idx)"
+                  >
+                    {{ idx + 1 }}. {{ step.name }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 控制按钮 -->
+            <div class="config-group">
+              <div class="expert-control-buttons">
+                <el-button
+                  :type="expertComparison.isComparing ? 'danger' : 'primary'"
+                  @click="expertComparison.toggleComparison"
+                >
+                  {{ expertComparison.isComparing ? '⏹ 停止比对' : '▶ 开始比对' }}
+                </el-button>
+                <el-button
+                  :disabled="!expertComparison.isComparing || expertComparison.currentStepIndex === 0"
+                  @click="expertComparison.goToPreviousStep"
+                >
+                  ⏮ 上一步
+                </el-button>
+                <el-button
+                  :disabled="!expertComparison.isComparing"
+                  @click="expertComparison.advanceToNextStep"
+                >
+                  下一步 ⏭
+                </el-button>
+              </div>
+            </div>
+
+            <!-- 偏差显示 -->
+            <DeviationDisplay
+              :current-deviation="expertComparison.currentDeviation"
+              :current-step-index="expertComparison.currentStepIndex"
+            />
+
+            <!-- 比对统计 -->
+            <div
+              v-if="expertComparison.isComparing"
+              class="config-group"
+            >
+              <div class="comparison-stats">
+                <span>⏱ 已运行: {{ getComparisonElapsed() }}s</span>
+                <span>📊 比对次数: {{ expertComparison.comparisonHistory.length }}</span>
+                <span>📈 平均得分: {{ getAverageScore() }}%</span>
+              </div>
+            </div>
+
+            <!-- 无场景提示 -->
+            <div
+              v-if="!expertComparison.activeScenario"
+              class="empty-state"
+            >
+              <p>请先在专家库中创建或选择一个场景</p>
+              <el-button
+                type="primary"
+                @click="showExpertLibrary = true"
+              >
+                打开专家库
+              </el-button>
+            </div>
+          </template>
+        </div>
+
         <!-- 🔥 火焰/烟雾检测模式 -->
-        <div v-if="currentMode === 'fireDetection'" class="panel-section">
+        <div
+          v-if="currentMode === 'fireDetection'"
+          class="panel-section"
+        >
           <div class="section-header">
             <h3>🔥 火焰/烟雾检测配置</h3>
           </div>
@@ -439,19 +697,31 @@
             <label class="config-label">检测选项</label>
             <div class="checkbox-group">
               <label class="checkbox-item">
-                <input type="checkbox" v-model="fireDetectionConfig.enableFire" />
+                <input
+                  v-model="fireDetectionConfig.enableFire"
+                  type="checkbox"
+                >
                 <span>🔥 火焰检测</span>
               </label>
               <label class="checkbox-item">
-                <input type="checkbox" v-model="fireDetectionConfig.enableSmoke" />
+                <input
+                  v-model="fireDetectionConfig.enableSmoke"
+                  type="checkbox"
+                >
                 <span>💨 烟雾检测</span>
               </label>
               <label class="checkbox-item">
-                <input type="checkbox" v-model="fireDetectionConfig.enableAlarmSound" />
+                <input
+                  v-model="fireDetectionConfig.enableAlarmSound"
+                  type="checkbox"
+                >
                 <span>🔔 报警声音</span>
               </label>
               <label class="checkbox-item">
-                <input type="checkbox" v-model="fireDetectionConfig.aiEnhance" />
+                <input
+                  v-model="fireDetectionConfig.aiEnhance"
+                  type="checkbox"
+                >
                 <span>🤖 AI增强</span>
               </label>
             </div>
@@ -461,13 +731,13 @@
           <div class="config-group">
             <label class="config-label">检测间隔: {{ fireDetectionConfig.detectionInterval }}ms</label>
             <input
-              type="range"
               v-model.number="fireDetectionConfig.detectionInterval"
+              type="range"
               min="200"
               max="2000"
               step="100"
               class="slider"
-            />
+            >
           </div>
 
           <!-- 检测结果 -->
@@ -475,28 +745,51 @@
             <h3>📊 实时检测结果</h3>
           </div>
 
-          <div class="detection-results" v-if="fireDetections.length > 0">
-            <div v-for="(det, index) in fireDetections.slice(0, 10)" :key="index" class="detection-item">
+          <div
+            v-if="fireDetections.length > 0"
+            class="detection-results"
+          >
+            <div
+              v-for="(det, index) in fireDetections.slice(0, 10)"
+              :key="index"
+              class="detection-item"
+            >
               <span class="det-class">{{ det.category }}</span>
               <span class="det-confidence">{{ (det.confidence * 100).toFixed(0) }}%</span>
-              <el-tag :type="det.source === 'ai' ? 'warning' : 'info'" size="small">
+              <el-tag
+                :type="det.source === 'ai' ? 'warning' : 'info'"
+                size="small"
+              >
                 {{ det.source === 'ai' ? 'AI' : '颜色' }}
               </el-tag>
             </div>
           </div>
-          <div v-else class="empty-results">
+          <div
+            v-else
+            class="empty-results"
+          >
             <p>暂无火焰/烟雾检测结果</p>
           </div>
 
           <!-- 报警历史 -->
-          <div class="section-header" style="margin-top: 10px">
+          <div
+            class="section-header"
+            style="margin-top: 10px"
+          >
             <h3>⚠️ 报警历史</h3>
           </div>
           <div class="alarm-history">
-            <div v-if="alarmHistory.length === 0" class="empty-results">
+            <div
+              v-if="alarmHistory.length === 0"
+              class="empty-results"
+            >
               暂无报警记录
             </div>
-            <div v-for="(alarm, index) in alarmHistory" :key="index" class="alarm-item">
+            <div
+              v-for="(alarm, index) in alarmHistory"
+              :key="index"
+              class="alarm-item"
+            >
               <span class="alarm-icon">{{ alarm.type === 'fire' ? '🔥' : '💨' }}</span>
               <span class="alarm-type">{{ alarm.type === 'fire' ? '火焰' : '烟雾' }}</span>
               <span class="alarm-time">{{ alarm.time }}</span>
@@ -505,59 +798,135 @@
         </div>
 
         <!-- 🎯 考试管理模式 -->
-        <div v-if="currentMode === 'exam'" class="panel-section">
+        <div
+          v-if="currentMode === 'exam'"
+          class="panel-section"
+        >
           <!-- 考试标签页 -->
-          <el-tabs v-model="examTab" class="exam-tabs">
+          <el-tabs
+            v-model="examTab"
+            class="exam-tabs"
+          >
             <!-- 考试列表 -->
-            <el-tab-pane label="📝 考试列表" name="list">
+            <el-tab-pane
+              label="📝 考试列表"
+              name="list"
+            >
               <div class="exam-list">
-                <div class="exam-item" v-for="exam in examList" :key="exam.id">
+                <div
+                  v-for="exam in examList"
+                  :key="exam.id"
+                  class="exam-item"
+                >
                   <div class="exam-info">
                     <h4>{{ exam.title }}</h4>
                     <p>{{ exam.subject }} | {{ exam.duration }}分钟 | {{ exam.totalScore }}分</p>
-                    <p class="exam-deadline">截止: {{ exam.deadline }}</p>
+                    <p class="exam-deadline">
+                      截止: {{ exam.deadline }}
+                    </p>
                   </div>
                   <div class="exam-actions">
-                    <el-tag :type="getExamStatusType(exam.status)">{{ exam.status }}</el-tag>
-                    <button class="exam-btn" @click="viewExamDetails(exam)">详情</button>
-                    <button class="exam-btn primary" @click="startExamEvaluation(exam)">开始评判</button>
+                    <el-tag :type="getExamStatusType(exam.status)">
+                      {{ exam.status }}
+                    </el-tag>
+                    <button
+                      class="exam-btn"
+                      @click="viewExamDetails(exam)"
+                    >
+                      详情
+                    </button>
+                    <button
+                      class="exam-btn primary"
+                      @click="startExamEvaluation(exam)"
+                    >
+                      开始评判
+                    </button>
                   </div>
                 </div>
 
-                <button class="add-exam-btn" @click="showCreateExamDialog = true">
+                <button
+                  class="add-exam-btn"
+                  @click="showCreateExamDialog = true"
+                >
                   ➕ 创建新考试
                 </button>
               </div>
             </el-tab-pane>
 
             <!-- 学生管理 -->
-            <el-tab-pane label="👥 学生管理" name="students">
+            <el-tab-pane
+              label="👥 学生管理"
+              name="students"
+            >
               <div class="students-panel">
                 <div class="panel-toolbar">
-                  <el-input v-model="studentSearch" placeholder="搜索学生" prefix-icon="Search" clearable />
-                  <el-button type="primary" @click="showAddStudentDialog = true">添加学生</el-button>
+                  <el-input
+                    v-model="studentSearch"
+                    placeholder="搜索学生"
+                    prefix-icon="Search"
+                    clearable
+                  />
+                  <el-button
+                    type="primary"
+                    @click="showAddStudentDialog = true"
+                  >
+                    添加学生
+                  </el-button>
                 </div>
 
-                <el-table :data="filteredStudents" size="small">
-                  <el-table-column prop="name" label="姓名" width="100" />
-                  <el-table-column prop="id" label="学号" width="100" />
-                  <el-table-column prop="status" label="状态" width="80">
+                <el-table
+                  :data="filteredStudents"
+                  size="small"
+                >
+                  <el-table-column
+                    prop="name"
+                    label="姓名"
+                    width="100"
+                  />
+                  <el-table-column
+                    prop="id"
+                    label="学号"
+                    width="100"
+                  />
+                  <el-table-column
+                    prop="status"
+                    label="状态"
+                    width="80"
+                  >
                     <template #default="{ row }">
-                      <el-tag size="small" :type="row.status === 'online' ? 'success' : 'info'">
+                      <el-tag
+                        size="small"
+                        :type="row.status === 'online' ? 'success' : 'info'"
+                      >
                         {{ row.status === 'online' ? '在线' : '离线' }}
                       </el-tag>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="examStatus" label="考试状态" width="100">
+                  <el-table-column
+                    prop="examStatus"
+                    label="考试状态"
+                    width="100"
+                  >
                     <template #default="{ row }">
-                      <el-tag size="small" :type="getExamStatusTagType(row.examStatus)">
+                      <el-tag
+                        size="small"
+                        :type="getExamStatusTagType(row.examStatus)"
+                      >
                         {{ row.examStatus }}
                       </el-tag>
                     </template>
                   </el-table-column>
-                  <el-table-column label="操作" width="100">
+                  <el-table-column
+                    label="操作"
+                    width="100"
+                  >
                     <template #default="{ row }">
-                      <button class="small-btn" @click="viewStudentExam(row)">查看</button>
+                      <button
+                        class="small-btn"
+                        @click="viewStudentExam(row)"
+                      >
+                        查看
+                      </button>
                     </template>
                   </el-table-column>
                 </el-table>
@@ -565,28 +934,68 @@
             </el-tab-pane>
 
             <!-- 视频上传 -->
-            <el-tab-pane label="📤 视频管理" name="uploads">
+            <el-tab-pane
+              label="📤 视频管理"
+              name="uploads"
+            >
               <div class="uploads-panel">
-                <div class="upload-dropzone" @dragover.prevent @drop.prevent="handleFileDrop">
+                <div
+                  class="upload-dropzone"
+                  @dragover.prevent
+                  @drop.prevent="handleFileDrop"
+                >
                   <span class="upload-icon">📁</span>
                   <p>拖拽视频文件到此处上传</p>
-                  <p class="upload-hint">或点击选择文件</p>
-                  <input type="file" accept="video/*" @change="handleFileSelect" hidden ref="fileInput" />
-                  <el-button type="primary" @click="$refs.fileInput.click()">选择视频</el-button>
+                  <p class="upload-hint">
+                    或点击选择文件
+                  </p>
+                  <input
+                    ref="fileInput"
+                    type="file"
+                    accept="video/*"
+                    hidden
+                    @change="handleFileSelect"
+                  >
+                  <el-button
+                    type="primary"
+                    @click="$refs.fileInput.click()"
+                  >
+                    选择视频
+                  </el-button>
                 </div>
 
-                <div class="upload-list" v-if="uploadedVideos.length > 0">
-                  <div v-for="video in uploadedVideos" :key="video.id" class="upload-item">
+                <div
+                  v-if="uploadedVideos.length > 0"
+                  class="upload-list"
+                >
+                  <div
+                    v-for="video in uploadedVideos"
+                    :key="video.id"
+                    class="upload-item"
+                  >
                     <div class="upload-info">
                       <span class="upload-name">{{ video.name }}</span>
                       <span class="upload-meta">{{ video.student }} | {{ video.uploadTime }}</span>
                     </div>
                     <div class="upload-status">
-                      <el-tag size="small" :type="getUploadStatusType(video.status)">
+                      <el-tag
+                        size="small"
+                        :type="getUploadStatusType(video.status)"
+                      >
                         {{ video.status }}
                       </el-tag>
-                      <button class="small-btn" @click="evaluateVideo(video)">评判</button>
-                      <button class="small-btn" @click="handlePreviewVideo(video)">预览</button>
+                      <button
+                        class="small-btn"
+                        @click="evaluateVideo(video)"
+                      >
+                        评判
+                      </button>
+                      <button
+                        class="small-btn"
+                        @click="handlePreviewVideo(video)"
+                      >
+                        预览
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -594,7 +1003,10 @@
             </el-tab-pane>
 
             <!-- 评分结果 -->
-            <el-tab-pane label="📊 评分结果" name="results">
+            <el-tab-pane
+              label="📊 评分结果"
+              name="results"
+            >
               <div class="results-panel">
                 <div class="results-stats">
                   <div class="stat-card">
@@ -611,21 +1023,53 @@
                   </div>
                 </div>
 
-                <el-table :data="examResults" size="small">
-                  <el-table-column prop="student" label="学生" width="100" />
-                  <el-table-column prop="exam" label="考试" width="150" />
-                  <el-table-column prop="submitTime" label="提交时间" width="150" />
-                  <el-table-column prop="score" label="得分" width="80">
+                <el-table
+                  :data="examResults"
+                  size="small"
+                >
+                  <el-table-column
+                    prop="student"
+                    label="学生"
+                    width="100"
+                  />
+                  <el-table-column
+                    prop="exam"
+                    label="考试"
+                    width="150"
+                  />
+                  <el-table-column
+                    prop="submitTime"
+                    label="提交时间"
+                    width="150"
+                  />
+                  <el-table-column
+                    prop="score"
+                    label="得分"
+                    width="80"
+                  >
                     <template #default="{ row }">
                       <span :class="['score-value', { high: row.score >= 90, mid: row.score >= 60 && row.score < 90, low: row.score < 60 }]">
                         {{ row.score }}分
                       </span>
                     </template>
                   </el-table-column>
-                  <el-table-column label="操作" width="150">
+                  <el-table-column
+                    label="操作"
+                    width="150"
+                  >
                     <template #default="{ row }">
-                      <button class="small-btn" @click="viewResultDetail(row)">详情</button>
-                      <button class="small-btn" @click="exportResult(row)">导出</button>
+                      <button
+                        class="small-btn"
+                        @click="viewResultDetail(row)"
+                      >
+                        详情
+                      </button>
+                      <button
+                        class="small-btn"
+                        @click="exportResult(row)"
+                      >
+                        导出
+                      </button>
                     </template>
                   </el-table-column>
                 </el-table>
@@ -635,84 +1079,184 @@
         </div>
 
         <!-- 👥 学生模式 -->
-        <div v-if="currentMode === 'students'" class="panel-section">
+        <div
+          v-if="currentMode === 'students'"
+          class="panel-section"
+        >
           <div class="section-header">
             <h3>👥 学生管理</h3>
-            <el-button type="primary" size="small" @click="showAddStudentDialog = true">添加学生</el-button>
+            <el-button
+              type="primary"
+              size="small"
+              @click="showAddStudentDialog = true"
+            >
+              添加学生
+            </el-button>
           </div>
 
           <div class="student-search">
-            <el-input v-model="studentSearch" placeholder="搜索学生..." prefix-icon="Search" clearable />
+            <el-input
+              v-model="studentSearch"
+              placeholder="搜索学生..."
+              prefix-icon="Search"
+              clearable
+            />
           </div>
 
           <div class="student-list">
-            <div v-for="student in filteredStudents" :key="student.id" class="student-card">
-              <div class="student-avatar">{{ student.name.charAt(0) }}</div>
+            <div
+              v-for="student in filteredStudents"
+              :key="student.id"
+              class="student-card"
+            >
+              <div class="student-avatar">
+                {{ student.name.charAt(0) }}
+              </div>
               <div class="student-info">
                 <h4>{{ student.name }}</h4>
                 <p>学号: {{ student.id }}</p>
-                <p>状态:
-                  <el-tag size="small" :type="student.status === 'online' ? 'success' : 'info'">
+                <p>
+                  状态:
+                  <el-tag
+                    size="small"
+                    :type="student.status === 'online' ? 'success' : 'info'"
+                  >
                     {{ student.status === 'online' ? '在线' : '离线' }}
                   </el-tag>
                 </p>
               </div>
               <div class="student-actions">
-                <button class="small-btn" @click="viewStudentExam(student)">考试</button>
-                <button class="small-btn" @click="viewStudentDetail(student)">详情</button>
+                <button
+                  class="small-btn"
+                  @click="viewStudentExam(student)"
+                >
+                  考试
+                </button>
+                <button
+                  class="small-btn"
+                  @click="viewStudentDetail(student)"
+                >
+                  详情
+                </button>
               </div>
             </div>
           </div>
         </div>
 
         <!-- 📋 任务模式 -->
-        <div v-if="currentMode === 'tasks'" class="panel-section">
+        <div
+          v-if="currentMode === 'tasks'"
+          class="panel-section"
+        >
           <div class="section-header">
             <h3>📋 任务管理</h3>
-            <el-button type="primary" size="small" @click="showCreateTaskDialog = true">新建任务</el-button>
+            <el-button
+              type="primary"
+              size="small"
+              @click="showCreateTaskDialog = true"
+            >
+              新建任务
+            </el-button>
           </div>
 
           <div class="task-list">
-            <div v-for="task in taskList" :key="task.id" class="task-card">
+            <div
+              v-for="task in taskList"
+              :key="task.id"
+              class="task-card"
+            >
               <div class="task-header">
                 <h4>{{ task.name }}</h4>
-                <el-tag size="small" :type="getTaskStatusType(task.status)">{{ task.status }}</el-tag>
+                <el-tag
+                  size="small"
+                  :type="getTaskStatusType(task.status)"
+                >
+                  {{ task.status }}
+                </el-tag>
               </div>
-              <p class="task-desc">{{ task.description }}</p>
+              <p class="task-desc">
+                {{ task.description }}
+              </p>
               <div class="task-meta">
                 <span>类型: {{ task.type }}</span>
                 <span>截止: {{ task.deadline }}</span>
               </div>
               <div class="task-actions">
-                <button class="small-btn" @click="editTask(task)">编辑</button>
-                <button class="small-btn primary" @click="publishTask(task)">发布</button>
-                <button class="small-btn danger" @click="deleteTask(task)">删除</button>
+                <button
+                  class="small-btn"
+                  @click="editTask(task)"
+                >
+                  编辑
+                </button>
+                <button
+                  class="small-btn primary"
+                  @click="publishTask(task)"
+                >
+                  发布
+                </button>
+                <button
+                  class="small-btn danger"
+                  @click="deleteTask(task)"
+                >
+                  删除
+                </button>
               </div>
             </div>
           </div>
         </div>
 
         <!-- 🔧 实训模式 -->
-        <div v-if="currentMode === 'training'" class="panel-section">
+        <div
+          v-if="currentMode === 'training'"
+          class="panel-section"
+        >
           <div class="section-header">
             <h3>🔧 实训管理</h3>
-            <el-button type="primary" size="small" @click="showCreateTrainingDialog = true">新建实训</el-button>
+            <el-button
+              type="primary"
+              size="small"
+              @click="showCreateTrainingDialog = true"
+            >
+              新建实训
+            </el-button>
           </div>
 
           <div class="training-list">
-            <div v-for="training in trainingList" :key="training.id" class="training-card">
+            <div
+              v-for="training in trainingList"
+              :key="training.id"
+              class="training-card"
+            >
               <div class="training-header">
                 <h4>{{ training.name }}</h4>
-                <el-tag size="small" :type="getTrainingStatusType(training.status)">{{ training.status }}</el-tag>
+                <el-tag
+                  size="small"
+                  :type="getTrainingStatusType(training.status)"
+                >
+                  {{ training.status }}
+                </el-tag>
               </div>
               <div class="training-stats">
                 <span>参与学生: {{ training.studentCount }}</span>
                 <span>进度: {{ training.progress }}%</span>
               </div>
-              <el-progress :percentage="training.progress" :status="getProgressStatus(training.progress)" />
+              <el-progress
+                :percentage="training.progress"
+                :status="getProgressStatus(training.progress)"
+              />
               <div class="training-actions">
-                <button class="small-btn" @click="viewTraining(training)">查看</button>
-                <button class="small-btn primary" @click="startTraining(training)">开始</button>
+                <button
+                  class="small-btn"
+                  @click="viewTraining(training)"
+                >
+                  查看
+                </button>
+                <button
+                  class="small-btn primary"
+                  @click="startTraining(training)"
+                >
+                  开始
+                </button>
               </div>
             </div>
           </div>
@@ -721,49 +1265,127 @@
     </div>
 
     <!-- 创建考试对话框 -->
-    <el-dialog v-model="showCreateExamDialog" title="创建考试" width="600px">
-      <el-form :model="newExam" label-width="100px">
+    <el-dialog
+      v-model="showCreateExamDialog"
+      title="创建考试"
+      width="600px"
+    >
+      <el-form
+        :model="newExam"
+        label-width="100px"
+      >
         <el-form-item label="考试名称">
-          <el-input v-model="newExam.title" placeholder="请输入考试名称" />
+          <el-input
+            v-model="newExam.title"
+            placeholder="请输入考试名称"
+          />
         </el-form-item>
         <el-form-item label="考试科目">
-          <el-input v-model="newExam.subject" placeholder="请输入考试科目" />
+          <el-input
+            v-model="newExam.subject"
+            placeholder="请输入考试科目"
+          />
         </el-form-item>
         <el-form-item label="时长(分钟)">
-          <el-input-number v-model="newExam.duration" :min="5" :max="120" />
+          <el-input-number
+            v-model="newExam.duration"
+            :min="5"
+            :max="120"
+          />
         </el-form-item>
         <el-form-item label="总分">
-          <el-input-number v-model="newExam.totalScore" :min="10" :max="200" :step="10" />
+          <el-input-number
+            v-model="newExam.totalScore"
+            :min="10"
+            :max="200"
+            :step="10"
+          />
         </el-form-item>
         <el-form-item label="截止时间">
-          <el-date-picker v-model="newExam.deadline" type="datetime" placeholder="选择截止时间" />
+          <el-date-picker
+            v-model="newExam.deadline"
+            type="datetime"
+            placeholder="选择截止时间"
+          />
         </el-form-item>
         <el-form-item label="考试步骤">
           <div class="steps-editor">
-            <div v-for="(step, index) in newExam.steps" :key="index" class="step-row">
-              <el-input-number v-model="step.score" :min="0" :max="100" size="small" />
-              <el-input v-model="step.name" placeholder="步骤名称" size="small" />
-              <el-input v-model="step.tool" placeholder="工具(可选)" size="small" />
-              <el-button size="small" type="danger" @click="removeStep(index)">删除</el-button>
+            <div
+              v-for="(step, index) in newExam.steps"
+              :key="index"
+              class="step-row"
+            >
+              <el-input-number
+                v-model="step.score"
+                :min="0"
+                :max="100"
+                size="small"
+              />
+              <el-input
+                v-model="step.name"
+                placeholder="步骤名称"
+                size="small"
+              />
+              <el-input
+                v-model="step.tool"
+                placeholder="工具(可选)"
+                size="small"
+              />
+              <el-button
+                size="small"
+                type="danger"
+                @click="removeStep(index)"
+              >
+                删除
+              </el-button>
             </div>
-            <el-button size="small" type="primary" @click="addStep">添加步骤</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              @click="addStep"
+            >
+              添加步骤
+            </el-button>
           </div>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showCreateExamDialog = false">取消</el-button>
-        <el-button type="primary" @click="createExam">创建</el-button>
+        <el-button @click="showCreateExamDialog = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="createExam"
+        >
+          创建
+        </el-button>
       </template>
     </el-dialog>
 
     <!-- 视频预览对话框 -->
-    <el-dialog v-model="showVideoPreviewDialog" title="视频预览" width="800px">
-      <video ref="previewVideo" class="preview-video" controls playsinline></video>
+    <el-dialog
+      v-model="showVideoPreviewDialog"
+      title="视频预览"
+      width="800px"
+    >
+      <video
+        ref="previewVideo"
+        class="preview-video"
+        controls
+        playsinline
+      />
     </el-dialog>
 
     <!-- 评分详情对话框 -->
-    <el-dialog v-model="showResultDetailDialog" title="评分详情" width="700px">
-      <div v-if="selectedResult" class="result-detail">
+    <el-dialog
+      v-model="showResultDetailDialog"
+      title="评分详情"
+      width="700px"
+    >
+      <div
+        v-if="selectedResult"
+        class="result-detail"
+      >
         <div class="result-header">
           <h3>{{ selectedResult.student }} - {{ selectedResult.exam }}</h3>
           <div class="result-score">
@@ -774,12 +1396,26 @@
         <el-divider />
         <div class="step-results">
           <h4>步骤评分</h4>
-          <div v-for="(step, index) in selectedResult.stepResults" :key="index" class="step-result">
+          <div
+            v-for="(step, index) in selectedResult.stepResults"
+            :key="index"
+            class="step-result"
+          >
             <span class="step-num">{{ index + 1 }}</span>
             <span class="step-name">{{ step.name }}</span>
             <span class="step-score">{{ step.score }}分</span>
-            <el-icon v-if="step.passed" color="#67C23A"><SuccessFilled /></el-icon>
-            <el-icon v-else color="#F56C6C"><CircleCloseFilled /></el-icon>
+            <el-icon
+              v-if="step.passed"
+              color="#67C23A"
+            >
+              <SuccessFilled />
+            </el-icon>
+            <el-icon
+              v-else
+              color="#F56C6C"
+            >
+              <CircleCloseFilled />
+            </el-icon>
           </div>
         </div>
         <div class="result-feedback">
@@ -790,18 +1426,38 @@
     </el-dialog>
 
     <!-- 添加学生对话框 -->
-    <el-dialog v-model="showAddStudentDialog" title="添加学生" width="400px">
-      <el-form :model="newStudent" label-width="80px">
+    <el-dialog
+      v-model="showAddStudentDialog"
+      title="添加学生"
+      width="400px"
+    >
+      <el-form
+        :model="newStudent"
+        label-width="80px"
+      >
         <el-form-item label="姓名">
-          <el-input v-model="newStudent.name" placeholder="请输入学生姓名" />
+          <el-input
+            v-model="newStudent.name"
+            placeholder="请输入学生姓名"
+          />
         </el-form-item>
         <el-form-item label="学号">
-          <el-input v-model="newStudent.id" placeholder="请输入学号" />
+          <el-input
+            v-model="newStudent.id"
+            placeholder="请输入学号"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showAddStudentDialog = false">取消</el-button>
-        <el-button type="primary" @click="addStudent">添加</el-button>
+        <el-button @click="showAddStudentDialog = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="addStudent"
+        >
+          添加
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -816,6 +1472,10 @@ import { useTTS } from '@/composables/useTTS'
 import apiService from '@/services/apiService'
 import PoseSkeletonOverlay from '@/components/PoseSkeletonOverlay.vue'
 import PoseRuleEditor from '@/components/PoseRuleEditor.vue'
+import ExpertLibraryPanel from '@/components/ExpertLibraryPanel.vue'
+import DeviationDisplay from '@/components/DeviationDisplay.vue'
+import SkeletonComparisonOverlay from '@/components/SkeletonComparisonOverlay.vue'
+import { useExpertComparison } from '@/composables/useExpertComparison'
 
 const props = defineProps({
   // 外部传入的摄像头流（来自主界面信号源）
@@ -857,6 +1517,7 @@ const initCocoDataset = async () => {
 const modes = [
   { key: 'detection', icon: '🔬', label: 'YOLO检测' },
   { key: 'poseAnalysis', icon: '🧍', label: '姿态分析' },
+  { key: 'expertComparison', icon: '🎯', label: '专家比对' },
   { key: 'fireDetection', icon: '🔥', label: '火焰检测' },
   { key: 'exam', icon: '🎯', label: '考试管理' },
   { key: 'students', icon: '👥', label: '学生' },
@@ -864,6 +1525,10 @@ const modes = [
   { key: 'training', icon: '🔧', label: '实训' }
 ]
 const currentMode = ref('detection')
+
+// 专家比对系统
+const expertComparison = useExpertComparison()
+const showExpertLibrary = ref(false)
 
 // 视频源
 const sourceType = ref('camera')
@@ -922,7 +1587,7 @@ let lastFireAlarmTime = 0
 const FIRE_ALARM_COOLDOWN = 30000 // 30秒冷却
 let tauriBackendAvailable = false  // Tauri后端是否可用
 let fireDetectionTimer = null
-let fireAiModelLoaded = ref(false)
+const fireAiModelLoaded = ref(false)
 
 // 🧍 姿态分析配置
 const poseConfig = reactive({
@@ -955,12 +1620,28 @@ const onPoseRulesUpdate = (rules) => {
   visionStore.savePoseRules()
 }
 
+// 专家比对辅助方法
+const getComparisonElapsed = () => {
+  if (!expertComparison.comparisonStartTime.value) {
+    return 0
+  }
+  return Math.floor((Date.now() - expertComparison.comparisonStartTime.value) / 1000)
+}
+
+const getAverageScore = () => {
+  if (expertComparison.comparisonHistory.value.length === 0) {
+    return 0
+  }
+  const total = expertComparison.comparisonHistory.value.reduce((sum, h) => sum + h.deviation.overallScore, 0)
+  return (total / expertComparison.comparisonHistory.value.length).toFixed(1)
+}
+
 // 专注度
 const showFocusIndicator = ref(true)
 const focusScore = ref(null)
 const focusHistory = ref([])
 const averageFocus = computed(() => {
-  if (focusHistory.value.length === 0) return 0
+  if (focusHistory.value.length === 0) {return 0}
   return focusHistory.value.reduce((a, b) => a + b, 0) / focusHistory.value.length
 })
 
@@ -974,13 +1655,13 @@ const currentExamStep = ref(null)
 let examTimer = null
 
 const examStartBtnText = computed(() => {
-  if (!sourceUrl.value && !cameraStream.value) return '选择视频源'
-  if (isExamRunning.value) return '⏹️ 停止评判'
+  if (!sourceUrl.value && !cameraStream.value) {return '选择视频源'}
+  if (isExamRunning.value) {return '⏹️ 停止评判'}
   return '▶️ 开始评判'
 })
 
 const examStartBtnClass = computed(() => {
-  if (isExamRunning.value) return 'danger'
+  if (isExamRunning.value) {return 'danger'}
   return 'primary'
 })
 
@@ -988,7 +1669,7 @@ const examStartBtnClass = computed(() => {
 const studentSearch = ref('')
 const students = ref([])
 const filteredStudents = computed(() => {
-  if (!studentSearch.value) return students.value
+  if (!studentSearch.value) {return students.value}
   return students.value.filter(s =>
     s.name.includes(studentSearch.value) || s.id.includes(studentSearch.value)
   )
@@ -1010,7 +1691,7 @@ const gradedCount = computed(() => examResults.value.filter(r => r.status === 'g
 const pendingCount = computed(() => examResults.value.filter(r => r.status === 'pending').length)
 const averageScore = computed(() => {
   const graded = examResults.value.filter(r => r.score !== null)
-  if (graded.length === 0) return 0
+  if (graded.length === 0) {return 0}
   return (graded.reduce((a, b) => a + b.score, 0) / graded.length).toFixed(1)
 })
 
@@ -1043,17 +1724,17 @@ const newStudent = reactive({
 
 // 占位文本
 const placeholderText = computed(() => {
-  if (sourceType.value === 'camera') return '摄像头未连接，请点击下方"摄像头"按钮重新连接'
-  if (sourceType.value === 'video') return '请点击下方"视频"按钮选择视频文件'
-  if (sourceType.value === 'image') return '请点击下方"图片"按钮选择图片文件'
+  if (sourceType.value === 'camera') {return '摄像头未连接，请点击下方"摄像头"按钮重新连接'}
+  if (sourceType.value === 'video') {return '请点击下方"视频"按钮选择视频文件'}
+  if (sourceType.value === 'image') {return '请点击下方"图片"按钮选择图片文件'}
   return '请选择输入源'
 })
 
 // 是否有活跃的源（控制占位文字显示）
 const hasActiveSource = computed(() => {
-  if (sourceType.value === 'camera') return !!cameraStream.value || cameraCanvasActive.value
-  if (sourceType.value === 'video') return !!sourceUrl.value
-  if (sourceType.value === 'image') return !!sourceUrl.value || imageCanvasActive.value
+  if (sourceType.value === 'camera') {return !!cameraStream.value || cameraCanvasActive.value}
+  if (sourceType.value === 'video') {return !!sourceUrl.value}
+  if (sourceType.value === 'image') {return !!sourceUrl.value || imageCanvasActive.value}
   return false
 })
 
@@ -1108,7 +1789,7 @@ const getObjectName = (label) => {
 
 // 处理检测结果的通知和播报（按类别统计数量）
 const handleDetectionNotification = (objects) => {
-  if (!objects || objects.length === 0) return
+  if (!objects || objects.length === 0) {return}
 
   // 按类别统计数量
   const categoryMap = {}
@@ -1134,7 +1815,7 @@ const handleDetectionNotification = (objects) => {
 
   // 更新通知横幅
   detectionNotification.value = `检测到 ${totalObjects} 个物体（${totalClasses}类）：${currentText}`
-  if (notificationTimer) clearTimeout(notificationTimer)
+  if (notificationTimer) {clearTimeout(notificationTimer)}
   notificationTimer = setTimeout(() => {
     detectionNotification.value = ''
   }, 3000)
@@ -1146,7 +1827,7 @@ const handleDetectionNotification = (objects) => {
     time: timeStr,
     text: `检测到 ${totalObjects} 个物体：${currentText}`
   })
-  if (detectionLog.value.length > 50) detectionLog.value.pop()
+  if (detectionLog.value.length > 50) {detectionLog.value.pop()}
 
   // 语音播报（有冷却时间且物体有变化时才播报）
   const nowMs = Date.now()
@@ -1161,7 +1842,7 @@ const handleDetectionNotification = (objects) => {
 const speakDetectionResult = (categorySummary) => {
   // 使用 TTS Store 的 speak 方法（自动选择可用后端）
   // categorySummary 格式: [{name: '人', count: 2}, {name: '手机', count: 1}]
-  if (!categorySummary || categorySummary.length === 0) return
+  if (!categorySummary || categorySummary.length === 0) {return}
 
   // 构建自然语言播报文本
   let text
@@ -1195,7 +1876,7 @@ const speakDetectionResult = (categorySummary) => {
 // 更新视频调试信息
 const updateVideoDebug = () => {
   const el = sourceVideo.value
-  if (!el) return
+  if (!el) {return}
   const tracks = cameraStream.value?.getVideoTracks() || []
   const trackInfo = tracks.map(t => `${t.label}(${t.readyState})`).join(', ')
   const info = [
@@ -1213,7 +1894,7 @@ const updateVideoDebug = () => {
 
 // 启动调试定时器
 const startDebugTimer = () => {
-  if (debugTimer) clearInterval(debugTimer)
+  if (debugTimer) {clearInterval(debugTimer)}
   debugTimer = setInterval(updateVideoDebug, 1000)
   setTimeout(() => {
     if (debugTimer) { clearInterval(debugTimer); debugTimer = null }
@@ -1247,7 +1928,7 @@ const onImageError = (e) => {
 // 图片加载成功 - 验证是否可见，否则使用 canvas 回退
 const onImageLoaded = () => {
   const img = sourceImage.value
-  if (!img || img.naturalWidth === 0) return
+  if (!img || img.naturalWidth === 0) {return}
   console.log('[VisionAnalysis] 图片加载成功:', img.naturalWidth, 'x', img.naturalHeight)
 
   // 确保 <img> 元素可见（filter:brightness(1) 强制软件渲染管线）
@@ -1256,7 +1937,7 @@ const onImageLoaded = () => {
 
   // 延迟 1.5 秒后做像素验证（给 WebView2 足够的时间完成渲染）
   setTimeout(() => {
-    if (!sourceImage.value || sourceType.value !== 'image') return
+    if (!sourceImage.value || sourceType.value !== 'image') {return}
     try {
       const testCanvas = document.createElement('canvas')
       testCanvas.width = 8
@@ -1266,7 +1947,7 @@ const onImageLoaded = () => {
       const pixels = testCtx.getImageData(0, 0, 8, 8).data
       let nonTransparent = 0
       for (let i = 3; i < pixels.length; i += 4) {
-        if (pixels[i] > 10) nonTransparent++
+        if (pixels[i] > 10) {nonTransparent++}
       }
       const totalPixels = 64
       console.log(`[VisionAnalysis] <img> 像素验证: ${nonTransparent}/${totalPixels} 非透明像素`)
@@ -1293,7 +1974,7 @@ const renderImageToCanvas = async (url) => {
   }
 
   const container = videoContainer.value
-  if (!container) return
+  if (!container) {return}
 
   const cw = container.clientWidth
   const ch = container.clientHeight
@@ -1372,8 +2053,8 @@ const renderImageToCanvas = async (url) => {
 
 // 获取专注度颜色
 const getFocusColor = (score) => {
-  if (score >= 80) return '#67C23A'
-  if (score >= 60) return '#E6A23C'
+  if (score >= 80) {return '#67C23A'}
+  if (score >= 60) {return '#E6A23C'}
   return '#F56C6C'
 }
 
@@ -1444,7 +2125,7 @@ const pickFile = async (accept, filters) => {
         }
       }
       // 用户取消选择
-      if (!filePath) return null
+      if (!filePath) {return null}
     } catch (e) {
       console.warn('[VisionAnalysis] Tauri dialog 失败，降级为 Web file input:', e)
     }
@@ -1652,7 +2333,7 @@ const bindCameraStream = async (stream) => {
   try {
     videoEl.muted = true
     const playPromise = videoEl.play()
-    if (playPromise) await playPromise
+    if (playPromise) {await playPromise}
     console.log('[VisionAnalysis] 摄像头视频播放成功! paused=', videoEl.paused,
       'currentTime=', videoEl.currentTime)
   } catch (err) {
@@ -1685,7 +2366,7 @@ const startCanvasRenderForSource = async (label = '摄像头') => {
   stopCameraCanvasRender()
 
   const container = videoContainer.value
-  if (!container) return
+  if (!container) {return}
 
   // 设置 canvas 尺寸匹配容器
   canvas.width = container.clientWidth
@@ -1718,7 +2399,7 @@ const startCanvasRenderForSource = async (label = '摄像头') => {
   console.log('[VisionAnalysis] 使用', useVideoFrameCallback ? 'requestVideoFrameCallback' : 'requestAnimationFrame', '进行帧渲染')
 
   const drawFrame = () => {
-    if (!cameraCanvasActive.value) return
+    if (!cameraCanvasActive.value) {return}
     if (videoEl.readyState >= 2) {
       const cw = canvas.width
       const ch = canvas.height
@@ -1981,7 +2662,7 @@ const onVideoError = () => {
 
 // 初始化画布
 const initCanvas = () => {
-  if (!videoContainer.value || !canvasOverlay.value) return
+  if (!videoContainer.value || !canvasOverlay.value) {return}
 
   const container = videoContainer.value
   canvasOverlay.value.width = container.clientWidth
@@ -1991,7 +2672,7 @@ const initCanvas = () => {
 
 // 绘制检测结果
 const drawDetections = () => {
-  if (!ctx || !canvasOverlay.value) return
+  if (!ctx || !canvasOverlay.value) {return}
 
   const overlayW = canvasOverlay.value.width
   const overlayH = canvasOverlay.value.height
@@ -2036,7 +2717,7 @@ const drawDetections = () => {
 
 // 绘制图片标注
 const drawImageOverlay = () => {
-  if (!ctx || sourceType.value !== 'image') return
+  if (!ctx || sourceType.value !== 'image') {return}
 
   initCanvas()
   drawDetections()
@@ -2088,7 +2769,7 @@ const startDetection = async () => {
     let lastPoseTime = 0
 
     const detectPoseFrame = async () => {
-      if (!isDetecting.value) return
+      if (!isDetecting.value) {return}
 
       const now = Date.now()
       const videoEl = sourceVideo.value
@@ -2132,7 +2813,7 @@ const startDetection = async () => {
   const MIN_INFERENCE_INTERVAL = 200 // 最小推理间隔 (ms)，防止过度排队
 
   const detectFrame = async () => {
-    if (!isDetecting.value) return
+    if (!isDetecting.value) {return}
 
     const now = Date.now()
     const videoEl = sourceVideo.value
@@ -2189,11 +2870,11 @@ const startDetection = async () => {
   // 专注度分析（从 visionStore.attentionScore 获取真实专注度，不再随机生成）
   if (detectionConfig.analyzeFocus) {
     const updateFocus = () => {
-      if (!isDetecting.value) return
+      if (!isDetecting.value) {return}
       // 直接使用视觉 Store 计算出的专注度分数
       focusScore.value = visionStore.attentionScore || 0
       focusHistory.value.push(focusScore.value)
-      if (focusHistory.value.length > 100) focusHistory.value.shift()
+      if (focusHistory.value.length > 100) {focusHistory.value.shift()}
       setTimeout(updateFocus, 1000)
     }
     updateFocus()
@@ -2236,8 +2917,8 @@ const startFireDetection = async () => {
 
 // 火焰检测帧
 const fireDetectFrame = () => {
-  if (!sourceVideo.value || !canvasOverlay.value) return
-  if (sourceVideo.value.readyState < 2) return
+  if (!sourceVideo.value || !canvasOverlay.value) {return}
+  if (sourceVideo.value.readyState < 2) {return}
 
   const video = sourceVideo.value
   const canvas = canvasOverlay.value
@@ -2398,7 +3079,7 @@ const drawFireDetectionBox = (ctx, obj, color) => {
 // 触发火焰报警
 const triggerFireAlarm = (type) => {
   const now = Date.now()
-  if (now - lastFireAlarmTime < FIRE_ALARM_COOLDOWN) return
+  if (now - lastFireAlarmTime < FIRE_ALARM_COOLDOWN) {return}
 
   lastFireAlarmTime = now
   fireAlarmType.value = type
@@ -2409,7 +3090,7 @@ const triggerFireAlarm = (type) => {
     type,
     time: fireAlarmTime.value
   })
-  if (alarmHistory.value.length > 10) alarmHistory.value.pop()
+  if (alarmHistory.value.length > 10) {alarmHistory.value.pop()}
 
   showFireAlarmDialog.value = true
 
@@ -2424,7 +3105,7 @@ const playFireAlarmSound = () => {
   // @ts-ignore - Web Audio API 类型兼容
   const win = window
   const AudioContextClass = win.AudioContext || win.webkitAudioContext
-  if (!AudioContextClass) return
+  if (!AudioContextClass) {return}
 
   const audioContext = new AudioContextClass()
   const oscillator = audioContext.createOscillator()
@@ -2657,8 +3338,8 @@ const getTrainingStatusType = (status) => {
 }
 
 const getProgressStatus = (progress) => {
-  if (progress >= 100) return 'success'
-  if (progress > 50) return 'warning'
+  if (progress >= 100) {return 'success'}
+  if (progress > 50) {return 'warning'}
   return undefined
 }
 
@@ -2805,7 +3486,7 @@ const exportResult = async (result) => {
         defaultPath: fileName,
         filters: [{ name: '文本文件', extensions: ['txt'] }]
       })
-      if (!filePath) return
+      if (!filePath) {return}
       await writeTextFile(filePath, content)
       ElMessage.success('评分报告已导出')
     } else {
@@ -4222,5 +4903,100 @@ onUnmounted(() => {
   color: #64748b;
   margin: 4px 0 8px;
   line-height: 1.5;
+}
+
+// 专家比对模式样式
+.skeleton-comparison-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.expert-scenario-info {
+  background: #0F2035;
+  border: 1px solid #1A2A3A;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 12px;
+
+  h4 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #FFFFFF;
+    margin: 0 0 6px 0;
+  }
+
+  p {
+    font-size: 11px;
+    color: #778DA9;
+    margin: 0 0 10px 0;
+    line-height: 1.4;
+  }
+}
+
+.scenario-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.step-indicator {
+  padding: 4px 10px;
+  background: #1A2A3A;
+  border-radius: 4px;
+  font-size: 11px;
+  color: #778DA9;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  &:hover {
+    background: #2A3A4A;
+    color: #E0E1DD;
+  }
+
+  &.active {
+    background: rgba(6, 182, 212, 0.2);
+    border: 1px solid #06B6D4;
+    color: #06B6D4;
+  }
+}
+
+.expert-control-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  :deep(.el-button) {
+    flex: 1;
+    min-width: 100px;
+  }
+}
+
+.comparison-stats {
+  display: flex;
+  gap: 16px;
+  padding: 8px 12px;
+  background: #0F2035;
+  border-radius: 4px;
+  font-size: 11px;
+  color: #778DA9;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  color: #778DA9;
+  text-align: center;
+
+  p {
+    margin-bottom: 12px;
+  }
 }
 </style>

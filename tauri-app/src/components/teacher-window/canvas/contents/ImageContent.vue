@@ -5,9 +5,14 @@
       :src="source.properties.src"
       :alt="source.name"
       class="image-element"
-    />
-    <div v-else class="placeholder">
-      <el-icon :size="48"><Picture /></el-icon>
+    >
+    <div
+      v-else
+      class="placeholder"
+    >
+      <el-icon :size="48">
+        <Picture />
+      </el-icon>
       <p>未配置图片</p>
     </div>
   </div>

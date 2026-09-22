@@ -36,8 +36,8 @@ export function useCastSender(options = {}) {
   let fpsStartTime = 0;
   let retryCount = 0;
   let cachedParams = null;
-  let sessionId = options.sessionId || '';
-  let apiBase = options.apiBase || '';
+  const sessionId = options.sessionId || '';
+  const apiBase = options.apiBase || '';
   let connectTimeout = null;
   let previewVideo = null;
 
@@ -72,7 +72,7 @@ export function useCastSender(options = {}) {
         audio: enableAudio.value
       };
       return await navigator.mediaDevices.getDisplayMedia(constraints);
-    } else {
+    } 
       const stream = await selectCamera(currentFacing.value, { width: 1280, height: 720, frameRate: 30 });
       if (enableAudio.value) {
         try {
@@ -83,7 +83,7 @@ export function useCastSender(options = {}) {
         }
       }
       return stream;
-    }
+    
   }
 
   function showErrorBox(message, recoverable, degradable) {
@@ -214,7 +214,7 @@ export function useCastSender(options = {}) {
     fpsStartTime = Date.now();
 
     captureTimer = setInterval(() => {
-      if (!ctx || !ws || ws.readyState !== WebSocket.OPEN || !previewVideo) return;
+      if (!ctx || !ws || ws.readyState !== WebSocket.OPEN || !previewVideo) {return;}
 
       try {
         ctx.drawImage(previewVideo, 0, 0, canvas.width, canvas.height);
@@ -298,12 +298,12 @@ export function useCastSender(options = {}) {
   }
 
   function setMode(mode) {
-    if (isCasting.value) stopCast();
+    if (isCasting.value) {stopCast();}
     currentMode.value = mode;
   }
 
   function setFacing(facing) {
-    if (isCasting.value) stopCast();
+    if (isCasting.value) {stopCast();}
     currentFacing.value = facing;
   }
 

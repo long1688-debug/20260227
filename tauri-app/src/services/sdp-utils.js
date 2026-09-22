@@ -2,23 +2,23 @@
 // 提供简易的 SDP 规整与校验函数，主要用于过滤 TCP 候选并修复常见粘连问题
 
 function sanitizeSdp(sdpText) {
-  if (!sdpText) return sdpText;
+  if (!sdpText) {return sdpText;}
   try {
     let text = typeof sdpText === 'string' ? sdpText : (sdpText.sdp || '');
     text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     text = text.replace(/(\S)(?=a=candidate:)/g, '$1\n');
     const lines = text.split('\n');
     const out = [];
-    for (let line of lines) {
+    for (const line of lines) {
       if (!line.startsWith('a=candidate:')) { out.push(line); continue; }
       let rest = line.substring('a=candidate:'.length).trim();
       rest = rest.replace(/^candidate[\s:]*/i, '').trim();
       rest = rest.replace(/tcptype(passive|active|so)/gi, 'tcptype $1');
       const parts = rest.split(/\s+/).filter(p => p);
-      if (parts.length < 6) continue;
+      if (parts.length < 6) {continue;}
       let transport = parts[2] || '';
       transport = String(transport).replace(/\d+$/i, '');
-      if (transport.toLowerCase() === 'tcp') continue; // 过滤 TCP 候选
+      if (transport.toLowerCase() === 'tcp') {continue;} // 过滤 TCP 候选
       const foundation = parts[0] && parts[0].toLowerCase() === 'tcp' ? '1' : parts[0];
       const componentId = parts[1] || '1';
       const priority = parts[3] || '0';
@@ -35,7 +35,7 @@ function sanitizeSdp(sdpText) {
 }
 
 function validateSdp(sdpText) {
-  if (!sdpText) return false;
+  if (!sdpText) {return false;}
   try {
     const text = typeof sdpText === 'string' ? sdpText : (sdpText.sdp || '');
     const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
@@ -43,9 +43,9 @@ function validateSdp(sdpText) {
       if (line.startsWith('a=candidate:')) {
         const rest = line.substring('a=candidate:'.length).trim();
         const parts = rest.split(/\s+/).filter(p => p);
-        if (parts.length < 6) return false;
+        if (parts.length < 6) {return false;}
         const transport = (parts[2] || '').toLowerCase();
-        if (transport === 'tcp') return false; // 不接受 TCP 候选
+        if (transport === 'tcp') {return false;} // 不接受 TCP 候选
       }
     }
     return true;

@@ -3284,10 +3284,12 @@ pub async fn get_ptz_debug_info(
 #[cfg(feature = "ptz-ai-track")]
 #[tauri::command]
 pub async fn ai_load_model(
+    app_handle: tauri::AppHandle,
     model_path: String,
     tracker: State<'_, AiTracker>,
 ) -> Result<String, String> {
-    tracker.load_model(&model_path).await
+    let gpu_type = crate::gpu_detector::get_gpu_type_from_handle(&app_handle);
+    tracker.load_model(&model_path, gpu_type).await
 }
 
 /// 自动查找并加载 YOLOv8 模型（无需用户选择路径）
@@ -3301,7 +3303,8 @@ pub async fn ai_auto_load_model(
     app_handle: tauri::AppHandle,
     tracker: State<'_, AiTracker>,
 ) -> Result<String, String> {
-    const MODEL_NAME: &str = "yolov8n.onnx";
+    const MODEL_NAME: &str = "yolox_s.onnx";
+    let gpu_type = crate::gpu_detector::get_gpu_type_from_handle(&app_handle);
 
     // 1. 从 Tauri 资源目录查找（打包后使用）
     if let Ok(resource_path) = app_handle.path().resource_dir() {
@@ -3309,20 +3312,20 @@ pub async fn ai_auto_load_model(
         if model_path.exists() {
             let path = model_path.to_string_lossy().to_string();
             log::info!("[AI跟踪] 使用 Tauri 资源目录模型: {}", path);
-            return tracker.load_model(&path).await;
+            return tracker.load_model(&path, gpu_type).await;
         }
     }
 
     // 2. 从可执行文件路径向上遍历查找 models/ 目录
     if let Some(path) = find_yolo_model_path(MODEL_NAME) {
         log::info!("[AI跟踪] 使用项目目录模型: {}", path);
-        return tracker.load_model(&path).await;
+        return tracker.load_model(&path, gpu_type).await;
     }
 
     // 3. 从 tauri-app/models/ 目录查找（开发环境）
     if let Some(path) = find_tauri_app_models(MODEL_NAME) {
         log::info!("[AI跟踪] 使用 tauri-app 目录模型: {}", path);
-        return tracker.load_model(&path).await;
+        return tracker.load_model(&path, gpu_type).await;
     }
 
     // 4. 从 app_data_dir/models/ 查找
@@ -3331,7 +3334,7 @@ pub async fn ai_auto_load_model(
         if candidate.exists() {
             let path = candidate.to_string_lossy().to_string();
             log::info!("[AI跟踪] 使用应用数据目录模型: {}", path);
-            return tracker.load_model(&path).await;
+            return tracker.load_model(&path, gpu_type).await;
         }
     }
 

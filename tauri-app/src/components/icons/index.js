@@ -42,6 +42,7 @@ import IconVolume from './IconVolume.vue'
 import IconSearch from './IconSearch.vue'  // 🎯 搜索图标
 import IconFiles from './IconFiles.vue'  // 🎯 文件列表图标
 import IconShare from './IconShare.vue'
+import IconPhone from './IconPhone.vue'  // 📱 手机（移动操控）图标
 
 export {
   IconGrid,
@@ -72,6 +73,7 @@ export {
   IconClose,
   IconLoading,
   IconUploadFilled,
+  IconPhone,
   // 别名导出（保持向后兼容，与 Element Plus 图标同名）
   IconGrid as Grid,
   IconVideoCamera as VideoCamera,
@@ -111,5 +113,6 @@ export {
   IconVolume as Volume,
   IconSearch as Search,  // 🎯 搜索图标
   IconFiles as Files,  // 🎯 文件列表图标
-  IconShare as Share
+  IconShare as Share,
+  IconPhone as Phone
 }

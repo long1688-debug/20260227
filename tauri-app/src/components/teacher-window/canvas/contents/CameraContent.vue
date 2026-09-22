@@ -7,8 +7,13 @@
       playsinline
       class="camera-video"
     />
-    <div v-else class="placeholder">
-      <el-icon :size="48"><Camera /></el-icon>
+    <div
+      v-else
+      class="placeholder"
+    >
+      <el-icon :size="48">
+        <Camera />
+      </el-icon>
       <p>摄像机画面</p>
       <small>请选择摄像头设备</small>
     </div>
@@ -27,7 +32,7 @@ const videoRef = ref(null);
 
 // 启动摄像头
 const startCamera = async () => {
-  if (!props.source.properties?.deviceId || !videoRef.value) return;
+  if (!props.source.properties?.deviceId || !videoRef.value) {return;}
   
   try {
     const stream = await navigator.mediaDevices.getUserMedia({

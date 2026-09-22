@@ -19,12 +19,12 @@ const STAGE_RECOVERY = {
 };
 
 function sanitizeRawSummary(error) {
-  if (!error) return 'unknown';
+  if (!error) {return 'unknown';}
   const name = error.name || 'Error';
   let msg = error.message || String(error);
   msg = msg.replace(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g, '[IP]');
   msg = msg.replace(/:\d{2,5}\b/g, ':[PORT]');
-  if (msg.length > 120) msg = msg.substring(0, 120) + '...';
+  if (msg.length > 120) {msg = msg.substring(0, 120) + '...';}
   return name + ': ' + msg;
 }
 
@@ -32,11 +32,11 @@ function matchErrorCode(error, stage) {
   const msg = (error && error.message ? error.message : String(error || '')).toLowerCase();
   const name = (error && error.name ? error.name : '').toLowerCase();
 
-  if (msg.includes('setremotedescription') || msg.includes('invalid sdp')) return 'SDP_PARSE_ERROR';
-  if (msg.includes('ice') || msg.includes('ice failed')) return 'MEDIA_CONNECT_ERROR';
-  if (msg.includes('websocket') || msg.includes('fetch') || msg.includes('network')) return 'SIGNALING_ERROR';
-  if (msg.includes('getusermedia') || msg.includes('permission') || name.includes('notallowederror')) return 'CAPTURE_ERROR';
-  if (msg.includes('getdisplaymedia')) return 'CAPTURE_ERROR';
+  if (msg.includes('setremotedescription') || msg.includes('invalid sdp')) {return 'SDP_PARSE_ERROR';}
+  if (msg.includes('ice') || msg.includes('ice failed')) {return 'MEDIA_CONNECT_ERROR';}
+  if (msg.includes('websocket') || msg.includes('fetch') || msg.includes('network')) {return 'SIGNALING_ERROR';}
+  if (msg.includes('getusermedia') || msg.includes('permission') || name.includes('notallowederror')) {return 'CAPTURE_ERROR';}
+  if (msg.includes('getdisplaymedia')) {return 'CAPTURE_ERROR';}
   return STAGE_CODES[stage] || 'SIGNALING_ERROR';
 }
 

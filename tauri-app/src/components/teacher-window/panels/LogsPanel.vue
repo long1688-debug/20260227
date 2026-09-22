@@ -1,16 +1,45 @@
 <template>
   <div class="logs-panel">
     <div class="panel-header">
-      <h3 class="panel-title">日志查看</h3>
+      <h3 class="panel-title">
+        日志查看
+      </h3>
       <div class="panel-actions">
-        <el-select v-model="logLevel" size="small" placeholder="日志级别" style="width: 100px">
-          <el-option label="全部" value="all" />
-          <el-option label="信息" value="info" />
-          <el-option label="警告" value="warning" />
-          <el-option label="错误" value="error" />
+        <el-select
+          v-model="logLevel"
+          size="small"
+          placeholder="日志级别"
+          style="width: 100px"
+        >
+          <el-option
+            label="全部"
+            value="all"
+          />
+          <el-option
+            label="信息"
+            value="info"
+          />
+          <el-option
+            label="警告"
+            value="warning"
+          />
+          <el-option
+            label="错误"
+            value="error"
+          />
         </el-select>
-        <el-button size="small" @click="handleClear">清空</el-button>
-        <el-button size="small" @click="handleExport">导出</el-button>
+        <el-button
+          size="small"
+          @click="handleClear"
+        >
+          清空
+        </el-button>
+        <el-button
+          size="small"
+          @click="handleExport"
+        >
+          导出
+        </el-button>
       </div>
     </div>
 
@@ -45,7 +74,7 @@ const logs = ref([
 ])
 
 const filteredLogs = computed(() => {
-  if (logLevel.value === 'all') return logs.value
+  if (logLevel.value === 'all') {return logs.value}
   return logs.value.filter(log => log.level === logLevel.value)
 })
 

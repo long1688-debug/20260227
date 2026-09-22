@@ -40,7 +40,7 @@ export function validateSdp(sdp) {
       const candidateType = (fields[typIdx + 1] || '').toLowerCase();
       if (!VALID_CANDIDATE_TYPES.includes(candidateType)) {
         invalidLines.push({ line, reason: `候选类型非法 (${fields[typIdx + 1]})`, index });
-        return;
+        
       }
     }
   });

@@ -25,7 +25,7 @@ async function loadTransformers() {
 }
 
 // 初始化 Whisper 模型
-async function initWhisper(modelName = 'base', language = 'zh') {
+async function initWhisper(modelName = 'small', language = 'zh') {
   try {
     currentLanguage = language
     self.postMessage({
@@ -160,7 +160,7 @@ self.onmessage = async (event) => {
 
   switch (type) {
     case 'init':
-      await initWhisper(data.model || 'base', data.language || data.lang || 'zh')
+      await initWhisper(data.model || 'small', data.language || data.lang || 'zh')
       break
 
     case 'transcribe':

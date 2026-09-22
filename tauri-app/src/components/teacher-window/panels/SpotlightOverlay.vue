@@ -1,5 +1,9 @@
 <template>
-  <div v-if="enabled" class="spotlight-overlay" @mousemove="handleMouseMove">
+  <div
+    v-if="enabled"
+    class="spotlight-overlay"
+    @mousemove="handleMouseMove"
+  >
     <div
       class="spotlight-mask"
       :style="maskStyle"

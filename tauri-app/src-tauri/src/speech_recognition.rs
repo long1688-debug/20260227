@@ -31,6 +31,8 @@ pub async fn start_speech_recognition(
     audio_state: tauri::State<'_, AudioCaptureState>,
     whisper_state: tauri::State<'_, WhisperState>,
 ) -> Result<(), String> {
+    println!("[SpeechRecognition] 🎤 正在启动语音识别...");
+
     let mut is_recognizing = speech_state.is_recognizing.lock().await;
 
     if *is_recognizing {
@@ -38,15 +40,20 @@ pub async fn start_speech_recognition(
     }
 
     // 检查 Whisper 是否已初始化
+    println!("[SpeechRecognition] 🔍 检查 Whisper 状态...");
     {
         let recognizer = whisper_state.recognizer.lock().await;
         if recognizer.is_none() {
-            return Err("Whisper 未初始化，请先调用 init_whisper".to_string());
+            println!("[SpeechRecognition] ❌ Whisper 未初始化");
+            return Err("Whisper 未初始化，请先调用 init_whisper。如果问题持续存在，请检查：\n1. 模型文件 ggml-small.bin 是否存在\n2. 模型文件是否损坏\n3. 应用是否有足够的内存加载模型".to_string());
         }
+        println!("[SpeechRecognition] ✅ Whisper 已初始化");
     }
 
     *is_recognizing = true;
     drop(is_recognizing);
+
+    println!("[SpeechRecognition] ✅ 语音识别状态已设置");
 
     // 克隆需要移入 tokio 任务的资源
     let is_capturing = audio_state.is_capturing.clone();
@@ -94,23 +101,31 @@ pub async fn start_speech_recognition(
             let audio_data = buffer.take(16000 * 3);
 
             if audio_data.len() >= 16000 {
-                // 至少1秒的音频数据才进行识别
-                let _audio_len = audio_data.len();
+                // VAD：计算 RMS，静音时跳过 Whisper 识别（大幅降低 CPU 占用）
+                let rms = (audio_data.iter().map(|&x| x * x).sum::<f32>()
+                    / audio_data.len() as f32).sqrt();
 
-                // 获取 Whisper 识别器引用
-                let result = {
-                    let guard = whisper_recognizer.lock().await;
+                if rms < 0.005 {
+                    // 静音，跳过 Whisper 推理
+                    last_recognition_time = now;
+                    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+                    continue;
+                }
+
+                println!("[SpeechRecognition] VAD 触发: RMS={:.4}", rms);
+
+                // 用 spawn_blocking 运行 CPU 密集型 Whisper 推理，避免阻塞 tokio 异步运行时
+                let recognizer_clone = whisper_recognizer.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    let guard = recognizer_clone.blocking_lock();
                     match guard.as_ref() {
                         Some(recognizer) => recognizer.process_audio(&audio_data),
-                        None => {
-                            println!("[SpeechRecognition] Whisper 未初始化，跳过识别");
-                            break;
-                        }
+                        None => Err("Whisper 未初始化".to_string()),
                     }
-                };
+                }).await;
 
                 match result {
-                    Ok(whisper_result) => {
+                    Ok(Ok(whisper_result)) => {
                         if !whisper_result.full_text.is_empty() {
                             println!(
                                 "[SpeechRecognition] 识别结果 ({}ms): {}",
@@ -135,8 +150,11 @@ pub async fn start_speech_recognition(
                             );
                         }
                     }
-                    Err(e) => {
+                    Ok(Err(e)) => {
                         eprintln!("[SpeechRecognition] 识别错误: {}", e);
+                    }
+                    Err(e) => {
+                        eprintln!("[SpeechRecognition] 推理任务失败: {}", e);
                     }
                 }
 
@@ -200,9 +218,10 @@ pub async fn process_audio_data(
 pub async fn stop_speech_recognition(
     state: tauri::State<'_, SpeechRecognitionState>,
 ) -> Result<(), String> {
+    println!("[SpeechRecognition] 🛑 正在停止语音识别...");
     let mut is_recognizing = state.is_recognizing.lock().await;
     *is_recognizing = false;
-    println!("[SpeechRecognition] 停止语音识别");
+    println!("[SpeechRecognition] ✅ 语音识别已停止");
     Ok(())
 }
 

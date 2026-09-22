@@ -41,7 +41,7 @@ class VideoSourceManager {
    * @returns {string} 文件唯一标识
    */
   generateFileId(file) {
-    if (!file) return '';
+    if (!file) {return '';}
     return `${file.name}_${file.size}_${file.lastModified}`;
   }
 
@@ -186,7 +186,7 @@ class VideoSourceManager {
     const source = this.sourceMap.get(fileId);
     const refCount = this.refCountMap.get(fileId);
     
-    if (!source) return null;
+    if (!source) {return null;}
     
     return {
       fileId,

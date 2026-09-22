@@ -14,9 +14,9 @@ export const useAiTrackingStore = defineStore('aiTracking', {
     statusMessage: '',
     isError: false,
     isLocked: false,
-    /// 锁定目标连续丢失帧数（后端同步）
+    // / 锁定目标连续丢失帧数（后端同步）
     lockedLostCount: 0,
-    /// 状态轮询定时器
+    // / 状态轮询定时器
     _statusPollTimer: null
   }),
 
@@ -34,26 +34,26 @@ export const useAiTrackingStore = defineStore('aiTracking', {
       return state.modelLoaded && state.targetDeviceId !== ''
     },
 
-    /// 是否显示"已锁定目标"（要求后端确实在跟踪且锁定了目标）
+    // / 是否显示"已锁定目标"（要求后端确实在跟踪且锁定了目标）
     showLocked: (state) => {
       return state.isTracking && state.isLocked
     },
 
-    /// 目标丢失警告文本
+    // / 目标丢失警告文本
     lockLostWarning: (state) => {
-      if (!state.isLocked || state.lockedLostCount === 0) return ''
-      if (state.lockedLostCount >= 10) return '⚠️ 目标已丢失，建议重新锁定'
-      if (state.lockedLostCount >= 5) return '⚠️ 目标可能已离开画面'
+      if (!state.isLocked || state.lockedLostCount === 0) {return ''}
+      if (state.lockedLostCount >= 10) {return '⚠️ 目标已丢失，建议重新锁定'}
+      if (state.lockedLostCount >= 5) {return '⚠️ 目标可能已离开画面'}
       return ''
     }
   },
 
   actions: {
-    /// 🎯 启动状态轮询：每 2 秒同步一次后端跟踪状态
+    // / 🎯 启动状态轮询：每 2 秒同步一次后端跟踪状态
     startStatusPolling() {
       this.stopStatusPolling()
       this._statusPollTimer = setInterval(async () => {
-        if (!this.isTracking) return
+        if (!this.isTracking) {return}
         try {
           const status = await this.getStatus()
           if (status) {
@@ -95,7 +95,7 @@ export const useAiTrackingStore = defineStore('aiTracking', {
     },
 
     async autoLoadModel() {
-      if (this.modelLoaded) return true
+      if (this.modelLoaded) {return true}
       this.modelLoading = true
       try {
         await aiTrackingService.autoLoadModel()

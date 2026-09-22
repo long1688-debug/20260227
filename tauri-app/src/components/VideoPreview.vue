@@ -1,6 +1,10 @@
 <template>
-  <div class="video-preview" @drop.prevent="onContainerDrop" @dragover.prevent="onContainerDragOver"
-    @dragenter.prevent="onContainerDragEnter">
+  <div
+    class="video-preview"
+    @drop.prevent="onContainerDrop"
+    @dragover.prevent="onContainerDragOver"
+    @dragenter.prevent="onContainerDragEnter"
+  >
     <!-- 视频预览区域 -->
     <PtzVideoControl
       :device-id="ptzDeviceId"
@@ -12,19 +16,43 @@
       @error="handlePtzError"
       @status-update="handlePtzStatusUpdate"
     >
-      <div class="video-container" @dblclick="onCanvasDoubleClick">
+      <div
+        class="video-container"
+        @dblclick="onCanvasDoubleClick"
+      >
         <!-- 🎯 ZLMediaKit 流媒体播放 -->
-        <video v-if="!useNativeVideo" ref="videoRef" class="video-element" autoplay playsinline muted
-          @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay"
+        <video
+          v-if="!useNativeVideo"
+          ref="videoRef"
+          class="video-element"
+          autoplay
+          playsinline
+          muted
           :style="{ filter: sourceFilterCSS }"
-          :class="{ 'segmentation-hidden': enableSegmentation }"></video>
+          :class="{ 'segmentation-hidden': enableSegmentation }"
+          @loadedmetadata="onVideoLoadedMetadata"
+          @play="onVideoPlay"
+        />
 
         <!-- 🎯 本地视频/摄像头（原生 video 标签） -->
-        <video v-else ref="videoRef" class="video-element" autoplay playsinline muted
-          @loadedmetadata="onVideoLoadedMetadata" @play="onVideoPlay" @pause="onVideoPause" @error="onVideoError"
-          @canplay="onVideoCanPlay" @waiting="onVideoWaiting" @stalled="onVideoStalled" @ended="onVideoEnded"
+        <video
+          v-else
+          ref="videoRef"
+          class="video-element"
+          autoplay
+          playsinline
+          muted
           :style="{ filter: sourceFilterCSS }"
-          :class="{ 'segmentation-hidden': enableSegmentation }"></video>
+          @loadedmetadata="onVideoLoadedMetadata"
+          @play="onVideoPlay"
+          :class="{ 'segmentation-hidden': enableSegmentation }"
+          @pause="onVideoPause"
+          @error="onVideoError"
+          @canplay="onVideoCanPlay"
+          @waiting="onVideoWaiting"
+          @stalled="onVideoStalled"
+          @ended="onVideoEnded"
+        />
 
         <!-- 🎬 蓝绿背景抠像（滤镜 → 背景抠像）：与视频元素严格对齐，结果带透明通道 -->
         <ChromaKeyLayer
@@ -40,13 +68,15 @@
           class="video-element segmentation-canvas"
           :class="{ 'target-picking': targetPicking }"
           @click="onCanvasClick"
-        ></canvas>
+        />
 
         <!-- 🎯 目标人锁定交互入口（AI 抠像重识别） -->
         <div
           v-if="enableSegmentation && segmentationMode === 'ai' && isCameraType"
           class="target-lock-bar"
-          @mousedown.stop @mouseup.stop @click.stop
+          @mousedown.stop
+          @mouseup.stop
+          @click.stop
         >
           <span
             v-if="!targetLocked"
@@ -71,74 +101,141 @@
           style="position: absolute; inset: 0; z-index: 6; background: #f7f8fa"
           @dblclick.stop="onMindmapDblClick"
         >
-          <MindmapContent :source="videoSource" @upload-mindmap="() => {}" @request-edit="onMindmapDblClick" />
+          <MindmapContent
+            :source="videoSource"
+            @upload-mindmap="() => {}"
+            @request-edit="onMindmapDblClick"
+          />
         </div>
 
-    <!-- 🎯 思维导图编辑弹窗 -->
-    <el-dialog
-      v-model="showMindmapEdit"
-      title="思维导图编辑"
-      width="90%"
-      :close-on-click-modal="false"
-      destroy-on-close
-      append-to-body
-    >
-      <MindMapEditor v-if="showMindmapEdit" :initial-data="mindmapEditData" @save="onMindmapSave" />
-    </el-dialog>
+        <!-- 🎯 思维导图编辑弹窗 -->
+        <el-dialog
+          v-model="showMindmapEdit"
+          title="思维导图编辑"
+          width="90%"
+          :close-on-click-modal="false"
+          destroy-on-close
+          append-to-body
+        >
+          <MindMapEditor
+            v-if="showMindmapEdit"
+            :initial-data="mindmapEditData"
+            @save="onMindmapSave"
+          />
+        </el-dialog>
 
 
         <!-- 🎯 视频错误状态指示器 -->
-        <div v-if="videoError" class="video-error">
+        <div
+          v-if="videoError"
+          class="video-error"
+        >
           <span class="error-icon">⚠️</span>
           <span class="error-text">{{ videoError }}</span>
         </div>
 
         <!-- 实时字幕叠加层 - 显示在视频区域内下方 -->
-        <div v-if="showRealtimeSubtitle && (subtitleText || realtimeSubtitleText)" class="subtitle-overlay">
-          <div class="subtitle-text">{{ realtimeSubtitleText || subtitleText }}</div>
+        <div
+          v-if="showRealtimeSubtitle && (subtitleText || realtimeSubtitleText)"
+          class="subtitle-overlay"
+        >
+          <div class="subtitle-text">
+            {{ realtimeSubtitleText || subtitleText }}
+          </div>
         </div>
 
         <!-- 🎯 流媒体状态指示器 -->
-        <div v-if="isStreaming" class="streaming-indicator">
-          <span class="stream-dot" :class="{ 'connected': streamConnected }"></span>
+        <div
+          v-if="isStreaming"
+          class="streaming-indicator"
+        >
+          <span
+            class="stream-dot"
+            :class="{ 'connected': streamConnected }"
+          />
           <span class="stream-text">{{ streamConnected ? '流已连接' : '连接中...' }}</span>
         </div>
 
         <!-- 录制指示器 -->
-        <div v-if="isRecording" class="recording-indicator">
-          <span class="rec-dot"></span>
+        <div
+          v-if="isRecording"
+          class="recording-indicator"
+        >
+          <span class="rec-dot" />
           <span class="rec-text">录制中 {{ recordingTime }}</span>
         </div>
 
         <!-- PTZ 控制按钮（仅网络摄像头显示） -->
-        <div v-if="sourceType === 'networkCamera' && onvifConfig" class="ptz-toggle-btn" @mousedown.stop @mouseup.stop @click.stop="togglePtzPanel">
+        <div
+          v-if="sourceType === 'networkCamera' && onvifConfig"
+          class="ptz-toggle-btn"
+          @mousedown.stop
+          @mouseup.stop
+          @click.stop="togglePtzPanel"
+        >
           <span class="ptz-icon">🎥</span>
         </div>
 
 
 
         <!-- PTZ 控制面板 -->
-        <PtzControlPanel v-if="showPtzPanel" :visible="showPtzPanel" :device-config="onvifConfig"
-          @close="showPtzPanel = false" />
+        <PtzControlPanel
+          v-if="showPtzPanel"
+          :visible="showPtzPanel"
+          :device-config="onvifConfig"
+          @close="showPtzPanel = false"
+        />
 
         <!-- 批注画布 -->
-        <canvas v-if="annotationEnabled" ref="annotationCanvasRef" class="annotation-canvas" @mousedown="startAnnotation"
-          @mousemove="drawAnnotation" @mouseup="stopAnnotation" @mouseleave="stopAnnotation"></canvas>
+        <canvas
+          v-if="annotationEnabled"
+          ref="annotationCanvasRef"
+          class="annotation-canvas"
+          @mousedown="startAnnotation"
+          @mousemove="drawAnnotation"
+          @mouseup="stopAnnotation"
+          @mouseleave="stopAnnotation"
+        />
       </div>
     </PtzVideoControl>
 
     <!-- 控制栏 -->
-    <div class="control-bar" v-if="showControls">
+    <div
+      v-if="showControls"
+      class="control-bar"
+    >
       <!-- 🎯 流媒体信息 -->
-      <div v-if="isStreaming" class="stream-info">
-        <el-tag size="small" type="success">ZLMediaKit</el-tag>
-        <el-tag v-if="streamType" size="small" type="info">{{ streamType }}</el-tag>
+      <div
+        v-if="isStreaming"
+        class="stream-info"
+      >
+        <el-tag
+          size="small"
+          type="success"
+        >
+          ZLMediaKit
+        </el-tag>
+        <el-tag
+          v-if="streamType"
+          size="small"
+          type="info"
+        >
+          {{ streamType }}
+        </el-tag>
       </div>
 
       <!-- 视频播放控制 -->
-      <div class="playback-controls" v-if="videoRef && !isStreaming">
+      <div
+        v-if="videoRef && !isStreaming"
+        class="playback-controls"
+      >
         <!-- 播放/暂停按钮 -->
-        <el-button :icon="isPaused ? 'VideoPlay' : 'VideoPause'" @click="togglePlayPause" circle size="small" />
+        <el-button
+          :icon="isPaused ? 'VideoPlay' : 'VideoPause'"
+          circle
+          size="small"
+          @click="togglePlayPause"
+        />
 
         <!-- 时间显示 -->
         <span class="time-display">
@@ -146,22 +243,48 @@
         </span>
 
         <!-- 进度条 -->
-        <el-slider v-model="progress" :max="100" @change="onProgressChange" @input="onProgressInput"
-          class="progress-slider" :show-tooltip="false" />
+        <el-slider
+          v-model="progress"
+          :max="100"
+          class="progress-slider"
+          :show-tooltip="false"
+          @change="onProgressChange"
+          @input="onProgressInput"
+        />
 
         <!-- 播放速度 -->
-        <el-select v-model="playbackRate" @change="changePlaybackRate" size="small" style="width: 80px">
-          <el-option label="0.5x" :value="0.5" />
-          <el-option label="1.0x" :value="1.0" />
-          <el-option label="1.5x" :value="1.5" />
-          <el-option label="2.0x" :value="2.0" />
+        <el-select
+          v-model="playbackRate"
+          size="small"
+          style="width: 80px"
+          @change="changePlaybackRate"
+        >
+          <el-option
+            label="0.5x"
+            :value="0.5"
+          />
+          <el-option
+            label="1.0x"
+            :value="1.0"
+          />
+          <el-option
+            label="1.5x"
+            :value="1.5"
+          />
+          <el-option
+            label="2.0x"
+            :value="2.0"
+          />
         </el-select>
       </div>
 
       <!-- 录制控制 - 预览区域统一录制已移至 SourcePreviewBar -->
       <div class="record-controls">
         <!-- 实时字幕控制 -->
-        <el-button :type="isRecognizing ? 'warning' : 'success'" @click="toggleRealtimeSubtitle">
+        <el-button
+          :type="isRecognizing ? 'warning' : 'success'"
+          @click="toggleRealtimeSubtitle"
+        >
           {{ isRecognizing ? '停止字幕' : '实时字幕' }}
         </el-button>
       </div>
@@ -323,7 +446,7 @@ const sourceFilterCSS = computed(() => buildFilterCSS(props.videoSource?.filters
 const showMindmapEdit = ref(false);
 const mindmapEditData = ref(null);
 function onMindmapDblClick() {
-  if (!props.videoSource || props.videoSource.type !== 'mindmap') return;
+  if (!props.videoSource || props.videoSource.type !== 'mindmap') {return;}
   let data = null;
   try { data = props.videoSource.content ? JSON.parse(props.videoSource.content) : null; } catch (e) { console.warn('[VideoPreview] 解析思维导图数据失败', e); }
   mindmapEditData.value = data;
@@ -331,7 +454,7 @@ function onMindmapDblClick() {
 }
 function onMindmapSave(data) {
   if (props.videoSource) {
-    props.videoSource.content = JSON.stringify(data);
+    sourceStore.updateSource(props.sourceId, { content: JSON.stringify(data) });
     ElMessage.success('思维导图已保存');
   }
   showMindmapEdit.value = false;
@@ -377,25 +500,25 @@ const ptzDeviceId = computed(() => {
 
     // 改进的 IP 提取函数，支持带认证信息的 URL
     const extractIp = (url) => {
-      if (!url) return null;
+      if (!url) {return null;}
 
       // 先移除认证信息部分（如 admin:password@）
       const cleanUrl = url.replace(/\/\/[^@]+@/, '//');
 
       // 优先匹配标准 IP 格式
       const ipMatch = cleanUrl.match(/\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
-      if (ipMatch) return ipMatch[1];
+      if (ipMatch) {return ipMatch[1];}
 
       // 再匹配不带协议的 IP
       const genericMatch = cleanUrl.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
-      if (genericMatch) return genericMatch[1];
+      if (genericMatch) {return genericMatch[1];}
 
       return null;
     };
 
     let ip = null;
-    if (sourceAddr) ip = extractIp(sourceAddr);
-    if (!ip && rtspUrl) ip = extractIp(rtspUrl);
+    if (sourceAddr) {ip = extractIp(sourceAddr);}
+    if (!ip && rtspUrl) {ip = extractIp(rtspUrl);}
 
     if (ip) {
       // 🎯 关键修复：后端注册设备使用 onvif_<ip> 作为稳定 ID，前端回退值必须一致
@@ -534,9 +657,9 @@ let _flvPlayerWatcherTriggered = false;
 watch(
   () => videoRef.value?._flvPlayer,
   (newPlayer, oldPlayer) => {
-    if (!newPlayer || !props.sourceId) return;
-    if (isRegistered.value) return;
-    if (_flvPlayerWatcherTriggered) return;
+    if (!newPlayer || !props.sourceId) {return;}
+    if (isRegistered.value) {return;}
+    if (_flvPlayerWatcherTriggered) {return;}
     _flvPlayerWatcherTriggered = true;
     console.log(`[VideoPreview.watch] _flvPlayer 已赋值（时序兜底），触发注册: ${props.sourceId}`);
     nextTick(() => registerVideoToSyncSystem());
@@ -581,7 +704,7 @@ const onVideoLoadedMetadata = () => {
   videoLoading.value = false;
   videoError.value = null;
 
-  if (!videoRef.value || !props.sourceId || isRegistered.value) return;
+  if (!videoRef.value || !props.sourceId || isRegistered.value) {return;}
 
   // 🎯 关键修复：只有当 video 元素真正有视频源时才注册
   // 避免空 video 元素误注册到同步系统
@@ -615,7 +738,7 @@ const onVideoLoadedMetadata = () => {
 
   // 🎯 关键修复：立即注册，同时优化同步机制
   // 避免延迟注册导致的同步不及时问题
-  if (!videoRef.value || isRegistered.value) return;
+  if (!videoRef.value || isRegistered.value) {return;}
 
   // 计算视频加载完成到注册的时间，用于延迟评估
   const loadTime = Date.now();
@@ -765,9 +888,9 @@ const startChaseToLive = (videoEl) => {
   // 🎯 追帧定时器：每秒检查并追赶直播边缘
   chaseToLiveTimer = setInterval(() => {
     try {
-      if (!videoEl || videoEl.paused || videoEl.ended) return;
+      if (!videoEl || videoEl.paused || videoEl.ended) {return;}
       const buffered = videoEl.buffered;
-      if (buffered.length === 0) return;
+      if (buffered.length === 0) {return;}
       const bufferEnd = buffered.end(buffered.length - 1);
       const delay = bufferEnd - videoEl.currentTime;
 
@@ -788,7 +911,7 @@ const startChaseToLive = (videoEl) => {
   // 🎯 卡顿检测定时器：每2秒检查视频是否卡住
   stallDetectionTimer = setInterval(() => {
     try {
-      if (!videoEl || videoEl.paused || videoEl.ended) return;
+      if (!videoEl || videoEl.paused || videoEl.ended) {return;}
 
       const currentTime = videoEl.currentTime;
       if (currentTime === lastStallCurrentTime && videoEl.readyState >= 2) {
@@ -824,7 +947,7 @@ const recordingTime = ref('00:00:00');
 let recordingStartTime = null;
 let mediaRecorder = null;
 let recordedChunks = [];
-let recordingId = null;
+const recordingId = null;
 
 // 播放控制状态
 const isPaused = ref(false);
@@ -842,7 +965,7 @@ let progressAnimationId = null; // 用于取消requestAnimationFrame
  *    避免"必须精确点击视频画面"以及多宫格下弹出一排提示。
  */
 function armGestureResume(element, label) {
-  if (!element || element.__gestureArmed) return;
+  if (!element || element.__gestureArmed) {return;}
   element.__gestureArmed = true;
 
   const cleanup = () => {
@@ -870,7 +993,7 @@ function armGestureResume(element, label) {
 
 /** 安全播放：仅对真正的策略拦截（NotAllowedError）做手势兜底，其余错误只记录日志不弹窗 */
 function playVideoSafely(element, label = '视频', allowRetry = true) {
-  if (!element) return;
+  if (!element) {return;}
   let result;
   try {
     result = element.play();
@@ -878,7 +1001,7 @@ function playVideoSafely(element, label = '视频', allowRetry = true) {
     console.warn(`[VideoPreview] ${label}调用 play() 异常:`, err?.message || err);
     return;
   }
-  if (!result || typeof result.then !== 'function') return;
+  if (!result || typeof result.then !== 'function') {return;}
   result.catch((err) => {
     const name = err?.name || '';
     if (name === 'NotAllowedError') {
@@ -948,18 +1071,18 @@ const createSegmentedStreamFromImg = (imgElement, options = {}) => {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   let animationId = null;
   let isRunning = false;
-  let frameInterval = 1000 / fps;
+  const frameInterval = 1000 / fps;
   let lastFrameTime = 0;
 
   const start = async () => {
-    if (isRunning) return;
+    if (isRunning) {return;}
     isRunning = true;
     console.log('[VideoPreview] 开始 MJPEG 模式实时抠像');
     await getSegmenter();
 
     const processFrame = async (timestamp) => {
       if (!isRunning || !imgElement || !imgElement.complete || imgElement.naturalWidth === 0) {
-        if (isRunning) animationId = requestAnimationFrame(processFrame);
+        if (isRunning) {animationId = requestAnimationFrame(processFrame);}
         return;
       }
       if (timestamp - lastFrameTime < frameInterval) {
@@ -988,12 +1111,12 @@ const createSegmentedStreamFromImg = (imgElement, options = {}) => {
           }
           ctx.putImageData(outputData, 0, 0);
         }
-        if (onProgress) onProgress();
+        if (onProgress) {onProgress();}
       } catch (error) {
         console.error('[VideoPreview] MJPEG 抠像帧处理错误:', error);
-        if (onError) onError(error);
+        if (onError) {onError(error);}
       }
-      if (isRunning) animationId = requestAnimationFrame(processFrame);
+      if (isRunning) {animationId = requestAnimationFrame(processFrame);}
     };
     animationId = requestAnimationFrame(processFrame);
   };
@@ -1012,7 +1135,7 @@ const createSegmentedStreamFromImg = (imgElement, options = {}) => {
  */
 const buildBackgroundConfig = (options = {}) => {
   const bgType = options.background_type || options.bgType || 'none';
-  if (bgType === 'none') return null;
+  if (bgType === 'none') {return null;}
 
   switch (bgType) {
     case 'image':
@@ -1071,7 +1194,7 @@ const startTargetPick = () => {
 };
 
 const onCanvasClick = async (event) => {
-  if (!targetPicking.value || !segmentCanvasRef.value) return;
+  if (!targetPicking.value || !segmentCanvasRef.value) {return;}
   const canvas = segmentCanvasRef.value;
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
@@ -1100,7 +1223,7 @@ const onCanvasClick = async (event) => {
 };
 
 const unlockTarget = async () => {
-  if (!segmentationController) return;
+  if (!segmentationController) {return;}
   try {
     const result = await segmentationController.unlockTarget();
     targetLocked.value = false;
@@ -1109,7 +1232,7 @@ const unlockTarget = async () => {
     if (segmentationController.setTrackTarget) {
       segmentationController.setTrackTarget(false);
     }
-    if (result && !result.success) targetError.value = result.message || '';
+    if (result && !result.success) {targetError.value = result.message || '';}
   } catch (err) {
     console.error('[VideoPreview] 解除目标失败:', err);
   }
@@ -1117,14 +1240,14 @@ const unlockTarget = async () => {
 
 let targetStatusTimer = null;
 const pollTargetStatus = () => {
-  if (targetStatusTimer) clearInterval(targetStatusTimer);
+  if (targetStatusTimer) {clearInterval(targetStatusTimer);}
   targetStatusTimer = setInterval(async () => {
-    if (!targetLocked.value || !segmentationController?.getTrackStatus) return;
+    if (!targetLocked.value || !segmentationController?.getTrackStatus) {return;}
     try {
       const s = await segmentationController.getTrackStatus();
       if (s) {
         targetLost.value = !!s.lost;
-        if (s.confidence !== undefined) targetConfidence.value = s.confidence;
+        if (s.confidence !== undefined) {targetConfidence.value = s.confidence;}
         if (!s.locked) {
           targetLocked.value = false;
           targetLost.value = false;
@@ -1142,7 +1265,7 @@ const stopTargetStatusPoll = () => {
 };
 
 const toggleSegmentation = async (mode = 'ai', options = {}) => {
-  if (segmentLoading.value) return;
+  if (segmentLoading.value) {return;}
 
   if (enableSegmentation.value) {
     // 关闭抠像
@@ -1296,10 +1419,10 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
         const drawCtx = templateCanvas.getContext('2d');
 
         const drawFrame = () => {
-          if (!enableSegmentation.value || !segmentationController) return;
+          if (!enableSegmentation.value || !segmentationController) {return;}
           if (srcCanvas.width > 0 && srcCanvas.height > 0) {
-            if (templateCanvas.width !== srcCanvas.width) templateCanvas.width = srcCanvas.width;
-            if (templateCanvas.height !== srcCanvas.height) templateCanvas.height = srcCanvas.height;
+            if (templateCanvas.width !== srcCanvas.width) {templateCanvas.width = srcCanvas.width;}
+            if (templateCanvas.height !== srcCanvas.height) {templateCanvas.height = srcCanvas.height;}
             drawCtx.clearRect(0, 0, templateCanvas.width, templateCanvas.height);
             drawCtx.drawImage(srcCanvas, 0, 0);
           }
@@ -1327,9 +1450,9 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
 
 // 监听来自 ChromakeyDialog / VirtualBackgroundDialog 的 AI 抠像切换事件
 watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return;
+  if (!newEvent || !newEvent.timestamp) {return;}
   // 只对摄像头类型的源响应
-  if (!isCameraType.value) return;
+  if (!isCameraType.value) {return;}
   console.log('[VideoPreview] 收到 AI 抠像切换事件:', newEvent);
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'ai')) {
     toggleSegmentation('ai', {
@@ -1348,9 +1471,9 @@ watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
 
 // 监听来自 ChromakeyDialog 的绿幕抠像切换事件
 watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return;
+  if (!newEvent || !newEvent.timestamp) {return;}
   // 只对摄像头类型的源响应
-  if (!isCameraType.value) return;
+  if (!isCameraType.value) {return;}
   console.log('[VideoPreview] 收到绿幕抠像切换事件:', newEvent);
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'chroma')) {
     toggleSegmentation('chroma', {
@@ -1370,8 +1493,8 @@ watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
 
 // 监听虚拟背景切换事件
 watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return;
-  if (!isCameraType.value) return;
+  if (!newEvent || !newEvent.timestamp) {return;}
+  if (!isCameraType.value) {return;}
   console.log('[VideoPreview] 收到虚拟背景切换事件:', newEvent);
   const bgConfig = buildBackgroundConfig(newEvent);
   if (bgConfig && enableSegmentation.value) {
@@ -1381,10 +1504,10 @@ watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
 
 // 监听右键菜单触发的抠像切换
 watch(() => sourceStore.segmentationToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return;
-  if (!isCameraType.value) return;
+  if (!newEvent || !newEvent.timestamp) {return;}
+  if (!isCameraType.value) {return;}
   const srcId = props.videoSource?.id || props.sourceId;
-  if (newEvent.sourceId !== srcId) return;
+  if (newEvent.sourceId !== srcId) {return;}
   console.log('[VideoPreview] 收到右键菜单抠像切换事件:', newEvent);
   toggleSegmentation();
 });
@@ -1416,27 +1539,27 @@ const handlePtzStatusUpdate = (status) => {
 // 尝试自动注册摄像机（返回 true 表示注册成功，false 表示失败）
 const tryRegisterCamera = async () => {
   const src = props.videoSource;
-  if (!src || src.type !== 'networkCamera') return false;
+  if (!src || src.type !== 'networkCamera') {return false;}
 
   try {
     let ip = '';
-    let user = src.username || 'admin';
-    let pass = src.password || 'admin';
+    const user = src.username || 'admin';
+    const pass = src.password || 'admin';
 
     // 改进的 IP 提取，支持带认证信息的 URL
     const extractRealIp = (url) => {
-      if (!url) return '';
+      if (!url) {return '';}
       const cleanUrl = url.replace(/\/\/[^@]+@/, '//');
       const ipMatch = cleanUrl.match(/\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
-      if (ipMatch) return ipMatch[1];
+      if (ipMatch) {return ipMatch[1];}
       const portMatch = cleanUrl.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):\d+/);
-      if (portMatch) return portMatch[1];
+      if (portMatch) {return portMatch[1];}
       return '';
     };
 
     ip = extractRealIp(src.address);
-    if (!ip) ip = extractRealIp(src.rtspUrl);
-    if (!ip) ip = extractRealIp(src.streamUrl);
+    if (!ip) {ip = extractRealIp(src.rtspUrl);}
+    if (!ip) {ip = extractRealIp(src.streamUrl);}
 
     if (!ip) {
       console.warn('[VideoPreview] 无法提取 IP 地址，无法注册设备');
@@ -1495,11 +1618,11 @@ const tryRegisterCamera = async () => {
 
     // 🎯 从 src 或 RTSP URL 中尝试提取端口
     const extractPort = (url) => {
-      if (!url) return null;
+      if (!url) {return null;}
       const portMatch = url.match(/rtsp:\/\/[^\/]+:(\d+)/);
-      if (portMatch) return parseInt(portMatch[1]);
+      if (portMatch) {return parseInt(portMatch[1]);}
       const httpMatch = url.match(/https?:\/\/[^\/]+:(\d+)/);
-      if (httpMatch) return parseInt(httpMatch[1]);
+      if (httpMatch) {return parseInt(httpMatch[1]);}
       return null;
     };
     const detectedPort = extractPort(src.address) || extractPort(src.rtspUrl) || extractPort(src.streamUrl);
@@ -1509,13 +1632,13 @@ const tryRegisterCamera = async () => {
       || (src.onvifUrl ? (() => { try { return parseInt(new URL(src.onvifUrl).port) || null } catch { return null } })() : null)
       || src.port || null;
     const portsToTry = [];
-    if (userPort) portsToTry.push(parseInt(userPort));
-    if (detectedPort && detectedPort !== 554 && detectedPort !== 8554) portsToTry.push(detectedPort);
+    if (userPort) {portsToTry.push(parseInt(userPort));}
+    if (detectedPort && detectedPort !== 554 && detectedPort !== 8554) {portsToTry.push(detectedPort);}
     // 🎯 常见 ONVIF 端口作为兜底
     // 注意：2000 在 80 之前，因为海康/大华等国产设备 ONVIF 端口通常是 2000
     // 80 端口虽然是 HTTP 默认端口，但很多摄像头的 80 端口并不提供 ONVIF 服务
     for (const p of [2000, 80, 8080]) {
-      if (!portsToTry.includes(p)) portsToTry.push(p);
+      if (!portsToTry.includes(p)) {portsToTry.push(p);}
     }
 
     // 🎯 优先使用 ptz_register_device（内部 register_discovered 会验证 PTZ 可用性）
@@ -1533,13 +1656,6 @@ const tryRegisterCamera = async () => {
         if (result) {
           // 🎯 保存设备映射关系：前端sourceId -> 后端onvifId
           ptzStore.registerPtzDevice(sourceId, result);
-          if (props.videoSource) {
-            props.videoSource.ptzDeviceId = result;
-            props.videoSource.deviceId = result;
-            if (!props.videoSource.properties) props.videoSource.properties = {};
-            props.videoSource.properties.ptzDeviceId = result;
-            props.videoSource.properties.deviceId = result;
-          }
           sourceStore.updateSource(sourceId, {
             ptzDeviceId: result,
             deviceId: result,
@@ -1576,13 +1692,6 @@ const tryRegisterCamera = async () => {
           const regId = result.device_id || deviceId;
           // 🎯 保存设备映射关系：前端sourceId -> 后端onvifId
           ptzStore.registerPtzDevice(sourceId, regId);
-          if (props.videoSource) {
-            props.videoSource.ptzDeviceId = regId;
-            props.videoSource.deviceId = regId;
-            if (!props.videoSource.properties) props.videoSource.properties = {};
-            props.videoSource.properties.ptzDeviceId = regId;
-            props.videoSource.properties.deviceId = regId;
-          }
           sourceStore.updateSource(sourceId, {
             ptzDeviceId: regId,
             deviceId: regId,
@@ -2189,7 +2298,7 @@ async function startNetworkCamera(sourceData) {
             async stop() {
               if (this.imgElement) {
                 this.imgElement.src = '';
-                if (this.imgElement.parentNode) this.imgElement.parentNode.removeChild(this.imgElement);
+                if (this.imgElement.parentNode) {this.imgElement.parentNode.removeChild(this.imgElement);}
                 this.imgElement = null;
               }
             },
@@ -2208,7 +2317,7 @@ async function startNetworkCamera(sourceData) {
           // 轮询等待 MJPEG URL 就绪（最多 3 秒）
           for (let attempt = 0; attempt < 15; attempt++) {
             await new Promise(r => setTimeout(r, 200));
-            if (isComponentDestroyed.value) break;
+            if (isComponentDestroyed.value) {break;}
             const url = sourceData._lowLatencyPlayer?.getMjpegUrl?.();
             if (url) {
               console.log(`[VideoPreview] ✅ MJPEG URL 已就绪 (等待了 ${(attempt + 1) * 200}ms)`);
@@ -2230,7 +2339,7 @@ async function startNetworkCamera(sourceData) {
                 async stop() {
                   if (this.imgElement) {
                     this.imgElement.src = '';
-                    if (this.imgElement.parentNode) this.imgElement.parentNode.removeChild(this.imgElement);
+                    if (this.imgElement.parentNode) {this.imgElement.parentNode.removeChild(this.imgElement);}
                     this.imgElement = null;
                   }
                 },
@@ -2268,7 +2377,7 @@ async function startNetworkCamera(sourceData) {
         sourceData._videoElement = videoRef.value;
       }
 
-      let rtspUrl = sourceData.rtspUrl || sourceData.streamUrl || sourceData.url;
+      const rtspUrl = sourceData.rtspUrl || sourceData.streamUrl || sourceData.url;
       // 检测 ONVIF 设备服务端点，阻止将其作为视频流地址传给 GStreamer
       if (/^https?:\/\/[^/]+\/onvif\//i.test(rtspUrl)) {
         console.error('[VideoPreview] 检测到 ONVIF 设备服务端点，不是有效的视频流地址:', rtspUrl);
@@ -3114,13 +3223,13 @@ async function startNetworkCamera(sourceData) {
                   }, retryDelay);
                 }
                 return;
-              } else {
+              } 
                 console.error('[VideoPreview] ❌ 达到最大重试次数，FLV流仍然不可用');
                 videoLoading.value = false;
                 videoError.value = '视频流未准备好，请检查摄像头连接';
                 ElMessage.error('视频流未准备好，请检查摄像头连接');
                 return;
-              }
+              
             }
 
             // 🎯 关键修复：遇到网络错误时尝试重新加载，最多重试5次
@@ -3501,7 +3610,7 @@ const onCanvasDoubleClick = () => {
 // ========== 播放控制功能 ==========
 // 播放/暂停切换
 const togglePlayPause = () => {
-  if (!videoRef.value) return;
+  if (!videoRef.value) {return;}
 
   if (videoRef.value.paused) {
     videoRef.value.play();
@@ -3514,14 +3623,14 @@ const togglePlayPause = () => {
 
 // 改变播放速度
 const changePlaybackRate = (rate) => {
-  if (!videoRef.value) return;
+  if (!videoRef.value) {return;}
   videoRef.value.playbackRate = rate;
   playbackRate.value = rate;
 };
 
 // 格式化时间显示
 const formatTime = (seconds) => {
-  if (!seconds || isNaN(seconds)) return '00:00';
+  if (!seconds || isNaN(seconds)) {return '00:00';}
 
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
@@ -3559,11 +3668,11 @@ updateProgress();
 
 // ========== 批注功能 ==========
 const initializeAnnotationCanvas = () => {
-  if (!annotationCanvasRef.value) return;
+  if (!annotationCanvasRef.value) {return;}
 
   const canvas = annotationCanvasRef.value;
   const container = canvas.parentElement;
-  if (!container) return;
+  if (!container) {return;}
 
   canvas.width = container.clientWidth;
   canvas.height = container.clientHeight;
@@ -3571,13 +3680,13 @@ const initializeAnnotationCanvas = () => {
 };
 
 const startAnnotation = (event) => {
-  if (!annotationCtx) return;
+  if (!annotationCtx) {return;}
   isAnnotationDrawing = true;
   lastAnnotationPos = { x: event.offsetX, y: event.offsetY };
 };
 
 const drawAnnotation = (event) => {
-  if (!isAnnotationDrawing || !annotationCtx) return;
+  if (!isAnnotationDrawing || !annotationCtx) {return;}
 
   const ctx = annotationCtx;
   const currentPos = { x: event.offsetX, y: event.offsetY };
@@ -3626,12 +3735,12 @@ const stopAnnotation = () => {
 };
 
 const clearAnnotation = () => {
-  if (!annotationCtx || !annotationCanvasRef.value) return;
+  if (!annotationCtx || !annotationCanvasRef.value) {return;}
   annotationCtx.clearRect(0, 0, annotationCanvasRef.value.width, annotationCanvasRef.value.height);
 };
 
 const saveAnnotation = () => {
-  if (!annotationCanvasRef.value) return;
+  if (!annotationCanvasRef.value) {return;}
   const link = document.createElement('a');
   link.download = `annotation_${props.index}_${Date.now()}.png`;
   link.href = annotationCanvasRef.value.toDataURL('image/png');
@@ -3693,7 +3802,7 @@ let _mobileCastStreamListener = null;
 
 // 初始化手机 WiFi 投屏 MSE 流（独立 WebSocket 连接，自动识别 JPEG/WebM 模式）
 async function initMobileCastMsePlayer(source) {
-  if (!source) return;
+  if (!source) {return;}
   const sourceId = source.id;
   const videoEl = videoRef.value;
   if (!videoEl) {
@@ -3772,7 +3881,7 @@ async function initMobileCastMsePlayer(source) {
     console.log('[VideoPreview] MSE 播放器已启动:', sourceId);
 
     // 🎯 兜底：8秒后如果还在加载，强制清除（防止 ready 事件丢失）
-    if (_mobileCastLoadingTimer) clearTimeout(_mobileCastLoadingTimer);
+    if (_mobileCastLoadingTimer) {clearTimeout(_mobileCastLoadingTimer);}
     _mobileCastLoadingTimer = setTimeout(() => {
       if (videoLoading.value) {
         console.warn('[VideoPreview] MSE 加载超时，强制清除 loading:', sourceId);
@@ -4297,7 +4406,7 @@ function initFlvPlayer(streamUrl) {
 
 // 🎯 安全调用 flv.js 播放器方法（每个调用独立捕获异常，防止 flushStashedSamples 阻断后续清理）
 function safeFlvCall(player, methodName, label) {
-  if (!player) return;
+  if (!player) {return;}
   try {
     // 🎯 关键修复：检查播放器内部状态，避免调用已销毁对象的方法
     if (typeof player[methodName] === 'function' && !player.isDestroyed) {
@@ -4398,10 +4507,12 @@ function cleanupFlvPlayer() {
 
   // 🎯 内存优化：清理 sourceData 中的播放器引用
   if (props.videoSource) {
-    props.videoSource._lowLatencyPlayer = null;
-    props.videoSource._llp_canvas = null;
-    props.videoSource._videoElement = null;
-    props.videoSource._llpSessionId = null;
+    sourceStore.updateSource(props.sourceId, {
+      _lowLatencyPlayer: null,
+      _llp_canvas: null,
+      _videoElement: null,
+      _llpSessionId: null
+    });
     console.log('[VideoPreview] 清理 sourceData 中的播放器引用');
   }
 }

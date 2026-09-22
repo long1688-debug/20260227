@@ -53,21 +53,8 @@ impl AirPlayState {
 }
 
 fn get_local_ip_address() -> Option<String> {
-    if let Ok(output) = std::process::Command::new("ipconfig").output() {
-        let text = String::from_utf8_lossy(&output.stdout);
-        for line in text.lines() {
-            let line = line.trim();
-            if line.contains("IPv4") || line.contains("ipv4") {
-                if let Some(addr_part) = line.split(':').nth(1) {
-                    let ip = addr_part.trim().to_string();
-                    if !ip.starts_with("127.") && ip.contains('.') {
-                        return Some(ip);
-                    }
-                }
-            }
-        }
-    }
-    Some("127.0.0.1".to_string())
+    // 统一走 network_config 的成熟实现（虚拟网卡过滤 + 无线优先）
+    Some(crate::network_config::get_local_ip())
 }
 
 #[tauri::command]

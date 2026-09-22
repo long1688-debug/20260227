@@ -170,7 +170,7 @@ export function createDefaultFilters() {
  * 生成 CSS filter 字符串；全部为默认值时返回 'none'（不产生额外渲染开销）
  */
 export function buildFilterCSS(filters) {
-  if (!filters) return 'none';
+  if (!filters) {return 'none';}
 
   const {
     brightness = 100,
@@ -184,7 +184,7 @@ export function buildFilterCSS(filters) {
 
   const isDefault = brightness === 100 && contrast === 100 && saturate === 100
     && blur === 0 && grayscale === 0 && sepia === 0 && hueRotate === 0;
-  if (isDefault) return 'none';
+  if (isDefault) {return 'none';}
 
   return `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturate}%)`
     + ` blur(${blur}px) grayscale(${grayscale}%) sepia(${sepia}%) hue-rotate(${hueRotate}deg)`;

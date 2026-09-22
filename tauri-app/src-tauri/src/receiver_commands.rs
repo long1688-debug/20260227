@@ -30,9 +30,11 @@ pub struct ReceiverConfig {
 
 impl Default for ReceiverConfig {
     fn default() -> Self {
+        // 默认端口从全局网络配置读取（config/network.ini 的 [server] 段）
+        let default_port = crate::network_config::get_config().server.http_port;
         ReceiverConfig {
             server_ip: "127.0.0.1".to_string(),
-            server_port: 8080,
+            server_port: default_port,
             receiver_id: "R001".to_string(),
             auto_start: false,
             allow_remote_desktop: false,

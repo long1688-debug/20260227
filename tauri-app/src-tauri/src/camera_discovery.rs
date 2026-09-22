@@ -1469,7 +1469,7 @@ pub fn get_local_ip() -> Option<String> {
     // Windows: 优先选择 WLAN（无线网卡）IP，if_addrs 在 Windows 返回 GUID 无法按名字识别无线网卡
     #[cfg(target_os = "windows")]
     if let Some(ip) = get_wlan_ip_windows() {
-        log::info!("[get_local_ip] 选择WLAN IP: {}", ip);
+        log::debug!("[get_local_ip] 选择WLAN IP: {}", ip);
         return Some(ip);
     }
 
@@ -1522,7 +1522,7 @@ pub fn get_local_ip() -> Option<String> {
     // 优先无线网卡（is_wireless=true 排前）
     candidates.sort_by(|a, b| b.2.cmp(&a.2));
     if let Some((name, ip, _)) = candidates.first() {
-        log::info!("[get_local_ip] 选择局域网IP: {} (网卡: {})", ip, name);
+        log::debug!("[get_local_ip] 选择局域网IP: {} (网卡: {})", ip, name);
         return Some(ip.to_string());
     }
 

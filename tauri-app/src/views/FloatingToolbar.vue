@@ -231,8 +231,8 @@ async function onDragHandleTouchStart(e) {
 
   // 获取窗口当前位置
   const pos = await currentWin.position();
-  let winX = pos.x;
-  let winY = pos.y;
+  const winX = pos.x;
+  const winY = pos.y;
 
   const onTouchMove = async (moveEvent) => {
     moveEvent.preventDefault();
@@ -367,12 +367,20 @@ onMounted(async () => {
     :class="{ expanded: isExpanded, collapsed: !isExpanded }"
   >
     <!-- 调试模式面板（调试功能已隐藏，保留代码以备后用） -->
-    <div v-if="false && debugMode && isExpanded" class="debug-panel" data-tauri-drag-region="false">
-      <div class="debug-title"> 调试模式</div>
+    <div
+      v-if="false && debugMode && isExpanded"
+      class="debug-panel"
+      data-tauri-drag-region="false"
+    >
+      <div class="debug-title">
+        调试模式
+      </div>
 
       <!-- 预设尺寸 -->
       <div class="debug-section">
-        <div class="debug-label">预设尺寸:</div>
+        <div class="debug-label">
+          预设尺寸:
+        </div>
         <div class="preset-buttons">
           <button
             v-for="preset in presets"
@@ -387,43 +395,52 @@ onMounted(async () => {
 
       <!-- 自定义尺寸 -->
       <div class="debug-section">
-        <div class="debug-label">自定义尺寸:</div>
+        <div class="debug-label">
+          自定义尺寸:
+        </div>
         <div class="size-inputs">
           <div class="size-input-group">
             <span>宽:</span>
             <input
-              type="number"
               v-model.number="customWidth"
+              type="number"
               class="size-input"
               min="50"
               max="2000"
-            />
+            >
           </div>
           <div class="size-input-group">
             <span>高:</span>
             <input
-              type="number"
               v-model.number="customHeight"
+              type="number"
               class="size-input"
               min="50"
               max="500"
-            />
+            >
           </div>
-          <button class="apply-btn" @click="applyCustomSize">应用</button>
+          <button
+            class="apply-btn"
+            @click="applyCustomSize"
+          >
+            应用
+          </button>
         </div>
       </div>
 
       <!-- 拖拽提示层大小 -->
       <div class="debug-section">
-        <div class="debug-label">拖拽提示层中心透明区域: {{ dragHintSize }}%</div>
+        <div class="debug-label">
+          拖拽提示层中心透明区域: {{ dragHintSize }}%
+        </div>
         <input
-          type="range"
           v-model.number="dragHintSize"
+          type="range"
           class="size-slider"
           min="30"
           max="80"
           step="1"
-        />
+        >
         <div class="slider-labels">
           <span>小</span>
           <span>大</span>
@@ -432,25 +449,35 @@ onMounted(async () => {
 
       <!-- 收缩态窗口尺寸 -->
       <div class="debug-section">
-        <div class="debug-label">收缩态窗口尺寸: {{ collapsedSize }}×{{ collapsedSize }}</div>
+        <div class="debug-label">
+          收缩态窗口尺寸: {{ collapsedSize }}×{{ collapsedSize }}
+        </div>
         <input
-          type="range"
           v-model.number="collapsedSize"
+          type="range"
           class="size-slider"
           min="80"
           max="150"
           step="5"
-        />
+        >
         <div class="slider-labels">
           <span>80px</span>
           <span>150px</span>
         </div>
-        <button class="apply-btn" @click="applyCollapsedSize" style="margin-top: 8px; width: 100%;">应用尺寸</button>
+        <button
+          class="apply-btn"
+          style="margin-top: 8px; width: 100%;"
+          @click="applyCollapsedSize"
+        >
+          应用尺寸
+        </button>
       </div>
 
       <!-- 当前状态 -->
       <div class="debug-section">
-        <div class="debug-label">当前状态:</div>
+        <div class="debug-label">
+          当前状态:
+        </div>
         <div class="status-info">
           <div>展开: {{ isExpanded ? '是' : '否' }}</div>
           <div>批注: {{ isAnnotating ? '是' : '否' }}</div>
@@ -460,7 +487,10 @@ onMounted(async () => {
       </div>
 
       <!-- 关闭调试 -->
-      <button class="close-debug-btn" @click="toggleDebugMode">
+      <button
+        class="close-debug-btn"
+        @click="toggleDebugMode"
+      >
         ✕ 关闭调试
       </button>
     </div>
@@ -468,24 +498,61 @@ onMounted(async () => {
     <!-- 收缩态：只显示拖拽柄和展开按钮 -->
     <template v-if="!isExpanded">
       <!-- 拖拽柄（收缩态：顶部中央抓手图标，限定拖拽区域） -->
-      <div class="drag-handle mini" @mousedown="onDragHandleMouseDown" @touchstart="onDragHandleTouchStart" data-tauri-drag-region>
-        <svg class="drag-grip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-          <line x1="4" y1="8" x2="20" y2="8"/>
-          <line x1="4" y1="12" x2="20" y2="12"/>
-          <line x1="4" y1="16" x2="20" y2="16"/>
+      <div
+        class="drag-handle mini"
+        data-tauri-drag-region
+        @mousedown="onDragHandleMouseDown"
+        @touchstart="onDragHandleTouchStart"
+      >
+        <svg
+          class="drag-grip"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+        >
+          <line
+            x1="4"
+            y1="8"
+            x2="20"
+            y2="8"
+          />
+          <line
+            x1="4"
+            y1="12"
+            x2="20"
+            y2="12"
+          />
+          <line
+            x1="4"
+            y1="16"
+            x2="20"
+            y2="16"
+          />
         </svg>
       </div>
 
-      <div class="play-btn-container" @click="onPlayButtonClick">
+      <div
+        class="play-btn-container"
+        @click="onPlayButtonClick"
+      >
         <!-- 外圈深蓝圆环 -->
-        <div class="play-btn-outer-ring"></div>
+        <div class="play-btn-outer-ring" />
         <!-- 内盘中灰色 -->
         <div class="play-btn-inner-disk">
           <!-- 状态指示点 -->
-          <div class="play-btn-status-dot"></div>
+          <div class="play-btn-status-dot" />
           <!-- 白色三角播放 SVG -->
-          <svg class="play-triangle" viewBox="0 0 24 24" fill="none">
-            <path d="M9 7v10l8-5z" fill="white"/>
+          <svg
+            class="play-triangle"
+            viewBox="0 0 24 24"
+            fill="none"
+          >
+            <path
+              d="M9 7v10l8-5z"
+              fill="white"
+            />
           </svg>
         </div>
       </div>
@@ -496,11 +563,11 @@ onMounted(async () => {
       <!-- 拖拽柄（展开态：双竖线） -->
       <div
         class="drag-handle"
-        @touchstart="onDragHandleTouchStart"
         data-tauri-drag-region
+        @touchstart="onDragHandleTouchStart"
       >
         <div class="drag-lines">
-          <span></span><span></span>
+          <span /><span />
         </div>
       </div>
 
@@ -508,14 +575,17 @@ onMounted(async () => {
       <button
         class="btn annotate-toggle"
         :class="{ active: isAnnotating }"
-        @click="toggleAnnotation"
         :title="isAnnotating ? '关闭批注' : '开启批注'"
+        @click="toggleAnnotation"
       >
-        <span class="icon" v-html="isAnnotating ? stopIcon : pencilIcon"></span>
+        <span
+          class="icon"
+          v-html="isAnnotating ? stopIcon : pencilIcon"
+        />
       </button>
 
       <template v-if="isAnnotating">
-        <div class="divider"></div>
+        <div class="divider" />
 
         <!-- 工具组（仅批注态） -->
         <div class="group">
@@ -524,16 +594,19 @@ onMounted(async () => {
             :key="tool.id"
             class="btn tool-btn"
             :class="{ active: activeTool === tool.id }"
-            @click="switchTool(tool.id)"
             :title="tool.label"
+            @click="switchTool(tool.id)"
           >
-            <span class="icon" v-html="tool.icon"></span>
+            <span
+              class="icon"
+              v-html="tool.icon"
+            />
           </button>
         </div>
 
         <!-- 颜色选择（仅批注态+画笔/荧光笔） -->
         <template v-if="activeTool === 'pen' || activeTool === 'highlighter'">
-          <div class="divider"></div>
+          <div class="divider" />
           <div class="group color-group">
             <button
               v-for="color in colors"
@@ -547,10 +620,17 @@ onMounted(async () => {
         </template>
 
         <!-- 清屏（仅批注态） -->
-        <div class="divider"></div>
+        <div class="divider" />
         <div class="group">
-          <button class="btn tool-btn clear-btn" @click="clearCanvas" title="清屏">
-            <span class="icon" v-html="trashIcon"></span>
+          <button
+            class="btn tool-btn clear-btn"
+            title="清屏"
+            @click="clearCanvas"
+          >
+            <span
+              class="icon"
+              v-html="trashIcon"
+            />
           </button>
         </div>
       </template>
@@ -558,27 +638,33 @@ onMounted(async () => {
       <!-- 返回 -->
       <button
         class="btn tool-btn back-btn"
-        @click="goBack"
         title="返回"
+        @click="goBack"
       >
-        <span class="icon" v-html="exitIcon"></span>
+        <span
+          class="icon"
+          v-html="exitIcon"
+        />
       </button>
 
       <!-- 收缩按钮 -->
       <button
         class="btn collapse-btn"
-        @click.stop="toggleExpand"
         title="收缩"
+        @click.stop="toggleExpand"
       >
-        <span class="icon" v-html="chevronLeftIcon"></span>
+        <span
+          class="icon"
+          v-html="chevronLeftIcon"
+        />
       </button>
 
       <!-- 调试模式开关（调试功能已隐藏，保留代码以备后用） -->
       <button
         v-if="false"
         class="btn debug-toggle-btn"
-        @click.stop="toggleDebugMode"
         title="调试模式"
+        @click.stop="toggleDebugMode"
       >
         🔧
       </button>

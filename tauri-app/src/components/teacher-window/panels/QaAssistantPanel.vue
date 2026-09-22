@@ -1,8 +1,13 @@
 <template>
   <div class="qa-assistant-panel">
     <!-- 欢迎消息 -->
-    <div v-if="!conversationStarted" class="welcome-section">
-      <div class="welcome-icon">💬</div>
+    <div
+      v-if="!conversationStarted"
+      class="welcome-section"
+    >
+      <div class="welcome-icon">
+        💬
+      </div>
       <h3>AI 问答助手</h3>
       <p>教学相关的问题，随时问我！</p>
       <div class="quick-questions">
@@ -18,8 +23,14 @@
     </div>
 
     <!-- 对话区域 -->
-    <div v-else class="conversation-section">
-      <div class="messages-container" ref="messagesContainer">
+    <div
+      v-else
+      class="conversation-section"
+    >
+      <div
+        ref="messagesContainer"
+        class="messages-container"
+      >
         <div
           v-for="(msg, index) in messages"
           :key="index"
@@ -30,27 +41,36 @@
             {{ msg.role === 'user' ? '👤' : '🤖' }}
           </div>
           <div class="message-content">
-            <div class="message-text">{{ msg.content }}</div>
-            <div class="message-time">{{ msg.time }}</div>
+            <div class="message-text">
+              {{ msg.content }}
+            </div>
+            <div class="message-time">
+              {{ msg.time }}
+            </div>
             <!-- 语音播放按钮（仅 AI 回复） -->
             <button
               v-if="msg.role === 'assistant'"
               class="voice-play-btn"
-              @click="playVoice(msg.content, index)"
               :disabled="isSpeaking && speakingIndex === index"
               :title="isSpeaking && speakingIndex === index ? '正在播放...' : '播放语音'"
+              @click="playVoice(msg.content, index)"
             >
               {{ isSpeaking && speakingIndex === index ? '🔊' : '🔈' }}
             </button>
           </div>
         </div>
-        <div v-if="isThinking" class="message assistant thinking">
-          <div class="message-avatar">🤖</div>
+        <div
+          v-if="isThinking"
+          class="message assistant thinking"
+        >
+          <div class="message-avatar">
+            🤖
+          </div>
           <div class="message-content">
             <div class="thinking-dots">
-              <span></span>
-              <span></span>
-              <span></span>
+              <span />
+              <span />
+              <span />
             </div>
           </div>
         </div>
@@ -60,34 +80,40 @@
       <div class="input-area">
         <textarea
           v-model="userInput"
-          @input="markTextInput"
-          @keydown.enter.exact.prevent="sendMessage"
           placeholder="输入您的问题..."
           rows="2"
           class="input-textarea"
-        ></textarea>
+          @input="markTextInput"
+          @keydown.enter.exact.prevent="sendMessage"
+        />
         <div class="input-buttons">
           <!-- 自动语音播报开关（仅文字输入时生效，语音输入始终直接播报） -->
-          <label class="auto-speak-toggle" :title="autoSpeakTitle">
-            <input type="checkbox" v-model="autoSpeakEnabled" />
+          <label
+            class="auto-speak-toggle"
+            :title="autoSpeakTitle"
+          >
+            <input
+              v-model="autoSpeakEnabled"
+              type="checkbox"
+            >
             <span>自动播报</span>
           </label>
           <!-- 语音输入按钮（Rust Whisper 本地识别） -->
           <button
             class="voice-input-btn"
-            @click="toggleVoiceInput"
             :disabled="!isVoiceSupported || isProcessingVoice"
             :class="{ 'recording': isRecording }"
             :title="!isVoiceSupported
               ? (voiceEngineStatus === 'loading' ? '语音识别引擎加载中...' : '语音识别引擎不可用')
               : (isRecording ? '点击停止录音' : '点击开始语音输入')"
+            @click="toggleVoiceInput"
           >
             {{ isRecording ? '⏹️' : '🎤' }}
           </button>
           <button
-            @click="sendMessage"
             :disabled="!userInput.trim() || isThinking"
             class="send-btn"
+            @click="sendMessage"
           >
             {{ isThinking ? '思考中...' : '发送' }}
           </button>
@@ -95,15 +121,19 @@
       </div>
 
       <!-- 语音输入状态提示（录音中/识别中） -->
-      <div v-if="isRecording || isProcessingVoice" class="voice-recording-status">
+      <div
+        v-if="isRecording || isProcessingVoice"
+        class="voice-recording-status"
+      >
         <div class="recording-indicator">
-          <span class="recording-dot"></span>
+          <span class="recording-dot" />
           <span>{{ isProcessingVoice ? '正在识别...' : '正在录音...' }}</span>
         </div>
-        <div class="recording-text">{{ voiceInputText || '请说话...' }}</div>
+        <div class="recording-text">
+          {{ voiceInputText || '请说话...' }}
+        </div>
       </div>
     </div>
-
   </div>
 </template>
 
@@ -194,7 +224,7 @@ const askQuestion = (question) => {
 
 const sendMessage = async () => {
   const question = userInput.value.trim();
-  if (!question || isThinking.value) return;
+  if (!question || isThinking.value) {return;}
 
   // 记录本次输入来源，随后重置（语音输入：语音识别写入；文字输入：手动键入/快捷提问）
   const viaVoice = inputSource.value === 'voice';
@@ -254,7 +284,7 @@ const initVoiceEngine = async () => {
       return;
     }
     if (!status.initialized) {
-      await initWhisper({ modelType: 'base', language: 'zh' });
+      await initWhisper({ modelType: 'small', language: 'zh' });
     }
     voiceEngineStatus.value = 'ready';
     console.log('[QA Panel] Whisper 语音引擎就绪');
@@ -330,7 +360,7 @@ const processVoiceAudio = async () => {
     const channelData = audioBuffer.getChannelData(0);
 
     const result = await recognizeAudio(channelData);
-    const text = (result.fullText || '').trim();
+    const text = (result.full_text || '').trim();
 
     if (text) {
       // 标记输入来源为语音：语音输入提交后将直接语音回答

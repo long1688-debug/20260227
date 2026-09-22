@@ -35,7 +35,7 @@ export class RenderElement {
    * @param {CanvasRenderingContext2D} context - 渲染上下文
    */
   draw(context) {
-    if (!this._visible) return;
+    if (!this._visible) {return;}
     
     context.save();
     

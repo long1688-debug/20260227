@@ -1,7 +1,10 @@
 <template>
   <div class="ppt-content">
     <!-- PPT 预览容器 -->
-    <div v-if="slides.length > 0" class="slides-container">
+    <div
+      v-if="slides.length > 0"
+      class="slides-container"
+    >
       <!-- 当前幻灯片 -->
       <div
         class="slide-viewer"
@@ -13,25 +16,28 @@
           class="slide-content"
           :class="{ active: currentSlideIndex === index }"
           v-html="slide.content"
-        ></div>
+        />
       </div>
 
       <!-- 幻灯片导航 -->
-      <div class="slide-navigation" v-if="slides.length > 1">
+      <div
+        v-if="slides.length > 1"
+        class="slide-navigation"
+      >
         <div class="nav-left">
           <el-button
             size="small"
             :disabled="currentSlideIndex === 0"
-            @click="firstSlide"
             :icon="DArrowLeft"
             title="第一张"
+            @click="firstSlide"
           />
           <el-button
             size="small"
             :disabled="currentSlideIndex === 0"
-            @click="prevSlide"
             :icon="ArrowLeft"
             title="上一张"
+            @click="prevSlide"
           />
         </div>
 
@@ -53,7 +59,7 @@
             <div
               class="progress-fill"
               :style="{ width: progressPercent + '%' }"
-            ></div>
+            />
           </div>
           <!-- 幻灯片缩略图 -->
           <div class="thumbnails">
@@ -73,16 +79,16 @@
           <el-button
             size="small"
             :disabled="currentSlideIndex >= slides.length - 1"
-            @click="nextSlide"
             :icon="ArrowRight"
             title="下一张"
+            @click="nextSlide"
           />
           <el-button
             size="small"
             :disabled="currentSlideIndex >= slides.length - 1"
-            @click="lastSlide"
             :icon="DArrowRight"
             title="最后一张"
+            @click="lastSlide"
           />
         </div>
       </div>
@@ -91,41 +97,54 @@
       <div class="zoom-controls">
         <el-button
           size="small"
-          @click="zoomOut"
           :icon="ZoomOut"
           title="缩小"
+          @click="zoomOut"
         />
         <span class="zoom-value">{{ Math.round(zoom * 100) }}%</span>
         <el-button
           size="small"
-          @click="zoomIn"
           :icon="ZoomIn"
           title="放大"
+          @click="zoomIn"
         />
         <el-button
           size="small"
-          @click="resetZoom"
           :icon="Refresh"
           title="重置"
+          @click="resetZoom"
         />
       </div>
     </div>
 
     <!-- 加载状态 -->
-    <div v-else-if="loading" class="loading-state">
-      <el-icon class="is-loading"><Loading /></el-icon>
+    <div
+      v-else-if="loading"
+      class="loading-state"
+    >
+      <el-icon class="is-loading">
+        <Loading />
+      </el-icon>
       <p>正在解析 PPT...</p>
     </div>
 
     <!-- 错误状态 -->
-    <div v-else-if="error" class="error-state">
+    <div
+      v-else-if="error"
+      class="error-state"
+    >
       <el-icon><Warning /></el-icon>
       <p>{{ error }}</p>
     </div>
 
     <!-- 空状态 -->
-    <div v-else class="empty-state">
-      <el-icon :size="64"><Document /></el-icon>
+    <div
+      v-else
+      class="empty-state"
+    >
+      <el-icon :size="64">
+        <Document />
+      </el-icon>
       <p>暂无 PPT 内容</p>
     </div>
   </div>
@@ -156,7 +175,7 @@ const error = ref('');
 
 // 计算属性
 const progressPercent = computed(() => {
-  if (slides.value.length <= 1) return 100;
+  if (slides.value.length <= 1) {return 100;}
   return ((currentSlideIndex.value + 1) / slides.value.length) * 100;
 });
 
@@ -273,7 +292,7 @@ const handleKeydown = (e) => {
  * - ppt/media/                               媒体文件（图片等）
  */
 const loadPpt = async () => {
-  if (!props.source) return;
+  if (!props.source) {return;}
 
   loading.value = true;
   error.value = '';
@@ -416,7 +435,7 @@ const parseSlideXmlToHtml = (xml, slideWidth, slideHeight) => {
     const getChild = (parent, tagNames) => {
       for (const tagName of tagNames) {
         const found = parent.getElementsByTagName(tagName);
-        if (found.length > 0) return found[0];
+        if (found.length > 0) {return found[0];}
       }
       return null;
     };

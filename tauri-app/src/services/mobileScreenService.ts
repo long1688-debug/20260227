@@ -281,7 +281,7 @@ export interface CastSession {
 }
 
 // 服务器基础 URL（Node.js 服务器）
-const SERVER_URL = 'http://localhost:8080'
+const SERVER_URL = `http://${window.location.hostname || 'localhost'}:8080`
 
 // HTTPS 服务器配置 - 手机投屏必须使用 HTTPS 才能访问摄像头/屏幕共享
 const HTTPS_PORT = 8443

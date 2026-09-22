@@ -8,19 +8,42 @@
       playsinline
     />
 
-    <div v-if="status === 'loading'" class="state-container loading">
-      <el-icon class="is-loading" :size="48"><Loading /></el-icon>
+    <div
+      v-if="status === 'loading'"
+      class="state-container loading"
+    >
+      <el-icon
+        class="is-loading"
+        :size="48"
+      >
+        <Loading />
+      </el-icon>
       <p>{{ loadingText }}</p>
     </div>
 
-    <div v-else-if="status === 'error'" class="state-container error">
-      <el-icon :size="48"><Warning /></el-icon>
+    <div
+      v-else-if="status === 'error'"
+      class="state-container error"
+    >
+      <el-icon :size="48">
+        <Warning />
+      </el-icon>
       <p>{{ errorMessage }}</p>
-      <el-button size="small" @click="connectStream">重新连接</el-button>
+      <el-button
+        size="small"
+        @click="connectStream"
+      >
+        重新连接
+      </el-button>
     </div>
 
-    <div v-else-if="!streamUrl" class="state-container empty">
-      <el-icon :size="48"><VideoPlay /></el-icon>
+    <div
+      v-else-if="!streamUrl"
+      class="state-container empty"
+    >
+      <el-icon :size="48">
+        <VideoPlay />
+      </el-icon>
       <p>{{ isMobileCast ? '手机投屏' : 'AirPlay 镜像投屏' }}</p>
       <small>等待设备连接...</small>
     </div>
@@ -67,7 +90,7 @@ const streamUrl = computed(() => {
 })
 
 const loadingText = computed(() => {
-  if (wsPlayUrl.value) return '正在连接手机投屏...'
+  if (wsPlayUrl.value) {return '正在连接手机投屏...'}
   return '正在连接 AirPlay 流...'
 })
 
@@ -81,7 +104,7 @@ const connectStream = async () => {
   // 回退到 FLV 方案
   const url = flvStreamUrl.value
   if (!videoRef.value || !url)
-    return
+    {return}
   status.value = 'loading'
   errorMessage.value = ''
   try {
@@ -136,7 +159,7 @@ const connectStream = async () => {
 
 // MSE 方案：通过 WebSocket 拉流 + MediaSource Extensions 播放
 const connectMseStream = async () => {
-  if (!videoRef.value || !wsPlayUrl.value) return
+  if (!videoRef.value || !wsPlayUrl.value) {return}
   status.value = 'loading'
   errorMessage.value = ''
 

@@ -1,15 +1,29 @@
 <template>
   <div class="documents-panel">
     <div class="panel-header">
-      <h3 class="panel-title">文档课件</h3>
+      <h3 class="panel-title">
+        文档课件
+      </h3>
       <div class="header-actions">
-        <el-button type="primary" size="small" @click="openBrowser">
+        <el-button
+          type="primary"
+          size="small"
+          @click="openBrowser"
+        >
           <el-icon><Reading /></el-icon> 浏览器
         </el-button>
-        <el-button type="primary" size="small" @click="openWhiteboard">
+        <el-button
+          type="primary"
+          size="small"
+          @click="openWhiteboard"
+        >
           <el-icon><Picture /></el-icon> 白板
         </el-button>
-        <el-button type="primary" size="small" @click="handleAddDocument">
+        <el-button
+          type="primary"
+          size="small"
+          @click="handleAddDocument"
+        >
           <el-icon><Plus /></el-icon> 添加文档
         </el-button>
       </div>
@@ -17,15 +31,24 @@
 
     <div class="panel-content">
       <!-- 快速添加区域 -->
-      <div v-if="documentSources.length === 0" class="quick-add-section">
-        <p class="hint-text">点击上方按钮快速添加文档到信号源</p>
+      <div
+        v-if="documentSources.length === 0"
+        class="quick-add-section"
+      >
+        <p class="hint-text">
+          点击上方按钮快速添加文档到信号源
+        </p>
 
         <div class="info-section">
-          <div class="info-title">支持的文件格式</div>
+          <div class="info-title">
+            支持的文件格式
+          </div>
 
           <!-- Microsoft Office 格式 -->
           <div class="format-category">
-            <div class="category-title">📝 Microsoft Office</div>
+            <div class="category-title">
+              📝 Microsoft Office
+            </div>
             <div class="format-list">
               <span class="format-item recommended">DOCX ⭐</span>
               <span class="format-item">DOC</span>
@@ -38,7 +61,9 @@
 
           <!-- WPS Office 格式 -->
           <div class="format-category">
-            <div class="category-title">📄 WPS Office</div>
+            <div class="category-title">
+              📄 WPS Office
+            </div>
             <div class="format-list">
               <span class="format-item recommended">WPS ⭐</span>
               <span class="format-item">WPT</span>
@@ -51,7 +76,9 @@
 
           <!-- 通用格式 -->
           <div class="format-category">
-            <div class="category-title">📋 通用格式</div>
+            <div class="category-title">
+              📋 通用格式
+            </div>
             <div class="format-list">
               <span class="format-item recommended">PDF ⭐</span>
               <span class="format-item">TXT</span>
@@ -60,17 +87,26 @@
             </div>
           </div>
 
-          <p class="format-hint">⭐ 推荐格式可获得最佳预览效果 | WPS 格式会自动转换为 Office 兼容格式</p>
+          <p class="format-hint">
+            ⭐ 推荐格式可获得最佳预览效果 | WPS 格式会自动转换为 Office 兼容格式
+          </p>
         </div>
 
         <div class="tip-section">
-          <el-icon class="tip-icon"><InfoFilled /></el-icon>
-          <p class="tip-text">添加的文档将出现在"信号源"标签中,可拖拽到预览区域使用</p>
+          <el-icon class="tip-icon">
+            <InfoFilled />
+          </el-icon>
+          <p class="tip-text">
+            添加的文档将出现在"信号源"标签中,可拖拽到预览区域使用
+          </p>
         </div>
       </div>
 
       <!-- 文档列表 -->
-      <div v-else class="document-list">
+      <div
+        v-else
+        class="document-list"
+      >
         <div
           v-for="source in documentSources"
           :key="source.id"
@@ -83,19 +119,30 @@
           </div>
 
           <div class="document-info">
-            <div class="document-name">{{ source.name }}</div>
+            <div class="document-name">
+              {{ source.name }}
+            </div>
             <div class="document-meta">
-              <el-tag size="small" :type="getDocumentTypeTag(source.type)">
+              <el-tag
+                size="small"
+                :type="getDocumentTypeTag(source.type)"
+              >
                 {{ getDocumentTypeLabel(source.type) }}
               </el-tag>
-              <span v-if="source.file" class="file-size">
+              <span
+                v-if="source.file"
+                class="file-size"
+              >
                 {{ formatFileSize(source.file.size) }}
               </span>
             </div>
           </div>
 
           <div class="document-actions">
-            <el-tooltip content="添加到预览" placement="top">
+            <el-tooltip
+              content="添加到预览"
+              placement="top"
+            >
               <el-button
                 size="small"
                 type="primary"
@@ -103,7 +150,10 @@
                 @click="handleAddToPreview(source)"
               />
             </el-tooltip>
-            <el-tooltip content="移除文档" placement="top">
+            <el-tooltip
+              content="移除文档"
+              placement="top"
+            >
               <el-button
                 size="small"
                 type="danger"
@@ -117,29 +167,84 @@
     </div>
 
     <!-- 浏览器模态框 -->
-    <el-dialog v-model="showBrowser" title="内置浏览器" width="90%" height="80%">
-      <WebpageViewer v-if="currentUrl" :url="currentUrl" :source-id="'browser'" :show-toolbar="true"
-        :show-info="true" />
-      <div v-else class="browser-input-container">
-        <el-input v-model="browserUrl" placeholder="请输入网页地址（如：https://www.baidu.com）" @keyup.enter="openUrl" />
-        <el-button type="primary" @click="openUrl">访问</el-button>
+    <el-dialog
+      v-model="showBrowser"
+      title="内置浏览器"
+      width="90%"
+      height="80%"
+    >
+      <WebpageViewer
+        v-if="currentUrl"
+        :url="currentUrl"
+        :source-id="'browser'"
+        :show-toolbar="true"
+        :show-info="true"
+      />
+      <div
+        v-else
+        class="browser-input-container"
+      >
+        <el-input
+          v-model="browserUrl"
+          placeholder="请输入网页地址（如：https://www.baidu.com）"
+          @keyup.enter="openUrl"
+        />
+        <el-button
+          type="primary"
+          @click="openUrl"
+        >
+          访问
+        </el-button>
       </div>
     </el-dialog>
 
     <!-- 白板模态框 -->
-    <el-dialog v-model="showWhiteboard" title="在线白板" width="90%" height="85%">
+    <el-dialog
+      v-model="showWhiteboard"
+      title="在线白板"
+      width="90%"
+      height="85%"
+    >
       <div class="whiteboard-toolbar">
         <el-button-group>
-          <el-button v-for="color in colors" :key="color" class="color-btn" :style="{ backgroundColor: color }"
-            @click="currentColor = color"></el-button>
+          <el-button
+            v-for="color in colors"
+            :key="color"
+            class="color-btn"
+            :style="{ backgroundColor: color }"
+            @click="currentColor = color"
+          />
         </el-button-group>
-        <el-select v-model="brushSize" size="small" style="width: 80px; margin-left: 10px;">
-          <el-option label="细" :value="2" />
-          <el-option label="中" :value="5" />
-          <el-option label="粗" :value="10" />
+        <el-select
+          v-model="brushSize"
+          size="small"
+          style="width: 80px; margin-left: 10px;"
+        >
+          <el-option
+            label="细"
+            :value="2"
+          />
+          <el-option
+            label="中"
+            :value="5"
+          />
+          <el-option
+            label="粗"
+            :value="10"
+          />
         </el-select>
-        <el-button size="small" @click="clearWhiteboard">清空</el-button>
-        <el-button size="small" @click="undoWhiteboard">撤销</el-button>
+        <el-button
+          size="small"
+          @click="clearWhiteboard"
+        >
+          清空
+        </el-button>
+        <el-button
+          size="small"
+          @click="undoWhiteboard"
+        >
+          撤销
+        </el-button>
 
         <!-- 🆕 白板直播按钮 - 直接开始/停止 -->
         <el-button
@@ -152,8 +257,14 @@
         </el-button>
       </div>
       <div class="whiteboard-container">
-        <canvas ref="whiteboardCanvas" class="whiteboard-canvas" @mousedown="startDraw" @mousemove="drawing"
-          @mouseup="stopDraw" @mouseleave="stopDraw"></canvas>
+        <canvas
+          ref="whiteboardCanvas"
+          class="whiteboard-canvas"
+          @mousedown="startDraw"
+          @mousemove="drawing"
+          @mouseup="stopDraw"
+          @mouseleave="stopDraw"
+        />
       </div>
     </el-dialog>
   </div>
@@ -227,7 +338,7 @@ const openUrl = () => {
 // 初始化白板
 const initWhiteboard = () => {
   const canvas = whiteboardCanvas.value;
-  if (!canvas) return;
+  if (!canvas) {return;}
 
   // 设置 canvas 尺寸
   const container = canvas.parentElement;
@@ -259,7 +370,7 @@ const startDraw = (e) => {
 
 // 白板绘制
 const drawing = (e) => {
-  if (!isDrawing.value) return
+  if (!isDrawing.value) {return}
   const canvas = whiteboardCanvas.value
   const ctx = canvas.getContext('2d')
   const rect = canvas.getBoundingClientRect()
@@ -445,9 +556,9 @@ const getDocumentTypeLabel = (type) => {
  * 格式化文件大小
  */
 const formatFileSize = (bytes) => {
-  if (!bytes) return ''
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  if (!bytes) {return ''}
+  if (bytes < 1024) {return bytes + ' B'}
+  if (bytes < 1024 * 1024) {return (bytes / 1024).toFixed(1) + ' KB'}
   return (bytes / (1024 * 1024)).toFixed(1) + ' 兆'
 }
 
@@ -479,7 +590,7 @@ const handleAddDocument = async () => {
 
     input.onchange = async (e) => {
       const file = e.target.files[0]
-      if (!file) return
+      if (!file) {return}
 
       console.log('[DocumentsPanel] 选择文件:', file.name, '大小:', file.size, '类型:', file.type)
 

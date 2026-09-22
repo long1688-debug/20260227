@@ -9,7 +9,7 @@ export const useCastStore = defineStore('cast', {
 
   getters: {
     activeQrCode: (state) => {
-      if (state.qrCodes.length === 0) return null
+      if (state.qrCodes.length === 0) {return null}
       return state.qrCodes.find(qr => qr.sessionId === state.activeSessionId) 
         || state.qrCodes[state.qrCodes.length - 1]
     },

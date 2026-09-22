@@ -203,7 +203,7 @@ export async function wrapAsync(promise, options = {}) {
 export function debounce(fn, delay = 300) {
   let timer = null;
   return function(...args) {
-    if (timer) clearTimeout(timer);
+    if (timer) {clearTimeout(timer);}
     timer = setTimeout(() => {
       fn.apply(this, args);
     }, delay);
@@ -249,7 +249,7 @@ export function formatTime(date, format = 'YYYY-MM-DD HH:mm:ss') {
  * 格式化文件大小
  */
 export function formatFileSize(bytes) {
-  if (bytes === 0) return '0 B';
+  if (bytes === 0) {return '0 B';}
   const k = 1024;
   const sizes = ['B', 'KB', '兆', 'GB', 'TB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
@@ -281,9 +281,9 @@ export function generateId(prefix = '') {
  * 深拷贝
  */
 export function deepClone(obj) {
-  if (obj === null || typeof obj !== 'object') return obj;
-  if (obj instanceof Date) return new Date(obj);
-  if (obj instanceof Array) return obj.map(item => deepClone(item));
+  if (obj === null || typeof obj !== 'object') {return obj;}
+  if (obj instanceof Date) {return new Date(obj);}
+  if (obj instanceof Array) {return obj.map(item => deepClone(item));}
   if (obj instanceof Object) {
     const clonedObj = {};
     for (const key in obj) {

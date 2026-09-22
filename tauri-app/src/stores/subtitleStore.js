@@ -208,6 +208,103 @@ export const useSubtitleStore = defineStore('subtitle', {
         console.error('[SubtitleStore] 导出字幕失败:', error)
         throw error
       }
+    },
+
+    /**
+     * 加载全部字幕（字幕管理用）
+     */
+    async fetchAllSubtitles() {
+      try {
+        const all = await readAllSubtitles()
+        this.subtitles = all
+        console.log(`[SubtitleStore] 加载了全部 ${all.length} 条字幕`)
+        return all
+      } catch (error) {
+        console.warn('[SubtitleStore] 加载全部字幕失败:', error)
+        this.subtitles = []
+        return []
+      }
+    },
+
+    /**
+     * 清空全部字幕（本地文件 + 内存）
+     */
+    async clearAllSubtitles() {
+      try {
+        await writeAllSubtitles([])
+        this.subtitles = []
+        this.currentSubtitle = ''
+        console.log('[SubtitleStore] 已清空全部字幕')
+      } catch (error) {
+        console.error('[SubtitleStore] 清空字幕失败:', error)
+        throw error
+      }
+    },
+
+    /**
+     * 搜索字幕（按关键词 + 日期范围）
+     */
+    async searchSubtitles(keyword = '', startDate = '', endDate = '') {
+      try {
+        const all = await readAllSubtitles()
+        let results = all
+
+        if (keyword) {
+          const lower = keyword.toLowerCase()
+          results = results.filter(s =>
+            (s.text && s.text.toLowerCase().includes(lower)) ||
+            (s.videoId && String(s.videoId).toLowerCase().includes(lower))
+          )
+        }
+
+        if (startDate) {
+          const startTs = new Date(startDate + 'T00:00:00').getTime()
+          results = results.filter(s => {
+            const ts = s.timestamp || (s.createdAt ? new Date(s.createdAt).getTime() : 0)
+            return ts >= startTs
+          })
+        }
+
+        if (endDate) {
+          const endTs = new Date(endDate + 'T23:59:59').getTime()
+          results = results.filter(s => {
+            const ts = s.timestamp || (s.createdAt ? new Date(s.createdAt).getTime() : 0)
+            return ts <= endTs
+          })
+        }
+
+        this.subtitles = results
+        console.log(`[SubtitleStore] 搜索到 ${results.length} 条字幕`)
+        return results
+      } catch (error) {
+        console.error('[SubtitleStore] 搜索字幕失败:', error)
+        this.subtitles = []
+        return []
+      }
+    },
+
+    /**
+     * 导出全部字幕为指定格式
+     */
+    async exportAllSubtitles(format = 'srt') {
+      try {
+        const all = await readAllSubtitles()
+        if (format === 'srt') {
+          return all.map((sub, index) => {
+            return `${index + 1}\n${sub.startTime} --> ${sub.endTime}\n${sub.text}\n`
+          }).join('\n')
+        }
+        if (format === 'txt') {
+          return all.map(sub => sub.text || '').join('\n')
+        }
+        if (format === 'json') {
+          return JSON.stringify(all, null, 2)
+        }
+        return ''
+      } catch (error) {
+        console.error('[SubtitleStore] 导出全部字幕失败:', error)
+        throw error
+      }
     }
   }
 })

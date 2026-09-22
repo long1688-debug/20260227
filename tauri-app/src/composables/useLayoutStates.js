@@ -82,7 +82,7 @@ export function useLayoutStates(options) {
 
   const removeScene = (sceneId) => {
     const index = _scenes.findIndex(s => s.id === sceneId);
-    if (index === -1) return false;
+    if (index === -1) {return false;}
     if (_scenes.length <= 1) {
       console.warn('[SceneManager] 无法删除最后一个场景');
       return false;
@@ -132,12 +132,12 @@ export function useLayoutStates(options) {
     }
     console.log(`[SceneManager] 切换场景 -> ${sceneId} (模板=${scene.templateId})`);
     _currentSceneId.value = sceneId;
-    if (!_layoutStates[sceneId]) _layoutStates[sceneId] = createEmptySceneState();
+    if (!_layoutStates[sceneId]) {_layoutStates[sceneId] = createEmptySceneState();}
   };
 
   const assignSource = (slotIndex, sourceId) => {
     const sceneId = _currentSceneId.value;
-    if (!_layoutStates[sceneId]) _layoutStates[sceneId] = createEmptySceneState();
+    if (!_layoutStates[sceneId]) {_layoutStates[sceneId] = createEmptySceneState();}
     _layoutStates[sceneId].slots[slotIndex] = sourceId;
   };
 
@@ -197,7 +197,7 @@ export function useLayoutStates(options) {
       if (json) {
         const states = JSON.parse(json);
         Object.keys(states).forEach(id => {
-          if (!_layoutStates[id]) _layoutStates[id] = createEmptySceneState();
+          if (!_layoutStates[id]) {_layoutStates[id] = createEmptySceneState();}
           _layoutStates[id].slots = { ...(states[id].slots || {}) };
           _layoutStates[id].maximizedIndex = states[id].maximizedIndex || null;
           _layoutStates[id].freeSources = [...(states[id].freeSources || [])];
@@ -211,13 +211,13 @@ export function useLayoutStates(options) {
   };
 
   const restoreLayoutStates = (data) => {
-    if (!data) return;
+    if (!data) {return;}
     if (data.scenes && Array.isArray(data.scenes)) {
       _scenes.length = 0;
       data.scenes.forEach(s => _scenes.push(s));
       if (data.states) {
         Object.keys(data.states).forEach(id => {
-          if (!_layoutStates[id]) _layoutStates[id] = createEmptySceneState();
+          if (!_layoutStates[id]) {_layoutStates[id] = createEmptySceneState();}
           _layoutStates[id].slots = { ...(data.states[id].slots || {}) };
           _layoutStates[id].maximizedIndex = data.states[id].maximizedIndex || null;
           _layoutStates[id].freeSources = [...(data.states[id].freeSources || [])];
@@ -231,9 +231,9 @@ export function useLayoutStates(options) {
       const merged = {};
       Object.keys(data).forEach(k => {
         const n = Number(k);
-        if (!isNaN(n) && data[k]?.slots) Object.assign(merged, data[k].slots);
+        if (!isNaN(n) && data[k]?.slots) {Object.assign(merged, data[k].slots);}
       });
-      if (Object.keys(merged).length > 0) _layoutStates[firstId].slots = merged;
+      if (Object.keys(merged).length > 0) {_layoutStates[firstId].slots = merged;}
     }
   };
 

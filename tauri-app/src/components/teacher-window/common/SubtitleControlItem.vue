@@ -1,5 +1,8 @@
 <template>
-  <button class="subtitle-control-item" @click="$emit('click')">
+  <button
+    class="subtitle-control-item"
+    @click="$emit('click')"
+  >
     {{ label }}
   </button>
 </template>

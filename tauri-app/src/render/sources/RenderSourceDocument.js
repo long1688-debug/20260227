@@ -68,7 +68,7 @@ export class RenderSourceDocument extends RenderSource {
    * 渲染当前 PDF 页面到内部 Canvas
    */
   async _renderPdfPage() {
-    if (!this._pdfDoc || !this._canvas) return;
+    if (!this._pdfDoc || !this._canvas) {return;}
 
     // 取消上一次未完成的渲染
     if (this._renderTask) {
@@ -126,7 +126,7 @@ export class RenderSourceDocument extends RenderSource {
    * 以图片方式加载文档（Word/Excel/PPT 转图片后的 URL）
    */
   async _loadImageDocument() {
-    if (!this._url) return;
+    if (!this._url) {return;}
 
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -186,8 +186,8 @@ export class RenderSourceDocument extends RenderSource {
    * 设置当前页码并重新渲染
    */
   async setPage(page) {
-    if (!this._pdfDoc) return;
-    if (page < 1 || page > this._pdfTotalPages) return;
+    if (!this._pdfDoc) {return;}
+    if (page < 1 || page > this._pdfTotalPages) {return;}
     this._page = page;
     await this._renderPdfPage();
     this._emit('updated');

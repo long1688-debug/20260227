@@ -33,21 +33,42 @@
     <!-- 标准模式 -->
     <template v-else>
       <!-- 加载状态 -->
-      <div v-if="status === 'loading'" class="state-container loading">
-        <el-icon class="is-loading" :size="48"><Loading /></el-icon>
+      <div
+        v-if="status === 'loading'"
+        class="state-container loading"
+      >
+        <el-icon
+          class="is-loading"
+          :size="48"
+        >
+          <Loading />
+        </el-icon>
         <p>正在连接摄像机...</p>
         <small>{{ loadingMessage }}</small>
       </div>
 
       <!-- 错误状态 -->
-      <div v-else-if="status === 'error'" class="state-container error">
-        <el-icon :size="48"><Warning /></el-icon>
+      <div
+        v-else-if="status === 'error'"
+        class="state-container error"
+      >
+        <el-icon :size="48">
+          <Warning />
+        </el-icon>
         <p>{{ errorMessage }}</p>
-        <el-button size="small" @click="reconnect">重新连接</el-button>
+        <el-button
+          size="small"
+          @click="reconnect"
+        >
+          重新连接
+        </el-button>
       </div>
 
       <!-- 播放状态 -->
-      <div v-else-if="status === 'playing'" class="player-container">
+      <div
+        v-else-if="status === 'playing'"
+        class="player-container"
+      >
         <!-- 原始视频画面（抠像时隐藏） -->
         <PtzVideoControl
           :device-id="ptzDeviceId"
@@ -84,8 +105,14 @@
           <span class="stream-info">📡 {{ source.name }}</span>
           <span class="latency-info">{{ latency }}ms</span>
           <span class="play-mode">{{ playMode }}</span>
-          <span v-if="useLowLatencyMode" class="mode-badge low-latency">⚡低延迟</span>
-          <span v-if="enableSegmentation" class="mode-badge ai-keying">🤖AI抠像</span>
+          <span
+            v-if="useLowLatencyMode"
+            class="mode-badge low-latency"
+          >⚡低延迟</span>
+          <span
+            v-if="enableSegmentation"
+            class="mode-badge ai-keying"
+          >🤖AI抠像</span>
           <!-- 🎯 目标人锁定（多维度重识别）-->
           <template v-if="enableSegmentation && segmentationMode === 'ai'">
             <span
@@ -107,8 +134,13 @@
       </div>
 
       <!-- 空状态 -->
-      <div v-else class="state-container empty">
-        <el-icon :size="48"><VideoCamera /></el-icon>
+      <div
+        v-else
+        class="state-container empty"
+      >
+        <el-icon :size="48">
+          <VideoCamera />
+        </el-icon>
         <p>网络摄像机</p>
         <small>请配置摄像机地址</small>
       </div>
@@ -220,15 +252,15 @@ let ptzBusy = false;
 // 判断该摄像机是否支持 PTZ 控制
 const supportsPtz = computed(() => {
   const src = props.source;
-  if (!src || src.type !== 'networkCamera') return false;
+  if (!src || src.type !== 'networkCamera') {return false;}
 
   // 优先使用后端检测结果
-  if (ptzCapability.value === true) return true;
-  if (ptzCapability.value === false) return false;
+  if (ptzCapability.value === true) {return true;}
+  if (ptzCapability.value === false) {return false;}
 
   // 如果后端未检测，使用启发式判断作为降级方案
-  if (src.capabilities?.supportsPtz === true) return true;
-  if (src.onvifUrl) return true;
+  if (src.capabilities?.supportsPtz === true) {return true;}
+  if (src.onvifUrl) {return true;}
 
   return false;
 });
@@ -239,24 +271,24 @@ const supportsPtz = computed(() => {
  */
 const detectPtzCapability = async () => {
   const src = props.source;
-  if (!src || src.type !== 'networkCamera') return;
+  if (!src || src.type !== 'networkCamera') {return;}
 
   // 收集所有可能的设备 ID
   const extractIp = (url) => {
-    if (!url) return null;
+    if (!url) {return null;}
     // 优先匹配标准 IP 格式
     const ipMatch = url.match(/\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
-    if (ipMatch) return ipMatch[1];
+    if (ipMatch) {return ipMatch[1];}
     // 其次匹配带端口的 IP
     const portMatch = url.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):\d+/);
-    if (portMatch) return portMatch[1];
+    if (portMatch) {return portMatch[1];}
     return null;
   };
 
   let ip = null;
-  if (src.onvifUrl) ip = extractIp(src.onvifUrl);
-  if (!ip && src.address) ip = extractIp(src.address);
-  if (!ip && src.rtspUrl) ip = extractIp(src.rtspUrl);
+  if (src.onvifUrl) {ip = extractIp(src.onvifUrl);}
+  if (!ip && src.address) {ip = extractIp(src.address);}
+  if (!ip && src.rtspUrl) {ip = extractIp(src.rtspUrl);}
 
   const candidateIds = [
     src.ptzDeviceId,
@@ -286,10 +318,10 @@ const detectPtzCapability = async () => {
           ptzDeviceId.value = candidateId;
           console.log(`[NetworkCameraContent] ✅ 确认为云台摄像机: ${candidateId}, PTZ URL: ${result.ptz_service_url}`);
           return;
-        } else {
+        } 
           console.log(`[NetworkCameraContent] ❌ 设备 ${candidateId} 不支持 PTZ`);
           ptzCapability.value = false;
-        }
+        
       }
     }
 
@@ -307,9 +339,9 @@ const detectPtzCapability = async () => {
           ptzDeviceId.value = matchedDevice;
           console.log(`[NetworkCameraContent] ✅ 通过IP匹配确认为云台摄像机: ${matchedDevice}`);
           return;
-        } else {
+        } 
           ptzCapability.value = false;
-        }
+        
       }
     }
 
@@ -367,11 +399,11 @@ const detectPtzCapability = async () => {
  * 点击视频画面某位置，摄像机云台转动到该位置
  */
 const handlePtzClick = async (e) => {
-  if (!supportsPtz.value) return;
-  if (ptzBusy) return;
+  if (!supportsPtz.value) {return;}
+  if (ptzBusy) {return;}
 
   const target = e.currentTarget;
-  if (!target) return;
+  if (!target) {return;}
 
   const rect = target.getBoundingClientRect();
   const clickX = (e.clientX - rect.left) / rect.width;
@@ -457,30 +489,30 @@ const handlePtzClick = async (e) => {
 
 const tryRegisterCamera = async () => {
   const src = props.source;
-  if (!src.onvifUrl && !src.address && !src.rtspUrl && !src.streamUrl) return false;
+  if (!src.onvifUrl && !src.address && !src.rtspUrl && !src.streamUrl) {return false;}
 
   try {
     let ip = '';
-    let user = src.username || 'admin';
-    let pass = src.password || 'admin';
+    const user = src.username || 'admin';
+    const pass = src.password || 'admin';
 
     const extractRealIp = (url) => {
-      if (!url) return '';
+      if (!url) {return '';}
       const cleanUrl = url.replace(/\/\/[^@]+@/, '//');
       const ipMatch = cleanUrl.match(/\/\/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
-      if (ipMatch) return ipMatch[1];
+      if (ipMatch) {return ipMatch[1];}
       const portMatch = cleanUrl.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):\d+/);
-      if (portMatch) return portMatch[1];
+      if (portMatch) {return portMatch[1];}
       return '';
     };
 
-    if (src.onvifUrl) ip = extractRealIp(src.onvifUrl);
+    if (src.onvifUrl) {ip = extractRealIp(src.onvifUrl);}
     if (!ip && src.address) {
       ip = extractRealIp(src.address);
-      if (!ip) ip = src.address;
+      if (!ip) {ip = src.address;}
     }
-    if (!ip && src.rtspUrl) ip = extractRealIp(src.rtspUrl);
-    if (!ip && src.streamUrl) ip = extractRealIp(src.streamUrl);
+    if (!ip && src.rtspUrl) {ip = extractRealIp(src.rtspUrl);}
+    if (!ip && src.streamUrl) {ip = extractRealIp(src.streamUrl);}
 
     if (!ip) {
       console.warn('[NetworkCameraContent] 无法提取 IP 地址');
@@ -566,7 +598,7 @@ const targetError = ref('');
  */
 const buildBackgroundConfig = (options) => {
   const bgType = options.background_type || 'none';
-  if (bgType === 'none') return null;
+  if (bgType === 'none') {return null;}
   switch (bgType) {
     case 'image':
       return options.background_image ? { type: 'image', src: options.background_image } : null;
@@ -606,7 +638,7 @@ const switchBackground = async (bgConfig) => {
 };
 
 const toggleSegmentation = async (mode = 'ai', options = {}) => {
-  if (segmentLoading.value) return;
+  if (segmentLoading.value) {return;}
 
   if (enableSegmentation.value) {
     if (segmentationController) {
@@ -736,10 +768,10 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
         const drawCtx = templateCanvas.getContext('2d');
 
         const drawFrame = () => {
-          if (!enableSegmentation.value || !segmentationController) return;
+          if (!enableSegmentation.value || !segmentationController) {return;}
           if (srcCanvas.width > 0 && srcCanvas.height > 0) {
-            if (templateCanvas.width !== srcCanvas.width) templateCanvas.width = srcCanvas.width;
-            if (templateCanvas.height !== srcCanvas.height) templateCanvas.height = srcCanvas.height;
+            if (templateCanvas.width !== srcCanvas.width) {templateCanvas.width = srcCanvas.width;}
+            if (templateCanvas.height !== srcCanvas.height) {templateCanvas.height = srcCanvas.height;}
             drawCtx.drawImage(srcCanvas, 0, 0);
           }
           requestAnimationFrame(drawFrame);
@@ -783,7 +815,7 @@ const startTargetPick = () => {
 };
 
 const onCanvasClick = async (event) => {
-  if (!targetPicking.value || !segmentCanvas.value) return;
+  if (!targetPicking.value || !segmentCanvas.value) {return;}
   const canvas = segmentCanvas.value;
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
@@ -812,7 +844,7 @@ const onCanvasClick = async (event) => {
 };
 
 const unlockTarget = async () => {
-  if (!segmentationController) return;
+  if (!segmentationController) {return;}
   try {
     const result = await segmentationController.unlockTarget();
     targetLocked.value = false;
@@ -821,7 +853,7 @@ const unlockTarget = async () => {
     if (segmentationController.setTrackTarget) {
       segmentationController.setTrackTarget(false);
     }
-    if (result && !result.success) targetError.value = result.message || '';
+    if (result && !result.success) {targetError.value = result.message || '';}
   } catch (err) {
     console.error('[NetworkCameraContent] 解除目标失败:', err);
   }
@@ -829,14 +861,14 @@ const unlockTarget = async () => {
 
 let targetStatusTimer = null;
 const pollTargetStatus = () => {
-  if (targetStatusTimer) clearInterval(targetStatusTimer);
+  if (targetStatusTimer) {clearInterval(targetStatusTimer);}
   targetStatusTimer = setInterval(async () => {
-    if (!targetLocked.value || !segmentationController?.getTrackStatus) return;
+    if (!targetLocked.value || !segmentationController?.getTrackStatus) {return;}
     try {
       const s = await segmentationController.getTrackStatus();
       if (s) {
         targetLost.value = !!s.lost;
-        if (s.confidence !== undefined) targetConfidence.value = s.confidence;
+        if (s.confidence !== undefined) {targetConfidence.value = s.confidence;}
         if (!s.locked) {
           targetLocked.value = false;
           targetLost.value = false;
@@ -862,11 +894,11 @@ function createSegmentedStreamFromImg(imgElement, options = {}) {
 
   let animationId = null;
   let isRunning = false;
-  let frameInterval = 1000 / fps;
+  const frameInterval = 1000 / fps;
   let lastFrameTime = 0;
 
   const start = async () => {
-    if (isRunning) return;
+    if (isRunning) {return;}
     isRunning = true;
 
     console.log('[NetworkCameraContent] 开始低延迟模式实时抠像');
@@ -911,10 +943,10 @@ function createSegmentedStreamFromImg(imgElement, options = {}) {
           ctx.putImageData(outputData, 0, 0);
         }
 
-        if (onProgress) onProgress();
+        if (onProgress) {onProgress();}
       } catch (error) {
         console.error('[NetworkCameraContent] 帧处理失败:', error);
-        if (onError) onError(error);
+        if (onError) {onError(error);}
       }
 
       if (isRunning) {
@@ -960,7 +992,7 @@ function createSegmentedStreamFromImg(imgElement, options = {}) {
 
 // 监听 AI 抠像切换事件（来自 ChromakeyDialog / VirtualBackgroundDialog）
 watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return;
+  if (!newEvent || !newEvent.timestamp) {return;}
   console.log('[NetworkCameraContent] 收到 AI 抠像切换事件:', newEvent);
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'ai')) {
     toggleSegmentation('ai', {
@@ -979,7 +1011,7 @@ watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
 
 // 监听虚拟背景动态切换事件（抠像已开启时切换背景类型）
 watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return;
+  if (!newEvent || !newEvent.timestamp) {return;}
   console.log('[NetworkCameraContent] 收到虚拟背景切换事件:', newEvent);
   const bgConfig = buildBackgroundConfig(newEvent);
   if (bgConfig && enableSegmentation.value) {
@@ -991,7 +1023,7 @@ watch(() => sourceStore.virtualBackgroundEvent, (newEvent) => {
 
 // 监听绿幕抠像切换事件（来自 ChromakeyDialog）
 watch(() => sourceStore.chromakeyToggleEvent, (newEvent) => {
-  if (!newEvent || !newEvent.timestamp) return;
+  if (!newEvent || !newEvent.timestamp) {return;}
   console.log('[NetworkCameraContent] 收到绿幕抠像切换事件:', newEvent);
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'chroma')) {
     toggleSegmentation('chroma', {

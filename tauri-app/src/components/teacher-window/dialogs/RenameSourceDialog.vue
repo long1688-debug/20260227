@@ -5,9 +5,9 @@
     width="400px"
     top="3vh"
     class="rename-source-dialog-wrapper"
-    @close="resetForm"
     :z-index="2000"
     append-to-body
+    @close="resetForm"
   >
     <el-form
       ref="formRef"
@@ -15,7 +15,10 @@
       :rules="rules"
       label-width="80px"
     >
-      <el-form-item label="信号源名称" prop="name">
+      <el-form-item
+        label="信号源名称"
+        prop="name"
+      >
         <el-input
           v-model="form.name"
           placeholder="请输入信号源名称"
@@ -26,8 +29,15 @@
     </el-form>
 
     <template #footer>
-      <el-button @click="handleCancel">取消</el-button>
-      <el-button type="primary" @click="handleSubmit">确定</el-button>
+      <el-button @click="handleCancel">
+        取消
+      </el-button>
+      <el-button
+        type="primary"
+        @click="handleSubmit"
+      >
+        确定
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -85,7 +95,7 @@ const handleCancel = () => {
 }
 
 const handleSubmit = async () => {
-  if (!formRef.value) return
+  if (!formRef.value) {return}
   
   try {
     await formRef.value.validate()

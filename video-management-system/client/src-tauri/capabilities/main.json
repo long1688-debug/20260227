@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "video-management-default",
+  "description": "Default permissions for Video Management System",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "shell:allow-open"
+  ]
+}

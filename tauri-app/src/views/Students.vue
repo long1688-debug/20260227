@@ -7,10 +7,34 @@
         <span>实训教学系统 - 学生实训管理</span>
       </div>
       <div class="window-controls">
-        <button class="control-btn" @click="goBack" title="返回"><span>←</span></button>
-        <button class="control-btn" @click="minimize" title="最小化"><span>－</span></button>
-        <button class="control-btn" @click="maximize" title="最大化"><span>□</span></button>
-        <button class="control-btn close" @click="close" title="关闭"><span>×</span></button>
+        <button
+          class="control-btn"
+          title="返回"
+          @click="goBack"
+        >
+          <span>←</span>
+        </button>
+        <button
+          class="control-btn"
+          title="最小化"
+          @click="minimize"
+        >
+          <span>－</span>
+        </button>
+        <button
+          class="control-btn"
+          title="最大化"
+          @click="maximize"
+        >
+          <span>□</span>
+        </button>
+        <button
+          class="control-btn close"
+          title="关闭"
+          @click="close"
+        >
+          <span>×</span>
+        </button>
       </div>
     </div>
 
@@ -19,8 +43,12 @@
       <!-- 侧边栏 -->
       <div class="sidebar">
         <div class="sidebar-header">
-          <div class="logo">📚</div>
-          <div class="logo-text">实训管理</div>
+          <div class="logo">
+            📚
+          </div>
+          <div class="logo-text">
+            实训管理
+          </div>
         </div>
 
         <nav class="nav-menu">
@@ -38,16 +66,28 @@
         <!-- 统计信息 -->
         <div class="stats-panel">
           <div class="stat-item">
-            <div class="stat-value">{{ students.length }}</div>
-            <div class="stat-label">总学生数</div>
+            <div class="stat-value">
+              {{ students.length }}
+            </div>
+            <div class="stat-label">
+              总学生数
+            </div>
           </div>
           <div class="stat-item">
-            <div class="stat-value">{{ onlineCount }}</div>
-            <div class="stat-label">在线人数</div>
+            <div class="stat-value">
+              {{ onlineCount }}
+            </div>
+            <div class="stat-label">
+              在线人数
+            </div>
           </div>
           <div class="stat-item">
-            <div class="stat-value">{{ completedTasks }}</div>
-            <div class="stat-label">已完成任务</div>
+            <div class="stat-value">
+              {{ completedTasks }}
+            </div>
+            <div class="stat-label">
+              已完成任务
+            </div>
           </div>
         </div>
       </div>
@@ -55,11 +95,18 @@
       <!-- 内容区域 -->
       <div class="content-area">
         <!-- 学生列表 -->
-        <div v-if="activeMenu === 'students'" class="content-panel">
+        <div
+          v-if="activeMenu === 'students'"
+          class="content-panel"
+        >
           <div class="panel-header">
             <h2>学生列表</h2>
             <div class="panel-actions">
-              <el-button type="primary" size="small" @click="showAddStudent = true">
+              <el-button
+                type="primary"
+                size="small"
+                @click="showAddStudent = true"
+              >
                 <el-icon><Plus /></el-icon> 添加学生
               </el-button>
               <el-input
@@ -75,37 +122,88 @@
             </div>
           </div>
           <div class="panel-body">
-            <el-table :data="filteredStudents" style="width: 100%" border>
-              <el-table-column prop="name" label="姓名" width="120" />
-              <el-table-column prop="id" label="学号" width="140" />
-              <el-table-column prop="class" label="班级" width="150" />
-              <el-table-column prop="status" label="状态" width="120">
+            <el-table
+              :data="filteredStudents"
+              style="width: 100%"
+              border
+            >
+              <el-table-column
+                prop="name"
+                label="姓名"
+                width="120"
+              />
+              <el-table-column
+                prop="id"
+                label="学号"
+                width="140"
+              />
+              <el-table-column
+                prop="class"
+                label="班级"
+                width="150"
+              />
+              <el-table-column
+                prop="status"
+                label="状态"
+                width="120"
+              >
                 <template #default="scope">
                   <el-tag :type="getStatusType(scope.row.status)">
                     {{ scope.row.status }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="progress" label="学习进度" width="140">
+              <el-table-column
+                prop="progress"
+                label="学习进度"
+                width="140"
+              >
                 <template #default="scope">
                   <div class="progress-wrapper">
-                    <el-progress :percentage="scope.row.progress" :show-text="false" />
+                    <el-progress
+                      :percentage="scope.row.progress"
+                      :show-text="false"
+                    />
                     <span class="progress-text">{{ scope.row.progress }}%</span>
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column prop="score" label="综合评分" width="120">
+              <el-table-column
+                prop="score"
+                label="综合评分"
+                width="120"
+              >
                 <template #default="scope">
                   <el-tag :type="getScoreType(scope.row.score)">
                     {{ scope.row.score }}分
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="200">
+              <el-table-column
+                label="操作"
+                width="200"
+              >
                 <template #default="scope">
-                  <el-button size="small" @click="viewStudentDetail(scope.row)">查看详情</el-button>
-                  <el-button size="small" type="primary" @click="assignTask(scope.row)">分配任务</el-button>
-                  <el-button size="small" type="danger" @click="removeStudent(scope.row)">删除</el-button>
+                  <el-button
+                    size="small"
+                    @click="viewStudentDetail(scope.row)"
+                  >
+                    查看详情
+                  </el-button>
+                  <el-button
+                    size="small"
+                    type="primary"
+                    @click="assignTask(scope.row)"
+                  >
+                    分配任务
+                  </el-button>
+                  <el-button
+                    size="small"
+                    type="danger"
+                    @click="removeStudent(scope.row)"
+                  >
+                    删除
+                  </el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -113,18 +211,41 @@
         </div>
 
         <!-- 任务管理 -->
-        <div v-if="activeMenu === 'tasks'" class="content-panel">
+        <div
+          v-if="activeMenu === 'tasks'"
+          class="content-panel"
+        >
           <div class="panel-header">
             <h2>任务管理</h2>
             <div class="panel-actions">
-              <el-button type="primary" size="small" @click="showAddTask = true">
+              <el-button
+                type="primary"
+                size="small"
+                @click="showAddTask = true"
+              >
                 <el-icon><Plus /></el-icon> 创建任务
               </el-button>
-              <el-select v-model="taskFilter" size="small" placeholder="筛选状态">
-                <el-option label="全部" value="all" />
-                <el-option label="进行中" value="in_progress" />
-                <el-option label="已完成" value="completed" />
-                <el-option label="待分配" value="pending" />
+              <el-select
+                v-model="taskFilter"
+                size="small"
+                placeholder="筛选状态"
+              >
+                <el-option
+                  label="全部"
+                  value="all"
+                />
+                <el-option
+                  label="进行中"
+                  value="in_progress"
+                />
+                <el-option
+                  label="已完成"
+                  value="completed"
+                />
+                <el-option
+                  label="待分配"
+                  value="pending"
+                />
               </el-select>
             </div>
           </div>
@@ -137,12 +258,20 @@
                 :class="{ completed: task.status === 'completed' }"
               >
                 <div class="task-header">
-                  <div class="task-icon">{{ task.completed ? '✅' : '📝' }}</div>
-                  <div class="task-title">{{ task.title }}</div>
-                  <el-tag :type="getTaskStatusType(task.status)">{{ getTaskStatusLabel(task.status) }}</el-tag>
+                  <div class="task-icon">
+                    {{ task.completed ? '✅' : '📝' }}
+                  </div>
+                  <div class="task-title">
+                    {{ task.title }}
+                  </div>
+                  <el-tag :type="getTaskStatusType(task.status)">
+                    {{ getTaskStatusLabel(task.status) }}
+                  </el-tag>
                 </div>
                 <div class="task-info">
-                  <p class="task-desc">{{ task.description }}</p>
+                  <p class="task-desc">
+                    {{ task.description }}
+                  </p>
                   <div class="task-meta">
                     <span class="meta-item">📅 {{ task.deadline }}</span>
                     <span class="meta-item">👥 {{ task.assignedCount }}/{{ task.totalStudents }} 人</span>
@@ -153,11 +282,25 @@
                     <span>完成进度</span>
                     <span>{{ task.completionRate }}%</span>
                   </div>
-                  <el-progress :percentage="task.completionRate" :show-text="false" />
+                  <el-progress
+                    :percentage="task.completionRate"
+                    :show-text="false"
+                  />
                 </div>
                 <div class="task-actions">
-                  <el-button size="small" @click="editTask(task)">编辑</el-button>
-                  <el-button size="small" type="primary" @click="viewTaskDetail(task)">查看详情</el-button>
+                  <el-button
+                    size="small"
+                    @click="editTask(task)"
+                  >
+                    编辑
+                  </el-button>
+                  <el-button
+                    size="small"
+                    type="primary"
+                    @click="viewTaskDetail(task)"
+                  >
+                    查看详情
+                  </el-button>
                 </div>
               </div>
             </div>
@@ -165,14 +308,33 @@
         </div>
 
         <!-- 学习进度 -->
-        <div v-if="activeMenu === 'progress'" class="content-panel">
+        <div
+          v-if="activeMenu === 'progress'"
+          class="content-panel"
+        >
           <div class="panel-header">
             <h2>学习进度分析</h2>
-            <el-select v-model="progressClassFilter" size="small" placeholder="选择班级">
-              <el-option label="全部班级" value="all" />
-              <el-option label="新能源汽车1班" value="新能源汽车1班" />
-              <el-option label="新能源汽车2班" value="新能源汽车2班" />
-              <el-option label="智能制造班" value="智能制造班" />
+            <el-select
+              v-model="progressClassFilter"
+              size="small"
+              placeholder="选择班级"
+            >
+              <el-option
+                label="全部班级"
+                value="all"
+              />
+              <el-option
+                label="新能源汽车1班"
+                value="新能源汽车1班"
+              />
+              <el-option
+                label="新能源汽车2班"
+                value="新能源汽车2班"
+              />
+              <el-option
+                label="智能制造班"
+                value="智能制造班"
+              />
             </el-select>
           </div>
           <div class="panel-body">
@@ -182,9 +344,18 @@
                 <h3>📊 班级进度统计</h3>
                 <div class="chart-content">
                   <div class="progress-bars">
-                    <div v-for="item in classProgress" :key="item.className" class="progress-item">
-                      <div class="progress-label">{{ item.className }}</div>
-                      <el-progress :percentage="item.percentage" :show-text="true" />
+                    <div
+                      v-for="item in classProgress"
+                      :key="item.className"
+                      class="progress-item"
+                    >
+                      <div class="progress-label">
+                        {{ item.className }}
+                      </div>
+                      <el-progress
+                        :percentage="item.percentage"
+                        :show-text="true"
+                      />
                     </div>
                   </div>
                 </div>
@@ -196,20 +367,36 @@
                 <div class="chart-content">
                   <div class="stats-grid">
                     <div class="stat-card">
-                      <div class="stat-num">{{ totalTasks }}</div>
-                      <div class="stat-name">总任务数</div>
+                      <div class="stat-num">
+                        {{ totalTasks }}
+                      </div>
+                      <div class="stat-name">
+                        总任务数
+                      </div>
                     </div>
                     <div class="stat-card success">
-                      <div class="stat-num">{{ completedTasksCount }}</div>
-                      <div class="stat-name">已完成</div>
+                      <div class="stat-num">
+                        {{ completedTasksCount }}
+                      </div>
+                      <div class="stat-name">
+                        已完成
+                      </div>
                     </div>
                     <div class="stat-card warning">
-                      <div class="stat-num">{{ inProgressTasks }}</div>
-                      <div class="stat-name">进行中</div>
+                      <div class="stat-num">
+                        {{ inProgressTasks }}
+                      </div>
+                      <div class="stat-name">
+                        进行中
+                      </div>
                     </div>
                     <div class="stat-card danger">
-                      <div class="stat-num">{{ pendingTasks }}</div>
-                      <div class="stat-name">待分配</div>
+                      <div class="stat-num">
+                        {{ pendingTasks }}
+                      </div>
+                      <div class="stat-name">
+                        待分配
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -219,16 +406,34 @@
               <div class="chart-card">
                 <h3>🏆 学生排行榜</h3>
                 <div class="chart-content">
-                  <el-table :data="topStudents" style="width: 100%">
-                    <el-table-column label="排名" width="60">
+                  <el-table
+                    :data="topStudents"
+                    style="width: 100%"
+                  >
+                    <el-table-column
+                      label="排名"
+                      width="60"
+                    >
                       <template #default="scope">
                         <span :class="['rank', `rank-${scope.$index + 1}`]">{{ scope.$index + 1 }}</span>
                       </template>
                     </el-table-column>
-                    <el-table-column prop="name" label="姓名" />
-                    <el-table-column prop="class" label="班级" />
-                    <el-table-column prop="score" label="评分" />
-                    <el-table-column prop="completedTasks" label="完成任务数" />
+                    <el-table-column
+                      prop="name"
+                      label="姓名"
+                    />
+                    <el-table-column
+                      prop="class"
+                      label="班级"
+                    />
+                    <el-table-column
+                      prop="score"
+                      label="评分"
+                    />
+                    <el-table-column
+                      prop="completedTasks"
+                      label="完成任务数"
+                    />
                   </el-table>
                 </div>
               </div>
@@ -237,39 +442,103 @@
         </div>
 
         <!-- 实验报告 -->
-        <div v-if="activeMenu === 'reports'" class="content-panel">
+        <div
+          v-if="activeMenu === 'reports'"
+          class="content-panel"
+        >
           <div class="panel-header">
             <h2>实验报告管理</h2>
-            <el-select v-model="reportStatusFilter" size="small" placeholder="筛选状态">
-              <el-option label="全部" value="all" />
-              <el-option label="待批改" value="pending" />
-              <el-option label="已批改" value="graded" />
-              <el-option label="优秀" value="excellent" />
+            <el-select
+              v-model="reportStatusFilter"
+              size="small"
+              placeholder="筛选状态"
+            >
+              <el-option
+                label="全部"
+                value="all"
+              />
+              <el-option
+                label="待批改"
+                value="pending"
+              />
+              <el-option
+                label="已批改"
+                value="graded"
+              />
+              <el-option
+                label="优秀"
+                value="excellent"
+              />
             </el-select>
           </div>
           <div class="panel-body">
-            <el-table :data="filteredReports" style="width: 100%" border>
-              <el-table-column prop="studentName" label="学生姓名" width="120" />
-              <el-table-column prop="studentId" label="学号" width="120" />
-              <el-table-column prop="taskName" label="任务名称" />
-              <el-table-column prop="submitTime" label="提交时间" width="160" />
-              <el-table-column prop="status" label="状态" width="100">
+            <el-table
+              :data="filteredReports"
+              style="width: 100%"
+              border
+            >
+              <el-table-column
+                prop="studentName"
+                label="学生姓名"
+                width="120"
+              />
+              <el-table-column
+                prop="studentId"
+                label="学号"
+                width="120"
+              />
+              <el-table-column
+                prop="taskName"
+                label="任务名称"
+              />
+              <el-table-column
+                prop="submitTime"
+                label="提交时间"
+                width="160"
+              />
+              <el-table-column
+                prop="status"
+                label="状态"
+                width="100"
+              >
                 <template #default="scope">
                   <el-tag :type="getReportStatusType(scope.row.status)">
                     {{ getReportStatusLabel(scope.row.status) }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="score" label="评分" width="80">
+              <el-table-column
+                prop="score"
+                label="评分"
+                width="80"
+              >
                 <template #default="scope">
                   <span v-if="scope.row.score">{{ scope.row.score }}分</span>
-                  <span v-else class="text-gray">-</span>
+                  <span
+                    v-else
+                    class="text-gray"
+                  >-</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="180">
+              <el-table-column
+                label="操作"
+                width="180"
+              >
                 <template #default="scope">
-                  <el-button size="small" @click="viewReport(scope.row)">查看报告</el-button>
-                  <el-button v-if="scope.row.status === 'pending'" size="small" type="primary" @click="gradeReport(scope.row)">批改</el-button>
+                  <el-button
+                    size="small"
+                    @click="viewReport(scope.row)"
+                  >
+                    查看报告
+                  </el-button>
+                  <el-button
+                    v-if="scope.row.status === 'pending'"
+                    size="small"
+                    type="primary"
+                    @click="gradeReport(scope.row)"
+                  >
+                    批改
+                  </el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -277,25 +546,44 @@
         </div>
 
         <!-- 考试管理 -->
-        <div v-if="activeMenu === 'exam'" class="content-panel exam-panel">
+        <div
+          v-if="activeMenu === 'exam'"
+          class="content-panel exam-panel"
+        >
           <div class="panel-header">
             <h2>考试管理</h2>
             <div class="panel-actions">
-              <el-button type="primary" size="small" @click="showCreateExam = true">
+              <el-button
+                type="primary"
+                size="small"
+                @click="showCreateExam = true"
+              >
                 <el-icon><Plus /></el-icon> 创建考试
               </el-button>
             </div>
           </div>
 
           <!-- 考试标签页 -->
-          <el-tabs v-model="examTab" class="exam-tabs">
+          <el-tabs
+            v-model="examTab"
+            class="exam-tabs"
+          >
             <!-- 考试列表 -->
-            <el-tab-pane label="📝 考试列表" name="list">
+            <el-tab-pane
+              label="📝 考试列表"
+              name="list"
+            >
               <div class="exam-list">
-                <div v-for="exam in examList" :key="exam.id" class="exam-card">
+                <div
+                  v-for="exam in examList"
+                  :key="exam.id"
+                  class="exam-card"
+                >
                   <div class="exam-header">
                     <h4>{{ exam.title }}</h4>
-                    <el-tag :type="getExamStatusType(exam.status)">{{ getExamStatusLabel(exam.status) }}</el-tag>
+                    <el-tag :type="getExamStatusType(exam.status)">
+                      {{ getExamStatusLabel(exam.status) }}
+                    </el-tag>
                   </div>
                   <div class="exam-info">
                     <p><strong>科目:</strong> {{ exam.subject }}</p>
@@ -308,20 +596,48 @@
                     <span>待评分: {{ exam.pendingCount }}人</span>
                   </div>
                   <div class="exam-actions">
-                    <el-button size="small" @click="viewExamDetail(exam)">详情</el-button>
-                    <el-button size="small" type="primary" @click="startExamEvaluation(exam)">开始评判</el-button>
-                    <el-button size="small" type="danger" @click="deleteExam(exam)">删除</el-button>
+                    <el-button
+                      size="small"
+                      @click="viewExamDetail(exam)"
+                    >
+                      详情
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="primary"
+                      @click="startExamEvaluation(exam)"
+                    >
+                      开始评判
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="danger"
+                      @click="deleteExam(exam)"
+                    >
+                      删除
+                    </el-button>
                   </div>
                 </div>
-                <div v-if="examList.length === 0" class="empty-state">
+                <div
+                  v-if="examList.length === 0"
+                  class="empty-state"
+                >
                   <p>暂无考试任务</p>
-                  <el-button type="primary" @click="showCreateExam = true">创建第一个考试</el-button>
+                  <el-button
+                    type="primary"
+                    @click="showCreateExam = true"
+                  >
+                    创建第一个考试
+                  </el-button>
                 </div>
               </div>
             </el-tab-pane>
 
             <!-- 视频管理 -->
-            <el-tab-pane label="📤 视频管理" name="videos">
+            <el-tab-pane
+              label="📤 视频管理"
+              name="videos"
+            >
               <div class="video-list">
                 <div class="upload-stats">
                   <div class="stat-card">
@@ -338,31 +654,91 @@
                   </div>
                 </div>
 
-                <el-table :data="examVideos" style="width: 100%" border size="small">
-                  <el-table-column prop="studentName" label="学生" width="100" />
-                  <el-table-column prop="examTitle" label="考试" width="150" />
-                  <el-table-column prop="uploadTime" label="上传时间" width="160" />
-                  <el-table-column prop="duration" label="时长" width="80" />
-                  <el-table-column prop="status" label="状态" width="100">
+                <el-table
+                  :data="examVideos"
+                  style="width: 100%"
+                  border
+                  size="small"
+                >
+                  <el-table-column
+                    prop="studentName"
+                    label="学生"
+                    width="100"
+                  />
+                  <el-table-column
+                    prop="examTitle"
+                    label="考试"
+                    width="150"
+                  />
+                  <el-table-column
+                    prop="uploadTime"
+                    label="上传时间"
+                    width="160"
+                  />
+                  <el-table-column
+                    prop="duration"
+                    label="时长"
+                    width="80"
+                  />
+                  <el-table-column
+                    prop="status"
+                    label="状态"
+                    width="100"
+                  >
                     <template #default="scope">
-                      <el-tag size="small" :type="getVideoStatusType(scope.row.status)">
+                      <el-tag
+                        size="small"
+                        :type="getVideoStatusType(scope.row.status)"
+                      >
                         {{ scope.row.status }}
                       </el-tag>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="score" label="得分" width="80">
+                  <el-table-column
+                    prop="score"
+                    label="得分"
+                    width="80"
+                  >
                     <template #default="scope">
-                      <span v-if="scope.row.score !== null" :class="['score-val', { high: scope.row.score >= 90, mid: scope.row.score >= 60 && scope.row.score < 90, low: scope.row.score < 60 }]">
+                      <span
+                        v-if="scope.row.score !== null"
+                        :class="['score-val', { high: scope.row.score >= 90, mid: scope.row.score >= 60 && scope.row.score < 90, low: scope.row.score < 60 }]"
+                      >
                         {{ scope.row.score }}分
                       </span>
-                      <span v-else class="text-gray">-</span>
+                      <span
+                        v-else
+                        class="text-gray"
+                      >-</span>
                     </template>
                   </el-table-column>
-                  <el-table-column label="操作" width="150">
+                  <el-table-column
+                    label="操作"
+                    width="150"
+                  >
                     <template #default="scope">
-                      <el-button size="small" @click="previewExamVideo(scope.row)">预览</el-button>
-                      <el-button size="small" type="primary" @click="evaluateExamVideo(scope.row)" v-if="scope.row.status === '待评判'">评判</el-button>
-                      <el-button size="small" type="info" @click="viewExamResult(scope.row)" v-if="scope.row.status === '已评判'">详情</el-button>
+                      <el-button
+                        size="small"
+                        @click="previewExamVideo(scope.row)"
+                      >
+                        预览
+                      </el-button>
+                      <el-button
+                        v-if="scope.row.status === '待评判'"
+                        size="small"
+                        type="primary"
+                        @click="evaluateExamVideo(scope.row)"
+                      >
+                        评判
+                      </el-button>
+                      <el-button
+                        v-if="scope.row.status === '已评判'"
+                        size="small"
+                        type="info"
+                        @click="viewExamResult(scope.row)"
+                      >
+                        详情
+                      </el-button>
                     </template>
                   </el-table-column>
                 </el-table>
@@ -370,24 +746,33 @@
             </el-tab-pane>
 
             <!-- 评分结果 -->
-            <el-tab-pane label="📊 评分结果" name="results">
+            <el-tab-pane
+              label="📊 评分结果"
+              name="results"
+            >
               <div class="results-summary">
                 <div class="summary-card">
-                  <div class="summary-icon">🏆</div>
+                  <div class="summary-icon">
+                    🏆
+                  </div>
                   <div class="summary-info">
                     <span class="summary-value">{{ averageExamScore }}</span>
                     <span class="summary-label">平均分</span>
                   </div>
                 </div>
                 <div class="summary-card">
-                  <div class="summary-icon">📈</div>
+                  <div class="summary-icon">
+                    📈
+                  </div>
                   <div class="summary-info">
                     <span class="summary-value">{{ highestScore }}</span>
                     <span class="summary-label">最高分</span>
                   </div>
                 </div>
                 <div class="summary-card">
-                  <div class="summary-icon">📉</div>
+                  <div class="summary-icon">
+                    📉
+                  </div>
                   <div class="summary-info">
                     <span class="summary-value">{{ lowestScore }}</span>
                     <span class="summary-label">最低分</span>
@@ -395,22 +780,61 @@
                 </div>
               </div>
 
-              <el-table :data="examResults" style="width: 100%" border size="small">
-                <el-table-column prop="studentName" label="学生" width="100" />
-                <el-table-column prop="examTitle" label="考试" width="150" />
-                <el-table-column prop="submitTime" label="提交时间" width="160" />
-                <el-table-column prop="score" label="得分" width="80">
+              <el-table
+                :data="examResults"
+                style="width: 100%"
+                border
+                size="small"
+              >
+                <el-table-column
+                  prop="studentName"
+                  label="学生"
+                  width="100"
+                />
+                <el-table-column
+                  prop="examTitle"
+                  label="考试"
+                  width="150"
+                />
+                <el-table-column
+                  prop="submitTime"
+                  label="提交时间"
+                  width="160"
+                />
+                <el-table-column
+                  prop="score"
+                  label="得分"
+                  width="80"
+                >
                   <template #default="scope">
                     <span :class="['score-val', { high: scope.row.score >= 90, mid: scope.row.score >= 60 && scope.row.score < 90, low: scope.row.score < 60 }]">
                       {{ scope.row.score }}分
                     </span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="totalScore" label="总分" width="80" />
-                <el-table-column label="操作" width="180">
+                <el-table-column
+                  prop="totalScore"
+                  label="总分"
+                  width="80"
+                />
+                <el-table-column
+                  label="操作"
+                  width="180"
+                >
                   <template #default="scope">
-                    <el-button size="small" @click="viewExamResult(scope.row)">查看详情</el-button>
-                    <el-button size="small" type="primary" @click="exportExamReport(scope.row)">导出报告</el-button>
+                    <el-button
+                      size="small"
+                      @click="viewExamResult(scope.row)"
+                    >
+                      查看详情
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="primary"
+                      @click="exportExamReport(scope.row)"
+                    >
+                      导出报告
+                    </el-button>
                   </template>
                 </el-table-column>
               </el-table>
@@ -421,59 +845,138 @@
     </div>
 
     <!-- 添加学生对话框 -->
-    <el-dialog v-model="showAddStudent" title="添加学生" width="500px">
-      <el-form :model="newStudent" label-width="100px">
+    <el-dialog
+      v-model="showAddStudent"
+      title="添加学生"
+      width="500px"
+    >
+      <el-form
+        :model="newStudent"
+        label-width="100px"
+      >
         <el-form-item label="姓名">
-          <el-input v-model="newStudent.name" placeholder="请输入姓名" />
+          <el-input
+            v-model="newStudent.name"
+            placeholder="请输入姓名"
+          />
         </el-form-item>
         <el-form-item label="学号">
-          <el-input v-model="newStudent.id" placeholder="请输入学号" />
+          <el-input
+            v-model="newStudent.id"
+            placeholder="请输入学号"
+          />
         </el-form-item>
         <el-form-item label="班级">
-          <el-select v-model="newStudent.class" placeholder="请选择班级">
-            <el-option label="新能源汽车1班" value="新能源汽车1班" />
-            <el-option label="新能源汽车2班" value="新能源汽车2班" />
-            <el-option label="智能制造班" value="智能制造班" />
+          <el-select
+            v-model="newStudent.class"
+            placeholder="请选择班级"
+          >
+            <el-option
+              label="新能源汽车1班"
+              value="新能源汽车1班"
+            />
+            <el-option
+              label="新能源汽车2班"
+              value="新能源汽车2班"
+            />
+            <el-option
+              label="智能制造班"
+              value="智能制造班"
+            />
           </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showAddStudent = false">取消</el-button>
-        <el-button type="primary" @click="addStudent">确认添加</el-button>
+        <el-button @click="showAddStudent = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="addStudent"
+        >
+          确认添加
+        </el-button>
       </template>
     </el-dialog>
 
     <!-- 添加任务对话框 -->
-    <el-dialog v-model="showAddTask" title="创建任务" width="600px">
-      <el-form :model="newTask" label-width="120px">
+    <el-dialog
+      v-model="showAddTask"
+      title="创建任务"
+      width="600px"
+    >
+      <el-form
+        :model="newTask"
+        label-width="120px"
+      >
         <el-form-item label="任务标题">
-          <el-input v-model="newTask.title" placeholder="请输入任务标题" />
+          <el-input
+            v-model="newTask.title"
+            placeholder="请输入任务标题"
+          />
         </el-form-item>
         <el-form-item label="任务描述">
-          <el-input v-model="newTask.description" type="textarea" :rows="3" placeholder="请输入任务描述" />
+          <el-input
+            v-model="newTask.description"
+            type="textarea"
+            :rows="3"
+            placeholder="请输入任务描述"
+          />
         </el-form-item>
         <el-form-item label="截止日期">
-          <el-date-picker v-model="newTask.deadline" type="date" placeholder="选择日期" />
+          <el-date-picker
+            v-model="newTask.deadline"
+            type="date"
+            placeholder="选择日期"
+          />
         </el-form-item>
         <el-form-item label="选择班级">
-          <el-select v-model="newTask.targetClass" placeholder="请选择目标班级">
-            <el-option label="新能源汽车1班" value="新能源汽车1班" />
-            <el-option label="新能源汽车2班" value="新能源汽车2班" />
-            <el-option label="智能制造班" value="智能制造班" />
+          <el-select
+            v-model="newTask.targetClass"
+            placeholder="请选择目标班级"
+          >
+            <el-option
+              label="新能源汽车1班"
+              value="新能源汽车1班"
+            />
+            <el-option
+              label="新能源汽车2班"
+              value="新能源汽车2班"
+            />
+            <el-option
+              label="智能制造班"
+              value="智能制造班"
+            />
           </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showAddTask = false">取消</el-button>
-        <el-button type="primary" @click="createTask">确认创建</el-button>
+        <el-button @click="showAddTask = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="createTask"
+        >
+          确认创建
+        </el-button>
       </template>
     </el-dialog>
 
     <!-- 学生详情对话框 -->
-    <el-dialog v-model="showStudentDetail" title="学生详情" width="700px">
-      <div v-if="selectedStudent" class="student-detail">
+    <el-dialog
+      v-model="showStudentDetail"
+      title="学生详情"
+      width="700px"
+    >
+      <div
+        v-if="selectedStudent"
+        class="student-detail"
+      >
         <div class="detail-header">
-          <div class="student-avatar">{{ selectedStudent.name.charAt(0) }}</div>
+          <div class="student-avatar">
+            {{ selectedStudent.name.charAt(0) }}
+          </div>
           <div class="student-info">
             <h3>{{ selectedStudent.name }}</h3>
             <p>学号：{{ selectedStudent.id }} | 班级：{{ selectedStudent.class }}</p>
@@ -487,77 +990,188 @@
           <div class="detail-section">
             <h4>✅ 已完成任务</h4>
             <ul class="task-list">
-              <li v-for="task in selectedStudent.completedTasks" :key="task">{{ task }}</li>
+              <li
+                v-for="task in selectedStudent.completedTasks"
+                :key="task"
+              >
+                {{ task }}
+              </li>
             </ul>
           </div>
         </div>
       </div>
       <template #footer>
-        <el-button @click="showStudentDetail = false">关闭</el-button>
+        <el-button @click="showStudentDetail = false">
+          关闭
+        </el-button>
       </template>
     </el-dialog>
 
     <!-- 任务分配对话框 -->
-    <el-dialog v-model="showAssignTask" title="分配任务" width="600px">
+    <el-dialog
+      v-model="showAssignTask"
+      title="分配任务"
+      width="600px"
+    >
       <div v-if="assigningStudent">
         <p>为 <strong>{{ assigningStudent.name }}</strong> 分配任务：</p>
-        <el-select v-model="selectedTaskId" placeholder="请选择任务">
-          <el-option v-for="task in availableTasks" :key="task.id" :label="task.title" :value="task.id" />
+        <el-select
+          v-model="selectedTaskId"
+          placeholder="请选择任务"
+        >
+          <el-option
+            v-for="task in availableTasks"
+            :key="task.id"
+            :label="task.title"
+            :value="task.id"
+          />
         </el-select>
       </div>
       <template #footer>
-        <el-button @click="showAssignTask = false">取消</el-button>
-        <el-button type="primary" @click="confirmAssignTask">确认分配</el-button>
+        <el-button @click="showAssignTask = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="confirmAssignTask"
+        >
+          确认分配
+        </el-button>
       </template>
     </el-dialog>
 
     <!-- 创建考试对话框 -->
-    <el-dialog v-model="showCreateExam" title="创建考试" width="700px">
-      <el-form :model="newExam" label-width="100px">
+    <el-dialog
+      v-model="showCreateExam"
+      title="创建考试"
+      width="700px"
+    >
+      <el-form
+        :model="newExam"
+        label-width="100px"
+      >
         <el-form-item label="考试名称">
-          <el-input v-model="newExam.title" placeholder="请输入考试名称" />
+          <el-input
+            v-model="newExam.title"
+            placeholder="请输入考试名称"
+          />
         </el-form-item>
         <el-form-item label="考试科目">
-          <el-input v-model="newExam.subject" placeholder="请输入考试科目" />
+          <el-input
+            v-model="newExam.subject"
+            placeholder="请输入考试科目"
+          />
         </el-form-item>
         <el-form-item label="时长(分钟)">
-          <el-input-number v-model="newExam.duration" :min="5" :max="180" />
+          <el-input-number
+            v-model="newExam.duration"
+            :min="5"
+            :max="180"
+          />
         </el-form-item>
         <el-form-item label="总分">
-          <el-input-number v-model="newExam.totalScore" :min="10" :max="200" :step="10" />
+          <el-input-number
+            v-model="newExam.totalScore"
+            :min="10"
+            :max="200"
+            :step="10"
+          />
         </el-form-item>
         <el-form-item label="截止时间">
-          <el-date-picker v-model="newExam.deadline" type="datetime" placeholder="选择截止时间" />
+          <el-date-picker
+            v-model="newExam.deadline"
+            type="datetime"
+            placeholder="选择截止时间"
+          />
         </el-form-item>
         <el-form-item label="考试步骤">
           <div class="exam-steps-editor">
-            <div v-for="(step, index) in newExam.steps" :key="index" class="step-row">
+            <div
+              v-for="(step, index) in newExam.steps"
+              :key="index"
+              class="step-row"
+            >
               <span class="step-num">{{ index + 1 }}</span>
-              <el-input v-model="step.name" placeholder="步骤名称" size="small" style="flex: 1" />
-              <el-input v-model="step.tool" placeholder="工具(可选)" size="small" style="width: 120px" />
-              <el-input-number v-model="step.score" :min="0" :max="100" size="small" style="width: 80px" />
-              <el-button size="small" type="danger" @click="removeExamStep(index)">删</el-button>
+              <el-input
+                v-model="step.name"
+                placeholder="步骤名称"
+                size="small"
+                style="flex: 1"
+              />
+              <el-input
+                v-model="step.tool"
+                placeholder="工具(可选)"
+                size="small"
+                style="width: 120px"
+              />
+              <el-input-number
+                v-model="step.score"
+                :min="0"
+                :max="100"
+                size="small"
+                style="width: 80px"
+              />
+              <el-button
+                size="small"
+                type="danger"
+                @click="removeExamStep(index)"
+              >
+                删
+              </el-button>
             </div>
-            <el-button size="small" type="primary" @click="addExamStep">+ 添加步骤</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              @click="addExamStep"
+            >
+              + 添加步骤
+            </el-button>
           </div>
         </el-form-item>
         <el-form-item label="目标班级">
-          <el-select v-model="newExam.targetClass" placeholder="选择班级" multiple>
-            <el-option label="新能源汽车1班" value="新能源汽车1班" />
-            <el-option label="新能源汽车2班" value="新能源汽车2班" />
-            <el-option label="智能制造班" value="智能制造班" />
+          <el-select
+            v-model="newExam.targetClass"
+            placeholder="选择班级"
+            multiple
+          >
+            <el-option
+              label="新能源汽车1班"
+              value="新能源汽车1班"
+            />
+            <el-option
+              label="新能源汽车2班"
+              value="新能源汽车2班"
+            />
+            <el-option
+              label="智能制造班"
+              value="智能制造班"
+            />
           </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showCreateExam = false">取消</el-button>
-        <el-button type="primary" @click="createExam">创建考试</el-button>
+        <el-button @click="showCreateExam = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="createExam"
+        >
+          创建考试
+        </el-button>
       </template>
     </el-dialog>
 
     <!-- 评分详情对话框 -->
-    <el-dialog v-model="showExamResult" title="评分详情" width="600px">
-      <div v-if="selectedExamResult" class="exam-result-detail">
+    <el-dialog
+      v-model="showExamResult"
+      title="评分详情"
+      width="600px"
+    >
+      <div
+        v-if="selectedExamResult"
+        class="exam-result-detail"
+      >
         <div class="result-header">
           <div class="result-info">
             <h3>{{ selectedExamResult.studentName }}</h3>
@@ -571,11 +1185,18 @@
         <el-divider />
         <div class="step-grades">
           <h4>步骤评分</h4>
-          <div v-for="(step, index) in selectedExamResult.stepResults" :key="index" class="step-grade">
+          <div
+            v-for="(step, index) in selectedExamResult.stepResults"
+            :key="index"
+            class="step-grade"
+          >
             <span class="step-idx">{{ index + 1 }}</span>
             <span class="step-name">{{ step.name }}</span>
             <span class="step-score">{{ step.score }}分</span>
-            <el-tag size="small" :type="step.passed ? 'success' : 'danger'">
+            <el-tag
+              size="small"
+              :type="step.passed ? 'success' : 'danger'"
+            >
               {{ step.passed ? '通过' : '未通过' }}
             </el-tag>
           </div>
@@ -679,17 +1300,17 @@ const pendingEvalCount = computed(() => examVideos.value.filter(v => v.status ==
 const evaluatedCount = computed(() => examVideos.value.filter(v => v.status === '已评判').length)
 const averageExamScore = computed(() => {
   const scored = examResults.value.filter(r => r.score !== null)
-  if (scored.length === 0) return 0
+  if (scored.length === 0) {return 0}
   return Math.round(scored.reduce((a, b) => a + b.score, 0) / scored.length)
 })
 const highestScore = computed(() => {
   const scored = examResults.value.filter(r => r.score !== null)
-  if (scored.length === 0) return 0
+  if (scored.length === 0) {return 0}
   return Math.max(...scored.map(r => r.score))
 })
 const lowestScore = computed(() => {
   const scored = examResults.value.filter(r => r.score !== null)
-  if (scored.length === 0) return 0
+  if (scored.length === 0) {return 0}
   return Math.min(...scored.map(r => r.score))
 })
 
@@ -864,7 +1485,7 @@ const completedTasks = computed(() => {
 });
 
 const filteredStudents = computed(() => {
-  if (!searchQuery.value) return students.value;
+  if (!searchQuery.value) {return students.value;}
   const query = searchQuery.value.toLowerCase();
   return students.value.filter(s =>
     s.name.toLowerCase().includes(query) ||
@@ -874,12 +1495,12 @@ const filteredStudents = computed(() => {
 });
 
 const filteredTasks = computed(() => {
-  if (taskFilter.value === 'all') return tasks.value;
+  if (taskFilter.value === 'all') {return tasks.value;}
   return tasks.value.filter(t => t.status === taskFilter.value);
 });
 
 const filteredReports = computed(() => {
-  if (reportStatusFilter.value === 'all') return reports.value;
+  if (reportStatusFilter.value === 'all') {return reports.value;}
   return reports.value.filter(r => r.status === reportStatusFilter.value);
 });
 
@@ -919,9 +1540,9 @@ const getStatusType = (status) => {
 };
 
 const getScoreType = (score) => {
-  if (score >= 90) return 'success';
-  if (score >= 80) return 'primary';
-  if (score >= 60) return 'warning';
+  if (score >= 90) {return 'success';}
+  if (score >= 80) {return 'primary';}
+  if (score >= 60) {return 'warning';}
   return 'danger';
 };
 

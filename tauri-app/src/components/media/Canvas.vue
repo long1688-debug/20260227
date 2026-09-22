@@ -16,8 +16,13 @@
     />
     
     <!-- 空状态提示 -->
-    <div v-if="tiles.length === 0" class="empty-state">
-      <el-icon :size="48"><Upload /></el-icon>
+    <div
+      v-if="tiles.length === 0"
+      class="empty-state"
+    >
+      <el-icon :size="48">
+        <Upload />
+      </el-icon>
       <p>拖拽视频或摄像头到此区域</p>
     </div>
   </div>
@@ -41,7 +46,7 @@ const handleDrop = (e) => {
   e.preventDefault();
   
   const sourceId = e.dataTransfer.getData('text/plain');
-  if (!sourceId) return;
+  if (!sourceId) {return;}
   
   const source = sources.value.get(sourceId);
   if (!source) {

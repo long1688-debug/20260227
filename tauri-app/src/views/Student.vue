@@ -25,9 +25,27 @@
         <span>实训教学实践系统 - 学生端</span>
       </div>
       <div class="window-controls">
-        <button class="control-btn" @click="minimize" title="最小化"><span>－</span></button>
-        <button class="control-btn" @click="maximize" title="最大化"><span>□</span></button>
-        <button class="control-btn close" @click="close" title="关闭"><span>×</span></button>
+        <button
+          class="control-btn"
+          title="最小化"
+          @click="minimize"
+        >
+          <span>－</span>
+        </button>
+        <button
+          class="control-btn"
+          title="最大化"
+          @click="maximize"
+        >
+          <span>□</span>
+        </button>
+        <button
+          class="control-btn close"
+          title="关闭"
+          @click="close"
+        >
+          <span>×</span>
+        </button>
       </div>
     </div>
 
@@ -36,8 +54,12 @@
       <!-- 侧边栏 -->
       <div class="sidebar">
         <div class="logo-section">
-          <div class="logo">👨‍🎓</div>
-          <div class="logo-text">学生端</div>
+          <div class="logo">
+            👨‍🎓
+          </div>
+          <div class="logo-text">
+            学生端
+          </div>
         </div>
 
         <nav class="nav-menu">
@@ -53,10 +75,16 @@
         </nav>
 
         <div class="user-info">
-          <div class="avatar">👤</div>
+          <div class="avatar">
+            👤
+          </div>
           <div class="user-details">
-            <div class="name">{{ studentInfo.name }}</div>
-            <div class="id">{{ studentInfo.id }}</div>
+            <div class="name">
+              {{ studentInfo.name }}
+            </div>
+            <div class="id">
+              {{ studentInfo.id }}
+            </div>
           </div>
         </div>
       </div>
@@ -66,27 +94,48 @@
         <!-- 视频区域 -->
         <div class="video-section">
           <div class="video-container">
-            <video ref="videoRef" class="video-element" autoplay muted playsinline></video>
+            <video
+              ref="videoRef"
+              class="video-element"
+              autoplay
+              muted
+              playsinline
+            />
             <div class="video-overlay">
               <div class="video-status-bar">
-                <span :class="['status-indicator', isConnected ? 'online' : 'offline']"></span>
+                <span :class="['status-indicator', isConnected ? 'online' : 'offline']" />
                 <span class="status-text">{{ isConnected ? '已连接' : '未连接' }}</span>
               </div>
 
               <!-- 控制按钮 - 居中显示 -->
               <div class="video-controls-center">
                 <div class="control-btn-group">
-                  <button class="control-btn-round" :class="{ active: cameraEnabled }" @click="toggleCamera" title="摄像头">
+                  <button
+                    class="control-btn-round"
+                    :class="{ active: cameraEnabled }"
+                    title="摄像头"
+                    @click="toggleCamera"
+                  >
                     <span class="btn-icon">{{ cameraEnabled ? '📷' : '🚫' }}</span>
                     <span class="btn-label">摄像头</span>
                   </button>
 
-                  <button class="control-btn-round" :class="{ active: micEnabled }" @click="toggleMic" title="麦克风">
+                  <button
+                    class="control-btn-round"
+                    :class="{ active: micEnabled }"
+                    title="麦克风"
+                    @click="toggleMic"
+                  >
                     <span class="btn-icon">{{ micEnabled ? '🎤' : '🔇' }}</span>
                     <span class="btn-label">麦克风</span>
                   </button>
 
-                  <button class="control-btn-round hand-btn" :class="{ active: isHandRaised, raised: isHandRaised }" @click="toggleHand" title="举手">
+                  <button
+                    class="control-btn-round hand-btn"
+                    :class="{ active: isHandRaised, raised: isHandRaised }"
+                    title="举手"
+                    @click="toggleHand"
+                  >
                     <span class="btn-icon">✋</span>
                     <span class="btn-label">{{ isHandRaised ? '已举手' : '举手' }}</span>
                   </button>
@@ -99,44 +148,87 @@
         <!-- 功能面板 -->
         <div class="panel-section">
           <!-- 连接面板 -->
-          <div v-if="activeMenu === 'connect'" class="panel-content connect-panel">
+          <div
+            v-if="activeMenu === 'connect'"
+            class="panel-content connect-panel"
+          >
             <div class="panel-header">
               <span class="header-icon">🔌</span>
               <h2>连接服务器</h2>
             </div>
             <div class="panel-body">
-              <el-form :model="connection" class="connect-form">
+              <el-form
+                :model="connection"
+                class="connect-form"
+              >
                 <div class="form-row">
-                  <el-form-item label="服务器地址" class="form-col">
-                    <el-input v-model="connection.serverIP" placeholder="127.0.0.1" size="default">
-                      <template #prefix>🖥️</template>
+                  <el-form-item
+                    label="服务器地址"
+                    class="form-col"
+                  >
+                    <el-input
+                      v-model="connection.serverIP"
+                      placeholder="127.0.0.1"
+                      size="default"
+                    >
+                      <template #prefix>
+                        🖥️
+                      </template>
                     </el-input>
                   </el-form-item>
-                  <el-form-item label="端口" class="form-col">
-                    <el-input v-model="connection.serverPort" placeholder="8082" size="default">
-                      <template #prefix>🔗</template>
+                  <el-form-item
+                    label="端口"
+                    class="form-col"
+                  >
+                    <el-input
+                      v-model="connection.serverPort"
+                      placeholder="8082"
+                      size="default"
+                    >
+                      <template #prefix>
+                        🔗
+                      </template>
                     </el-input>
                   </el-form-item>
                 </div>
                 <div class="form-row">
-                  <el-form-item label="学生 ID" class="form-col">
-                    <el-input v-model="connection.studentId" placeholder="S2024001" size="default">
-                      <template #prefix>👨‍🎓</template>
+                  <el-form-item
+                    label="学生 ID"
+                    class="form-col"
+                  >
+                    <el-input
+                      v-model="connection.studentId"
+                      placeholder="S2024001"
+                      size="default"
+                    >
+                      <template #prefix>
+                        👨‍🎓
+                      </template>
                     </el-input>
                   </el-form-item>
-                  <el-form-item label="密码" class="form-col">
-                    <el-input v-model="connection.password" type="password" placeholder="请输入密码" size="default">
-                      <template #prefix>🔒</template>
+                  <el-form-item
+                    label="密码"
+                    class="form-col"
+                  >
+                    <el-input
+                      v-model="connection.password"
+                      type="password"
+                      placeholder="请输入密码"
+                      size="default"
+                    >
+                      <template #prefix>
+                        🔒
+                      </template>
                     </el-input>
                   </el-form-item>
                 </div>
                 <div class="form-actions">
                   <el-button
                     type="primary"
-                    @click="handleConnect"
                     :loading="connecting"
                     size="default"
                     class="connect-btn"
+                    @click="handleConnect"
                   >
                     <span class="btn-icon">{{ isConnected ? '🔌' : '🔗' }}</span>
                     {{ isConnected ? '断开连接' : '连接服务器' }}
@@ -147,7 +239,10 @@
           </div>
 
           <!-- 远程设置面板 -->
-          <div v-if="activeMenu === 'remote'" class="panel-content remote-panel">
+          <div
+            v-if="activeMenu === 'remote'"
+            class="panel-content remote-panel"
+          >
             <div class="panel-header">
               <span class="header-icon">🖥️</span>
               <h2>远程桌面设置</h2>
@@ -156,10 +251,16 @@
               <div class="remote-settings">
                 <div class="setting-card">
                   <div class="setting-header">
-                    <div class="setting-icon">🖥️</div>
+                    <div class="setting-icon">
+                      🖥️
+                    </div>
                     <div class="setting-info">
-                      <div class="setting-title">允许远程桌面</div>
-                      <div class="setting-desc">教师可以查看和控制您的桌面</div>
+                      <div class="setting-title">
+                        允许远程桌面
+                      </div>
+                      <div class="setting-desc">
+                        教师可以查看和控制您的桌面
+                      </div>
                     </div>
                     <el-switch
                       v-model="remoteSettings.desktopEnabled"
@@ -168,7 +269,10 @@
                       @change="onRemoteDesktopToggle"
                     />
                   </div>
-                  <div v-if="remoteSettings.desktopEnabled" class="setting-details">
+                  <div
+                    v-if="remoteSettings.desktopEnabled"
+                    class="setting-details"
+                  >
                     <div class="detail-item">
                       <span class="detail-label">桌面共享状态</span>
                       <span class="detail-value online">🟢 已启用</span>
@@ -182,10 +286,16 @@
 
                 <div class="setting-card">
                   <div class="setting-header">
-                    <div class="setting-icon">📷</div>
+                    <div class="setting-icon">
+                      📷
+                    </div>
                     <div class="setting-info">
-                      <div class="setting-title">允许摄像头共享</div>
-                      <div class="setting-desc">教师可以查看您的摄像头画面</div>
+                      <div class="setting-title">
+                        允许摄像头共享
+                      </div>
+                      <div class="setting-desc">
+                        教师可以查看您的摄像头画面
+                      </div>
                     </div>
                     <el-switch
                       v-model="remoteSettings.cameraEnabled"
@@ -194,7 +304,10 @@
                       @change="onCameraToggle"
                     />
                   </div>
-                  <div v-if="remoteSettings.cameraEnabled" class="setting-details">
+                  <div
+                    v-if="remoteSettings.cameraEnabled"
+                    class="setting-details"
+                  >
                     <div class="detail-item">
                       <span class="detail-label">摄像头状态</span>
                       <span class="detail-value online">🟢 已启用</span>
@@ -208,10 +321,16 @@
 
                 <div class="setting-card">
                   <div class="setting-header">
-                    <div class="setting-icon">🔊</div>
+                    <div class="setting-icon">
+                      🔊
+                    </div>
                     <div class="setting-info">
-                      <div class="setting-title">允许音频共享</div>
-                      <div class="setting-desc">教师可以听到您的麦克风声音</div>
+                      <div class="setting-title">
+                        允许音频共享
+                      </div>
+                      <div class="setting-desc">
+                        教师可以听到您的麦克风声音
+                      </div>
                     </div>
                     <el-switch
                       v-model="remoteSettings.audioEnabled"
@@ -220,7 +339,10 @@
                       @change="onAudioToggle"
                     />
                   </div>
-                  <div v-if="remoteSettings.audioEnabled" class="setting-details">
+                  <div
+                    v-if="remoteSettings.audioEnabled"
+                    class="setting-details"
+                  >
                     <div class="detail-item">
                       <span class="detail-label">麦克风状态</span>
                       <span class="detail-value online">🟢 已启用</span>
@@ -255,33 +377,51 @@
           </div>
 
           <!-- 任务面板 -->
-          <div v-if="activeMenu === 'tasks'" class="panel-content tasks-panel">
+          <div
+            v-if="activeMenu === 'tasks'"
+            class="panel-content tasks-panel"
+          >
             <div class="panel-header">
               <span class="header-icon">📋</span>
               <h2>我的任务</h2>
             </div>
             <div class="panel-body">
               <div class="task-list">
-                <div v-for="task in tasks" :key="task.id" class="task-card" :class="{ completed: task.completed }">
+                <div
+                  v-for="task in tasks"
+                  :key="task.id"
+                  class="task-card"
+                  :class="{ completed: task.completed }"
+                >
                   <div class="task-card-header">
                     <span class="task-icon">{{ task.completed ? '✅' : '📝' }}</span>
-                    <div class="task-title">{{ task.title }}</div>
-                    <el-tag :type="task.completed ? 'success' : 'warning'" size="small">
+                    <div class="task-title">
+                      {{ task.title }}
+                    </div>
+                    <el-tag
+                      :type="task.completed ? 'success' : 'warning'"
+                      size="small"
+                    >
                       {{ task.completed ? '已完成' : '进行中' }}
                     </el-tag>
                   </div>
-                  <div class="task-desc">{{ task.description }}</div>
+                  <div class="task-desc">
+                    {{ task.description }}
+                  </div>
                   <div class="task-actions">
                     <el-button
                       v-if="!task.completed"
                       type="primary"
                       size="small"
-                      @click="submitTask(task)"
                       class="submit-btn"
+                      @click="submitTask(task)"
                     >
                       📤 提交
                     </el-button>
-                    <span v-else class="completed-badge">✓ 已完成</span>
+                    <span
+                      v-else
+                      class="completed-badge"
+                    >✓ 已完成</span>
                   </div>
                 </div>
               </div>
@@ -289,25 +429,35 @@
           </div>
 
           <!-- 聊天面板 -->
-          <div v-if="activeMenu === 'chat'" class="panel-content chat-panel">
+          <div
+            v-if="activeMenu === 'chat'"
+            class="panel-content chat-panel"
+          >
             <div class="panel-header">
               <span class="header-icon">💬</span>
               <h2>课堂聊天</h2>
             </div>
             <div class="panel-body chat-body">
-              <div class="chat-messages" ref="chatMessagesRef">
+              <div
+                ref="chatMessagesRef"
+                class="chat-messages"
+              >
                 <div
                   v-for="(msg, index) in chatMessages"
                   :key="index"
                   :class="['chat-message', msg.fromMe ? 'my-message' : 'other-message']"
                 >
-                  <div class="message-avatar">{{ msg.fromMe ? '👨‍🎓' : '👩‍🏫' }}</div>
+                  <div class="message-avatar">
+                    {{ msg.fromMe ? '👨‍🎓' : '👩‍🏫' }}
+                  </div>
                   <div class="message-body">
                     <div class="message-header">
                       <span class="message-sender">{{ msg.sender }}</span>
                       <span class="message-time">{{ msg.time }}</span>
                     </div>
-                    <div class="message-content">{{ msg.content }}</div>
+                    <div class="message-content">
+                      {{ msg.content }}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -315,12 +465,15 @@
                 <el-input
                   v-model="newMessage"
                   placeholder="输入消息..."
-                  @keyup.enter="sendMessage"
                   size="large"
                   class="message-input"
+                  @keyup.enter="sendMessage"
                 >
                   <template #append>
-                    <el-button @click="sendMessage" type="primary">
+                    <el-button
+                      type="primary"
+                      @click="sendMessage"
+                    >
                       📤 发送
                     </el-button>
                   </template>
@@ -330,31 +483,57 @@
           </div>
 
           <!-- 记录面板 -->
-          <div v-if="activeMenu === 'records'" class="panel-content records-panel">
+          <div
+            v-if="activeMenu === 'records'"
+            class="panel-content records-panel"
+          >
             <div class="panel-header">
               <span class="header-icon">📊</span>
               <h2>学习记录</h2>
             </div>
             <div class="panel-body">
-              <el-table :data="records" stripe style="width: 100%" class="records-table">
-                <el-table-column prop="date" label="日期" width="120">
+              <el-table
+                :data="records"
+                stripe
+                style="width: 100%"
+                class="records-table"
+              >
+                <el-table-column
+                  prop="date"
+                  label="日期"
+                  width="120"
+                >
                   <template #default="{ row }">
                     <span class="date-cell">📅 {{ row.date }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="duration" label="时长" width="100">
+                <el-table-column
+                  prop="duration"
+                  label="时长"
+                  width="100"
+                >
                   <template #default="{ row }">
                     <span class="duration-cell">⏱️ {{ row.duration }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="tasks" label="完成任务">
+                <el-table-column
+                  prop="tasks"
+                  label="完成任务"
+                >
                   <template #default="{ row }">
                     <span class="tasks-cell">📝 {{ row.tasks }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="score" label="得分" width="100">
+                <el-table-column
+                  prop="score"
+                  label="得分"
+                  width="100"
+                >
                   <template #default="{ row }">
-                    <el-tag :type="getScoreType(row.score)" size="small">
+                    <el-tag
+                      :type="getScoreType(row.score)"
+                      size="small"
+                    >
                       🏆 {{ row.score }}分
                     </el-tag>
                   </template>
@@ -372,6 +551,8 @@
 import { ref, reactive, onMounted, nextTick } from 'vue';
 import ForcedLivePlayer from '../components/ForcedLivePlayer.vue';
 import apiService from '../services/apiService';
+
+import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js';
 
 const activeMenu = ref('connect');
 const videoRef = ref(null);
@@ -435,7 +616,7 @@ let connectionTimer = null;
 const studentInfo = reactive({});
 
 const connection = reactive({
-  serverIP: '127.0.0.1',
+  serverIP: window.location.hostname || '127.0.0.1',
   serverPort: '8082',
   studentId: '',
   password: ''
@@ -473,7 +654,7 @@ const submitTask = (task) => {
 };
 
 const sendMessage = () => {
-  if (!newMessage.value.trim()) return;
+  if (!newMessage.value.trim()) {return;}
 
   chatMessages.value.push({
     sender: studentInfo.name,
@@ -491,8 +672,6 @@ const sendMessage = () => {
   });
 };
 
-import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js';
-
 const minimize = () => {
   minimizeWindow();
 };
@@ -506,8 +685,8 @@ const close = () => {
 };
 
 const getScoreType = (score) => {
-  if (score >= 90) return 'success';
-  if (score >= 80) return 'warning';
+  if (score >= 90) {return 'success';}
+  if (score >= 80) {return 'warning';}
   return 'danger';
 };
 
@@ -544,7 +723,7 @@ const onAudioToggle = (enabled) => {
 };
 
 const notifyRemoteDesktopChange = async (type, enabled) => {
-  if (!isConnected.value) return;
+  if (!isConnected.value) {return;}
 
   try {
     if (signalingWs && signalingWs.readyState === WebSocket.OPEN) {
@@ -566,7 +745,7 @@ const notifyRemoteDesktopChange = async (type, enabled) => {
 };
 
 const startConnectionTimer = () => {
-  if (connectionTimer) return;
+  if (connectionTimer) {return;}
   let seconds = 0;
   connectionTimer = setInterval(() => {
     seconds++;
@@ -655,35 +834,33 @@ const handleConnect = async () => {
   connecting.value = true;
 
   try {
-    // 🎯 从服务端获取直播流信息
-    const serverBaseUrl = `http://${connection.serverIP}:${connection.serverPort || 8080}`;
+    // 🎯 通过 Tauri 事件监听直播流信息（替代不存在的 /api/live/status 路由）
+    const { listen } = await import('@tauri-apps/api/event');
     let streamInfo = null;
-    
-    try {
-      const resp = await fetch(`${serverBaseUrl}/api/live/status`);
-      const data = await resp.json();
-      if (data.isLive && data.streamInfo) {
-        streamInfo = data.streamInfo;
-        console.log('[学生端] 获取到直播流信息:', streamInfo);
-      }
-    } catch (e) {
-      console.warn('[学生端] 无法从服务端获取流信息，使用默认地址:', e.message);
-    }
+
+    // 等待教师端广播流信息（超时 3 秒）
+    const unlisten = await listen('live-stream-started', (event) => {
+      streamInfo = event.payload.streamInfo;
+      console.log('[学生端] 接收到直播流信息:', streamInfo);
+    });
+
+    // 超时后自动取消监听
+    setTimeout(() => { unlisten(); }, 3000);
 
     isConnected.value = true;
     showForcedLive.value = true;
     liveUrl.value = `ws://${connection.serverIP}:${connection.serverPort || 8080}/live`;
 
     if (streamInfo) {
-      // 服务端返回了真实流地址，直接使用
-      const mode = streamInfo.mode || data.mode || '';
+      // 接收到真实流地址，直接使用
+      const mode = streamInfo.mode || '';
       liveMode.value = mode;
       liveFlvUrl.value = streamInfo.flv_url || '';
       liveWsFlvUrl.value = streamInfo.ws_flv_url || '';
       liveWebrtcUrl.value = streamInfo.webrtc_url || '';
       // TCP/MJPEG 地址
       liveMjpegUrl.value = streamInfo.mjpeg_url || '';
-      
+
       // 如果是 TCP 模式，使用教师端返回的地址
       if (mode === 'tcp' && streamInfo.teacher_ip && streamInfo.port) {
         const ip = streamInfo.teacher_ip;
@@ -698,14 +875,14 @@ const handleConnect = async () => {
       liveWsFlvUrl.value = `ws://${connection.serverIP}:${zlmPort}/live/canvas.live.flv`;
       liveWebrtcUrl.value = `http://${connection.serverIP}:${zlmPort}/index/api/webrtc?app=live&stream=canvas&type=play`;
     }
-    
+
     liveTitle.value = '教师直播';
     teacherInfo.name = '教师';
     teacherInfo.id = 'T2024001';
-    
+
     // 🎯 启动信令 WebSocket（监听教师端直播开始/停止）
     connectToSignalingServer();
-    
+
     ElMessage.success('连接成功');
     connecting.value = false;
   } catch (error) {
@@ -737,7 +914,7 @@ const loadStudentData = async () => {
     (async () => {
       try {
         const data = await apiService.get('/api/students/me/tasks')
-        if (Array.isArray(data)) tasks.value = data
+        if (Array.isArray(data)) {tasks.value = data}
       } catch (e) {
         console.debug('[Student] 加载任务失败，保持空状态')
       }
@@ -745,7 +922,7 @@ const loadStudentData = async () => {
     (async () => {
       try {
         const data = await apiService.get('/api/students/me/chat-messages')
-        if (Array.isArray(data)) chatMessages.value = data
+        if (Array.isArray(data)) {chatMessages.value = data}
       } catch (e) {
         console.debug('[Student] 加载聊天记录失败，保持空状态')
       }
@@ -753,7 +930,7 @@ const loadStudentData = async () => {
     (async () => {
       try {
         const data = await apiService.get('/api/students/me/records')
-        if (Array.isArray(data)) records.value = data
+        if (Array.isArray(data)) {records.value = data}
       } catch (e) {
         console.debug('[Student] 加载学习记录失败，保持空状态')
       }
@@ -767,7 +944,7 @@ onMounted(() => {
 
   // 🎯 监听 WebSocket 广播的直播流状态变化
   connectToSignalingServer();
-  
+
   return () => {
     stopRecordingTimer('live');
     stopRecordingTimer('camera');
@@ -780,6 +957,7 @@ onMounted(() => {
 // 信令服务器连接（接收教师端直播流信息）
 // ============================================
 let signalingWs = null;
+let heartbeatTimer = null;
 
 const connectToSignalingServer = () => {
   // 延迟连接，等组件完全挂载后
@@ -787,15 +965,32 @@ const connectToSignalingServer = () => {
     try {
       const wsUrl = `ws://${connection.serverIP}:${connection.serverPort || 8082}/ws`;
       signalingWs = new WebSocket(wsUrl);
-      
+
       signalingWs.onopen = () => {
         console.log('[学生端] 信令服务器已连接');
+
+        // 发送注册消息
+        const registerMsg = {
+          type: 'register',
+          clientId: connection.studentId || `student_${Date.now()}`,
+          clientName: studentInfo.name || '学生',
+          clientType: 'student'
+        };
+        signalingWs.send(JSON.stringify(registerMsg));
+        console.log('[学生端] 已发送注册消息:', registerMsg);
+
+        // 启动心跳（每 30 秒）
+        heartbeatTimer = setInterval(() => {
+          if (signalingWs && signalingWs.readyState === WebSocket.OPEN) {
+            signalingWs.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 30000);
       };
-      
+
       signalingWs.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          
+
           if (data.type === 'live_stream_started' && data.streamInfo) {
             // 教师端开始直播，更新流地址
             console.log('[学生端] 收到直播流信息:', data.streamInfo);
@@ -806,7 +1001,7 @@ const connectToSignalingServer = () => {
             liveWebrtcUrl.value = data.streamInfo.webrtc_url || '';
             // TCP/MJPEG 地址
             liveMjpegUrl.value = data.streamInfo.mjpeg_url || '';
-            
+
             // TCP 模式：使用教师端 IP 和端口构建 MJPEG 地址
             if (mode === 'tcp' && data.streamInfo.teacher_ip && data.streamInfo.port) {
               const ip = data.streamInfo.teacher_ip;
@@ -814,7 +1009,7 @@ const connectToSignalingServer = () => {
               liveMjpegUrl.value = `http://${ip}:${port}/live/canvas.mjpeg`;
               console.log('[学生端] TCP 模式，MJPEG 地址:', liveMjpegUrl.value);
             }
-            
+
             // 如果还没显示强制直播层，显示它
             if (!showForcedLive.value && isConnected.value) {
               showForcedLive.value = true;
@@ -828,11 +1023,11 @@ const connectToSignalingServer = () => {
           // 忽略非 JSON 消息
         }
       };
-      
+
       signalingWs.onerror = (error) => {
         console.warn('[学生端] 信令服务器连接失败（不影响主要功能）:', error.message);
       };
-      
+
       signalingWs.onclose = () => {
         // 3 秒后尝试重连
         setTimeout(() => {
@@ -848,6 +1043,12 @@ const connectToSignalingServer = () => {
 };
 
 const disconnectFromSignalingServer = () => {
+  // 清理心跳定时器
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+
   if (signalingWs) {
     signalingWs.close();
     signalingWs = null;

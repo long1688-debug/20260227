@@ -3,42 +3,113 @@
     <div class="logs-header">
       <h1>系统日志</h1>
       <div class="header-actions">
-        <el-select v-model="levelFilter" placeholder="日志级别" clearable size="small" style="width: 120px">
-          <el-option label="全部" value="" />
-          <el-option label="INFO" value="info" />
-          <el-option label="WARN" value="warn" />
-          <el-option label="ERROR" value="error" />
-          <el-option label="DEBUG" value="debug" />
+        <el-select
+          v-model="levelFilter"
+          placeholder="日志级别"
+          clearable
+          size="small"
+          style="width: 120px"
+        >
+          <el-option
+            label="全部"
+            value=""
+          />
+          <el-option
+            label="INFO"
+            value="info"
+          />
+          <el-option
+            label="WARN"
+            value="warn"
+          />
+          <el-option
+            label="ERROR"
+            value="error"
+          />
+          <el-option
+            label="DEBUG"
+            value="debug"
+          />
         </el-select>
-        <el-input v-model="keyword" placeholder="搜索关键词" clearable size="small" style="width: 200px" :prefix-icon="Search" />
-        <el-button size="small" @click="toggleAutoScroll">
+        <el-input
+          v-model="keyword"
+          placeholder="搜索关键词"
+          clearable
+          size="small"
+          style="width: 200px"
+          :prefix-icon="Search"
+        />
+        <el-button
+          size="small"
+          @click="toggleAutoScroll"
+        >
           <el-icon><Refresh /></el-icon> 自动滚动: {{ autoScroll ? '开' : '关' }}
         </el-button>
-        <el-button size="small" @click="clearLogs">
+        <el-button
+          size="small"
+          @click="clearLogs"
+        >
           <el-icon><Delete /></el-icon> 清空
         </el-button>
-        <el-button size="small" @click="exportLogs">
+        <el-button
+          size="small"
+          @click="exportLogs"
+        >
           <el-icon><Download /></el-icon> 导出
         </el-button>
       </div>
     </div>
 
     <div class="logs-stats">
-      <el-tag size="small">总计: {{ logs.length }}</el-tag>
-      <el-tag size="small" type="warning">WARN: {{ countByLevel('warn') }}</el-tag>
-      <el-tag size="small" type="danger">ERROR: {{ countByLevel('error') }}</el-tag>
-      <el-tag size="small" type="info">INFO: {{ countByLevel('info') }}</el-tag>
+      <el-tag size="small">
+        总计: {{ logs.length }}
+      </el-tag>
+      <el-tag
+        size="small"
+        type="warning"
+      >
+        WARN: {{ countByLevel('warn') }}
+      </el-tag>
+      <el-tag
+        size="small"
+        type="danger"
+      >
+        ERROR: {{ countByLevel('error') }}
+      </el-tag>
+      <el-tag
+        size="small"
+        type="info"
+      >
+        INFO: {{ countByLevel('info') }}
+      </el-tag>
     </div>
 
-    <div ref="logContainerRef" class="log-container">
-      <div v-for="(log, index) in filteredLogs" :key="index" class="log-line" :class="`log-${log.level}`">
+    <div
+      ref="logContainerRef"
+      class="log-container"
+    >
+      <div
+        v-for="(log, index) in filteredLogs"
+        :key="index"
+        class="log-line"
+        :class="`log-${log.level}`"
+      >
         <span class="log-time">{{ log.time }}</span>
-        <span class="log-level-tag" :class="`level-${log.level}`">{{ log.level.toUpperCase() }}</span>
+        <span
+          class="log-level-tag"
+          :class="`level-${log.level}`"
+        >{{ log.level.toUpperCase() }}</span>
         <span class="log-source">[{{ log.source }}]</span>
         <span class="log-message">{{ log.message }}</span>
       </div>
-      <div v-if="filteredLogs.length === 0" class="log-empty">
-        <el-empty description="暂无日志记录" :image-size="80" />
+      <div
+        v-if="filteredLogs.length === 0"
+        class="log-empty"
+      >
+        <el-empty
+          description="暂无日志记录"
+          :image-size="80"
+        />
       </div>
     </div>
   </div>
@@ -54,12 +125,12 @@ const levelFilter = ref('')
 const keyword = ref('')
 const autoScroll = ref(true)
 const logContainerRef = ref(null)
-let pollTimer = null
+const pollTimer = null
 
 const filteredLogs = computed(() => {
   return logs.value.filter(log => {
-    if (levelFilter.value && log.level !== levelFilter.value) return false
-    if (keyword.value && !log.message.toLowerCase().includes(keyword.value.toLowerCase())) return false
+    if (levelFilter.value && log.level !== levelFilter.value) {return false}
+    if (keyword.value && !log.message.toLowerCase().includes(keyword.value.toLowerCase())) {return false}
     return true
   })
 })
@@ -80,8 +151,8 @@ const captureConsoleLog = (level, args) => {
     source,
     message
   })
-  if (logs.value.length > 2000) logs.value.splice(0, logs.value.length - 2000)
-  if (autoScroll.value) nextTick(scrollToBottom)
+  if (logs.value.length > 2000) {logs.value.splice(0, logs.value.length - 2000)}
+  if (autoScroll.value) {nextTick(scrollToBottom)}
 }
 
 const extractSource = (msg) => {
@@ -90,7 +161,7 @@ const extractSource = (msg) => {
 }
 
 const scrollToBottom = () => {
-  if (logContainerRef.value) logContainerRef.value.scrollTop = logContainerRef.value.scrollHeight
+  if (logContainerRef.value) {logContainerRef.value.scrollTop = logContainerRef.value.scrollHeight}
 }
 
 const toggleAutoScroll = () => { autoScroll.value = !autoScroll.value }
@@ -112,7 +183,7 @@ const exportLogs = () => {
   ElMessage.success(`已导出 ${filteredLogs.value.length} 条日志`)
 }
 
-let origConsole = {}
+const origConsole = {}
 const hookConsole = () => {
   origConsole.log = console.log
   origConsole.warn = console.warn
@@ -125,10 +196,10 @@ const hookConsole = () => {
 }
 
 const restoreConsole = () => {
-  if (origConsole.log) console.log = origConsole.log
-  if (origConsole.warn) console.warn = origConsole.warn
-  if (origConsole.error) console.error = origConsole.error
-  if (origConsole.info) console.info = origConsole.info
+  if (origConsole.log) {console.log = origConsole.log}
+  if (origConsole.warn) {console.warn = origConsole.warn}
+  if (origConsole.error) {console.error = origConsole.error}
+  if (origConsole.info) {console.info = origConsole.info}
 }
 
 const loadInitialLogs = () => {
@@ -152,10 +223,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   restoreConsole()
-  if (pollTimer) clearInterval(pollTimer)
+  if (pollTimer) {clearInterval(pollTimer)}
 })
 
-watch(filteredLogs, () => { if (autoScroll.value) nextTick(scrollToBottom) })
+watch(filteredLogs, () => { if (autoScroll.value) {nextTick(scrollToBottom)} })
 </script>
 
 <style lang="scss" scoped>

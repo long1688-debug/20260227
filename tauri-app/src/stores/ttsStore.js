@@ -54,7 +54,7 @@ export const useTTSStore = defineStore('tts', () => {
    * 初始化 TTS 服务
    */
   const init = async () => {
-    if (ttsService) return;
+    if (ttsService) {return;}
 
     ttsService = new TTSService({
       rate: rate.value,
@@ -170,11 +170,11 @@ export const useTTSStore = defineStore('tts', () => {
    * 设置配置
    */
   const setConfig = (config) => {
-    if (config.enabled !== undefined) enabled.value = config.enabled;
-    if (config.rate !== undefined) rate.value = config.rate;
-    if (config.volume !== undefined) volume.value = config.volume;
-    if (config.pitch !== undefined) pitch.value = config.pitch;
-    if (config.voiceType !== undefined) voiceType.value = config.voiceType;
+    if (config.enabled !== undefined) {enabled.value = config.enabled;}
+    if (config.rate !== undefined) {rate.value = config.rate;}
+    if (config.volume !== undefined) {volume.value = config.volume;}
+    if (config.pitch !== undefined) {pitch.value = config.pitch;}
+    if (config.voiceType !== undefined) {voiceType.value = config.voiceType;}
 
     if (ttsService) {
       ttsService.setConfig(config);

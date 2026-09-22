@@ -247,6 +247,11 @@ const TRIAL_MINUTES: u64 = 30;
 // 教师端激活注册码时若未显式填写服务器地址，将使用此默认值
 pub const DEFAULT_AUTH_SERVER_URL: &str = "http://localhost:8083";
 
+/// 从全局网络配置读取授权服务器默认地址（config/network.ini 的 [license] 段）
+pub fn default_auth_server_url() -> String {
+    crate::network_config::get_service_url("license", "http")
+}
+
 pub fn generate_machine_code() -> String {
     if let Some(serial) = get_baseboard_serial() {
         let machine_data = format!("{}|{}|{}", serial, std::env::consts::OS, std::env::consts::ARCH);
@@ -586,7 +591,7 @@ pub async fn activate_registration(
     let server_url = request
         .server_url
         .clone()
-        .unwrap_or_else(|| DEFAULT_AUTH_SERVER_URL.to_string());
+        .unwrap_or_else(default_auth_server_url);
     let server_url = server_url.trim_end_matches('/').to_string();
     let server_url = if server_url.ends_with("/api") {
         server_url[..server_url.len() - "/api".len()].to_string()

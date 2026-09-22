@@ -1,78 +1,289 @@
 <template>
-  <div class="overlay-root" :class="{ annotating: isAnnotating }">
-    <canvas v-if="isAnnotating" ref="canvasRef" class="annotation-canvas"
-      @mousedown="startDrawing" @mousemove="draw" @mouseup="stopDrawing" @mouseleave="stopDrawing" />
+  <div
+    class="overlay-root"
+    :class="{ annotating: isAnnotating }"
+  >
+    <canvas
+      v-if="isAnnotating"
+      ref="canvasRef"
+      class="annotation-canvas"
+      @mousedown="startDrawing"
+      @mousemove="draw"
+      @mouseup="stopDrawing"
+      @mouseleave="stopDrawing"
+    />
 
-    <div class="toolbar" :class="{ collapsed: isCollapsed }">
-      <div class="handle" @mousedown="onDragStart" title="拖动">
-        <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor">
-          <circle cx="2" cy="2" r="1"/><circle cx="6" cy="2" r="1"/>
-          <circle cx="2" cy="7" r="1"/><circle cx="6" cy="7" r="1"/>
-          <circle cx="2" cy="12" r="1"/><circle cx="6" cy="12" r="1"/>
+    <div
+      class="toolbar"
+      :class="{ collapsed: isCollapsed }"
+    >
+      <div
+        class="handle"
+        title="拖动"
+        @mousedown="onDragStart"
+      >
+        <svg
+          width="8"
+          height="14"
+          viewBox="0 0 8 14"
+          fill="currentColor"
+        >
+          <circle
+            cx="2"
+            cy="2"
+            r="1"
+          /><circle
+            cx="6"
+            cy="2"
+            r="1"
+          />
+          <circle
+            cx="2"
+            cy="7"
+            r="1"
+          /><circle
+            cx="6"
+            cy="7"
+            r="1"
+          />
+          <circle
+            cx="2"
+            cy="12"
+            r="1"
+          /><circle
+            cx="6"
+            cy="12"
+            r="1"
+          />
         </svg>
       </div>
 
       <template v-if="isCollapsed">
-        <button class="tbtn" @click="isCollapsed = false" title="展开">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+        <button
+          class="tbtn"
+          title="展开"
+          @click="isCollapsed = false"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          ><path d="M15 18l-6-6 6-6" /></svg>
         </button>
       </template>
 
       <template v-else>
         <div class="group">
-          <button class="tbtn" @click="sendKey('Up')" title="上">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 15l-6-6-6 6"/></svg>
+          <button
+            class="tbtn"
+            title="上"
+            @click="sendKey('Up')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M18 15l-6-6-6 6" /></svg>
           </button>
-          <button class="tbtn" @click="sendKey('Down')" title="下">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          <button
+            class="tbtn"
+            title="下"
+            @click="sendKey('Down')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M6 9l6 6 6-6" /></svg>
           </button>
-          <button class="tbtn" @click="sendKey('Left')" title="上一页">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+          <button
+            class="tbtn"
+            title="上一页"
+            @click="sendKey('Left')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M15 18l-6-6 6-6" /></svg>
           </button>
-          <button class="tbtn" @click="sendKey('Right')" title="下一页">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+          <button
+            class="tbtn"
+            title="下一页"
+            @click="sendKey('Right')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M9 18l6-6-6-6" /></svg>
           </button>
         </div>
         <span class="sep" />
 
         <div class="group">
-          <button class="tbtn" :class="{ on: !isAnnotating }" @click="usePointer" title="指针">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l7.07 17 2.51-7.39L20 10.07z"/></svg>
+          <button
+            class="tbtn"
+            :class="{ on: !isAnnotating }"
+            title="指针"
+            @click="usePointer"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M3 3l7.07 17 2.51-7.39L20 10.07z" /></svg>
           </button>
-          <button class="tbtn" :class="{ on: isAnnotating && brushType === 'pen' }" @click="useBrush('pen')" title="画笔">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+          <button
+            class="tbtn"
+            :class="{ on: isAnnotating && brushType === 'pen' }"
+            title="画笔"
+            @click="useBrush('pen')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" /></svg>
           </button>
-          <button class="tbtn" :class="{ on: isAnnotating && brushType === 'highlighter' }" @click="useBrush('highlighter')" title="荧光笔">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l-6 6v3h3l6-6M14 6l5 5M3 21l18-18"/></svg>
+          <button
+            class="tbtn"
+            :class="{ on: isAnnotating && brushType === 'highlighter' }"
+            title="荧光笔"
+            @click="useBrush('highlighter')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M9 11l-6 6v3h3l6-6M14 6l5 5M3 21l18-18" /></svg>
           </button>
-          <button class="tbtn" :class="{ on: isAnnotating && brushType === 'eraser' }" @click="useBrush('eraser')" title="橡皮擦">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20H7L3 16c-1-1-1-3 0-4l9-9c1-1 3-1 4 0l5 5c1 1 1 3 0 4l-4 4"/></svg>
+          <button
+            class="tbtn"
+            :class="{ on: isAnnotating && brushType === 'eraser' }"
+            title="橡皮擦"
+            @click="useBrush('eraser')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M20 20H7L3 16c-1-1-1-3 0-4l9-9c1-1 3-1 4 0l5 5c1 1 1 3 0 4l-4 4" /></svg>
           </button>
-          <input type="color" v-model="brushColor" class="cpick" title="颜色" />
+          <input
+            v-model="brushColor"
+            type="color"
+            class="cpick"
+            title="颜色"
+          >
         </div>
         <span class="sep" />
 
         <div class="group">
-          <button class="tbtn" :class="{ disabled: !canUndo }" @click="undo" title="撤销">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 00-15-6.7L3 13"/></svg>
+          <button
+            class="tbtn"
+            :class="{ disabled: !canUndo }"
+            title="撤销"
+            @click="undo"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M3 7v6h6" /><path d="M21 17a9 9 0 00-15-6.7L3 13" /></svg>
           </button>
-          <button class="tbtn" :class="{ disabled: !canRedo }" @click="redo" title="重做">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0115-6.7L21 13"/></svg>
+          <button
+            class="tbtn"
+            :class="{ disabled: !canRedo }"
+            title="重做"
+            @click="redo"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M21 7v6h-6" /><path d="M3 17a9 9 0 0115-6.7L21 13" /></svg>
           </button>
         </div>
         <span class="sep" />
 
         <div class="group">
-          <button class="tbtn act" @click="sendKey('Right')" title="下一步">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          <button
+            class="tbtn act"
+            title="下一步"
+            @click="sendKey('Right')"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </button>
-          <button class="tbtn ret" @click="goBack" title="返回教师端">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6"/></svg>
+          <button
+            class="tbtn ret"
+            title="返回教师端"
+            @click="goBack"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6" /></svg>
           </button>
         </div>
 
-        <button class="tbtn fold" @click="isCollapsed = true" title="收起">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 15l-6-6-6 6"/></svg>
+        <button
+          class="tbtn fold"
+          title="收起"
+          @click="isCollapsed = true"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          ><path d="M18 15l-6-6-6 6" /></svg>
         </button>
       </template>
     </div>
@@ -107,7 +318,7 @@ const correctRoute = () => {
 }
 
 const saveSnapshot = () => {
-  if (!ctx || !canvasRef.value) return
+  if (!ctx || !canvasRef.value) {return}
   try {
     const data = ctx.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height)
     undoStack.push(data)
@@ -116,7 +327,7 @@ const saveSnapshot = () => {
 }
 
 const enterAnnotation = async () => {
-  if (isAnnotating.value) return
+  if (isAnnotating.value) {return}
   isAnnotating.value = true
   isCollapsed.value = false
   try {
@@ -139,7 +350,7 @@ const enterAnnotation = async () => {
 }
 
 const usePointer = async () => {
-  if (!isAnnotating.value) return
+  if (!isAnnotating.value) {return}
   isAnnotating.value = false
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -153,7 +364,7 @@ const useBrush = async (type) => {
 }
 
 const startDrawing = (e) => {
-  if (!isAnnotating.value || !ctx) return
+  if (!isAnnotating.value || !ctx) {return}
   isDrawing = true
   lastX = e.clientX
   lastY = e.clientY
@@ -162,7 +373,7 @@ const startDrawing = (e) => {
 }
 
 const draw = (e) => {
-  if (!isDrawing || !isAnnotating.value || !ctx) return
+  if (!isDrawing || !isAnnotating.value || !ctx) {return}
   const isHL = brushType.value === 'highlighter'
   ctx.strokeStyle = brushType.value === 'eraser' ? 'rgba(0,0,0,1)' : brushColor.value
   ctx.lineWidth = brushType.value === 'eraser' ? brushSize.value * 3 : (isHL ? brushSize.value * 2 : brushSize.value)
@@ -176,13 +387,13 @@ const draw = (e) => {
 }
 
 const stopDrawing = () => {
-  if (!isDrawing) return
+  if (!isDrawing) {return}
   isDrawing = false
   saveSnapshot()
 }
 
 const undo = () => {
-  if (!ctx || !canvasRef.value || undoStack.length === 0) return
+  if (!ctx || !canvasRef.value || undoStack.length === 0) {return}
   try {
     const current = ctx.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height)
     redoStack.push(current)
@@ -192,7 +403,7 @@ const undo = () => {
 }
 
 const redo = () => {
-  if (!ctx || !canvasRef.value || redoStack.length === 0) return
+  if (!ctx || !canvasRef.value || redoStack.length === 0) {return}
   try {
     const current = ctx.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height)
     undoStack.push(current)

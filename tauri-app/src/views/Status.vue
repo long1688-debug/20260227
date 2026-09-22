@@ -7,10 +7,34 @@
         <span>实训教学系统 - 系统状态分析</span>
       </div>
       <div class="window-controls">
-        <button class="control-btn" @click="goBack" title="返回"><span>←</span></button>
-        <button class="control-btn" @click="minimize" title="最小化"><span>－</span></button>
-        <button class="control-btn" @click="maximize" title="最大化"><span>□</span></button>
-        <button class="control-btn close" @click="close" title="关闭"><span>×</span></button>
+        <button
+          class="control-btn"
+          title="返回"
+          @click="goBack"
+        >
+          <span>←</span>
+        </button>
+        <button
+          class="control-btn"
+          title="最小化"
+          @click="minimize"
+        >
+          <span>－</span>
+        </button>
+        <button
+          class="control-btn"
+          title="最大化"
+          @click="maximize"
+        >
+          <span>□</span>
+        </button>
+        <button
+          class="control-btn close"
+          title="关闭"
+          @click="close"
+        >
+          <span>×</span>
+        </button>
       </div>
     </div>
 
@@ -19,31 +43,55 @@
       <!-- 顶部概览卡片 -->
       <div class="overview-cards">
         <div class="overview-card">
-          <div class="card-icon green">🟢</div>
+          <div class="card-icon green">
+            🟢
+          </div>
           <div class="card-content">
-            <div class="card-value">{{ onlineServices }}</div>
-            <div class="card-label">在线服务</div>
+            <div class="card-value">
+              {{ onlineServices }}
+            </div>
+            <div class="card-label">
+              在线服务
+            </div>
           </div>
         </div>
         <div class="overview-card">
-          <div class="card-icon blue">🔵</div>
+          <div class="card-icon blue">
+            🔵
+          </div>
           <div class="card-content">
-            <div class="card-value">{{ totalServices }}</div>
-            <div class="card-label">服务总数</div>
+            <div class="card-value">
+              {{ totalServices }}
+            </div>
+            <div class="card-label">
+              服务总数
+            </div>
           </div>
         </div>
         <div class="overview-card">
-          <div class="card-icon purple">🟣</div>
+          <div class="card-icon purple">
+            🟣
+          </div>
           <div class="card-content">
-            <div class="card-value">{{ activeConnections }}</div>
-            <div class="card-label">活跃连接</div>
+            <div class="card-value">
+              {{ activeConnections }}
+            </div>
+            <div class="card-label">
+              活跃连接
+            </div>
           </div>
         </div>
         <div class="overview-card">
-          <div class="card-icon orange">🟠</div>
+          <div class="card-icon orange">
+            🟠
+          </div>
           <div class="card-content">
-            <div class="card-value">{{ systemUptime }}</div>
-            <div class="card-label">系统运行时间</div>
+            <div class="card-value">
+              {{ systemUptime }}
+            </div>
+            <div class="card-label">
+              系统运行时间
+            </div>
           </div>
         </div>
       </div>
@@ -63,7 +111,10 @@
                 <span class="resource-value">{{ cpuUsage }}%</span>
               </div>
               <div class="progress-bar">
-                <div class="progress-fill" :style="{ width: cpuUsage + '%', backgroundColor: getCpuColor(cpuUsage) }"></div>
+                <div
+                  class="progress-fill"
+                  :style="{ width: cpuUsage + '%', backgroundColor: getCpuColor(cpuUsage) }"
+                />
               </div>
             </div>
             <div class="resource-item">
@@ -72,7 +123,10 @@
                 <span class="resource-value">{{ memoryUsed }} / {{ memoryTotal }}</span>
               </div>
               <div class="progress-bar">
-                <div class="progress-fill" :style="{ width: memoryPercent + '%', backgroundColor: getMemoryColor(memoryPercent) }"></div>
+                <div
+                  class="progress-fill"
+                  :style="{ width: memoryPercent + '%', backgroundColor: getMemoryColor(memoryPercent) }"
+                />
               </div>
             </div>
             <div class="resource-item">
@@ -81,7 +135,10 @@
                 <span class="resource-value">{{ diskUsed }} / {{ diskTotal }}</span>
               </div>
               <div class="progress-bar">
-                <div class="progress-fill" :style="{ width: diskPercent + '%', backgroundColor: getDiskColor(diskPercent) }"></div>
+                <div
+                  class="progress-fill"
+                  :style="{ width: diskPercent + '%', backgroundColor: getDiskColor(diskPercent) }"
+                />
               </div>
             </div>
             <div class="resource-item">
@@ -90,7 +147,10 @@
                 <span class="resource-value">{{ networkUsage }} Mbps</span>
               </div>
               <div class="progress-bar">
-                <div class="progress-fill" :style="{ width: networkPercent + '%', backgroundColor: getNetworkColor(networkPercent) }"></div>
+                <div
+                  class="progress-fill"
+                  :style="{ width: networkPercent + '%', backgroundColor: getNetworkColor(networkPercent) }"
+                />
               </div>
             </div>
           </div>
@@ -100,7 +160,12 @@
         <div class="status-panel">
           <div class="panel-header">
             <h3>🔧 服务状态</h3>
-            <button class="refresh-btn" @click="refreshServices">🔄 刷新</button>
+            <button
+              class="refresh-btn"
+              @click="refreshServices"
+            >
+              🔄 刷新
+            </button>
           </div>
           <div class="service-list">
             <div
@@ -108,10 +173,14 @@
               :key="service.name"
               :class="['service-item', service.status]"
             >
-              <div class="service-status-dot"></div>
+              <div class="service-status-dot" />
               <div class="service-info">
-                <div class="service-name">{{ service.name }}</div>
-                <div class="service-desc">{{ service.description }}</div>
+                <div class="service-name">
+                  {{ service.name }}
+                </div>
+                <div class="service-desc">
+                  {{ service.description }}
+                </div>
               </div>
               <div class="service-meta">
                 <span class="service-port">{{ service.port }}</span>
@@ -130,31 +199,55 @@
           </div>
           <div class="connection-stats">
             <div class="connection-item">
-              <div class="connection-icon">👨‍🎓</div>
+              <div class="connection-icon">
+                👨‍🎓
+              </div>
               <div class="connection-info">
-                <div class="connection-value">{{ studentConnections }}</div>
-                <div class="connection-label">学生连接</div>
+                <div class="connection-value">
+                  {{ studentConnections }}
+                </div>
+                <div class="connection-label">
+                  学生连接
+                </div>
               </div>
             </div>
             <div class="connection-item">
-              <div class="connection-icon">👨‍🏫</div>
+              <div class="connection-icon">
+                👨‍🏫
+              </div>
               <div class="connection-info">
-                <div class="connection-value">{{ teacherConnections }}</div>
-                <div class="connection-label">教师连接</div>
+                <div class="connection-value">
+                  {{ teacherConnections }}
+                </div>
+                <div class="connection-label">
+                  教师连接
+                </div>
               </div>
             </div>
             <div class="connection-item">
-              <div class="connection-icon">📡</div>
+              <div class="connection-icon">
+                📡
+              </div>
               <div class="connection-info">
-                <div class="connection-value">{{ apiConnections }}</div>
-                <div class="connection-label">API 连接</div>
+                <div class="connection-value">
+                  {{ apiConnections }}
+                </div>
+                <div class="connection-label">
+                  API 连接
+                </div>
               </div>
             </div>
             <div class="connection-item">
-              <div class="connection-icon">💬</div>
+              <div class="connection-icon">
+                💬
+              </div>
               <div class="connection-info">
-                <div class="connection-value">{{ messageQueue }}</div>
-                <div class="connection-label">消息队列</div>
+                <div class="connection-value">
+                  {{ messageQueue }}
+                </div>
+                <div class="connection-label">
+                  消息队列
+                </div>
               </div>
             </div>
           </div>
@@ -199,7 +292,11 @@
             <h3>📝 最近活动</h3>
           </div>
           <div class="activity-list">
-            <div v-for="activity in recentActivities" :key="activity.id" class="activity-item">
+            <div
+              v-for="activity in recentActivities"
+              :key="activity.id"
+              class="activity-item"
+            >
               <span class="activity-time">{{ activity.time }}</span>
               <span class="activity-icon">{{ activity.icon }}</span>
               <span class="activity-message">{{ activity.message }}</span>
@@ -237,8 +334,12 @@
                 />
               </svg>
               <div class="ring-center">
-                <div class="ring-value">{{ healthScore }}</div>
-                <div class="ring-label">健康度</div>
+                <div class="ring-value">
+                  {{ healthScore }}
+                </div>
+                <div class="ring-label">
+                  健康度
+                </div>
               </div>
             </div>
           </div>
@@ -311,16 +412,44 @@ const diskPercent = ref(0);
 const networkUsage = ref(0);
 const networkPercent = ref(0);
 
-// 服务定义（端口配置）
+// 服务定义（端口配置：默认值与 config/network.ini 一致，onMounted 时用真实配置刷新）
 const serviceDefinitions = [
-  { name: 'API 服务', description: 'Node.js HTTP API', port: 'HTTP 8080', url: 'http://127.0.0.1:8080/api/health', status: 'offline' },
-  { name: '流媒体服务', description: 'ZLMediaKit 流媒体', port: 'HTTP 801', url: 'http://127.0.0.1:801/api/getServerConfig', status: 'offline' },
-  { name: 'RTMP 服务', description: 'RTMP 推流服务', port: 'RTMP 1935', url: 'http://127.0.0.1:1935', status: 'offline', tcp: true },
-  { name: 'WebRTC 信令', description: 'WebRTC 信令服务', port: 'HTTP 3000', url: 'http://127.0.0.1:3000', status: 'offline' },
-  { name: '投屏服务', description: '移动端投屏页面', port: 'HTTP 8080', url: 'http://127.0.0.1:8080/mobile-cast.html', status: 'offline' },
+  { name: 'API 服务', description: 'Node.js HTTP API', port: 'HTTP 8080', url: '/api/health', status: 'offline', kind: 'server' },
+  { name: '流媒体服务', description: 'ZLMediaKit 流媒体', port: 'HTTP 801', url: '/api/getServerConfig', status: 'offline', kind: 'zlmediakit' },
+  { name: 'RTMP 服务', description: 'RTMP 推流服务', port: 'RTMP 1935', url: '', status: 'offline', tcp: true, kind: 'zlmediakit', tcpPort: 1935 },
+  { name: 'WebRTC 信令', description: 'WebRTC 信令服务', port: 'HTTP 8082', url: '/ws', status: 'offline', kind: 'websocket' },
+  { name: '投屏服务', description: '移动端投屏页面', port: 'HTTP 8443', url: '/mobile-cast.html', status: 'offline', kind: 'server-https' },
 ];
 
 const services = ref(serviceDefinitions.map(s => ({ ...s })));
+
+// onMounted 时从统一配置（config/network.ini）刷新服务地址
+async function refreshServiceUrlsFromConfig() {
+  try {
+    const { getServiceUrl } = await import('@/utils/networkConfig.js')
+    const serverUrl = await getServiceUrl('server')
+    const zlmUrl = await getServiceUrl('zlmediakit')
+    const wsUrl = await getServiceUrl('websocket')
+    const httpsUrl = await getServiceUrl('server-https')
+    for (const svc of services.value) {
+      if (svc.kind === 'server' && serverUrl) {
+        svc.url = `${serverUrl}/api/health`; svc.port = 'HTTP ' + serverUrl.split(':').pop()
+      } else if (svc.kind === 'zlmediakit') {
+        if (svc.tcpPort) {
+          svc.port = 'RTMP ' + svc.tcpPort
+        } else if (zlmUrl) {
+          svc.url = `${zlmUrl}/api/getServerConfig`; svc.port = 'HTTP ' + zlmUrl.split(':').pop()
+        }
+      } else if (svc.kind === 'websocket' && wsUrl) {
+        svc.url = wsUrl + '/ws'; svc.port = 'WS ' + wsUrl.split(':').pop()
+      } else if (svc.kind === 'server-https' && httpsUrl) {
+        svc.url = httpsUrl + '/mobile-cast.html'; svc.port = 'HTTPS ' + httpsUrl.split(':').pop()
+      }
+    }
+  } catch (e) {
+    console.warn('[Status] 刷新服务地址失败，使用默认值:', e?.message)
+  }
+}
 
 // 连接统计
 const studentConnections = ref(0);
@@ -354,39 +483,39 @@ const strokeDashoffset = computed(() => {
 });
 
 const healthColor = computed(() => {
-  if (healthScore.value >= 80) return '#4ADE80';
-  if (healthScore.value >= 60) return '#FACC15';
+  if (healthScore.value >= 80) {return '#4ADE80';}
+  if (healthScore.value >= 60) {return '#FACC15';}
   return '#F87171';
 });
 
 // 颜色函数
 const getCpuColor = (usage) => {
-  if (usage >= 90) return '#F87171';
-  if (usage >= 70) return '#FBBF24';
+  if (usage >= 90) {return '#F87171';}
+  if (usage >= 70) {return '#FBBF24';}
   return '#4ADE80';
 };
 
 const getMemoryColor = (usage) => {
-  if (usage >= 90) return '#F87171';
-  if (usage >= 70) return '#FBBF24';
+  if (usage >= 90) {return '#F87171';}
+  if (usage >= 70) {return '#FBBF24';}
   return '#60A5FA';
 };
 
 const getDiskColor = (usage) => {
-  if (usage >= 90) return '#F87171';
-  if (usage >= 70) return '#FBBF24';
+  if (usage >= 90) {return '#F87171';}
+  if (usage >= 70) {return '#FBBF24';}
   return '#A78BFA';
 };
 
 const getNetworkColor = (usage) => {
-  if (usage >= 90) return '#F87171';
-  if (usage >= 70) return '#FBBF24';
+  if (usage >= 90) {return '#F87171';}
+  if (usage >= 70) {return '#FBBF24';}
   return '#34D399';
 };
 
 const getHealthStatus = (value) => {
-  if (value >= 90) return 'danger';
-  if (value >= 70) return 'warning';
+  if (value >= 90) {return 'danger';}
+  if (value >= 70) {return 'warning';}
   return 'good';
 };
 
@@ -428,11 +557,13 @@ const fetchSystemStatus = async () => {
   onlineServices.value = services.value.filter(s => s.status === 'online').length;
   totalServices.value = services.value.length;
 
-  // 尝试从后端 API 获取系统资源数据
+// 尝试从后端 API 获取系统资源数据（地址从统一配置读取）
   try {
+    const { getServiceUrl } = await import('@/utils/networkConfig.js')
+    const serverBase = (await getServiceUrl('server')) || 'http://127.0.0.1:8080'
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
-    const resp = await fetch('http://127.0.0.1:8080/api/system/status', { signal: controller.signal });
+    const resp = await fetch(`${serverBase}/api/system/status`, { signal: controller.signal });
     clearTimeout(timeout);
 
     if (resp.ok) {
@@ -440,7 +571,7 @@ const fetchSystemStatus = async () => {
       dataSource.value = 'api';
 
       // 更新资源数据
-      if (data.cpu !== undefined) cpuUsage.value = Math.round(data.cpu);
+      if (data.cpu !== undefined) {cpuUsage.value = Math.round(data.cpu);}
       if (data.memory) {
         memoryUsed.value = data.memory.used || '--';
         memoryTotal.value = data.memory.total || '--';
@@ -511,9 +642,11 @@ const fetchSystemStatus = async () => {
       console.warn('[Status] Tauri 系统 API 也不可用');
     }
 
-    // 连接统计从其他 API 获取
+// 连接统计从其他 API 获取（地址从统一配置读取）
     try {
-      const connResp = await fetch('http://127.0.0.1:8080/api/connections', { signal: AbortSignal.timeout(2000) });
+      const { getServiceUrl } = await import('@/utils/networkConfig.js')
+      const connBase = (await getServiceUrl('server')) || 'http://127.0.0.1:8080'
+      const connResp = await fetch(`${connBase}/api/connections`, { signal: AbortSignal.timeout(2000) });
       if (connResp.ok) {
         const connData = await connResp.json();
         studentConnections.value = connData.students || 0;
@@ -542,14 +675,14 @@ const fetchSystemStatus = async () => {
 const calculateHealthScore = () => {
   let score = 100;
   // CPU 影响
-  if (cpuUsage.value > 80) score -= 20;
-  else if (cpuUsage.value > 60) score -= 10;
+  if (cpuUsage.value > 80) {score -= 20;}
+  else if (cpuUsage.value > 60) {score -= 10;}
   // 内存影响
-  if (memoryPercent.value > 80) score -= 20;
-  else if (memoryPercent.value > 60) score -= 10;
+  if (memoryPercent.value > 80) {score -= 20;}
+  else if (memoryPercent.value > 60) {score -= 10;}
   // 磁盘影响
-  if (diskPercent.value > 80) score -= 15;
-  else if (diskPercent.value > 60) score -= 5;
+  if (diskPercent.value > 80) {score -= 15;}
+  else if (diskPercent.value > 60) {score -= 5;}
   // 服务在线率影响
   const onlineRatio = totalServices.value > 0 ? onlineServices.value / totalServices.value : 0;
   score = Math.round(score * onlineRatio);
@@ -568,7 +701,8 @@ const updateTime = () => {
 
 let updateInterval = null;
 
-onMounted(() => {
+onMounted(async () => {
+  refreshServiceUrlsFromConfig();
   fetchSystemStatus();
   // 每 10 秒更新一次（不再使用随机模拟）
   updateInterval = setInterval(fetchSystemStatus, 10000);

@@ -1,34 +1,65 @@
 <template>
   <div class="media-files-panel">
     <div class="panel-header">
-      <h3 class="panel-title">媒体文件</h3>
-      <el-button type="primary" size="small" @click="handleAddMediaFile">
+      <h3 class="panel-title">
+        媒体文件
+      </h3>
+      <el-button
+        type="primary"
+        size="small"
+        @click="handleAddMediaFile"
+      >
         <el-icon><Plus /></el-icon> 添加媒体文件
       </el-button>
     </div>
 
     <div class="panel-content">
-      <div v-if="mediaSources.length === 0" class="empty-state">
-        <el-empty description="暂无媒体文件" :image-size="0">
+      <div
+        v-if="mediaSources.length === 0"
+        class="empty-state"
+      >
+        <el-empty
+          description="暂无媒体文件"
+          :image-size="0"
+        >
           <template #image>
-            <span></span>
+            <span />
           </template>
         </el-empty>
       </div>
 
-      <div v-else class="source-list">
+      <div
+        v-else
+        class="source-list"
+      >
         <div
           v-for="source in mediaSources"
           :key="source.id"
           class="source-item"
         >
           <div class="source-info">
-            <div class="source-name">{{ source.name }}</div>
-            <div class="source-type">{{ source.subType }}</div>
+            <div class="source-name">
+              {{ source.name }}
+            </div>
+            <div class="source-type">
+              {{ source.subType }}
+            </div>
           </div>
           <div class="source-actions">
-            <el-button size="small" type="primary" @click="handlePlay(source)">播放</el-button>
-            <el-button size="small" type="danger" @click="handleRemove(source)">移除</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              @click="handlePlay(source)"
+            >
+              播放
+            </el-button>
+            <el-button
+              size="small"
+              type="danger"
+              @click="handleRemove(source)"
+            >
+              移除
+            </el-button>
           </div>
         </div>
       </div>
@@ -64,7 +95,7 @@ const handleAddMediaFile = async () => {
 
     input.onchange = async (e) => {
       const file = e.target.files[0]
-      if (!file) return
+      if (!file) {return}
 
       try {
         // 🎯 使用 VideoSourceManager 创建共享 Blob URL

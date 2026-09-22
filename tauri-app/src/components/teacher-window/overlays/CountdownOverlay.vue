@@ -1,63 +1,80 @@
 <template>
-  <div v-if="store.countdown.enabled" class="countdown-overlay">
+  <div
+    v-if="store.countdown.enabled"
+    class="countdown-overlay"
+  >
     <div class="countdown-panel">
       <div class="countdown-header">
         <span class="countdown-icon">⏳</span>
         <span class="countdown-title">倒计时</span>
-        <button class="countdown-close" @click="store.toggleCountdown(false)">✕</button>
+        <button
+          class="countdown-close"
+          @click="store.toggleCountdown(false)"
+        >
+          ✕
+        </button>
       </div>
-      <div class="countdown-input" v-if="!store.countdown.running">
+      <div
+        v-if="!store.countdown.running"
+        class="countdown-input"
+      >
         <input 
-          type="number" 
           v-model.number="inputHours" 
+          type="number" 
           min="0" 
           max="99"
           class="input-hours"
           placeholder="时"
           @change="updateTime"
-        />
+        >
         <span class="input-separator">:</span>
         <input 
-          type="number" 
           v-model.number="inputMinutes" 
+          type="number" 
           min="0" 
           max="59"
           class="input-minutes"
           placeholder="分"
           @change="updateTime"
-        />
+        >
         <span class="input-separator">:</span>
         <input 
-          type="number" 
           v-model.number="inputSeconds" 
+          type="number" 
           min="0" 
           max="59"
           class="input-seconds"
           placeholder="秒"
           @change="updateTime"
-        />
+        >
       </div>
       <div class="countdown-display">
-        <span class="countdown-value" :class="{ 'warning': store.countdown.timeLeft <= 10 && store.countdown.timeLeft > 0, 'danger': store.countdown.timeLeft === 0 }">
+        <span
+          class="countdown-value"
+          :class="{ 'warning': store.countdown.timeLeft <= 10 && store.countdown.timeLeft > 0, 'danger': store.countdown.timeLeft === 0 }"
+        >
           {{ store.formattedCountdown }}
         </span>
       </div>
       <div class="countdown-controls">
         <button 
           class="control-btn start" 
-          @click="store.startCountdown()"
           :disabled="store.countdown.running || store.countdown.timeLeft <= 0"
+          @click="store.startCountdown()"
         >
           ▶️ 开始
         </button>
         <button 
           class="control-btn pause" 
-          @click="store.pauseCountdown()"
           :disabled="!store.countdown.running"
+          @click="store.pauseCountdown()"
         >
           ⏸️ 暂停
         </button>
-        <button class="control-btn reset" @click="resetCountdown()">
+        <button
+          class="control-btn reset"
+          @click="resetCountdown()"
+        >
           🔄 重置
         </button>
       </div>

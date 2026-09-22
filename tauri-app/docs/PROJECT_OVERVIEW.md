@@ -33,7 +33,7 @@
 - **主窗口**：1920×1080（最小 768×480，最大 3840×2160）
 - **打包目标**：msi (Windows)，支持 nsis/wix/deb/rpm
 - **跨平台**：Windows (x86_64/arm)、Linux (x86_64/arm, 含 UOS/麒麟)、Android
-- **内置模型**：yolov8n.onnx、isnet_rmbg.onnx、ggml-base.bin
+- **内置模型**：yolox_s.onnx、isnet_rmbg.onnx、ggml-small.bin
 
 ---
 

@@ -2,11 +2,13 @@
  * AI 人像分割 - 背景抠像模块（自适应版本）
  *
  * 策略：
- * - Tauri 桌面环境 → 自动切换到 Rust 后端（ort + DirectML GPU 加速）
- * - 浏览器/Web 环境 → 使用前端 onnxruntime-web WASM 推理
+ * - Tauri 桌面环境 → 自动切换到 Rust 后端（ort + DirectML/CUDA GPU 加速）
+ * - 浏览器/Web 环境 → 使用前端 onnxruntime-web WebGPU/WASM 推理
  *
  * 这样前端组件无需改动，自动获得最佳性能
  */
+
+import { getOnnxExecutionProviders } from './gpuDetector'
 
 // 动态导入原生后端（仅在需要时加载）
 let nativeBackend = null
@@ -232,7 +234,7 @@ function createNativeStreamWrapper(videoElement, options) {
 
   return {
     start: async () => {
-      if (isStarted) return
+      if (isStarted) {return}
       isStarted = true
       const native = await getNativeBackend()
       nativeController = native.createSegmentedStream(videoElement, {
@@ -296,8 +298,8 @@ let session = null
 let isLoading = false
 let loadPromise = null
 let ortModule = null
-let segmentFrameCount = 0
-let activeEP = null
+const segmentFrameCount = 0
+const activeEP = null
 
 const MODEL_FILENAME = 'isnet_rmbg.onnx'
 
@@ -325,8 +327,8 @@ async function _downloadModelWeb(onProgress) {
 }
 
 function _getSegmenterStatusWeb() {
-  if (session) return 'ready'
-  if (isLoading) return 'loading'
+  if (session) {return 'ready'}
+  if (isLoading) {return 'loading'}
   return 'not_loaded'
 }
 
@@ -336,8 +338,8 @@ function _isSegmenterAvailableWeb() {
 
 async function _getSegmenterWeb() {
   // 原有的 getSegmenter 实现...
-  if (session) return session
-  if (isLoading) return loadPromise
+  if (session) {return session}
+  if (isLoading) {return loadPromise}
 
   isLoading = true
   loadPromise = (async () => {
@@ -349,8 +351,9 @@ async function _getSegmenterWeb() {
       }
 
       const modelUrl = '/models/' + MODEL_FILENAME
+      const executionProviders = await getOnnxExecutionProviders()
       session = await ort.InferenceSession.create(modelUrl, {
-        executionProviders: ['wasm'],
+        executionProviders,
         graphOptimizationLevel: 'all',
       })
       return session
@@ -403,7 +406,7 @@ async function _applyBackgroundRemovalWeb(videoElement, targetCanvas) {
     ctx.drawImage(videoElement, 0, 0, targetCanvas.width, targetCanvas.height)
     const imageData = ctx.getImageData(0, 0, targetCanvas.width, targetCanvas.height)
     const maskImageData = await _segmentPersonWeb(imageData)
-    if (!maskImageData) return false
+    if (!maskImageData) {return false}
 
     const outputData = ctx.createImageData(targetCanvas.width, targetCanvas.height)
     for (let i = 0; i < imageData.data.length; i += 4) {
@@ -431,18 +434,18 @@ function _createSegmentedStreamWeb(videoElement, options = {}) {
   let isProcessing = false
 
   const start = async () => {
-    if (isRunning) return
+    if (isRunning) {return}
     isRunning = true
     await _getSegmenterWeb()
 
     const processFrame = async () => {
-      if (!isRunning) return
+      if (!isRunning) {return}
       if (!videoElement || videoElement.readyState < 2) {
-        if (isRunning) timerId = setTimeout(processFrame, 1000 / fps)
+        if (isRunning) {timerId = setTimeout(processFrame, 1000 / fps)}
         return
       }
       if (isProcessing) {
-        if (isRunning) timerId = setTimeout(processFrame, 1000 / fps)
+        if (isRunning) {timerId = setTimeout(processFrame, 1000 / fps)}
         return
       }
 
@@ -471,7 +474,7 @@ function _createSegmentedStreamWeb(videoElement, options = {}) {
       } finally {
         isProcessing = false
       }
-      if (isRunning) timerId = setTimeout(processFrame, 1000 / fps)
+      if (isRunning) {timerId = setTimeout(processFrame, 1000 / fps)}
     }
 
     processFrame()
@@ -615,7 +618,7 @@ function calculateHsvDistance(r1, g1, b1, r2, g2, b2) {
 
   // 色度差异（环形距离，0-180度）
   let hueDiff = Math.abs(hsv1.h - hsv2.h)
-  if (hueDiff > 180) hueDiff = 360 - hueDiff
+  if (hueDiff > 180) {hueDiff = 360 - hueDiff}
   const hueWeight = 0.7  // 色度权重最高
 
   // 饱和度差异（0-100）
@@ -885,7 +888,7 @@ export function createChromakeyStream(videoElement, options = {}) {
     } catch (e) {
       console.error('[Chromakey] 背景图片加载失败:', e)
       bgImage = null
-      if (onError) onError(e)
+      if (onError) {onError(e)}
     } finally {
       bgImageLoading = false
     }
@@ -897,7 +900,7 @@ export function createChromakeyStream(videoElement, options = {}) {
   let cachedHeight = 0
 
   const start = async () => {
-    if (isRunning) return
+    if (isRunning) {return}
     isRunning = true
 
     // 加载背景图片（如果指定了）
@@ -908,7 +911,7 @@ export function createChromakeyStream(videoElement, options = {}) {
     console.log('[Chromakey] 开始绿幕抠像', { color, similarity, blend })
 
     const processFrame = () => {
-      if (!isRunning) return
+      if (!isRunning) {return}
 
       if (!videoElement || videoElement.readyState < 2) {
         if (isRunning) {
@@ -960,10 +963,10 @@ export function createChromakeyStream(videoElement, options = {}) {
         // 叠加抠像后的人物（透明背景部分会透出底层背景图）
         ctx.drawImage(tempCanvas, 0, 0)
 
-        if (onProgress) onProgress()
+        if (onProgress) {onProgress()}
       } catch (e) {
         console.error('[Chromakey] 帧处理失败:', e)
-        if (onError) onError(e)
+        if (onError) {onError(e)}
       }
 
       if (isRunning) {

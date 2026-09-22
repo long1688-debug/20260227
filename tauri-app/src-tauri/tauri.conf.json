@@ -16,16 +16,16 @@
       {
         "label": "main",
         "title": "实训教学系统 - 教师端",
-        "width": 1920,
-        "height": 1080,
-        "minWidth": 768,
-        "minHeight": 480,
-        "maxWidth": 3840,
-        "maxHeight": 2160,
-        "resizable": true,
+        "width": 600,
+        "height": 640,
+        "minWidth": 600,
+        "minHeight": 640,
+        "maxWidth": 600,
+        "maxHeight": 640,
+        "resizable": false,
         "fullscreen": false,
         "decorations": false,
-        "transparent": false,
+        "transparent": true,
         "center": true,
         "visible": true,
         "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required"
@@ -67,7 +67,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' http://127.0.0.1:* http://localhost:* rtsp://* rtsps://*; script-src 'self' 'unsafe-eval' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; connect-src 'self' blob: asset: http://asset.localhost ws: wss: http://127.0.0.1:* http://localhost:* rtsp://* rtsps://*; frame-src 'self' http://127.0.0.1:* http://localhost:*; child-src 'self' http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; media-src 'self' blob: asset: http://asset.localhost mediastream: http://127.0.0.1:* http://localhost:* rtsp://* rtsps://* tauri://*;",
+      "csp": "default-src 'self' http://127.0.0.1:* http://localhost:* rtsp://* rtsps://*; script-src 'self' 'unsafe-eval' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost https: http:; connect-src 'self' blob: asset: http://asset.localhost ws: wss: http://127.0.0.1:* http://localhost:* https: http: rtsp://* rtsps://*; frame-src 'self' http://127.0.0.1:* http://localhost:* https: http: rtsp://* rtsps://*; child-src 'self' http://127.0.0.1:* http://localhost:* https: http:; worker-src 'self' blob:; media-src 'self' blob: asset: http://asset.localhost mediastream: http://127.0.0.1:* http://localhost:* rtsp://* rtsps://* tauri://*;",
       "dangerousDisableAssetCspModification": false,
       "assetProtocol": {
         "enable": true,
@@ -85,12 +85,27 @@
     "targets": [
       "nsis"
     ],
-    "resources": [
-      "../models/yolov8n.onnx",
-      "../models/isnet_rmbg.onnx",
-      "../models/ggml-base.bin",
-      "bin/**/*"
-    ],
+    "resources": {
+      "../models/yolox_s.onnx": "models/yolox_s.onnx",
+      "../models/isnet_rmbg.onnx": "models/isnet_rmbg.onnx",
+      "../models/ggml-small.bin": "models/ggml-small.bin",
+      "../../server/dist/TrainingTeachingSystem-Server.exe": "server/dist/TrainingTeachingSystem-Server.exe",
+      "bin/**/*": "bin/",
+      "MRCamera.dll": "./MRCamera.dll",
+      "MediaCoreX.dll": "./MediaCoreX.dll",
+      "VCAM_x64.dll": "./VCAM_x64.dll",
+      "VCAM_x86.dll": "./VCAM_x86.dll",
+      "h264_qsv_encoder.dll": "./h264_qsv_encoder.dll",
+      "hi_mjpeg_dec_w64.dll": "./hi_mjpeg_dec_w64.dll",
+      "libavserver_MT.dll": "./libavserver_MT.dll",
+      "libmrsoap.dll": "./libmrsoap.dll",
+      "libyuv.dll": "./libyuv.dll",
+      "wgc.dll": "./wgc.dll",
+      "xvidcore.dll": "./xvidcore.dll",
+      "vc_redist.x64.exe": "./vc_redist.x64.exe",
+      "gstreamer_dlls/bin/*": "./",
+      "gstreamer_dlls/lib/gstreamer-1.0/*": "lib/gstreamer-1.0/"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -107,12 +122,17 @@
         "language": "zh-CN"
       },
       "nsis": {
+        "installMode": "perMachine",
         "displayLanguageSelector": true,
         "languages": [
           "SimpChinese",
           "English"
         ],
         "installerIcon": "icons/icon.ico"
+      },
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
       }
     },
     "linux": {
@@ -139,9 +159,12 @@
       "open": true
     },
     "updater": {
-      "endpoints": [],
-      "pubkey": "",
-      "dialog": true
+      "endpoints": [
+        "https://github.com/{{owner}}/{{repo}}/releases/latest/download/latest-update.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbnRlbnQ=",
+      "dialog": true,
+      "active": true
     },
     "dialog": null,
     "fs": null

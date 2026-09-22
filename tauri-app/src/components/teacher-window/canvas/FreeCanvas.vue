@@ -4,12 +4,12 @@
     class="free-canvas"
     :style="canvasStyle"
     :class="{ 'drag-over': isDragOver, 'fullscreen-mode': fullscreenSource, 'dragging': isLayerDragging }"
+    tabindex="0"
     @click="handleCanvasClick"
     @dragover.prevent="handleDragOver"
     @dragleave="handleDragLeave"
     @drop.prevent="handleDrop"
     @keydown.escape="exitFullscreen"
-    tabindex="0"
   >
     <!-- 渲染所有信号源 -->
     <CanvasSourceItem
@@ -41,7 +41,10 @@
     <LayerPanel v-if="!fullscreenSource" />
 
     <!-- 全屏模式下的控制栏 -->
-    <div v-if="fullscreenSource" class="fullscreen-controls">
+    <div
+      v-if="fullscreenSource"
+      class="fullscreen-controls"
+    >
       <el-button-group>
         <el-button
           size="small"
@@ -53,12 +56,15 @@
       </el-button-group>
       <span class="fullscreen-title">{{ fullscreenSource.name }}</span>
       <!-- 文档翻页控制 -->
-      <el-button-group v-if="isDocumentType" class="fullscreen-pagination">
+      <el-button-group
+        v-if="isDocumentType"
+        class="fullscreen-pagination"
+      >
         <el-button
           size="small"
           :icon="ArrowLeft"
-          @click="handlePageChange('prev')"
           :disabled="currentDocPage <= 1"
+          @click="handlePageChange('prev')"
         >
           上一页
         </el-button>
@@ -71,8 +77,8 @@
         <el-button
           size="small"
           :icon="ArrowRight"
-          @click="handlePageChange('next')"
           :disabled="currentDocPage >= totalDocPages"
+          @click="handlePageChange('next')"
         >
           下一页
         </el-button>
@@ -177,7 +183,7 @@ const totalDocPages = ref(1);
 
 // 文档翻页处理
 const handlePageChange = (direction) => {
-  if (!fullscreenSource.value) return;
+  if (!fullscreenSource.value) {return;}
   // 向子组件发送翻页事件
   const canvasEl = document.querySelector('.free-canvas');
   if (canvasEl) {
@@ -261,9 +267,9 @@ const handleKeyDown = (e) => {
     return;
   }
 
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) {return;}
 
-  if (!selectedSourceId.value) return;
+  if (!selectedSourceId.value) {return;}
 
   switch (e.key) {
     case 'Delete':
@@ -606,7 +612,7 @@ const handleContextMenuAction = ({ action, source }) => {
  * 全屏显示信号源（再次双击同一源则退出全屏）
  */
 const handleFullscreen = (source) => {
-  if (!source) return;
+  if (!source) {return;}
 
   // 已在全屏且为同一源，则退出全屏
   if (fullscreenSource.value && fullscreenSource.value.id === source.id) {
@@ -630,7 +636,7 @@ const handleFullscreen = (source) => {
  * 退出全屏模式
  */
 const exitFullscreen = () => {
-  if (!fullscreenSource.value) return;
+  if (!fullscreenSource.value) {return;}
 
   const sourceName = fullscreenSource.value.name;
   fullscreenSource.value = null;
@@ -653,7 +659,7 @@ const showPropertiesPanel = (source) => {
  * 双击画布中的思维导图时触发，打开编辑弹窗
  */
 const handleEditMindmap = (source) => {
-  if (!source) return;
+  if (!source) {return;}
   console.log('[FreeCanvas] 打开思维导图编辑:', source.name, source.id);
 
   // 从 source 中获取思维导图数据
@@ -708,7 +714,7 @@ const onMindmapEditClose = () => {
  * 当用户在画布中点击云台摄像机画面时，发送绝对位置移动指令
  */
 const handlePtzClick = async (data) => {
-  if (ptzBusy.value) return;
+  if (ptzBusy.value) {return;}
 
   // NetworkCameraContent 发射 { pan, tilt, source }
   // pan/tilt 范围 [-1.0, 1.0]，由画面点击坐标归一化而来

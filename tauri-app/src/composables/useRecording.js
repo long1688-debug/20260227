@@ -129,7 +129,7 @@ export function useRecording() {
 
   // 录制计时器
   let recordingTimer = null;
-  let recordingTime = ref('00:00:00');
+  const recordingTime = ref('00:00:00');
 
   // 音频管理相关
   let audioContext = null;
@@ -476,7 +476,7 @@ export function useRecording() {
       }
 
       const state = previewRecordingStates.value.get(index);
-      if (!state) return;
+      if (!state) {return;}
 
       // 记录开始时间
       state.startTime = Date.now();
@@ -778,7 +778,7 @@ export function useRecording() {
   const startActualRecording = async (index, videoElement, sourceName) => {
     try {
       const state = canvasRecordingStates.value.get(index);
-      if (!state) return;
+      if (!state) {return;}
 
       // 捕获视频流
       const stream = videoElement.captureStream ?
@@ -883,7 +883,7 @@ export function useRecording() {
    * 格式化文件大小
    */
   const formatFileSize = (bytes) => {
-    if (bytes === 0) return '0 B';
+    if (bytes === 0) {return '0 B';}
     const k = 1024;
     const sizes = ['B', 'KB', '兆', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
@@ -1237,7 +1237,7 @@ export function useRecording() {
    * 启动录制计时器
    */
   const startRecordingTimer = () => {
-    if (recordingTimer) return;
+    if (recordingTimer) {return;}
 
     let seconds = 0;
     recordingTimer = setInterval(() => {
@@ -1870,7 +1870,7 @@ export function useRecording() {
 
   onMounted(() => {
     // 🎯 防止重复注册监听器
-    if (isListening) return;
+    if (isListening) {return;}
     isListening = true;
 
     progressUnlisten = initProgressListener();

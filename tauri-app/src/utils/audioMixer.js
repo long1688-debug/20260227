@@ -31,7 +31,7 @@ export class AudioMixer {
    * 初始化 AudioContext(必须在用户交互后调用)
    */
   async init() {
-    if (this.initialized) return;
+    if (this.initialized) {return;}
 
     try {
       this.context = new (window.AudioContext || window.webkitAudioContext)();
@@ -275,7 +275,7 @@ export class AudioMixer {
    * @returns {number} 电平值 0-100
    */
   getMasterLevel() {
-    if (!this.analyser) return 0;
+    if (!this.analyser) {return 0;}
 
     const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
     this.analyser.getByteFrequencyData(dataArray);
@@ -289,7 +289,7 @@ export class AudioMixer {
    * @returns {Uint8Array} 频率数据
    */
   getFrequencyData() {
-    if (!this.analyser) return new Uint8Array(0);
+    if (!this.analyser) {return new Uint8Array(0);}
 
     const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
     this.analyser.getByteFrequencyData(dataArray);
@@ -301,7 +301,7 @@ export class AudioMixer {
    * @returns {Uint8Array} 波形数据
    */
   getWaveformData() {
-    if (!this.analyser) return new Uint8Array(0);
+    if (!this.analyser) {return new Uint8Array(0);}
 
     const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
     this.analyser.getByteTimeDomainData(dataArray);

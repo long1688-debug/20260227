@@ -1,5 +1,5 @@
 <template>
-  <div class="teacher-window">
+  <div class="teacher-window" :class="{ 'license-pending': !licenseVerified }">
     <!-- 许可证验证 -->
     <LicenseGuard
       v-if="!licenseVerified"
@@ -9,7 +9,10 @@
     />
 
     <!-- 主教师界面 -->
-    <div v-else class="app-shell">
+    <div
+      v-else
+      class="app-shell"
+    >
       <!-- 标题栏 -->
       <TitleBar>
         <template #toolbar>
@@ -31,7 +34,10 @@
             <!-- 视频区域 -->
             <div class="video-area">
               <!-- 🆕 渲染引擎主画布（覆盖模式） -->
-              <div class="render-overlay" v-if="useRenderEngine">
+              <div
+                v-if="useRenderEngine"
+                class="render-overlay"
+              >
                 <RenderEngineWrapper
                   ref="renderEngineRef"
                   :sources="mappedRenderSources"
@@ -49,16 +55,29 @@
 
                 <!-- 浮动工具栏 -->
                 <div class="render-floating-toolbar">
-                  <button class="tool-btn" @click="toggleDrawingMode" :class="{ active: isDrawingMode }">
+                  <button
+                    class="tool-btn"
+                    :class="{ active: isDrawingMode }"
+                    @click="toggleDrawingMode"
+                  >
                     <span>✏️</span>
                   </button>
-                  <button class="tool-btn" @click="captureScreen">
+                  <button
+                    class="tool-btn"
+                    @click="captureScreen"
+                  >
                     <span>📷</span>
                   </button>
-                  <button class="tool-btn" @click="switchRenderLayout">
+                  <button
+                    class="tool-btn"
+                    @click="switchRenderLayout"
+                  >
                     <span>🔀</span>
                   </button>
-                  <button class="tool-btn" @click="toggleRenderEngine">
+                  <button
+                    class="tool-btn"
+                    @click="toggleRenderEngine"
+                  >
                     <span>{{ useRenderEngine ? '🔄' : '🎬' }}</span>
                   </button>
                 </div>
@@ -67,13 +86,19 @@
                 <div class="yolo-status-indicator">
                   <div class="status-row">
                     <span class="status-label">网络:</span>
-                    <span class="status-value" :style="{ color: getNetworkStatusText.color }">
+                    <span
+                      class="status-value"
+                      :style="{ color: getNetworkStatusText.color }"
+                    >
                       {{ getNetworkStatusText.icon }} {{ getNetworkStatusText.text }}
                     </span>
                   </div>
                   <div class="status-row">
                     <span class="status-label">检测模式:</span>
-                    <span class="status-value" :style="{ color: getDetectionModeText.color }">
+                    <span
+                      class="status-value"
+                      :style="{ color: getDetectionModeText.color }"
+                    >
                       {{ getDetectionModeText.icon }} {{ getDetectionModeText.text }}
                     </span>
                   </div>
@@ -130,11 +155,19 @@
                 v-if="isVideoSubtitleRunning || videoSubtitleLoading"
                 class="video-subtitle-bar"
               >
-                <div v-if="videoSubtitleLoading" class="subtitle-loading">
-                  <el-icon class="is-loading"><Loading /></el-icon>
+                <div
+                  v-if="videoSubtitleLoading"
+                  class="subtitle-loading"
+                >
+                  <el-icon class="is-loading">
+                    <Loading />
+                  </el-icon>
                   <span>正在加载语音识别模型...</span>
                 </div>
-                <div v-else class="subtitle-text">
+                <div
+                  v-else
+                  class="subtitle-text"
+                >
                   {{ videoSubtitleText || '正在聆听...' }}
                 </div>
               </div>
@@ -144,7 +177,7 @@
                 ref="markerToastCanvasRef"
                 class="marker-toast-canvas"
                 aria-hidden="true"
-              ></canvas>
+              />
             </div>
 
             <!-- 信号源预览栏（固定在内容区底部） -->
@@ -177,8 +210,8 @@
               <MindMapEditor
                 v-if="mindmapEditDialog.visible"
                 :initial-data="mindmapEditDialog.data"
-                @save="handleMindmapSave"
                 style="height: calc(100vh - 55px)"
+                @save="handleMindmapSave"
               />
             </el-dialog>
           </div>
@@ -247,7 +280,6 @@
         <!-- AI语音助手组件 - 已隐藏 -->
 
         <!-- 🎤 Whisper 语音输入和实时字幕 -->
-
       </div>
 
       <!-- 全局对话框和组件 -->
@@ -410,6 +442,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch, onErrorCaptured } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ElMessage } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
 import TitleBar from './TitleBar.vue'
@@ -482,7 +515,7 @@ import { OfflineStreamRecognitionService } from '@/services/offlineSpeechRecogni
 // ============================================
 // Pinia Stores - 状态管理
 // ============================================
-import { useStudentStore, useTaskStore, useVisionStore, useSourceStore } from '@/stores'
+import { useStudentStore, useTaskStore, useVisionStore, useSourceStore, useReceiverStore } from '@/stores'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useAnnotationStore } from '@/stores/annotationStore'
 import { useSubtitleStore } from '@/stores/subtitleStore'
@@ -492,13 +525,19 @@ import { useMediaStore } from '@/stores/mediaStore'
 import { useVideoSourceManager } from '@/utils/videoSource'
 import apiService from '@/services/apiService'
 import { proxyLocalVideo, proxyNetworkStream, stopStreamProxy, controlStreamAudio } from '@/utils/cpp-bridge.js'
-import { minimizeWindow, maximizeWindow, closeApp, exitApplication } from '@/utils/tauri-api.js'
+import { minimizeWindow, maximizeWindow, closeApp, exitApplication, startBackendServer, stopBackendServer } from '@/utils/tauri-api.js'
 import { setTrialExpiredHandler, TRIAL_MINUTES } from '@/composables/useTrial'
 import { toPlayableUrl } from '@/utils/video-management-api'
 import { listCaptureDevices, filterCaptureCards, filterDocumentScanners } from '@/services/captureDeviceService'
 import MindMapEditor from './teacher-window/canvas/contents/MindMapEditor.vue'
 import { speechRecognition } from '@/services/subtitleService'
 import { videoToSubtitleService } from '@/services/videoToSubtitleService'
+
+// ==================== 🎤 Whisper 语音识别处理 ====================
+
+// 📝 导入说话人分离和模型管理工具
+import { separateSpeakers } from '@/utils/speakerSeparator'
+import { initModelManager } from '@/utils/whisperModelManager'
 
 // 🎯 提前初始化 stores（用于 window.__sourceStore 和 window.__canvasStore）
 const studentStore = useStudentStore()
@@ -512,6 +551,145 @@ const audioStore = useAudioStore()
 const liveStreamingStore = useLiveStreamingStore()
 const mediaStore = useMediaStore()
 const videoSourceManager = useVideoSourceManager()
+const receiverStore = useReceiverStore()
+
+// ============================================
+// 🆕 教师端连接 Node.js 服务器 WebSocket
+// ============================================
+let teacherWs = null
+let teacherHeartbeatTimer = null
+
+const connectToNodeServer = async () => {
+  try {
+    // WebSocket 地址从统一配置（config/network.ini）读取，失败时回退 127.0.0.1:8082
+    let wsBase = 'ws://127.0.0.1:8082'
+    try {
+      const { getServiceUrl } = await import('../utils/networkConfig.js')
+      const url = await getServiceUrl('websocket')
+      if (url) wsBase = url
+    } catch (e) {
+      console.warn('[教师端] 读取WebSocket配置失败，使用默认地址:', e?.message)
+    }
+    const wsUrl = `${wsBase}/ws`
+    teacherWs = new WebSocket(wsUrl)
+    console.log('[教师端] 正在连接 Node.js 服务器:', wsUrl)
+
+    teacherWs.onopen = () => {
+      console.log('[教师端] ✅ 已连接 Node.js 服务器')
+
+      // 发送注册消息（教师端身份）
+      const registerMsg = {
+        type: 'register',
+        clientId: 'teacher_main',
+        clientName: '教师端主控',
+        clientType: 'teacher'
+      }
+      teacherWs.send(JSON.stringify(registerMsg))
+      console.log('[教师端] 已发送注册消息:', registerMsg)
+
+      // 启动心跳（每 30 秒）
+      teacherHeartbeatTimer = setInterval(() => {
+        if (teacherWs && teacherWs.readyState === WebSocket.OPEN) {
+          teacherWs.send(JSON.stringify({ type: 'ping' }))
+        }
+      }, 30000)
+    }
+
+    teacherWs.onmessage = async (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        console.log('[教师端] 收到消息:', data.type)
+
+        // 处理接收端注册通知
+        if (data.type === 'register' && data.clientType !== 'teacher') {
+          console.log('[教师端] 收到接收端注册:', data)
+          const existingReceiver = receiverStore.genericReceivers.find(r => r.receiverId === data.receiverId || r.id === data.clientId)
+          if (!existingReceiver) {
+            // 获取本机局域网IP，确保接收端能正确连接（INI 配置 > invoke 动态获取 > 127.0.0.1 兜底）
+            let teacherIP = '127.0.0.1'
+            try {
+              const { getPublicHost } = await import('../utils/networkConfig.js')
+              const cfgIp = await getPublicHost('teacher')
+              if (cfgIp && cfgIp !== '127.0.0.1' && !cfgIp.startsWith('0.')) {
+                teacherIP = cfgIp
+              } else {
+                const localIp = await invoke('get_local_ip')
+                if (localIp && localIp !== '127.0.0.1' && !localIp.startsWith('0.')) {
+                  teacherIP = localIp
+                }
+              }
+            } catch (e) {
+              console.warn('[教师端] 获取本机IP失败，使用 127.0.0.1:', e)
+            }
+            const newId = receiverStore.addGenericReceiver({
+              name: data.name || data.clientName || '未知接收端',
+              receiverId: data.receiverId || data.clientId,
+              teacherIP: teacherIP,
+              capabilities: data.capabilities || { camera: true, remoteDesktop: true, audio: true, handRaise: true }
+            })
+            console.log('[教师端] 已添加接收端:', data.name || data.clientName, 'ID:', newId, 'IP:', teacherIP)
+            setTimeout(() => { receiverStore.connectReceiver(newId) }, 500)
+          } else {
+            console.log('[教师端] 接收端已存在:', existingReceiver.name)
+          }
+
+          // 接收端接入只负责登记和建立连接，直播必须由教师通过界面手动启动。
+          console.log('[教师端] 接收端已接入，等待教师手动开始直播')
+        }
+
+        // 处理接收端断开通知
+        if (data.type === 'receiver_disconnected') {
+          console.log('[教师端] 接收端断开:', data.receiverId)
+        }
+
+        // 处理直播流通知
+        if (data.type === 'live_stream_started') {
+          console.log('[教师端] 收到直播流开始通知:', data.streamInfo)
+        }
+
+        if (data.type === 'live_stream_stopped') {
+          console.log('[教师端] 收到直播流停止通知')
+        }
+      } catch (e) {
+        console.warn('[教师端] 消息解析失败:', e)
+      }
+    }
+
+    teacherWs.onerror = (error) => {
+      console.warn('[教师端] Node.js 服务器连接失败:', error.message)
+    }
+
+    teacherWs.onclose = () => {
+      console.log('[教师端] Node.js 服务器连接断开')
+      // 清理心跳定时器
+      if (teacherHeartbeatTimer) {
+        clearInterval(teacherHeartbeatTimer)
+        teacherHeartbeatTimer = null
+      }
+      // 3 秒后尝试重连
+      setTimeout(() => {
+        if (!teacherWs || teacherWs.readyState === WebSocket.CLOSED) {
+          connectToNodeServer()
+        }
+      }, 3000)
+    }
+  } catch (error) {
+    console.warn('[教师端] Node.js 服务器连接异常:', error.message)
+  }
+}
+
+const disconnectFromNodeServer = () => {
+  // 清理心跳定时器
+  if (teacherHeartbeatTimer) {
+    clearInterval(teacherHeartbeatTimer)
+    teacherHeartbeatTimer = null
+  }
+
+  if (teacherWs) {
+    teacherWs.close()
+    teacherWs = null
+  }
+}
 
 // ============================================
 // 🆕 TTS 语音播报初始化
@@ -946,7 +1124,7 @@ const allSources = computed(() => {
 
 // 将画布源映射转换为渲染引擎所需的格式
 const mappedRenderSources = computed(() => {
-  if (!useRenderEngine.value) return []
+  if (!useRenderEngine.value) {return []}
 
   const sources = []
 
@@ -1090,7 +1268,8 @@ const handRaiseSound = ref(null)
 // ============================================
 // Web 功能导航
 // ============================================
-const WEB_FEATURES_BASE_URL = 'http://127.0.0.1:8080/web'
+// Web 功能基础地址：默认 127.0.0.1:8080，openWebFeature 时从统一配置更新
+let WEB_FEATURES_BASE_URL = 'http://127.0.0.1:8080/web'
 
 // 打开外部链接的辅助函数
 const openExternal = async (url) => {
@@ -1104,6 +1283,14 @@ const openExternal = async (url) => {
 }
 
 const openWebFeature = async (feature) => {
+  // 每次打开前从统一配置刷新基础地址（带缓存，开销小）
+  try {
+    const { getServiceUrl } = await import('../utils/networkConfig.js')
+    const url = await getServiceUrl('server')
+    if (url) { WEB_FEATURES_BASE_URL = `${url}/web` }
+  } catch (e) {
+    console.warn('[教师端] 读取Web功能地址配置失败，使用默认值:', e?.message)
+  }
   const featureUrls = {
     student: `${WEB_FEATURES_BASE_URL}/student-training.html`,
     teacher: `${WEB_FEATURES_BASE_URL}/teacher-management.html`,
@@ -1311,10 +1498,25 @@ const canvasRecordTime = computed(() => globalRecording.recordingTime.value || '
 // ============================================
 // 🆕 许可证验证方法
 // ============================================
-const onLicenseVerified = () => {
+// opts.auto=true 表示永久码在启动检测阶段自动进入（LicenseGuard 未渲染激活页），
+// 此时不再弹"验证成功"提示，避免每次启动都出现一条消息
+const onLicenseVerified = async (opts) => {
+  // 必须先最大化窗口、成功后再切换到主界面：
+  // 若先翻 licenseVerified，主界面会先按 600×640 渲染出来，
+  // 等 maximize() 完成后窗口才跳大，看起来不是"立即全屏"。
+  if (window.__TAURI__) {
+    try {
+      await getCurrentWindow().maximize()
+    } catch (error) {
+      console.error('[TeacherWindow] 最大化应用窗口失败:', error)
+      ElMessage.error('窗口最大化失败，请手动调整窗口大小')
+    }
+  }
   licenseVerified.value = true
-  ElMessage.success('许可证验证成功，欢迎使用教师端！')
-  console.log('[TeacherWindow] 许可证验证通过，进入教师界面')
+  if (!opts?.auto) {
+    ElMessage.success('许可证验证成功，欢迎使用教师端！')
+  }
+  console.log('[TeacherWindow] 许可证验证通过，进入教师界面', opts?.auto ? '(永久码自动进入)' : '')
 }
 
 const onLicenseFailed = (error) => {
@@ -1332,7 +1534,7 @@ let trialExpiryHandled = false
 
 const handleTrialExpired = async () => {
   // 幂等：LicenseGuard 事件与模块级回调可能同时到达，只处理一次
-  if (trialExpiryHandled) return
+  if (trialExpiryHandled) {return}
   trialExpiryHandled = true
 
   console.warn(`[TeacherWindow] ${TRIAL_MINUTES} 分钟试用已到期，准备退出应用`)
@@ -1529,7 +1731,7 @@ const handleStartAllCanvasRecording = async () => {
       color: recordingConfig.watermarkColor
     } : null
     const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig })
-    if (!started) return
+    if (!started) {return}
     isRecording.value = true
     isRecordingPaused.value = false
 
@@ -1640,9 +1842,9 @@ const stopMarkerToastLoop = () => {
 
 const clearMarkerToast = () => {
   const canvas = markerToastCanvasRef.value
-  if (!canvas) return
+  if (!canvas) {return}
   const ctx = canvas.getContext('2d')
-  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height)
+  if (ctx) {ctx.clearRect(0, 0, canvas.width, canvas.height)}
 }
 
 /** 圆角矩形路径（兼容没有 ctx.roundRect 的 WebView2） */
@@ -1669,13 +1871,13 @@ const markerToastRoundRect = (ctx, x, y, w, h, r) => {
  */
 const paintMarkerToast = (opacity, label, timeStr) => {
   const canvas = markerToastCanvasRef.value
-  if (!canvas || opacity <= 0.005) return
+  if (!canvas || opacity <= 0.005) {return}
   const ctx = canvas.getContext('2d')
-  if (!ctx) return
+  if (!ctx) {return}
 
   const W = canvas.width
   const H = canvas.height
-  if (!W || !H) return
+  if (!W || !H) {return}
 
   ctx.clearRect(0, 0, W, H)
 
@@ -1841,16 +2043,20 @@ const handleRecordingCommand = (command) => {
 // SidePanel 事件处理函数 - 控制视频展示区域
 // ============================================
 
+let isStartingStream = false
+
 // 开始直播 - 直接启动画布直播推流
-const handleStartStream = async () => {
+const handleStartStream = async (opts = {}) => {
   try {
     console.log('[TeacherWindow] 开始直播推流')
 
-    // 检查是否已在直播
-    if (liveStreamingStore.isStreaming) {
-      ElMessage.warning('当前已在直播中')
+    // 检查是否已在直播或正处于启动中，避免重复注册事件导致流被重复创建
+    if (liveStreamingStore.isStreaming || isStartingStream) {
+      if (!opts.silent) ElMessage.warning('当前已在直播中')
       return
     }
+
+    isStartingStream = true
 
     // 🎯 获取视频展示区域的精确屏幕坐标
     let cropX = 0, cropY = 0, cropWidth = 1920, cropHeight = 1080;
@@ -1859,7 +2065,7 @@ const handleStartStream = async () => {
       // 动态导入 getCurrentWindow（Tauri v2 兼容）
       const windowModule = await import('@tauri-apps/api/webviewWindow')
       const getCurrentFn = windowModule.getCurrentWindow || windowModule.WebviewWindow?.getCurrent
-      if (!getCurrentFn) throw new Error('getCurrentWindow 不可用')
+      if (!getCurrentFn) {throw new Error('getCurrentWindow 不可用')}
       const currentWindow = getCurrentFn()
       // innerPosition 返回窗口内容区左上角的屏幕坐标（物理像素，主窗口无系统标题栏）
       const innerPos = await currentWindow.innerPosition()
@@ -1918,19 +2124,23 @@ const handleStartStream = async () => {
       crop_height: cropHeight
     })
 
-    // 根据直播模式显示不同的成功消息
+    // 根据直播模式显示不同的成功消息（silent 模式跳过提示与语音播报）
     const mode = streamInfo.mode || 'rtmp'
-    if (mode === 'tcp') {
-      ElMessage.success(`TCP 直播已开始\nMJPEG: ${streamInfo.mjpeg_url}\n学生端连接: ${streamInfo.tcp_url}`)
-    } else {
-      ElMessage.success(`RTMP 直播已开始\nFLV: ${streamInfo.flv_url}`)
-    }
+    if (!opts.silent) {
+      if (mode === 'tcp') {
+        ElMessage.success(`TCP 直播已开始\nH.264 TCP: ${streamInfo.mjpeg_url}\n学生端连接: ${streamInfo.tcp_url}`)
+      } else {
+        ElMessage.success(`RTMP 直播已开始\nFLV: ${streamInfo.flv_url}`)
+      }
 
-    // 🆕 语音播报
-    tts.liveStarted()
+      // 🆕 语音播报
+      tts.liveStarted()
+    }
   } catch (error) {
     console.error('[TeacherWindow] 开始直播失败', error)
-    ElMessage.error('开始直播失败: ' + (error.message || error))
+    if (!opts.silent) ElMessage.error('开始直播失败: ' + (error.message || error))
+  } finally {
+    isStartingStream = false
   }
 }
 
@@ -1967,7 +2177,7 @@ const handleStartRecording = async () => {
       color: recordingConfig.watermarkColor
     } : null
     const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig })
-    if (!started) return
+    if (!started) {return}
 
     // 🎯 同步状态到工具栏和侧面板
     isRecording.value = true
@@ -2777,10 +2987,10 @@ const handleSceneChange = async (newSceneId) => {
     if (isOldFree) {
       layoutStates[oldSceneId].freeSources = canvasStore.sources.map(s => {
         const cloned = JSON.parse(JSON.stringify(s))
-        if (s.stream) cloned.stream = s.stream
-        if (s.streamId) cloned.streamId = s.streamId
-        if (s.properties?.stream) cloned.properties.stream = s.properties.stream
-        if (s.properties?.streamId) cloned.properties.streamId = s.properties.streamId
+        if (s.stream) {cloned.stream = s.stream}
+        if (s.streamId) {cloned.streamId = s.streamId}
+        if (s.properties?.stream) {cloned.properties.stream = s.properties.stream}
+        if (s.properties?.streamId) {cloned.properties.streamId = s.properties.streamId}
         return cloned
       })
       layoutStates[oldSceneId].maximizedIndex = maximizedIndex.value
@@ -2840,7 +3050,7 @@ const handleSceneChange = async (newSceneId) => {
             const sid = typeof slotData === 'string' ? slotData : slotData?.id
             if (sid) {
               newMap[key] = sid
-              if (typeof slotData === 'object') sourcesToRestore.push(slotData)
+              if (typeof slotData === 'object') {sourcesToRestore.push(slotData)}
             }
           }
         })
@@ -2859,8 +3069,8 @@ const handleSceneChange = async (newSceneId) => {
       }
     } else {
       // 新场景无状态，初始化为空
-      if (isNewFree) canvasStore.clearCanvas()
-      else canvasSourceMap.value = {}
+      if (isNewFree) {canvasStore.clearCanvas()}
+      else {canvasSourceMap.value = {}}
       maximizedIndex.value = null
       isMaximized.value = false
       console.log(`[场景切换] 场景 ${newSceneId} 无保存状态，已初始化空布局`)
@@ -2955,7 +3165,7 @@ const handleLayoutChange = async (newLayout) => {
 // 将画布源同步到 allSources
 const syncCanvasSourceToAllSources = (canvasIndex) => {
   const sourceId = canvasSourceMap.value[canvasIndex]
-  if (!sourceId) return
+  if (!sourceId) {return}
 
   // 在 allSources 中查找并更新源
   const sourceIndex = allSources.value.findIndex(s => s.id === sourceId)
@@ -3090,7 +3300,7 @@ const updateSourceAudioState = (source) => {
 
     // 确定哪个实例应该播放音频（优先使用之前激活的实例，否则使用第一个）
     const previousActiveIndex = activeAudioSource.value[source.id]
-    let shouldPlayAudioIndex = sourceCanvasIndices.includes(previousActiveIndex)
+    const shouldPlayAudioIndex = sourceCanvasIndices.includes(previousActiveIndex)
       ? previousActiveIndex
       : sourceCanvasIndices[0]
 
@@ -3550,7 +3760,7 @@ const startAnalysis = async () => {
 
     // 持续分析视频帧
     const analyzeLoop = async () => {
-      if (!isAnalyzing.value) return
+      if (!isAnalyzing.value) {return}
 
       try {
         const canvas = document.createElement('canvas')
@@ -3776,7 +3986,7 @@ const formatTime = (seconds) => {
 
 // 格式化预览时间（针对源对象）
 const formatPreviewTime = (source) => {
-  if (!source.previewProgress) return '00:00:00'
+  if (!source.previewProgress) {return '00:00:00'}
   return formatTime(source.previewProgress.currentTime)
 }
 
@@ -3789,7 +3999,7 @@ const totalSubtitleCount = computed(() => {
 
 const avgSubtitleCount = computed(() => {
   const videoCount = generatedSubtitles.value.length
-  if (videoCount === 0) return 0
+  if (videoCount === 0) {return 0}
   return Math.round(totalSubtitleCount.value / videoCount)
 })
 
@@ -3807,7 +4017,7 @@ const totalDuration = computed(() => {
 // 将时间字符串转换为秒数
 const parseTimeToSeconds = (timeStr) => {
   const match = timeStr.match(/(\d{2}):(\d{2}):(\d{2}),(\d{3})/)
-  if (!match) return 0
+  if (!match) {return 0}
   const [, hours, minutes, seconds, milliseconds] = match
   return parseInt(hours) * 3600 + parseInt(minutes) * 60 + parseInt(seconds) + parseInt(milliseconds) / 1000
 }
@@ -3820,7 +4030,7 @@ const getCanvasSourceId = (index) => {
 // 获取画布对应的视频源
 const getCanvasVideoSource = (index) => {
   const sourceId = getCanvasSourceId(index)
-  if (!sourceId) return null
+  if (!sourceId) {return null}
   return videoPreviews.value.find(s => s.id === sourceId)
 }
 
@@ -4009,9 +4219,9 @@ const handleHandRaiseAccept = (notification) => {
   console.log('[TeacherWindow] 接受举手:', notification?.studentName || notification?.id)
   try {
     // 从通知列表中移除该通知
-    const index = handRaiseNotifications.findIndex(n => n.id === notification?.id)
+    const index = handRaiseNotifications.value.findIndex(n => n.id === notification?.id)
     if (index !== -1) {
-      handRaiseNotifications.splice(index, 1)
+      handRaiseNotifications.value.splice(index, 1)
     }
     // 标记学生为已回应
     if (notification?.studentId) {
@@ -4032,9 +4242,9 @@ const handleHandRaiseReject = (notification) => {
   console.log('[TeacherWindow] 拒绝举手:', notification?.studentName || notification?.id)
   try {
     // 从通知列表中移除该通知
-    const index = handRaiseNotifications.findIndex(n => n.id === notification?.id)
+    const index = handRaiseNotifications.value.findIndex(n => n.id === notification?.id)
     if (index !== -1) {
-      handRaiseNotifications.splice(index, 1)
+      handRaiseNotifications.value.splice(index, 1)
     }
     // 标记学生举手已被拒绝
     if (notification?.studentId) {
@@ -4063,9 +4273,9 @@ const handleAnnotationEnd = () => {
 const handleCloseNotification = (notificationId) => {
   console.log('关闭通知:', notificationId)
   // 从通知列表中移除指定通知
-  const index = handRaiseNotifications.findIndex(n => n.id === notificationId)
+  const index = handRaiseNotifications.value.findIndex(n => n.id === notificationId)
   if (index !== -1) {
-    handRaiseNotifications.splice(index, 1)
+    handRaiseNotifications.value.splice(index, 1)
   }
 }
 
@@ -4640,10 +4850,10 @@ const handleVideoDrop = (event, index) => {
         preventDefault: () => {},
         dataTransfer: {
           getData: (key) => {
-            if (key === 'sourceId') return sourceId;
-            if (key === 'sourceType') return sourceType;
-            if (key === 'sourceName') return sourceName;
-            if (key === 'application/json') return JSON.stringify(source);
+            if (key === 'sourceId') {return sourceId;}
+            if (key === 'sourceType') {return sourceType;}
+            if (key === 'sourceName') {return sourceName;}
+            if (key === 'application/json') {return JSON.stringify(source);}
             return '';
           }
         }
@@ -4777,9 +4987,9 @@ async function startMobileScreenCapture(source) {
     } else if (source.connectionType === 'qrcode') {
       // 二维码扫码连接 - 通常也是基于WiFi的WebRTC
       return await captureMobileScreenViaQRCode(source)
-    } else {
-      throw new Error('不支持的连接方式: ' + source.connectionType)
     }
+      throw new Error('不支持的连接方式: ' + source.connectionType)
+
   } catch (error) {
     console.error('[TeacherWindow] 手机屏幕捕获失败:', error)
     throw error
@@ -4827,9 +5037,9 @@ async function captureMobileScreenViaWiFi(source) {
       const mediaStream = videoElement.mozCaptureStream()
       console.log('[TeacherWindow] 成功获取WiFi屏幕流 (Firefox)')
       return mediaStream
-    } else {
-      throw new Error('浏览器不支持captureStream API')
     }
+      throw new Error('浏览器不支持captureStream API')
+
   } catch (err) {
     console.error('[TeacherWindow] WiFi屏幕捕获失败:', err)
     throw new Error('WiFi投屏失败: ' + err.message)
@@ -4877,9 +5087,9 @@ async function captureMobileScreenViaUSB(source) {
       const mediaStream = videoElement.mozCaptureStream()
       console.log('[TeacherWindow] 成功获取USB屏幕流 (Firefox)')
       return mediaStream
-    } else {
-      throw new Error('浏览器不支持captureStream API')
     }
+      throw new Error('浏览器不支持captureStream API')
+
   } catch (err) {
     console.error('[TeacherWindow] USB屏幕捕获失败:', err)
     throw new Error('USB投屏失败，请确认ADB连接正常: ' + err.message)
@@ -4926,9 +5136,9 @@ async function captureMobileScreenViaQRCode(source) {
       const mediaStream = videoElement.mozCaptureStream()
       console.log('[TeacherWindow] 成功获取二维码屏幕流 (Firefox)')
       return mediaStream
-    } else {
-      throw new Error('浏览器不支持captureStream API')
     }
+      throw new Error('浏览器不支持captureStream API')
+
   } catch (err) {
     console.error('[TeacherWindow] 二维码屏幕捕获失败:', err)
     throw new Error('二维码投屏失败，请确认手机已扫描并连接: ' + err.message)
@@ -5056,7 +5266,7 @@ const handleSubmitNewSource = async (formData) => {
     const sourceId = 'source_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9)
 
     // 根据类型创建源对象
-    let newSource = {
+    const newSource = {
       id: sourceId,
       name: formData.name || `新信号源_${sourceId.slice(-6)}`,
       type: formData.type,
@@ -5157,7 +5367,7 @@ const handleSubmitNewSource = async (formData) => {
  * 清理 URL 中的反引号和多余空格
  */
 function cleanUrl(url) {
-  if (!url) return url
+  if (!url) {return url}
   return url.trim().replace(/^`\s*/, '').replace(/\s*`$/, '')
 }
 
@@ -5432,13 +5642,13 @@ function detectCameraBrand(formData, source) {
 
   // 3. 从 URL 推断品牌
   const url = (formData.onvifUrl || formData.streamUrl || '').toLowerCase()
-  if (url.includes('hikvision') || url.includes('ds-')) return 'Hikvision'
-  if (url.includes('dahua') || url.includes('ipc-')) return 'Dahua'
-  if (url.includes('tiandy') || url.includes('tc-')) return 'Tiandy'  // 天地伟业
-  if (url.includes('uniview') || url.includes('unv')) return 'Uniview'
-  if (url.includes('axis')) return 'Axis'
-  if (url.includes('tplink') || url.includes('tp-link')) return 'TP-Link'
-  if (url.includes('xiongmai') || url.includes('xm')) return 'Xiongmai'
+  if (url.includes('hikvision') || url.includes('ds-')) {return 'Hikvision'}
+  if (url.includes('dahua') || url.includes('ipc-')) {return 'Dahua'}
+  if (url.includes('tiandy') || url.includes('tc-')) {return 'Tiandy'}  // 天地伟业
+  if (url.includes('uniview') || url.includes('unv')) {return 'Uniview'}
+  if (url.includes('axis')) {return 'Axis'}
+  if (url.includes('tplink') || url.includes('tp-link')) {return 'TP-Link'}
+  if (url.includes('xiongmai') || url.includes('xm')) {return 'Xiongmai'}
 
   // 4. 默认返回通用
   return 'generic'
@@ -5491,7 +5701,7 @@ const handleRenameSource = (sourceId, newName) => {
 const handlePreviewSeeked = (payload) => {
   const { event, source } = payload || {}
   const video = event?.target
-  if (!video || !source) return
+  if (!video || !source) {return}
 
   if (source.type === 'localVideo' && video.currentTime !== undefined) {
     console.log(`[TeacherWindow] 预览区 seeked 同步: sourceId=${source.id}, time=${video.currentTime.toFixed(2)}s`)
@@ -5511,7 +5721,7 @@ const mindmapEditDialog = reactive({
   data: null
 })
 const handleEditMindmap = (source) => {
-  if (!source) return
+  if (!source) {return}
   let mindmapData = null
   if (source.content) {
     try {
@@ -5547,7 +5757,7 @@ const handleMindmapSave = (data) => {
       const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
       const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
       let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
-      if (targetSlot === undefined) targetSlot = candidateIndices[0]
+      if (targetSlot === undefined) {targetSlot = candidateIndices[0]}
       canvasSourceMap.value = { ...canvasSourceMap.value, [targetSlot]: sourceId }
       if (typeof assignSource === 'function') {
         assignSource(targetSlot, sourceId)
@@ -5792,6 +6002,59 @@ function handleVoiceQuickRecord() {
   }
 }
 
+// 🎯 远程关机 = 与 ReceiversPanel 的"远程关机"按钮相同：对所有已连接接收端执行 remote_power_off
+const handleVoiceRemoteShutdown = async () => {
+  const targets = receiverStore.genericReceivers.filter(r => r.connected)
+  if (targets.length === 0) {
+    ElMessage.warning('没有已连接的接收端，无法远程关机')
+    return
+  }
+  let okCount = 0
+  for (const receiver of targets) {
+    try {
+      const targetId = receiver.receiverId || receiver.id
+      await invoke('remote_power_off', { targetId })
+      okCount++
+    } catch (error) {
+      console.error(`[TeacherWindow] 远程关机失败 ${receiver.name}:`, error)
+    }
+  }
+  if (okCount > 0) {
+    ElMessage.success(`已向 ${okCount} 个接收端发送关机命令`)
+  } else {
+    ElMessage.error('远程关机失败')
+  }
+}
+
+// 🎯 远程重启 = 与 ReceiversPanel 的"远程重启"按钮相同：对所有已连接接收端执行 remote_restart
+const handleVoiceRemoteReboot = async () => {
+  const targets = receiverStore.genericReceivers.filter(r => r.connected)
+  if (targets.length === 0) {
+    ElMessage.warning('没有已连接的接收端，无法远程重启')
+    return
+  }
+  let okCount = 0
+  for (const receiver of targets) {
+    try {
+      const targetId = receiver.receiverId || receiver.id
+      await invoke('remote_restart', { targetId })
+      okCount++
+    } catch (error) {
+      console.error(`[TeacherWindow] 远程重启失败 ${receiver.name}:`, error)
+    }
+  }
+  if (okCount > 0) {
+    ElMessage.success(`已向 ${okCount} 个接收端发送重启命令`)
+  } else {
+    ElMessage.error('远程重启失败')
+  }
+}
+
+// 🎯 打点标记 = 与SidePanel"打点标记"按钮相同：在录制过程中添加时间戳标记
+const handleVoiceAddAnnotationMarker = async () => {
+  await handleAddRecordingMarker()
+}
+
 function handleOpenMulticamDialog() {
   showMulticamDialog.value = true
   console.log('[TeacherWindow] 从SidePanel打开多机位对话框')
@@ -5827,7 +6090,7 @@ function handleAiAutoSwitchSource(event) {
       const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
       const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
       let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
-      if (targetSlot === undefined) targetSlot = 1
+      if (targetSlot === undefined) {targetSlot = 1}
 
       const source = sourceStore.sources.find(s => s.id === sourceId)
       if (source) {
@@ -5884,8 +6147,16 @@ onMounted(() => {
 
   console.log('[TeacherWindow] 音频设置已暴露到全局')
 
-  // 📥 初始化 Whisper 模型管理器
+// 📥 初始化 Whisper 模型管理器
   initWhisperModelManager()
+
+  // 🚀 启动内置后端服务（手机投屏/HTTP API/WebSocket），教师端启动即拉起
+  startBackendServer()
+    .then((pid) => console.log('[TeacherWindow] ✅ 后端服务已启动, PID=', pid))
+    .catch((err) => console.warn('[TeacherWindow] ⚠️ 后端服务启动失败:', err))
+
+  // 🆕 连接 Node.js 服务器 WebSocket，监听接收端注册通知
+  connectToNodeServer()
 
   // 🎯 监听添加信号源事件
   window.addEventListener('show-add-source-dialog', handleShowAddSourceDialog)
@@ -5927,6 +6198,9 @@ onMounted(() => {
   window.addEventListener('voice-show-desktop', handleVoiceShowDesktop)
   window.addEventListener('voice-return-teaching', handleVoiceReturnTeaching)
   window.addEventListener('voice-quick-record', handleVoiceQuickRecord)
+  window.addEventListener('voice-remote-shutdown', handleVoiceRemoteShutdown)
+  window.addEventListener('voice-remote-reboot', handleVoiceRemoteReboot)
+  window.addEventListener('voice-add-annotation-marker', handleVoiceAddAnnotationMarker)
 
   // 🎯 监听打点标记事件（从SidePanel触发）
   window.addEventListener('add-recording-marker', handleAddRecordingMarker)
@@ -5974,7 +6248,7 @@ watch(() => sourceStore.sources, (newSources, oldSources) => {
           const visibleIndices = getVisibleCanvasIndices(currentLayout.value)
           const candidateIndices = visibleIndices.length > 0 ? visibleIndices : [1]
           let targetSlot = candidateIndices.find(i => !canvasSourceMap.value[i])
-          if (targetSlot === undefined) targetSlot = candidateIndices[0]
+          if (targetSlot === undefined) {targetSlot = candidateIndices[0]}
           canvasSourceMap.value = { ...canvasSourceMap.value, [targetSlot]: newSource.id }
           if (typeof assignSource === 'function') {
             assignSource(targetSlot, newSource.id)
@@ -6058,6 +6332,9 @@ onUnmounted(() => {
   window.removeEventListener('voice-show-desktop', handleVoiceShowDesktop)
   window.removeEventListener('voice-return-teaching', handleVoiceReturnTeaching)
   window.removeEventListener('voice-quick-record', handleVoiceQuickRecord)
+  window.removeEventListener('voice-remote-shutdown', handleVoiceRemoteShutdown)
+  window.removeEventListener('voice-remote-reboot', handleVoiceRemoteReboot)
+  window.removeEventListener('voice-add-annotation-marker', handleVoiceAddAnnotationMarker)
   window.removeEventListener('open-video-meeting-window', handleOpenVideoMeetingWindow)
   window.removeEventListener('close-video-meeting', handleCloseVideoMeeting)
   window.removeEventListener('open-yolo-window', handleOpenYoloWindow)
@@ -6076,15 +6353,15 @@ onUnmounted(() => {
   window.removeEventListener('open-vision-analysis', handleOpenVisionAnalysis)
   window.removeEventListener('open-exam-evaluator', handleOpenExamEvaluator)
 
-  // 🎯 停止打点标记画面提示动画
+// 🎯 停止打点标记画面提示动画
   stopMarkerToastLoop()
+
+  // 🆕 断开 Node.js 服务器 WebSocket 连接
+  disconnectFromNodeServer()
+
+  // 🛑 停止内置后端服务（回收子进程，避免残留）
+  stopBackendServer().catch((err) => console.warn('[TeacherWindow] ⚠️ 后端服务停止失败:', err))
 })
-
-// ==================== 🎤 Whisper 语音识别处理 ====================
-
-// 📝 导入说话人分离和模型管理工具
-import { separateSpeakers } from '@/utils/speakerSeparator'
-import { initModelManager } from '@/utils/whisperModelManager'
 
 /**
  * 初始化 Whisper 模型管理器
@@ -6306,6 +6583,10 @@ onUnmounted(() => {
   background: #0A101A;
   color: #FFFFFF;
   overflow: hidden;
+}
+
+.teacher-window.license-pending {
+  background: transparent;
 }
 
 .app-shell {

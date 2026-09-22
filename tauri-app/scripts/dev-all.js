@@ -21,8 +21,17 @@ import http from 'node:http'
 import readline from 'node:readline'
 import net from 'node:net'
 import { createWriteStream, mkdirSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
+import { createRequire } from 'node:module'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+
+// ── 从全局 INI 加载网络配置 ──────────────────────────
+// 优先级：环境变量 > config/network.ini > 硬编码默认值
+// 修改 INI 后重启 dev-all 即可生效，无需改脚本
+const require = createRequire(import.meta.url)
+const netConfig = require('../../server/utils/config-loader')
+const NET_CFG = netConfig.loadConfig()
 
 // ── 日志配置：将所有子进程 stdout/stderr 持久化到文件 ──
 const LOG_DIR = resolve(
@@ -44,19 +53,23 @@ function writeLog(label, stream, text) {
   })
 }
 
-// ── 配置 ──────────────────────────────────────────────
-const VITE_PORT = 5182
-const VITE_HOST = '127.0.0.1'
+// ── 配置（从全局 INI 读取，环境变量可覆盖）─────────────────────────
+const VITE_PORT = Number(process.env.VITE_PORT || NET_CFG.frontend.vite_port || 5182)
+const VITE_HOST = NET_CFG.frontend.vite_host || '127.0.0.1'
 const VITE_READY_TIMEOUT = 300000  // 等待 Vite 就绪的超时（毫秒）— 冷启动预构建大依赖可能需要数分钟
-const SERVER_PORT = 8080           // 后端服务器端口
-const LICENSE_PORT = 8083          // 许可证管理服务器端口
+const SERVER_PORT = Number(process.env.HTTP_PORT || NET_CFG.server.http_port || 8080)           // 后端服务器 HTTP 端口
+const SERVER_HTTPS_PORT = Number(process.env.HTTPS_PORT || NET_CFG.server.https_port || 8443) // 后端服务器 HTTPS 端口（手机投屏 WebSocket）
+const LICENSE_PORT = Number(process.env.LICENSE_PORT || NET_CFG.license.port || 8083)          // 许可证管理服务器端口
+
+// 获取本机局域网 IPv4 地址（优先 INI 配置，其次自动探测）
+const LOCAL_IP = netConfig.getPublicHost() || netConfig.getLocalIP() || '127.0.0.1'
 
 // ZLMediaKit 配置
-const ZLM_PORT = 801
+const ZLM_PORT = Number(process.env.ZLM_HTTP_PORT || NET_CFG.zlmediakit.http_port || 801)
 const ZLM_DIR = resolve(__dirname, '..', '..', 'ZLMediaKit-master', 'release', 'windows', 'Debug')
 const ZLM_EXE = resolve(ZLM_DIR, 'MediaServer_new.exe')
-const ZLM_READY_TIMEOUT = 20000  // 等待 ZLM 就绪的超时（20秒）
-const ZLM_SECRET = '8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3'
+const ZLM_READY_TIMEOUT = 20000  // 等待 ZLMediaKit 就绪的超时（20秒）
+const ZLM_SECRET = NET_CFG.zlmediakit.api_secret || '8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3'
 
 // GStreamer 路径（bin + lib/libproxy，确保 pxbackend-1.0.dll 等传递依赖能被找到）
 const GST_BIN = 'C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\bin'
@@ -128,23 +141,17 @@ const TAURI_APPS = [
   },
 ]
 
+// ── 视频管理系统配置 ──
+const VIDEO_MGMT_DIR = resolve(__dirname, '..', '..', 'video-management-system')
+const VIDEO_MGMT_CLIENT_DIR = resolve(VIDEO_MGMT_DIR, 'client')
+const VIDEO_MGMT_SERVER_DIR = resolve(VIDEO_MGMT_DIR, 'server')
+const VIDEO_MGMT_SERVER_PORT = 3000
+
 // ── 辅助函数 ──────────────────────────────────────────
 
-/** 检测端口是否被占用（同时检测 0.0.0.0 和 127.0.0.1） */
+/** 检测端口是否被占用（用 TCP 探测；Windows 上 listen 探测因 SO_REUSEADDR 会误判"空闲"） */
 function isPortInUse(port) {
-  return new Promise(resolve => {
-    const server = net.createServer()
-    server.once('error', () => resolve(true))
-    server.once('listening', () => {
-      server.close()
-      // 再检测 0.0.0.0
-      const server2 = net.createServer()
-      server2.once('error', () => resolve(true))
-      server2.once('listening', () => { server2.close(); resolve(false) })
-      server2.listen(port, '0.0.0.0')
-    })
-    server.listen(port, '127.0.0.1')
-  })
+  return tcpProbe(port)
 }
 
 /** 使用 netstat 获取占用指定端口的所有 PID（LISTENING + ESTABLISHED 等） */
@@ -276,7 +283,7 @@ function isViteReady(port = VITE_PORT) {
  */
 async function waitForZlmReady(zlmProc) {
   const start = Date.now()
-  process.stdout.write(`[dev-all] 等待 ZLMediaKit 就绪 (http://127.0.0.1:${ZLM_PORT}) `)
+  process.stdout.write(`[dev-all] 等待 ZLMediaKit 就绪 (http://${LOCAL_IP}:${ZLM_PORT}) `)
 
   let lastElapsed = 0
   while (Date.now() - start < ZLM_READY_TIMEOUT) {
@@ -410,7 +417,7 @@ async function waitForVite(viteProc) {
   viteProc.stdout?.on('data', onData)
   viteProc.stderr?.on('data', onData)
 
-  process.stdout.write(`[dev-all] 等待 Vite dev server 就绪 (http://${VITE_HOST}:${VITE_PORT}) `)
+  process.stdout.write(`[dev-all] 等待 Vite dev server 就绪 (http://${LOCAL_IP}:${VITE_PORT}) `)
 
   // 轮询检测
   let lastElapsed = 0
@@ -560,7 +567,7 @@ async function promptWindowSelection() {
       .map(i => TAURI_APPS[i - 1])
       .filter(Boolean)
     console.log(`[dev-all] 通过命令行参数选择启动: ${selected.map(a => a.label).join(', ')}`)
-    return selected
+    return { tauriApps: selected, videoMgmt: false }
   }
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
@@ -571,6 +578,7 @@ async function promptWindowSelection() {
     TAURI_APPS.forEach((app, i) => {
       console.log(`    ${i + 1}. ${app.label} (${app.name})`)
     })
+    console.log(`    ${TAURI_APPS.length + 1}. 视频管理系统 (VideoMgmt)`)
     rl.question('  > ', answer => {
       resolveAnswer(answer.trim())
     })
@@ -582,8 +590,8 @@ async function promptWindowSelection() {
 
       // 空输入 → 全部
       if (!answer) {
-        console.log(`[dev-all] 启动全部 ${TAURI_APPS.length} 个窗口`)
-        return [...TAURI_APPS]
+        console.log(`[dev-all] 启动全部 ${TAURI_APPS.length} 个窗口 + 视频管理系统`)
+        return { tauriApps: [...TAURI_APPS], videoMgmt: true }
       }
 
       const nums = answer.split(/[,，\s]+/)
@@ -595,17 +603,28 @@ async function promptWindowSelection() {
         continue
       }
 
-      const invalid = nums.filter(n => n < 1 || n > TAURI_APPS.length)
+      const invalid = nums.filter(n => n < 1 || n > TAURI_APPS.length + 1)
       if (invalid.length > 0) {
-        console.log(`  ⚠ 无效选项: ${invalid.join(', ')}，请输入 1~${TAURI_APPS.length}`)
+        console.log(`  ⚠ 无效选项: ${invalid.join(', ')}，请输入 1~${TAURI_APPS.length + 1}`)
         continue
       }
 
       // 去重
       const unique = [...new Set(nums)]
-      const selected = unique.map(i => TAURI_APPS[i - 1])
-      console.log(`[dev-all] 已选择: ${selected.map(a => a.label).join(', ')}`)
-      return selected
+
+      // 检查是否选择了视频管理系统（选项 6）
+      const videoMgmtSelected = unique.includes(TAURI_APPS.length + 1)
+
+      // 过滤出 Tauri 应用选项（排除视频管理系统）
+      const tauriNums = unique.filter(n => n <= TAURI_APPS.length)
+      const selectedTauriApps = tauriNums.map(i => TAURI_APPS[i - 1])
+
+      const labels = [
+        ...selectedTauriApps.map(a => a.label),
+        ...(videoMgmtSelected ? ['视频管理系统'] : [])
+      ]
+      console.log(`[dev-all] 已选择: ${labels.join(', ')}`)
+      return { tauriApps: selectedTauriApps, videoMgmt: videoMgmtSelected }
     }
   } finally {
     rl.close()
@@ -660,7 +679,7 @@ async function ensureZlmDependencies() {
 async function main() {
   console.log('========================================')
   console.log('  实训教学系统 - 全栈开发模式（按需启动）')
-  console.log('  1. ZLMediaKit 流媒体 (port 80)')
+  console.log('  1. ZLMediaKit 流媒体 (port 801)')
   console.log('  2. 后端服务器 (port 8080)')
   console.log('  3. 许可证管理服务 (port 8083)')
   console.log('  4. Vite dev server (port 5182)')
@@ -670,7 +689,7 @@ async function main() {
 
   // ── Step 0: 清理所有残留端口占用（最先执行） ──
   console.log('[dev-all] 检查并清理残留端口占用...')
-  const portsToCheck = [ZLM_PORT, VITE_PORT, SERVER_PORT, LICENSE_PORT]
+  const portsToCheck = [ZLM_PORT, VITE_PORT, SERVER_PORT, SERVER_HTTPS_PORT, LICENSE_PORT, VIDEO_MGMT_SERVER_PORT]
   for (const port of portsToCheck) {
     if (await isPortInUse(port)) {
       const freed = await ensurePortFree(port)
@@ -685,7 +704,9 @@ async function main() {
   console.log()
 
   // ── Step 1: 交互式选择要启动的窗口 ──
-  const selectedApps = await promptWindowSelection()
+  const selection = await promptWindowSelection()
+  const selectedApps = selection.tauriApps
+  const videoMgmtEnabled = selection.videoMgmt
   console.log()
 
   // ── Step 1.5: 启动 ZLMediaKit（在 Server 之前启动，避免 Server 启动时 ZLM 未就绪） ──
@@ -742,12 +763,19 @@ async function main() {
   }
 
   // ── Step 2: 启动后端服务器 ──
-  console.log('[dev-all] 启动后端服务器...')
-  const serverProc = spawnCmd(
-    'cd ..\\server && npm run dev',
-    'Server',
-    '33' // yellow
-  )
+  // 先探测 8080 是否已在运行：若已有实例（如手动启动或残留），跳过启动避免端口冲突
+  const serverAlreadyRunning = await tcpProbe(SERVER_PORT)
+  let serverProc = null
+  if (serverAlreadyRunning) {
+    console.log(`[dev-all] 后端服务器已在运行 (port ${SERVER_PORT})，跳过启动`)
+  } else {
+    console.log('[dev-all] 启动后端服务器...')
+    serverProc = spawnCmd(
+      'cd ..\\server && npm run dev',
+      'Server',
+      '33' // yellow
+    )
+  }
 
   // ── Step 2.2: 启动许可证管理服务器 ──
   console.log('[dev-all] 启动许可证管理服务...')
@@ -762,7 +790,6 @@ async function main() {
       windowsHide: false,
       env: {
         ...process.env,
-        LICENSE_PORT: String(LICENSE_PORT),
         PATH: `${PATH_PREFIX};${process.env.PATH}`,
       },
     })
@@ -782,7 +809,7 @@ async function main() {
     })
 
     // 等待许可证服务就绪（最多 15 秒）
-    process.stdout.write(`[dev-all] 等待许可证服务就绪 (http://127.0.0.1:${LICENSE_PORT}/api) `)
+    process.stdout.write(`[dev-all] 等待许可证服务就绪 (http://${LOCAL_IP}:${LICENSE_PORT}/api) `)
     const licStart = Date.now()
     let licReady = false
     while (Date.now() - licStart < 15000) {
@@ -822,13 +849,13 @@ async function main() {
     // 否则 Vite/Server/ZLM/License 子进程会变成孤儿进程，持续占用端口导致下次启动再次失败
     const earlyProcs = [
       { name: 'Vite', proc: viteProc },
-      { name: 'Server', proc: serverProc },
+      ...(serverProc ? [{ name: 'Server', proc: serverProc }] : []),
       ...(zlmProc ? [{ name: 'ZLM', proc: zlmProc }] : []),
       ...(licenseProc ? [{ name: 'License', proc: licenseProc }] : []),
     ]
     earlyProcs.forEach(({ name, proc }) => killProcessTreeSync(proc, name))
     // 再次确保关键端口释放，避免僵尸子进程残留
-    for (const port of [VITE_PORT, SERVER_PORT, LICENSE_PORT, ZLM_PORT]) {
+    for (const port of [VITE_PORT, SERVER_PORT, SERVER_HTTPS_PORT, LICENSE_PORT, ZLM_PORT, VIDEO_MGMT_SERVER_PORT]) {
       try {
         const result = execSync(`netstat -ano | findstr :${port} | findstr LISTENING`, {
           encoding: 'utf-8', stdio: 'pipe', windowsHide: true,
@@ -848,7 +875,7 @@ async function main() {
   // 策略：先启动第一个窗口触发编译，监听其 stdout 等待 "Running" 信号（编译完成+app 启动），
   //       然后直接用已编译好的 exe 启动剩余窗口——无需再走 tauri dev / cargo run。
   //       因为 dev 模式下前端都连同一个 Vite dev server，后端二进制也相同，只靠 TAURI_APP_MODE 环境变量区分窗口。
-  console.log(`[dev-all] Vite 已就绪，开始启动 ${selectedApps.length} 个 Tauri 窗口: ${selectedApps.map(a => a.label).join(', ')}`)
+  console.log(`[dev-all] Vite 已就绪，开始启动 ${selectedApps.length} 个 Tauri 窗口: ${selectedApps.length > 0 ? selectedApps.map(a => a.label).join(', ') : '(未选择 Tauri 窗口)'}`)
   console.log()
 
   const tauriProcs = []
@@ -892,15 +919,21 @@ async function main() {
     })
   }
 
-// dev 模式下所有窗口都编译同一个 teacher 二进制（mainBinaryName=training-teaching-system），
-    // 其 required-features 为 role-teacher，必须显式启用，否则 tauri dev 会报
-    // "target training-teaching-system requires the features: role-teacher"
-    // 由于 Cargo.toml 不再声明 default-run（避免非 teacher 角色 tauri build 时
-    // 把不存在的 system.exe 当作 rename 源），tauri dev 内部 cargo run 无法确定
-    // 运行哪个 bin，必须通过 "-- --bin training-teaching-system" 显式指定。
-    const DEV_FEATURES = ' --features role-teacher -- --bin training-teaching-system'
+  // dev 模式下所有窗口都编译同一个 teacher 二进制（mainBinaryName=training-teaching-system），
+  // 其 required-features 为 role-teacher，必须显式启用，否则 tauri dev 会报
+  // "target training-teaching-system requires the features: role-teacher"
+  // 由于 Cargo.toml 不再声明 default-run（避免非 teacher 角色 tauri build 时
+  // 把不存在的 system.exe 当作 rename 源），tauri dev 内部 cargo run 无法确定
+  // 运行哪个 bin，必须通过 "-- --bin training-teaching-system" 显式指定。
+  const DEV_FEATURES = ' --features role-teacher -- --bin training-teaching-system'
 
-  if (selectedApps.length === 1) {
+  if (selectedApps.length === 0) {
+    // 未选择任何 Tauri 窗口（例如仅选择了视频管理系统），跳过窗口启动
+    // 避免访问 selectedApps[0] 触发 "Cannot read properties of undefined"
+    console.log('[dev-all] 未选择 Tauri 窗口，跳过窗口编译启动（仅启动基础服务/视频管理系统）')
+    console.log()
+
+  } else if (selectedApps.length === 1) {
     // 只启动一个窗口，直接用 tauri dev
     const app = selectedApps[0]
     const cmd = `npx tauri dev -c ${app.config}${DEV_FEATURES}${app.args ? ' ' + app.args : ''}`
@@ -962,12 +995,117 @@ async function main() {
     }
   }
 
+  // ── Step 6: 启动视频管理系统（如果选择了）──
+  let videoMgmtProcs = []
+  if (videoMgmtEnabled) {
+    console.log()
+    console.log('[dev-all] 启动视频管理系统...')
+
+    const { existsSync } = await import('node:fs')
+    if (!existsSync(VIDEO_MGMT_CLIENT_DIR)) {
+      console.error(`[dev-all] 视频管理系统客户端目录不存在: ${VIDEO_MGMT_CLIENT_DIR}`)
+    } else if (!existsSync(VIDEO_MGMT_SERVER_DIR)) {
+      console.error(`[dev-all] 视频管理系统服务端目录不存在: ${VIDEO_MGMT_SERVER_DIR}`)
+    } else {
+      // 检查视频管理系统后端是否已在运行
+      const videoMgmtServerRunning = await tcpProbe(VIDEO_MGMT_SERVER_PORT)
+      let videoMgmtServerProc = null
+
+      if (videoMgmtServerRunning) {
+        console.log(`[dev-all] 视频管理系统后端已在运行 (port ${VIDEO_MGMT_SERVER_PORT})，跳过启动`)
+      } else {
+        console.log('[dev-all] 启动视频管理系统后端...')
+        videoMgmtServerProc = spawn('cmd', ['/c', 'npm run dev'], {
+          stdio: 'pipe',
+          shell: false,
+          windowsHide: false,
+          cwd: VIDEO_MGMT_SERVER_DIR,
+          env: {
+            ...process.env,
+            PORT: String(VIDEO_MGMT_SERVER_PORT),
+          },
+        })
+
+        const vmServerPrefix = '\x1b[36m[VideoMgmt-Server]\x1b[0m '
+        videoMgmtServerProc.stdout?.on('data', d => {
+          process.stdout.write(`${vmServerPrefix}${d}`)
+          writeLog('VideoMgmt-Server', 'stdout', d)
+        })
+        videoMgmtServerProc.stderr?.on('data', d => {
+          process.stderr.write(`${vmServerPrefix}${d}`)
+          writeLog('VideoMgmt-Server', 'stderr', d)
+        })
+        videoMgmtServerProc.on('exit', code => {
+          console.log(`\n[dev-all] 视频管理系统后端进程退出 (code=${code})`)
+        })
+
+        // 等待后端就绪
+        process.stdout.write(`[dev-all] 等待视频管理系统后端就绪 (port ${VIDEO_MGMT_SERVER_PORT}) `)
+        const vmStart = Date.now()
+        let vmReady = false
+        while (Date.now() - vmStart < 30000) {
+          if (videoMgmtServerProc.exitCode !== null) {
+            console.log(`\n[dev-all] 视频管理系统后端异常退出 (code=${videoMgmtServerProc.exitCode})`)
+            break
+          }
+          const ok = await tcpProbe(VIDEO_MGMT_SERVER_PORT)
+          if (ok) { vmReady = true; break }
+          process.stdout.write('.')
+          await new Promise(r => setTimeout(r, 500))
+        }
+        if (vmReady) {
+          console.log(` OK (${((Date.now() - vmStart) / 1000).toFixed(1)}s)`)
+        } else {
+          console.log(` TIMEOUT`)
+          console.warn('[dev-all] 视频管理系统后端启动超时，将尝试继续...')
+        }
+      }
+
+      // 启动视频管理系统 Tauri 应用
+      console.log('[dev-all] 启动视频管理系统 Tauri 应用...')
+      const videoMgmtTauriProc = spawn('cmd', ['/c', 'npx tauri dev'], {
+        stdio: 'pipe',
+        shell: false,
+        windowsHide: false,
+        cwd: VIDEO_MGMT_CLIENT_DIR,
+        env: {
+          ...process.env,
+          PATH: `${PATH_PREFIX};${process.env.PATH}`,
+          GIO_EXTRA_MODULES: '',
+          GIO_USE_VFS: 'local',
+        },
+      })
+
+      const vmTauriPrefix = '\x1b[35m[VideoMgmt-Tauri]\x1b[0m '
+      videoMgmtTauriProc.stdout?.on('data', d => {
+        process.stdout.write(`${vmTauriPrefix}${d}`)
+        writeLog('VideoMgmt-Tauri', 'stdout', d)
+      })
+      videoMgmtTauriProc.stderr?.on('data', d => {
+        process.stderr.write(`${vmTauriPrefix}${d}`)
+        writeLog('VideoMgmt-Tauri', 'stderr', d)
+      })
+      videoMgmtTauriProc.on('exit', code => {
+        console.log(`\n[dev-all] 视频管理系统 Tauri 进程退出 (code=${code})`)
+      })
+
+      if (videoMgmtServerProc) {
+        videoMgmtProcs.push({ name: 'VideoMgmt-Server', proc: videoMgmtServerProc })
+      }
+      videoMgmtProcs.push({ name: 'VideoMgmt-Tauri', proc: videoMgmtTauriProc })
+    }
+  }
+
   // ── 进程管理 ──
   const procs = [
-    { name: 'Server', proc: serverProc },
     { name: 'Vite', proc: viteProc },
     ...tauriProcs,
+    ...videoMgmtProcs,
   ]
+  // Server 如由我们启动，加入清理列表（已在运行时为 null，不加入）
+  if (serverProc) {
+    procs.unshift({ name: 'Server', proc: serverProc })
+  }
   // ZLMediaKit 和 License 如果由我们启动，加入清理列表
   if (zlmProc) {
     procs.push({ name: 'ZLM', proc: zlmProc })
@@ -984,7 +1122,7 @@ async function main() {
     console.log('\n[dev-all] 正在关闭所有进程...')
     procs.forEach(({ name, proc }) => killProcessTreeSync(proc, name))
     // 同步再检查端口，确保端口释放
-    for (const port of [VITE_PORT, SERVER_PORT, LICENSE_PORT, ZLM_PORT]) {
+    for (const port of [VITE_PORT, SERVER_PORT, SERVER_HTTPS_PORT, LICENSE_PORT, ZLM_PORT, VIDEO_MGMT_SERVER_PORT]) {
       try {
         const result = execSync(`netstat -ano | findstr :${port} | findstr LISTENING`, {
           encoding: 'utf-8', stdio: 'pipe', windowsHide: true,

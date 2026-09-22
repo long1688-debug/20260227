@@ -1,5 +1,8 @@
 <template>
-  <div class="audio-level-indicator" title="音频电平">
+  <div
+    class="audio-level-indicator"
+    title="音频电平"
+  >
     <div class="audio-bar-container">
       <div
         v-for="i in 10"

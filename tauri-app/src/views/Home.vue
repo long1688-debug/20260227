@@ -3,9 +3,13 @@
     <!-- 头部区域 -->
     <div class="header-section">
       <div class="logo-container">
-        <div class="logo-icon">🎓</div>
+        <div class="logo-icon">
+          🎓
+        </div>
         <h1>实训教学实践系统</h1>
-        <p class="subtitle">Training Teaching Practice System</p>
+        <p class="subtitle">
+          Training Teaching Practice System
+        </p>
       </div>
     </div>
 
@@ -14,8 +18,13 @@
       <h2>系统功能入口</h2>
       <div class="nav-grid">
         <!-- 教师端 -->
-        <router-link to="/teacher" class="nav-card teacher-card">
-          <div class="nav-icon">👨‍🏫</div>
+        <router-link
+          to="/teacher"
+          class="nav-card teacher-card"
+        >
+          <div class="nav-icon">
+            👨‍🏫
+          </div>
           <div class="nav-info">
             <h3>教师端</h3>
             <p>视频教学、学生管理、作业批改</p>
@@ -23,8 +32,13 @@
         </router-link>
 
         <!-- 学生端 -->
-        <router-link to="/student" class="nav-card student-card">
-          <div class="nav-icon">👨‍🎓</div>
+        <router-link
+          to="/student"
+          class="nav-card student-card"
+        >
+          <div class="nav-icon">
+            👨‍🎓
+          </div>
           <div class="nav-info">
             <h3>学生端</h3>
             <p>在线学习、实验实训、提交报告</p>
@@ -32,8 +46,13 @@
         </router-link>
 
         <!-- Web功能 -->
-        <router-link to="/web" class="nav-card web-card">
-          <div class="nav-icon">🌐</div>
+        <router-link
+          to="/web"
+          class="nav-card web-card"
+        >
+          <div class="nav-icon">
+            🌐
+          </div>
           <div class="nav-info">
             <h3>Web功能</h3>
             <p>学生实训、教师管理、视觉分析</p>
@@ -41,8 +60,13 @@
         </router-link>
 
         <!-- 学生管理 -->
-        <router-link to="/students" class="nav-card students-card">
-          <div class="nav-icon">📚</div>
+        <router-link
+          to="/students"
+          class="nav-card students-card"
+        >
+          <div class="nav-icon">
+            📚
+          </div>
           <div class="nav-info">
             <h3>学生实训管理</h3>
             <p>学生列表、任务管理、进度追踪</p>
@@ -50,8 +74,13 @@
         </router-link>
 
         <!-- 系统状态 -->
-        <router-link to="/status" class="nav-card status-card">
-          <div class="nav-icon">📊</div>
+        <router-link
+          to="/status"
+          class="nav-card status-card"
+        >
+          <div class="nav-icon">
+            📊
+          </div>
           <div class="nav-info">
             <h3>系统状态分析</h3>
             <p>资源监控、服务状态、性能指标</p>
@@ -59,8 +88,13 @@
         </router-link>
 
         <!-- 服务端管理 -->
-        <router-link to="/server" class="nav-card server-card">
-          <div class="nav-icon">🖥️</div>
+        <router-link
+          to="/server"
+          class="nav-card server-card"
+        >
+          <div class="nav-icon">
+            🖥️
+          </div>
           <div class="nav-info">
             <h3>服务端管理</h3>
             <p>服务器配置、服务监控、日志管理</p>
@@ -68,8 +102,13 @@
         </router-link>
 
         <!-- 注册服务器管理 -->
-        <router-link to="/license" class="nav-card license-card">
-          <div class="nav-icon">🔑</div>
+        <router-link
+          to="/license"
+          class="nav-card license-card"
+        >
+          <div class="nav-icon">
+            🔑
+          </div>
           <div class="nav-info">
             <h3>注册服务器管理</h3>
             <p>许可证管理、服务器注册</p>
@@ -77,8 +116,13 @@
         </router-link>
 
         <!-- 系统日志 -->
-        <router-link to="/logs" class="nav-card logs-card">
-          <div class="nav-icon">📝</div>
+        <router-link
+          to="/logs"
+          class="nav-card logs-card"
+        >
+          <div class="nav-icon">
+            📝
+          </div>
           <div class="nav-info">
             <h3>系统日志</h3>
             <p>日志查看、故障排查、审计追踪</p>
@@ -86,8 +130,13 @@
         </router-link>
 
         <!-- 思维导图 -->
-        <router-link to="/mindmap" class="nav-card mindmap-card">
-          <div class="nav-icon">🧠</div>
+        <router-link
+          to="/mindmap"
+          class="nav-card mindmap-card"
+        >
+          <div class="nav-icon">
+            🧠
+          </div>
           <div class="nav-info">
             <h3>思维导图</h3>
             <p>知识梳理、教学规划、创意记录</p>

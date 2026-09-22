@@ -1,24 +1,90 @@
 <template>
   <div class="license-guard">
-    <!-- 许可证未激活状态 -->
+    <!-- 正在检测许可证：永久码检测到后会直接进入系统，
+         这里只做极短过渡，避免激活表单先闪一下再消失 -->
     <div
-      v-if="!isActivated"
+      v-if="checking"
+      class="license-checking"
+    >
+      <div class="checking-card">
+        <el-icon
+          class="is-loading"
+          :size="22"
+        >
+          <Loading />
+        </el-icon>
+        <p>正在检测许可证…</p>
+      </div>
+    </div>
+
+    <!-- 两种状态共用同一张卡片：
+         ① 无任何注册 → 保留现有状态（30 分钟试用倒计时 + 激活表单）
+         ② 已激活的试用/临时码 → 显示剩余试用天数倒计时（可展开表单换正式码） -->
+    <div
+      v-else-if="!isActivated || isTrialLicense"
       class="license-activation"
     >
       <div class="activation-header">
-        <h2>软件许可证激活</h2>
-        <p>请激活软件许可证以继续使用教师端功能</p>
+        <h2>{{ isTrialLicense ? '试用许可证' : '软件许可证激活' }}</h2>
+        <p>{{ isTrialLicense ? '当前为试用授权，激活正式许可证后可长期使用' : '请激活软件许可证以继续使用教师端功能' }}</p>
       </div>
 
       <div class="activation-content">
-        <!-- 机器码显示 -->
-        <div class="machine-code-section">
+        <!-- 试用码：剩余试用天数倒计时 -->
+        <div
+          v-if="isTrialLicense"
+          class="trial-days-box"
+        >
+          <div class="trial-days-label">
+            剩余试用天数
+          </div>
+          <div
+            class="trial-days-value"
+            :class="{ 'trial-days-warning': trialDaysLeft <= 3 }"
+          >
+            {{ trialDaysLeft }}
+            <span class="trial-days-unit">天</span>
+          </div>
+          <div class="trial-expiry">
+            到期时间：{{ formatDate(registrationInfo?.expiry_date) }}
+          </div>
+        </div>
+
+        <!-- 试用码：进入系统（永久码启动时不会停留在此页） -->
+        <div
+          v-if="isTrialLicense"
+          class="trial-enter-section"
+        >
+          <el-button
+            type="primary"
+            size="default"
+            style="width: 100%; --el-button-bg-color: #4CC9F0; --el-button-border-color: #4CC9F0; --el-button-text-color: #0D1B2A; --el-button-hover-bg-color: #3db8e0; --el-button-hover-border-color: #3db8e0; --el-button-hover-text-color: #0D1B2A; --el-color-primary: #4CC9F0; --el-color-primary-light-3: #7dd8f5; --el-color-primary-light-5: #a5e4f8; --el-color-primary-light-7: #cdeffa; --el-color-primary-light-9: #f0faff; --el-color-primary-dark-2: #3db8e0;"
+            @click="$emit('license-verified')"
+          >
+            进入系统
+          </el-button>
+          <el-button
+            link
+            type="primary"
+            size="default"
+            style="width: 100%; --el-color-primary: #4CC9F0; --el-color-primary-light-5: #a5e4f8;"
+            @click="showUpgradeForm = !showUpgradeForm"
+          >
+            {{ showUpgradeForm ? '收起许可证输入' : '已有正式许可证？立即激活' }}
+          </el-button>
+        </div>
+
+        <!-- 机器码显示（试用码默认收起，展开后可换正式许可证） -->
+        <div
+          v-if="!isActivated || showUpgradeForm"
+          class="machine-code-section"
+        >
           <h3>机器码</h3>
           <div class="machine-code-display">
             <el-input
               v-model="machineCode"
               readonly
-              size="large"
+              size="default"
             >
               <template #append>
                 <el-button
@@ -30,14 +96,13 @@
               </template>
             </el-input>
           </div>
-          <p class="machine-code-hint">
-            请将此机器码提供给管理员获取许可证密钥（也可先获取未绑定授权码，激活时联网自动绑定本机）
-          </p>
         </div>
 
-        <!-- 许可证激活输入 -->
-        <div class="license-activation-section">
-          <h3>许可证激活</h3>
+        <!-- 许可证激活输入（试用码默认收起，展开后可换正式许可证） -->
+        <div
+          v-if="!isActivated || showUpgradeForm"
+          class="license-activation-section"
+        >
           <el-form
             :model="activationForm"
             :rules="activationRules"
@@ -46,39 +111,19 @@
             <el-form-item
               label="许可证密钥"
               prop="registrationCode"
+              class="required-field"
             >
               <el-input
                 v-model="activationForm.registrationCode"
                 placeholder="请输入许可证密钥"
-                size="large"
+                size="default"
                 :disabled="activating"
-              />
-            </el-form-item>
-            <el-form-item
-              label="用户名（选填）"
-              prop="userName"
-            >
-              <el-input
-                v-model="activationForm.userName"
-                placeholder="选填，如学校名称；留空可在控制台补充"
-                size="large"
-                :disabled="activating"
-              />
-            </el-form-item>
-            <el-form-item label="服务器地址">
-              <el-input
-                v-model="activationForm.serverUrl"
-                placeholder="留空使用默认授权服务"
-                size="large"
-                :disabled="activating"
-                @change="checkServerStatus"
-                @keyup.enter="checkServerStatus"
               />
             </el-form-item>
             <el-form-item>
               <el-button
                 type="primary"
-                size="large"
+                size="default"
                 :loading="activating"
                 style="width: 100%;"
                 @click="activateLicense"
@@ -94,42 +139,21 @@
           v-if="trialActive && !isActivated"
           class="trial-info"
         >
-          <el-alert
-            title="试用版"
-            type="warning"
-            show-icon
-            :closable="false"
-          >
-            <template #default>
-              <div class="trial-countdown">
-                <span>剩余试用时间：</span>
+          <div class="trial-info-content">
+            <el-icon class="trial-icon"><WarningFilled /></el-icon>
+            <div class="trial-text">
+              <span class="trial-title">试用版</span>
+              <span class="trial-countdown">
+                剩余试用时间：
                 <span
                   class="countdown-time"
                   :class="{ 'countdown-warning': isWarning }"
                 >
                   {{ remainingFormatted }}
                 </span>
-              </div>
-            </template>
-          </el-alert>
-        </div>
-
-        <!-- 服务器状态 -->
-        <div class="server-status">
-          <el-descriptions
-            :column="1"
-            border
-            size="small"
-          >
-            <el-descriptions-item label="许可证服务器">
-              <el-tag :type="serverOnline ? 'success' : 'danger'">
-                {{ serverOnline ? '在线' : '离线' }}
-              </el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item label="服务器地址">
-              {{ activationForm.serverUrl || DEFAULT_AUTH_SERVER_URL }}
-            </el-descriptions-item>
-          </el-descriptions>
+              </span>
+            </div>
+          </div>
         </div>
 
         <!-- 试用已用完提示（30 分钟试用到期后不再发放新试用） -->
@@ -151,42 +175,32 @@
           </el-alert>
         </div>
 
-        <!-- 试用按钮 -->
+        <!-- 试用按钮（仅无任何注册时显示；已激活的试用码不重复发 30 分钟试用） -->
         <div
-          v-if="!trialExhausted"
+          v-if="!trialExhausted && !isActivated"
           class="trial-button-section"
         >
           <el-button
             type="warning"
-            size="large"
-            plain
+            size="default"
             :loading="startingTrial"
-            style="width: 100%;"
             @click="startTrial"
           >
-            ⏳ 未注册试用30分钟
+             未注册试用30分钟
           </el-button>
-          <p class="trial-hint">
-            试用期间可体验全部功能，到期后需激活许可证才能继续使用
-          </p>
-        </div>
-
-        <!-- 退出应用按钮 -->
-        <div class="exit-section">
           <el-button
-            type="info"
-            size="large"
-            plain
-            style="width: 100%;"
-            @click="exitApplication"
+            type="danger"
+            size="default"
+            @click="handleExit"
           >
-            退出应用
+            退出
           </el-button>
         </div>
       </div>
     </div>
 
-    <!-- 许可证已激活状态 -->
+    <!-- 已激活的永久码：启动时不再弹出本页（检查阶段直接向上抛 license-verified 进入系统），
+         此处仅作为兜底渲染，正常情况下不会停留在此状态 -->
     <div
       v-else
       class="license-activated"
@@ -204,70 +218,17 @@
             >
               进入系统
             </el-button>
-            <el-button @click="showLicenseDetails = true">
-              查看详情
-            </el-button>
           </template>
         </el-result>
       </div>
     </div>
-
-    <!-- 许可证详情对话框 -->
-    <el-dialog
-      v-model="showLicenseDetails"
-      title="许可证信息"
-      width="500px"
-    >
-      <el-descriptions
-        :column="1"
-        border
-      >
-        <el-descriptions-item label="激活状态">
-          <el-tag type="success">
-            已激活
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="用户名">
-          {{ registrationInfo?.user_name }}
-        </el-descriptions-item>
-        <el-descriptions-item label="机器码">
-          {{ registrationInfo?.machine_code }}
-        </el-descriptions-item>
-        <el-descriptions-item label="许可证密钥">
-          {{ registrationInfo?.registration_code }}
-        </el-descriptions-item>
-        <el-descriptions-item label="许可证类型">
-          {{ registrationInfo?.license_type === 'permanent' ? '永久版' : '试用版' }}
-        </el-descriptions-item>
-        <el-descriptions-item label="激活时间">
-          {{ formatDate(registrationInfo?.register_date) }}
-        </el-descriptions-item>
-        <el-descriptions-item
-          v-if="registrationInfo?.expiry_date"
-          label="到期时间"
-        >
-          {{ formatDate(registrationInfo?.expiry_date) }}
-        </el-descriptions-item>
-      </el-descriptions>
-
-      <template #footer>
-        <el-button @click="showLicenseDetails = false">
-          关闭
-        </el-button>
-        <el-button
-          type="danger"
-          @click="deactivateLicense"
-        >
-          停用许可证
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { WarningFilled, Loading } from '@element-plus/icons-vue';
 import { useTrial } from '../composables/useTrial';
 import { exitApplication } from '../utils/tauri-api';
 
@@ -276,7 +237,8 @@ import { exitApplication } from '../utils/tauri-api';
 // 【预留】上线部署后替换为公网授权服务器地址，例如 "https://license.example.com"
 // 激活表单中的服务器地址留空时即使用此默认值
 // 注意：未绑定授权码（签发时机器码留空）必须联网激活，地址不可用时无法完成绑定
-const DEFAULT_AUTH_SERVER_URL = 'http://localhost:8083';
+// 默认地址在 onMounted 时从统一配置（config/network.ini）更新为真实局域网 IP
+let DEFAULT_AUTH_SERVER_URL = 'http://127.0.0.1:8083';
 
 const props = defineProps({
   autoCheck: {
@@ -295,6 +257,32 @@ const registrationInfo = ref(null);
 const serverOnline = ref(false);
 const activating = ref(false);
 const showLicenseDetails = ref(false);
+
+// 许可证检测中：只在拿到结果前渲染"检测中"过渡，
+// 避免永久码场景下激活表单先闪一下再消失
+const checking = ref(true);
+
+// 试用码卡片上"换正式许可证"表单的展开状态
+const showUpgradeForm = ref(false);
+
+// 到期时间戳（毫秒），配合 nowRef 每秒刷新试用天数倒计时
+const expiryTs = ref(0);
+const nowRef = ref(Date.now());
+let expiryTimer = null;
+
+// 已激活的试用/临时码：显示剩余试用天数（永久码不走这个分支）
+const isTrialLicense = computed(() => {
+  if (!isActivated.value || !registrationInfo.value) {return false;}
+  if (registrationInfo.value.license_type === 'permanent') {return false;}
+  return expiryTs.value > 0;
+});
+
+const trialDaysLeft = computed(() => {
+  if (!isTrialLicense.value) {return 0;}
+  const ms = expiryTs.value - nowRef.value;
+  if (ms <= 0) {return 0;}
+  return Math.ceil(ms / (24 * 60 * 60 * 1000));
+});
 
 const activationForm = ref({
   registrationCode: '',
@@ -350,17 +338,69 @@ watch(expired, (isExpired) => {
 
 // 方法
 onMounted(async () => {
-  // 每次启动都显示激活页：试用状态以后端为准（未激活时后端每次启动发放 30 分钟），
-  // 不再用 localStorage 倒计时静默进入——激活表单必须始终可见、可操作
+  // 从统一配置（config/network.ini）更新授权服务器默认地址
+  try {
+    const { getServiceUrl } = await import('../utils/networkConfig.js');
+    const url = await getServiceUrl('license');
+    if (url) { DEFAULT_AUTH_SERVER_URL = url; }
+  } catch (e) {
+    console.warn('[LicenseGuard] 读取授权服务器配置失败，使用默认地址:', e?.message);
+  }
+  // 启动时按许可证类型分流：
+  //   永久码 → 不弹激活页，直接进入系统
+  //   试用码 → 弹出本页，显示剩余试用天数倒计时
+  //   无任何注册 → 保留原状态（30 分钟试用 + 激活表单）
   if (props.autoCheck) {
-    await checkLicenseStatus();
-    // 总是检测服务器状态：不填地址时也要按默认地址检测，
-    // 否则 serverOnline 停留在初始 false，明明通着也显示"离线"
-    await checkServerStatus();
+    await checkLicenseStatus(true);
+    // 永久码已直接进入，无需再检测服务器状态（组件即将卸载）
+    if (checking.value) {
+      await checkServerStatus();
+    }
+  } else {
+    // 停留在激活页：同样要把窗口还原成初始尺寸（见 restoreWindowSize）
+    await restoreWindowSize();
+    checking.value = false;
   }
 });
 
-async function checkLicenseStatus() {
+/**
+ * 把主窗口还原成 600×640 初始尺寸（激活页渲染前调用）。
+ *
+ * 场景：上一次进入过教师端主界面（窗口已最大化），按 F5 刷新后窗口仍是最大化态，
+ * 而激活页的 body 背景是不透明深色 —— 于是一整块全屏背景压在其它软件上，
+ * 既"尺寸不对"，也挡住并吃掉了对其他软件的点击。
+ *
+ * 只做必要动作：非全屏时 setFullscreen(false) 是空操作；未最大化时跳过 unmaximize；
+ * setSize 由 tauri.conf.json 的 min/max（600×640）兜底，位置沿用原居中位置。
+ */
+async function restoreWindowSize() {
+  if (!window.__TAURI__) return;
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const win = getCurrentWindow();
+    // 非全屏时 tao 直接 return，不会影响最大化状态
+    await win.setFullscreen(false);
+    if (await win.isMaximized()) {
+      await win.unmaximize();
+    }
+    await win.setSize({ type: 'Logical', width: 600, height: 640 });
+    console.log('[LicenseGuard] 激活页窗口已还原为 600×640');
+  } catch (error) {
+    // 还原失败不阻断激活流程（权限缺失、窗口已销毁等）
+    console.warn('[LicenseGuard] 还原窗口尺寸失败:', error);
+  }
+}
+
+/**
+ * 查询注册/试用状态
+ * @param {boolean} autoEnter 永久码是否直接进入系统（仅启动检测时为 true，
+ *                            激活成功后的复检不走自动进入，由调用方自己 emit）
+ * @param {{restoreWindow?: boolean}} opts 是否在渲染激活页前把窗口还原成 600×640。
+ *        启动检测（autoEnter=true）默认还原；激活成功后的复检默认不还原，
+ *        否则窗口会先被缩回 600×640、紧接着又被主界面 maximize，来回跳一下。
+ */
+async function checkLicenseStatus(autoEnter = false, opts = {}) {
+  const restoreWindow = opts.restoreWindow ?? autoEnter;
   try {
     if (window.__TAURI__) {
       const { invoke } = await import('@tauri-apps/api/core');
@@ -371,10 +411,33 @@ async function checkLicenseStatus() {
 
       if (status.activated && status.info) {
         registrationInfo.value = status.info;
-        // 已激活，停止试用倒计时
+        // 到期时间：永久码为 null（或 license_type=permanent），
+        // 有到期时间即视为试用/临时码，渲染剩余天数倒计时
+        const expiry = status.info.expiry_date ? Date.parse(status.info.expiry_date) : 0;
+        expiryTs.value = Number.isFinite(expiry) ? expiry : 0;
+
+        // 已激活，停止 30 分钟试用倒计时
         if (trialActive.value) {
           stopTrial();
         }
+
+        // 永久码启动不弹激活页：保持 checking（渲染过渡态）并直接进入系统
+        if (autoEnter && !isTrialLicense.value) {
+          emit('license-verified', { auto: true });
+          // 兜底：若父组件未因 license-verified 卸载本组件（异常情况），
+          // 800ms 后结束过渡态，落到"已激活/进入系统"页，避免一直卡在检测中
+          setTimeout(() => {
+            checking.value = false;
+          }, 800);
+          return;
+        }
+
+        // 试用码：启动每秒刷新剩余天数
+        if (isTrialLicense.value) {
+          startExpiryTicker();
+        }
+      } else {
+        expiryTs.value = 0;
       }
 
       // 从后端同步试用状态
@@ -394,8 +457,40 @@ async function checkLicenseStatus() {
     console.error('检查许可证状态失败:', error);
     ElMessage.error('检查许可证状态失败');
     emit('license-failed', error);
+  } finally {
+    // 未走"永久码直接进入"的分支，结束过渡态，渲染真正的页面
+    if (!(autoEnter && isActivated.value && !isTrialLicense.value)) {
+      // 激活页将要渲染：先把窗口还原成 600×640，避免以最大化态渲染激活页
+      if (restoreWindow) {
+        await restoreWindowSize();
+      }
+      checking.value = false;
+    }
   }
 }
+
+function startExpiryTicker() {
+  stopExpiryTicker();
+  nowRef.value = Date.now();
+  expiryTimer = setInterval(() => {
+    nowRef.value = Date.now();
+    // 到期后停止刷新（页面停留期间由用户点"进入系统"或后端下次启动清理）
+    if (expiryTs.value && nowRef.value >= expiryTs.value) {
+      stopExpiryTicker();
+    }
+  }, 1000);
+}
+
+function stopExpiryTicker() {
+  if (expiryTimer) {
+    clearInterval(expiryTimer);
+    expiryTimer = null;
+  }
+}
+
+onUnmounted(() => {
+  stopExpiryTicker();
+});
 
 async function checkServerStatus() {
   try {
@@ -445,6 +540,29 @@ async function startTrial() {
     emit('license-verified');
   } finally {
     startingTrial.value = false;
+  }
+}
+
+// 退出应用
+async function handleExit() {
+  try {
+    ElMessageBox.confirm(
+      '确定要退出软件吗？',
+      '确认退出',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    ).then(async () => {
+      await exitApplication();
+    }).catch(() => {
+      // 用户取消
+    });
+  } catch (error) {
+    console.error('退出失败:', error);
+    // 降级：直接退出
+    await exitApplication();
   }
 }
 
@@ -522,7 +640,8 @@ async function deactivateLicense() {
 
       if (result.success) {
         ElMessage.success('许可证已停用');
-        await checkLicenseStatus();
+        // 停用后停留在激活页：还原窗口尺寸
+        await checkLicenseStatus(false, { restoreWindow: true });
         showLicenseDetails.value = false;
       } else {
         ElMessage.error(result.message || '停用失败');
@@ -577,98 +696,147 @@ defineExpose({
 <style scoped>
 .license-guard {
   width: 100%;
-  height: 100vh;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  padding: 20px;
+  background: transparent;
+  padding: 10px;
   box-sizing: border-box;
-  overflow: hidden; /* 防止外层滚动 */
+  overflow: hidden !important;
 }
 
 .license-activation,
 .license-activated {
-  width: 600px;
+  width: 360px;
   max-width: 90vw;
-  max-height: 100vh; /* 使用完整视口高度 */
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-  overflow: hidden; /* 隐藏滚动条 */
+  background: #0D1B2A;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  overflow: hidden !important;
   display: flex;
   flex-direction: column;
+  padding: 4px;
+  max-height: calc(100vh - 40px);
+  border: 1px solid #1A2A3A;
+
+  /* 覆盖 Element Plus 按钮颜色变量 - 让所有子按钮继承 */
+  --el-color-primary: #4CC9F0 !important;
+  --el-color-primary-light-3: #7dd8f5 !important;
+  --el-color-primary-light-5: #a5e4f8 !important;
+  --el-color-primary-light-7: #cdeffa !important;
+  --el-color-primary-light-8: #e0f5fc !important;
+  --el-color-primary-light-9: #f0faff !important;
+  --el-color-primary-dark-2: #3db8e0 !important;
+  --el-color-warning: #facc15 !important;
+  --el-color-warning-light-3: #fdd84a !important;
+  --el-color-warning-light-5: #fde472 !important;
+  --el-color-warning-light-7: #fef09a !important;
+  --el-color-warning-light-8: #fef5b2 !important;
+  --el-color-warning-light-9: #fefbe6 !important;
+  --el-color-warning-dark-2: #eab308 !important;
+  --el-color-danger: #ef4444 !important;
+  --el-color-danger-light-3: #f27272 !important;
+  --el-color-danger-light-5: #f59a9a !important;
+  --el-color-danger-light-7: #f8c2c2 !important;
+  --el-color-danger-light-8: #fad4d4 !important;
+  --el-color-danger-light-9: #fdeaea !important;
+  --el-color-danger-dark-2: #dc2626 !important;
+  --el-color-success: #4ade80 !important;
+  --el-color-success-light-3: #7de8a8 !important;
+  --el-color-success-light-5: #a5f0c0 !important;
+  --el-color-success-light-7: #cdf8d8 !important;
+  --el-color-success-light-8: #e0fcea !important;
+  --el-color-success-light-9: #f0fef5 !important;
+  --el-color-success-dark-2: #3dc870 !important;
+  --el-color-info: #8B949E !important;
+  --el-color-info-light-3: #a8b0b8 !important;
+  --el-color-info-light-5: #c0c7cd !important;
+  --el-color-info-light-7: #d8dde2 !important;
+  --el-color-info-light-8: #e4e8ec !important;
+  --el-color-info-light-9: #f4f5f6 !important;
+  --el-color-info-dark-2: #6E7681 !important;
+}
+
+.license-activation *,
+.license-activated * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.license-activation ::-webkit-scrollbar,
+.license-activated ::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 .activation-header {
-  background: #409eff;
-  color: white;
-  padding: 16px 30px; /* 进一步减小头部padding */
+  background: #4CC9F0;
+  color: #E0E1DD;
+  padding: 4px 10px;
   text-align: center;
   flex-shrink: 0;
+  border-radius: 6px;
+  margin-bottom: 3px;
 }
 
 .activation-header h2 {
-  margin: 0 0 6px 0;
-  font-size: 22px; /* 缩小标题 */
+  margin: 0 0 1px 0;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.2;
+  color: #E0E1DD;
 }
 
 .activation-header p {
   margin: 0;
-  opacity: 0.9;
-  font-size: 13px; /* 缩小副标题 */
+  color: #C9D1D9;
+  font-size: 9px;
 }
 
 .activation-content {
-  padding: 16px 30px 20px 30px; /* 减小padding */
+  padding: 2px 6px 4px 6px;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px; /* 进一步减小间距 */
-  overflow: hidden; /* 隐藏内部滚动 */
+  gap: 2px;
+  overflow: hidden !important;
 }
 
-.machine-code-section,
-.registration-code-section {
+.machine-code-section {
   margin-bottom: 0;
 }
 
-.machine-code-section h3,
-.registration-code-section h3 {
-  margin: 0 0 6px 0;
-  color: #303133;
-  font-size: 15px; /* 缩小标题 */
+.machine-code-section h3 {
+  margin: 0 0 4px 0;
+  color: #E0E1DD;
+  font-size: 11px;
   font-weight: 500;
 }
 
 .machine-code-display {
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 
-.machine-code-hint {
-  color: #909399;
-  font-size: 11px; /* 进一步缩小字体 */
-  margin: 0;
-  line-height: 1.3;
+.license-activation-section {
+  margin-top: 0;
 }
 
 .trial-info {
   margin-bottom: 0;
 }
 
-/* 优化试用版提示框 */
 .trial-info :deep(.el-alert) {
-  padding: 8px 12px; /* 减小内边距 */
+  padding: 6px 10px;
 }
 
 .trial-info :deep(.el-alert__title) {
-  font-size: 13px; /* 缩小标题 */
+  font-size: 12px;
 }
 
 .trial-info :deep(.el-alert__description) {
-  font-size: 12px; /* 缩小描述 */
+  font-size: 11px;
   margin-top: 2px;
 }
 
@@ -676,18 +844,18 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .countdown-time {
   font-weight: 700;
-  font-size: 16px;
-  color: #e6a23c;
+  font-size: 14px;
+  color: #facc15;
   font-variant-numeric: tabular-nums;
 }
 
 .countdown-warning {
-  color: #f56c6c;
+  color: #ef4444;
   animation: blink 1s ease-in-out infinite;
 }
 
@@ -696,25 +864,24 @@ defineExpose({
   50% { opacity: 0.5; }
 }
 
-.server-status {
-  margin-top: 0;
-}
-
-/* 优化服务器状态表 */
-.server-status :deep(.el-descriptions) {
-  font-size: 12px; /* 缩小表格字体 */
-}
-
 .trial-button-section {
   margin-top: 0;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 0 !important;
 }
 
-.trial-hint {
-  margin-top: 4px;
-  font-size: 10px; /* 进一步缩小提示文字 */
-  color: #909399;
-  line-height: 1.3;
+.trial-button-section :deep(.el-button) {
+  height: 30px !important;
+  padding: 0 12px !important;
+  font-size: 13px !important;
+  line-height: 30px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  border-radius: 4px !important;
 }
 
 .trial-exhausted-section {
@@ -723,28 +890,232 @@ defineExpose({
 
 .trial-exhausted-hint {
   margin: 4px 0 0 0;
-  font-size: 12px;
-  color: #f56c6c;
+  font-size: 11px;
+  color: #ef4444;
   line-height: 1.3;
 }
 
-.exit-section {
-  margin-top: 0;
-  text-align: center;
+/* ---------- 按钮图标颜色统一（教师端深色主题） ---------- */
+/* 主按钮（激活许可证、进入系统） */
+.license-activation :deep(.el-button--primary),
+.license-activated :deep(.el-button--primary) {
+  background: #4CC9F0 !important;
+  border-color: #4CC9F0 !important;
+  color: #0D1B2A !important;
+}
+
+.license-activation :deep(.el-button--primary:hover),
+.license-activated :deep(.el-button--primary:hover) {
+  background: #3db8e0 !important;
+  border-color: #3db8e0 !important;
+  color: #0D1B2A !important;
+}
+
+.license-activation :deep(.el-button--primary:active),
+.license-activated :deep(.el-button--primary:active) {
+  background: #2ea7d0 !important;
+  border-color: #2ea7d0 !important;
+  color: #0D1B2A !important;
+}
+
+/* 警告按钮（未注册试用30分钟） */
+.license-activation :deep(.el-button--warning) {
+  background: #facc15 !important;
+  border-color: #facc15 !important;
+  color: #0D1B2A !important;
+}
+
+.license-activation :deep(.el-button--warning:hover) {
+  background: #eab308 !important;
+  border-color: #eab308 !important;
+  color: #0D1B2A !important;
+}
+
+/* 危险按钮（退出） */
+.license-activation :deep(.el-button--danger) {
+  background: #ef4444 !important;
+  border-color: #ef4444 !important;
+  color: #E0E1DD !important;
+}
+
+.license-activation :deep(.el-button--danger:hover) {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #E0E1DD !important;
+}
+
+/* 链接按钮（已有正式许可证？立即激活） */
+.license-activation :deep(.el-button--primary.is-link) {
+  color: #4CC9F0 !important;
+}
+
+.license-activation :deep(.el-button--primary.is-link:hover) {
+  color: #3db8e0 !important;
+}
+
+/* 复制按钮 */
+.license-activation :deep(.el-input-group__append .el-button) {
+  background: #1B263B !important;
+  border-color: #2d3a4f !important;
+  color: #4CC9F0 !important;
+}
+
+.license-activation :deep(.el-input-group__append .el-button:hover) {
+  background: #2d3a4f !important;
+  border-color: #4CC9F0 !important;
+  color: #4CC9F0 !important;
+}
+
+/* 按钮图标颜色 */
+.license-activation :deep(.el-button .el-icon),
+.license-activated :deep(.el-button .el-icon) {
+  color: inherit !important;
+}
+
+/* Loading 图标颜色 */
+.license-checking :deep(.el-icon.is-loading) {
+  color: #4CC9F0 !important;
+}
+
+/* 警告图标颜色 */
+.trial-info :deep(.el-icon) {
+  color: #facc15 !important;
+}
+
+/* Alert 图标颜色 */
+.trial-exhausted-section :deep(.el-alert .el-alert__icon) {
+  color: #ef4444 !important;
+}
+
+/* ---------- 输入框样式统一 ---------- */
+.license-activation :deep(.el-input__wrapper) {
+  background: #1B263B !important;
+  border-color: #2d3a4f !important;
+  box-shadow: none !important;
+}
+
+.license-activation :deep(.el-input__wrapper:hover) {
+  border-color: #4CC9F0 !important;
+}
+
+.license-activation :deep(.el-input__wrapper.is-focus) {
+  border-color: #4CC9F0 !important;
+}
+
+.license-activation :deep(.el-input__inner) {
+  color: #E0E1DD !important;
+  background: transparent !important;
+}
+
+.license-activation :deep(.el-input__inner::placeholder) {
+  color: #6E7681 !important;
+}
+
+.license-activation :deep(.el-input-group__append) {
+  background: #1B263B !important;
+  border-color: #2d3a4f !important;
+}
+
+/* ---------- 表单标签颜色 ---------- */
+.license-activation :deep(.el-form-item__label) {
+  color: #E0E1DD !important;
+}
+
+/* ---------- 结果图标颜色 ---------- */
+.license-activated :deep(.el-result__icon) {
+  color: #4ade80 !important;
+}
+
+.license-activated :deep(.el-result__title) {
+  color: #E0E1DD !important;
+}
+
+.license-activated :deep(.el-result__subtitle) {
+  color: #C9D1D9 !important;
 }
 
 .activation-success {
-  padding: 40px;
+  padding: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 1;
 }
 
+/* ---------- 启动检测过渡态（永久码不弹页，只短暂显示） ---------- */
+.license-checking {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.checking-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 36px;
+  background: #0D1B2A;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  color: #C9D1D9;
+  font-size: 13px;
+  border: 1px solid #1A2A3A;
+}
+
+.checking-card p {
+  margin: 0;
+}
+
+/* ---------- 试用码：剩余试用天数倒计时 ---------- */
+.trial-days-box {
+  text-align: center;
+  padding: 6px 0 2px;
+}
+
+.trial-days-label {
+  font-size: 12px;
+  color: #8B949E;
+}
+
+.trial-days-value {
+  margin-top: 4px;
+  font-size: 40px;
+  line-height: 1.1;
+  font-weight: 700;
+  color: #4CC9F0;
+  font-variant-numeric: tabular-nums;
+}
+
+.trial-days-unit {
+  margin-left: 4px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.trial-days-warning {
+  color: #ef4444;
+}
+
+.trial-expiry {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #8B949E;
+}
+
+.trial-enter-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+}
+
 .license-activated {
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+  background: transparent;
+  border-radius: 8px;
+  box-shadow: none;
 }
 
 /* 响应式设计 */
@@ -768,7 +1139,7 @@ defineExpose({
   }
 
   .activation-header h2 {
-    font-size: 18px;
+    font-size: 16px;
   }
 
   .activation-header p {
@@ -780,28 +1151,349 @@ defineExpose({
     gap: 8px;
   }
 
-  .machine-code-section h3,
-  .registration-code-section h3 {
+  .machine-code-section h3 {
     font-size: 13px;
   }
 }
 
 @media (max-width: 480px) {
-  .license-guard {
-    padding: 5px;
+  .license-activation,
+  .license-activated {
+    width: 100%;
+    max-width: none;
+    border-radius: 0;
   }
+}
+</style>
 
-  .activation-header {
-    padding: 10px 15px;
-  }
+<style>
+/* 非 scoped 样式：覆盖全局背景色 */
+.teacher-window.license-pending {
+  background: transparent !important;
+}
 
-  .activation-header h2 {
-    font-size: 16px;
-  }
+.teacher-window.license-pending .main-content,
+.teacher-window.license-pending .video-section {
+  background: transparent !important;
+}
 
-  .activation-content {
-    padding: 10px 15px 14px 15px;
-    gap: 6px;
-  }
+html:has(.teacher-window.license-pending),
+body:has(.teacher-window.license-pending),
+#app:has(.teacher-window.license-pending) {
+  background: transparent !important;
+}
+
+.teacher-window.license-pending .license-guard {
+  padding: 0;
+  align-items: center;
+}
+
+/* 卡片尺寸用 min() 约束：视口小于 600x640 时（缩放/DPI/小窗）不再溢出被四边切掉 */
+.teacher-window.license-pending .license-activation,
+.teacher-window.license-pending .license-activated {
+  width: min(600px, 100%);
+  height: min(640px, 100%);
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0D1B2A;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  border: 1px solid #1A2A3A;
+}
+
+/* 内容区可滚动：内容（机器码+表单+试用信息+天数倒计时）超出卡片高度时
+   走滚动而不是被 overflow:hidden 直接裁掉 */
+.teacher-window.license-pending .license-activation .activation-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* ========== 按钮颜色统一（非 scoped，覆盖 Element Plus 默认样式） ========== */
+
+/* 主按钮（激活许可证、进入系统）- 天蓝色 */
+body .teacher-window.license-pending .license-activation .el-button--primary,
+body .teacher-window.license-pending .license-activated .el-button--primary,
+.license-activation .el-button--primary,
+.license-activated .el-button--primary {
+  background: #4CC9F0 !important;
+  border-color: #4CC9F0 !important;
+  color: #0D1B2A !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-button--primary:hover,
+body .teacher-window.license-pending .license-activated .el-button--primary:hover,
+.license-activation .el-button--primary:hover,
+.license-activated .el-button--primary:hover {
+  background: #3db8e0 !important;
+  border-color: #3db8e0 !important;
+  color: #0D1B2A !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-button--primary:active,
+body .teacher-window.license-pending .license-activated .el-button--primary:active,
+.license-activation .el-button--primary:active,
+.license-activated .el-button--primary:active {
+  background: #2ea7d0 !important;
+  border-color: #2ea7d0 !important;
+  color: #0D1B2A !important;
+}
+
+/* 警告按钮（未注册试用30分钟）- 黄色 */
+body .teacher-window.license-pending .license-activation .el-button--warning,
+.license-activation .el-button--warning {
+  background: #facc15 !important;
+  border-color: #facc15 !important;
+  color: #0D1B2A !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-button--warning:hover,
+.license-activation .el-button--warning:hover {
+  background: #eab308 !important;
+  border-color: #eab308 !important;
+  color: #0D1B2A !important;
+}
+
+/* 危险按钮（退出）- 红色 */
+body .teacher-window.license-pending .license-activation .el-button--danger,
+.license-activation .el-button--danger {
+  background: #ef4444 !important;
+  border-color: #ef4444 !important;
+  color: #E0E1DD !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-button--danger:hover,
+.license-activation .el-button--danger:hover {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #E0E1DD !important;
+}
+
+/* 链接按钮（已有正式许可证？立即激活） */
+body .teacher-window.license-pending .license-activation .el-button--primary.is-link,
+.license-activation .el-button--primary.is-link {
+  color: #4CC9F0 !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-button--primary.is-link:hover,
+.license-activation .el-button--primary.is-link:hover {
+  color: #3db8e0 !important;
+}
+
+/* 复制按钮 */
+body .teacher-window.license-pending .license-activation .el-input-group__append .el-button,
+.license-activation .el-input-group__append .el-button {
+  background: #1B263B !important;
+  border-color: #2d3a4f !important;
+  color: #4CC9F0 !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-input-group__append .el-button:hover,
+.license-activation .el-input-group__append .el-button:hover {
+  background: #2d3a4f !important;
+  border-color: #4CC9F0 !important;
+  color: #4CC9F0 !important;
+}
+
+/* 按钮图标颜色继承按钮文字颜色 */
+body .teacher-window.license-pending .license-activation .el-button .el-icon,
+body .teacher-window.license-pending .license-activated .el-button .el-icon,
+.license-activation .el-button .el-icon,
+.license-activated .el-button .el-icon {
+  color: inherit !important;
+}
+
+/* Loading 图标颜色 - 天蓝色 */
+body .teacher-window.license-pending .license-checking .el-icon.is-loading,
+.license-checking .el-icon.is-loading {
+  color: #4CC9F0 !important;
+}
+
+/* 警告图标颜色 - 黄色 */
+body .teacher-window.license-pending .license-activation .trial-info .el-icon,
+.license-activation .trial-info .el-icon {
+  color: #facc15 !important;
+}
+
+/* Alert 图标颜色 - 红色 */
+body .teacher-window.license-pending .license-activation .trial-exhausted-section .el-alert .el-alert__icon,
+.license-activation .trial-exhausted-section .el-alert .el-alert__icon {
+  color: #ef4444 !important;
+}
+
+/* 输入框样式统一 */
+body .teacher-window.license-pending .license-activation .el-input__wrapper,
+.license-activation .el-input__wrapper {
+  background: #1B263B !important;
+  border-color: #2d3a4f !important;
+  box-shadow: none !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-input__wrapper:hover,
+.license-activation .el-input__wrapper:hover {
+  border-color: #4CC9F0 !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-input__wrapper.is-focus,
+.license-activation .el-input__wrapper.is-focus {
+  border-color: #4CC9F0 !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-input__inner,
+.license-activation .el-input__inner {
+  color: #E0E1DD !important;
+  background: transparent !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-input__inner::placeholder,
+.license-activation .el-input__inner::placeholder {
+  color: #6E7681 !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-input-group__append,
+.license-activation .el-input-group__append {
+  background: #1B263B !important;
+  border-color: #2d3a4f !important;
+}
+
+/* 表单标签颜色 */
+body .teacher-window.license-pending .license-activation .el-form-item__label,
+.license-activation .el-form-item__label {
+  color: #E0E1DD !important;
+}
+
+/* 结果图标颜色 */
+body .teacher-window.license-pending .license-activated .el-result__icon,
+.license-activated .el-result__icon {
+  color: #4ade80 !important;
+}
+
+body .teacher-window.license-pending .license-activated .el-result__title,
+.license-activated .el-result__title {
+  color: #E0E1DD !important;
+}
+
+body .teacher-window.license-pending .license-activated .el-result__subtitle,
+.license-activated .el-result__subtitle {
+  color: #C9D1D9 !important;
+}
+
+/* 试用版文字颜色 */
+body .teacher-window.license-pending .license-activation .trial-title,
+.license-activation .trial-title {
+  color: #E0E1DD !important;
+}
+
+body .teacher-window.license-pending .license-activation .trial-text,
+.license-activation .trial-text {
+  color: #C9D1D9 !important;
+}
+
+/* 试用时间倒计时颜色 - 黄色 */
+body .teacher-window.license-pending .license-activation .countdown-time,
+.license-activation .countdown-time {
+  color: #facc15 !important;
+}
+
+body .teacher-window.license-pending .license-activation .countdown-warning,
+.license-activation .countdown-warning {
+  color: #ef4444 !important;
+}
+
+/* Alert 组件样式 */
+body .teacher-window.license-pending .license-activation .el-alert--error,
+.license-activation .el-alert--error {
+  background: rgba(239, 68, 68, 0.1) !important;
+  border-color: rgba(239, 68, 68, 0.2) !important;
+}
+
+body .teacher-window.license-pending .license-activation .el-alert--error .el-alert__title,
+.license-activation .el-alert--error .el-alert__title {
+  color: #ef4444 !important;
+}
+
+/* Match the teacher window's blue-gray palette without changing status colors. */
+.teacher-window.license-pending .license-activation,
+.teacher-window.license-pending .license-activated {
+  --el-color-primary: #415A77 !important;
+  --el-color-primary-light-3: #778DA9 !important;
+  --el-color-primary-light-5: #9aabc0 !important;
+  --el-color-primary-light-7: #bdc8d6 !important;
+  --el-color-primary-light-9: #e8edf2 !important;
+  --el-color-primary-dark-2: #31465f !important;
+}
+
+.teacher-window.license-pending .activation-header {
+  background: #1B263B;
+  border: 1px solid #415A77;
+}
+
+.teacher-window.license-pending .activation-header h2,
+.teacher-window.license-pending .activation-header p {
+  color: #E0E1DD;
+}
+
+.teacher-window.license-pending .activation-header p {
+  color: #C9D1D9;
+}
+
+.teacher-window.license-pending .trial-days-value,
+.teacher-window.license-pending .license-checking .el-icon.is-loading {
+  color: #778DA9;
+}
+
+.teacher-window.license-pending .license-activation .el-button--primary,
+.teacher-window.license-pending .license-activated .el-button--primary {
+  background: #415A77 !important;
+  border-color: #415A77 !important;
+  color: #E0E1DD !important;
+}
+
+.teacher-window.license-pending .license-activation .el-button--primary:hover,
+.teacher-window.license-pending .license-activated .el-button--primary:hover {
+  background: #778DA9 !important;
+  border-color: #778DA9 !important;
+  color: #0D1B2A !important;
+}
+
+.teacher-window.license-pending .license-activation .el-button--primary:active,
+.teacher-window.license-pending .license-activated .el-button--primary:active {
+  background: #1B263B !important;
+  border-color: #778DA9 !important;
+  color: #E0E1DD !important;
+}
+
+.teacher-window.license-pending .license-activation .el-button--primary.is-link {
+  color: #778DA9 !important;
+}
+
+.teacher-window.license-pending .license-activation .el-button--primary.is-link:hover {
+  color: #9aabc0 !important;
+}
+
+.teacher-window.license-pending .license-activation .el-input-group__append .el-button {
+  background: #415A77 !important;
+  border-color: #415A77 !important;
+  color: #E0E1DD !important;
+}
+
+.teacher-window.license-pending .license-activation .el-input-group__append .el-button:hover {
+  background: #778DA9 !important;
+  border-color: #778DA9 !important;
+  color: #0D1B2A !important;
+}
+
+.teacher-window.license-pending .license-activation .el-input__wrapper:hover,
+.teacher-window.license-pending .license-activation .el-input__wrapper.is-focus {
+  border-color: #778DA9 !important;
+}
+
+.teacher-window.license-pending .license-activation .el-input-group__append {
+  border-color: #415A77 !important;
 }
 </style>

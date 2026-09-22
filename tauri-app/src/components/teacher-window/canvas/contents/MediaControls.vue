@@ -57,7 +57,7 @@ const duration = ref(100);
 // 格式化时间
 const formatTime = (seconds) => {
  if (seconds === Infinity)
- return 'Live';
+ {return 'Live';}
  const mins = Math.floor(seconds / 60);
  const secs = Math.floor(seconds % 60);
  return `${mins}:${secs.toString().padStart(2, '0')}`;

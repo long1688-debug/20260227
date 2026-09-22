@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { pipeline, env } from '@xenova/transformers'
+import { getOnnxExecutionProviders, getYoloInputSize } from '@/utils/gpuDetector'
 import { getCocoDatasetManager } from '@/services/coco-dataset'
 import {
   loadRules as loadPoseRules,
@@ -34,10 +35,10 @@ const LOCAL_MODEL_CONFIG = {
   getModelPath: () => {
     // Tauri 打包环境：使用 asset 协议访问打包资源
     if (typeof window !== 'undefined' && window.__TAURI__ && import.meta.env.PROD) {
-      return 'asset://localhost/models/yolov8n.onnx'
+      return 'asset://localhost/models/yolox_s.onnx'
     }
     // 开发环境：使用 public 目录下的模型
-    return '/models/yolov8n.onnx'
+    return '/models/yolox_s.onnx'
   },
   // 本地模型是否已下载
   available: false
@@ -178,15 +179,16 @@ async function createLocalDetector() {
   const modelPath = LOCAL_MODEL_CONFIG.getModelPath()
   console.log('[VisionStore] 加载本地 ONNX 模型:', modelPath)
 
+  const executionProviders = await getOnnxExecutionProviders()
   const session = await InferenceSession.create(modelPath, {
-    executionProviders: ['wasm'],
+    executionProviders,
     graphOptimizationLevel: 'all',
   })
   const inputName = session.inputNames[0]   // 通常为 'images'
   const outputName = session.outputNames[0] // 通常为 'output0'
-  console.log('[VisionStore] ONNX 模型输入:', inputName, '输出:', outputName)
+  console.log('[VisionStore] ONNX 模型输入:', inputName, '输出:', outputName, 'EP:', executionProviders)
 
-  const INPUT_SIZE = 640 // YOLOv8 标准输入尺寸
+  const INPUT_SIZE = await getYoloInputSize() // 按 GPU 类型选择：NVIDIA 640 / Intel 集显 320
   const NUM_CLASSES = 80
 
   // COCO 80 类标签
@@ -217,12 +219,12 @@ async function createLocalDetector() {
     const keep = []
     const suppressed = new Array(detections.length).fill(false)
     for (let i = 0; i < detections.length; i++) {
-      if (suppressed[i]) continue
+      if (suppressed[i]) {continue}
       keep.push(detections[i])
       for (let j = i + 1; j < detections.length; j++) {
-        if (suppressed[j]) continue
+        if (suppressed[j]) {continue}
         const iou = calculateIoU(detections[i].bbox, detections[j].bbox)
-        if (iou > iouThreshold) suppressed[j] = true
+        if (iou > iouThreshold) {suppressed[j] = true}
       }
     }
     return keep
@@ -283,7 +285,7 @@ async function createLocalDetector() {
         return []
       }
 
-      if (!origW || !origH) return []
+      if (!origW || !origH) {return []}
 
       // === 2. 预处理：resize 到 640x640（letterbox 保持长宽比） ===
       const scale = Math.min(INPUT_SIZE / origW, INPUT_SIZE / origH)
@@ -313,29 +315,34 @@ async function createLocalDetector() {
       const output = outputs[outputName]
       const outputData = output.data
 
-      // === 5. 后处理：解析 YOLOv8 输出 ===
-      // 输出 shape [1, 84, 8400]（channel-first）或 [1, 8400, 84]（anchor-first）
+      // === 5. 后处理：解析 YOLOX 输出 ===
+      // YOLOX 输出 shape: [1, 8400, 85] 或 [8400, 85]
+      // 85 = 4 (x1, y1, x2, y2) + 1 (obj_conf) + 80 (cls_conf)
       const detections = []
-
-      // 自动检测输出格式：如果 dims 是 [1, 84, 8400]，则 channel-first
-      // 如果 dims 是 [1, 8400, 84]，则 anchor-first
       const dims = output.dims
-      const isChannelFirst = dims.length === 3 && dims[1] === 84 && dims[2] === 8400
-      const numAnchors = isChannelFirst ? dims[2] : (dims.length === 3 ? dims[1] : 8400)
+      const stride = 4 + 1 + NUM_CLASSES // 85
+      const numAnchors = dims.length === 3 ? dims[1] : (dims.length === 2 ? dims[0] : 8400)
+
+      const sigmoid = (x) => 1.0 / (1.0 + Math.exp(-x))
 
       for (let i = 0; i < numAnchors; i++) {
+        const offset = i * stride
+        if (offset + stride > outputData.length) {break}
+
+        const x1 = outputData[offset]
+        const y1 = outputData[offset + 1]
+        const x2 = outputData[offset + 2]
+        const y2 = outputData[offset + 3]
+        const objRaw = outputData[offset + 4]
+
+        const objSig = sigmoid(objRaw)
+        if (objSig < 0.01) {continue}
+
         let maxScore = 0
         let maxClassIdx = -1
-
         for (let c = 0; c < NUM_CLASSES; c++) {
-          let score
-          if (isChannelFirst) {
-            // [1, 84, 8400]: data[(4+c) * 8400 + i]
-            score = outputData[(4 + c) * numAnchors + i]
-          } else {
-            // [1, 8400, 84]: data[i * 84 + (4 + c)]
-            score = outputData[i * (4 + NUM_CLASSES) + 4 + c]
-          }
+          const clsRaw = outputData[offset + 5 + c]
+          const score = objSig * sigmoid(clsRaw)
           if (score > maxScore) {
             maxScore = score
             maxClassIdx = c
@@ -343,29 +350,16 @@ async function createLocalDetector() {
         }
 
         if (maxScore >= threshold) {
-          let cx, cy, w, h
-          if (isChannelFirst) {
-            cx = outputData[0 * numAnchors + i]
-            cy = outputData[1 * numAnchors + i]
-            w = outputData[2 * numAnchors + i]
-            h = outputData[3 * numAnchors + i]
-          } else {
-            cx = outputData[i * (4 + NUM_CLASSES) + 0]
-            cy = outputData[i * (4 + NUM_CLASSES) + 1]
-            w = outputData[i * (4 + NUM_CLASSES) + 2]
-            h = outputData[i * (4 + NUM_CLASSES) + 3]
-          }
-
-          // 从 letterbox 后的坐标反变换到原图坐标
-          const x1 = (cx - w / 2 - padX) / scale
-          const y1 = (cy - h / 2 - padY) / scale
-          const x2 = (cx + w / 2 - padX) / scale
-          const y2 = (cy + h / 2 - padY) / scale
+          // YOLOX bbox 是 INPUT_SIZE 空间的绝对坐标，需 letterbox 逆映射
+          const origX1 = (x1 - padX) / scale
+          const origY1 = (y1 - padY) / scale
+          const origX2 = (x2 - padX) / scale
+          const origY2 = (y2 - padY) / scale
 
           detections.push({
             label: COCO_LABELS[maxClassIdx] || 'object',
             score: maxScore,
-            bbox: [x1, y1, x2, y2]
+            bbox: [origX1, origY1, origX2, origY2]
           })
         }
       }
@@ -494,8 +488,8 @@ export const useVisionStore = defineStore('vision', {
     resultCount: (state) => state.analysisResults.length,
     hasFace: (state) => state.faces.length > 0,
     attentionLevel: (state) => {
-      if (state.attentionScore >= 80) return '高'
-      if (state.attentionScore >= 50) return '中'
+      if (state.attentionScore >= 80) {return '高'}
+      if (state.attentionScore >= 50) {return '中'}
       return '低'
     },
     yoloReady: (state) => state.yoloStatus === 'ready',
@@ -670,20 +664,20 @@ export const useVisionStore = defineStore('vision', {
 
     // 获取当前 COCO 图片
     getCurrentCocoImage() {
-      if (this.cocoDataset.images.length === 0) return null
+      if (this.cocoDataset.images.length === 0) {return null}
       return this.cocoDataset.images[this.cocoDataset.imageIndex]
     },
 
     // 下一张 COCO 图片
     nextCocoImage() {
-      if (this.cocoDataset.images.length === 0) return null
+      if (this.cocoDataset.images.length === 0) {return null}
       this.cocoDataset.imageIndex = (this.cocoDataset.imageIndex + 1) % this.cocoDataset.images.length
       return this.getCurrentCocoImage()
     },
 
     // 上一张 COCO 图片
     prevCocoImage() {
-      if (this.cocoDataset.images.length === 0) return null
+      if (this.cocoDataset.images.length === 0) {return null}
       this.cocoDataset.imageIndex = (this.cocoDataset.imageIndex - 1 + this.cocoDataset.images.length) % this.cocoDataset.images.length
       return this.getCurrentCocoImage()
     },
@@ -770,7 +764,7 @@ export const useVisionStore = defineStore('vision', {
         // 随机选取 5 张用于演示
         const demoImages = this.shuffleArray([...images]).slice(0, 5)
         for (const img of demoImages) {
-          if (this.demoMode !== 'running') break
+          if (this.demoMode !== 'running') {break}
 
           const result = await this.analyzeCocoImage(img.fullPath || img.path)
           this.demoResults.push({
@@ -843,7 +837,7 @@ export const useVisionStore = defineStore('vision', {
       let totalDetections = 0
 
       for (let i = 0; i < testImages.length; i++) {
-        if (this.batchTestMode !== 'running') break
+        if (this.batchTestMode !== 'running') {break}
 
         const img = testImages[i]
         try {
@@ -864,7 +858,7 @@ export const useVisionStore = defineStore('vision', {
             confidence: result.objects?.[0]?.confidence || 0
           })
 
-          if (isCorrect) correctCount++
+          if (isCorrect) {correctCount++}
           totalDetections += detectedLabels.length
         } catch (e) {
           this.batchTestResults.push({
@@ -918,14 +912,14 @@ export const useVisionStore = defineStore('vision', {
     // 获取指定类别的 COCO 参考图片
     async getReferenceImagesForCategory(category, count = 3) {
       const images = await this.loadCocoDatasetImages(true)
-      if (images.length === 0) return []
+      if (images.length === 0) {return []}
 
       // 加载图片并检测，筛选出包含指定类别的图片
       const referenceImages = []
       let checkedCount = 0
 
       for (const img of images) {
-        if (referenceImages.length >= count) break
+        if (referenceImages.length >= count) {break}
 
         try {
           const result = await this.analyzeCocoImage(img.fullPath || img.path)
@@ -947,7 +941,7 @@ export const useVisionStore = defineStore('vision', {
 
         checkedCount++
         // 最多检查 200 张图片
-        if (checkedCount >= 200) break
+        if (checkedCount >= 200) {break}
       }
 
       console.log(`[VisionStore] 找到 ${referenceImages.length} 张 ${category} 参考图片`)
@@ -984,7 +978,7 @@ export const useVisionStore = defineStore('vision', {
 
     // 添加考试帧结果
     addExamFrameResult(frameResult) {
-      if (this.examMode !== 'recording') return
+      if (this.examMode !== 'recording') {return}
 
       this.examResults.push({
         ...frameResult,
@@ -1150,7 +1144,7 @@ export const useVisionStore = defineStore('vision', {
 
     // 从视频元素捕获帧
     captureFrameFromVideo(videoElement) {
-      if (!videoElement) return null
+      if (!videoElement) {return null}
 
       const canvas = document.createElement('canvas')
       canvas.width = videoElement.videoWidth || 640
@@ -1630,7 +1624,7 @@ export const useVisionStore = defineStore('vision', {
 
     // TensorFlow.js 在离线环境中不可用，返回 null 使用降级检测
     async loadModel() {
-      if (window.tf) return window.tf
+      if (window.tf) {return window.tf}
       console.warn('[VisionStore] TensorFlow.js 不可用（离线模式），使用降级检测')
       return null
     }

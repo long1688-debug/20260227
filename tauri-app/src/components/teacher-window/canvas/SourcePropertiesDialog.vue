@@ -11,30 +11,50 @@
       <div class="dialog-header">
         <div class="header-left">
           <div class="header-icon">
-            <el-icon :size="20"><Setting /></el-icon>
+            <el-icon :size="20">
+              <Setting />
+            </el-icon>
           </div>
           <div class="header-title">
             <span class="title-text">信号源属性</span>
-            <span v-if="source" class="source-type-badge" :class="`badge-${source.type}`">
+            <span
+              v-if="source"
+              class="source-type-badge"
+              :class="`badge-${source.type}`"
+            >
               {{ typeLabel }}
             </span>
           </div>
         </div>
-        <el-button text circle @click="visible = false">
-          <el-icon :size="18"><Close /></el-icon>
+        <el-button
+          text
+          circle
+          @click="visible = false"
+        >
+          <el-icon :size="18">
+            <Close />
+          </el-icon>
         </el-button>
       </div>
     </template>
 
-    <div v-if="source" class="props-body">
+    <div
+      v-if="source"
+      class="props-body"
+    >
       <!-- 基本信息 -->
       <section class="prop-section">
         <div class="section-header">
-          <el-icon :size="15"><EditPen /></el-icon>
+          <el-icon :size="15">
+            <EditPen />
+          </el-icon>
           <span>基本信息</span>
         </div>
         <div class="section-content">
-          <el-form label-width="72px" label-position="left">
+          <el-form
+            label-width="72px"
+            label-position="left"
+          >
             <el-form-item label="名称">
               <el-input
                 v-model="source.name"
@@ -44,21 +64,30 @@
               />
             </el-form-item>
 
-            <el-form-item v-if="source.type === 'webpage'" label="网页URL">
+            <el-form-item
+              v-if="source.type === 'webpage'"
+              label="网页URL"
+            >
               <el-input
                 v-model="source.properties.url"
                 placeholder="https://www.example.com"
-                @blur="validateUrl"
                 :prefix-icon="Link"
                 clearable
+                @blur="validateUrl"
               />
-              <div v-if="urlError" class="error-tip">
+              <div
+                v-if="urlError"
+                class="error-tip"
+              >
                 <el-icon><WarningFilled /></el-icon>
                 {{ urlError }}
               </div>
             </el-form-item>
 
-            <el-form-item v-if="source.type === 'video'" label="视频地址">
+            <el-form-item
+              v-if="source.type === 'video'"
+              label="视频地址"
+            >
               <el-input
                 v-model="source.properties.src"
                 placeholder="视频文件路径或URL"
@@ -67,7 +96,10 @@
               />
             </el-form-item>
 
-            <el-form-item v-if="source.type === 'image'" label="图片地址">
+            <el-form-item
+              v-if="source.type === 'image'"
+              label="图片地址"
+            >
               <el-input
                 v-model="source.properties.src"
                 placeholder="图片文件路径或URL"
@@ -76,7 +108,10 @@
               />
             </el-form-item>
 
-            <el-form-item v-if="source.type === 'text'" label="文本内容">
+            <el-form-item
+              v-if="source.type === 'text'"
+              label="文本内容"
+            >
               <el-input
                 v-model="source.properties.content"
                 type="textarea"
@@ -90,15 +125,28 @@
       </section>
 
       <!-- 位置与尺寸（仅自由布局画布图层有几何属性；网格信号源的位置/尺寸由布局决定） -->
-      <section v-if="isCanvasLayer" class="prop-section">
+      <section
+        v-if="isCanvasLayer"
+        class="prop-section"
+      >
         <div class="section-header">
-          <el-icon :size="15"><Rank /></el-icon>
+          <el-icon :size="15">
+            <Rank />
+          </el-icon>
           <span>位置与尺寸</span>
           <div class="section-actions">
-            <el-button text size="small" @click="centerSource">
+            <el-button
+              text
+              size="small"
+              @click="centerSource"
+            >
               <el-icon><Aim /></el-icon> 居中
             </el-button>
-            <el-button text size="small" @click="fillSource">
+            <el-button
+              text
+              size="small"
+              @click="fillSource"
+            >
               <el-icon><FullScreen /></el-icon> 填满
             </el-button>
           </div>
@@ -107,23 +155,58 @@
           <div class="position-grid">
             <div class="pos-item">
               <label>X 坐标</label>
-              <el-input-number v-model="source.x" :min="0" :max="100" :step="1" size="small" controls-position="right" />
+              <el-input-number
+                v-model="source.x"
+                :min="0"
+                :max="100"
+                :step="1"
+                size="small"
+                controls-position="right"
+              />
             </div>
             <div class="pos-item">
               <label>Y 坐标</label>
-              <el-input-number v-model="source.y" :min="0" :max="100" :step="1" size="small" controls-position="right" />
+              <el-input-number
+                v-model="source.y"
+                :min="0"
+                :max="100"
+                :step="1"
+                size="small"
+                controls-position="right"
+              />
             </div>
             <div class="pos-item">
               <label>宽度</label>
-              <el-input-number v-model="source.width" :min="5" :max="100" :step="1" size="small" controls-position="right" />
+              <el-input-number
+                v-model="source.width"
+                :min="5"
+                :max="100"
+                :step="1"
+                size="small"
+                controls-position="right"
+              />
             </div>
             <div class="pos-item">
               <label>高度</label>
-              <el-input-number v-model="source.height" :min="5" :max="100" :step="1" size="small" controls-position="right" />
+              <el-input-number
+                v-model="source.height"
+                :min="5"
+                :max="100"
+                :step="1"
+                size="small"
+                controls-position="right"
+              />
             </div>
             <div class="pos-item">
               <label>旋转</label>
-              <el-input-number v-model="source.rotation" :min="-180" :max="180" :step="1" size="small" controls-position="right" />
+              <el-input-number
+                v-model="source.rotation"
+                :min="-180"
+                :max="180"
+                :step="1"
+                size="small"
+                controls-position="right"
+              />
             </div>
             <div class="pos-item">
               <label>透明度</label>
@@ -146,17 +229,27 @@
       <!-- 滤镜效果 -->
       <section class="prop-section">
         <div class="section-header">
-          <el-icon :size="15"><MagicStick /></el-icon>
+          <el-icon :size="15">
+            <MagicStick />
+          </el-icon>
           <span>滤镜效果</span>
           <div class="section-actions">
-            <el-button text size="small" @click="resetFilters">
+            <el-button
+              text
+              size="small"
+              @click="resetFilters"
+            >
               <el-icon><RefreshLeft /></el-icon> 重置
             </el-button>
           </div>
         </div>
         <div class="section-content">
           <div class="filter-list">
-            <div v-for="filter in filterOptions" :key="filter.key" class="filter-row">
+            <div
+              v-for="filter in filterOptions"
+              :key="filter.key"
+              class="filter-row"
+            >
               <div class="filter-label">
                 <span>{{ filter.label }}</span>
               </div>
@@ -175,14 +268,23 @@
           </div>
 
           <!-- 🎬 蓝绿背景抠像（色键） -->
-          <div v-if="supportsChromaKey && chromaKey" class="chroma-key-block">
+          <div
+            v-if="supportsChromaKey && chromaKey"
+            class="chroma-key-block"
+          >
             <div class="chroma-key-header">
               <span class="chroma-key-name">背景抠像</span>
               <span class="chroma-key-sub">蓝幕 / 绿幕</span>
-              <el-switch v-model="chromaKey.enabled" size="small" />
+              <el-switch
+                v-model="chromaKey.enabled"
+                size="small"
+              />
             </div>
 
-            <div v-if="chromaKey.enabled" class="chroma-key-body">
+            <div
+              v-if="chromaKey.enabled"
+              class="chroma-key-body"
+            >
               <div class="chroma-row">
                 <span class="chroma-row-label">抠像色</span>
                 <el-select
@@ -191,9 +293,18 @@
                   class="chroma-select"
                   @change="handleChromaPresetChange"
                 >
-                  <el-option label="绿幕" value="green" />
-                  <el-option label="蓝幕" value="blue" />
-                  <el-option label="自定义" value="custom" />
+                  <el-option
+                    label="绿幕"
+                    value="green"
+                  />
+                  <el-option
+                    label="蓝幕"
+                    value="blue"
+                  />
+                  <el-option
+                    label="自定义"
+                    value="custom"
+                  />
                 </el-select>
                 <el-color-picker
                   v-if="chromaColorPreset === 'custom'"
@@ -242,8 +353,17 @@
 
     <template #footer>
       <div class="dialog-footer">
-        <el-button @click="visible = false" round>取消</el-button>
-        <el-button type="primary" @click="handleSave" round>
+        <el-button
+          round
+          @click="visible = false"
+        >
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          round
+          @click="handleSave"
+        >
           <el-icon><Check /></el-icon>
           <span>保存</span>
         </el-button>
@@ -294,7 +414,7 @@ const urlError = ref('');
 
 // 是否自由布局画布图层（画布源有 x/y/width/height 等几何属性，网格信号源没有）
 const isCanvasLayer = computed(() => {
-  if (!sourceId.value) return false;
+  if (!sourceId.value) {return false;}
   return !!canvasStore.sources.find(s => s.id === sourceId.value);
 });
 
@@ -305,14 +425,14 @@ const isCanvasLayer = computed(() => {
  * 以前只查 canvasStore，导致网格信号源打开本对话框时一片空白
  */
 const source = computed(() => {
-  if (!sourceId.value) return null;
+  if (!sourceId.value) {return null;}
   return canvasStore.sources.find(s => s.id === sourceId.value)
     || sourceStore.sources.find(s => s.id === sourceId.value)
     || null;
 });
 
 const typeLabel = computed(() => {
-  if (!source.value) return '';
+  if (!source.value) {return '';}
   return SOURCE_TYPE_LABELS[source.value.type] || source.value.type;
 });
 
@@ -358,7 +478,7 @@ function cssToKeyColor(css) {
  */
 function ensureChromaKeyDefaults() {
   const filters = source.value?.filters;
-  if (!filters) return;
+  if (!filters) {return;}
 
   const cfg = { ...CHROMA_KEY_DEFAULTS, ...(filters.chromaKey || {}) };
   if (cfg.algo !== CHROMA_KEY_ALGO) {
@@ -376,7 +496,7 @@ function ensureChromaKeyDefaults() {
  * 缺 properties 时模板里的 URL/路径输入框会直接报错）
  */
 function ensureEditableDefaults() {
-  if (!source.value) return;
+  if (!source.value) {return;}
   if (!source.value.properties) {
     source.value.properties = {};
   }
@@ -400,7 +520,7 @@ function syncChromaColorPreset() {
 }
 
 function handleChromaPresetChange(preset) {
-  if (!chromaKey.value) return;
+  if (!chromaKey.value) {return;}
   if (preset === 'green') {
     chromaKey.value.color = CHROMA_KEY_PRESETS.green;
   } else if (preset === 'blue') {
@@ -411,7 +531,7 @@ function handleChromaPresetChange(preset) {
 }
 
 function handleCustomColorChange(value) {
-  if (!chromaKey.value || chromaColorPreset.value !== 'custom') return;
+  if (!chromaKey.value || chromaColorPreset.value !== 'custom') {return;}
   chromaKey.value.color = cssToKeyColor(value);
 }
 
@@ -424,7 +544,7 @@ function open(sourceIdParam) {
 }
 
 function validateUrl() {
-  if (!source.value || source.value.type !== 'webpage') return;
+  if (!source.value || source.value.type !== 'webpage') {return;}
   const url = source.value.properties.url;
   if (!url) {
     urlError.value = '';
@@ -443,7 +563,7 @@ function validateUrl() {
 }
 
 function resetFilters() {
-  if (!source.value) return;
+  if (!source.value) {return;}
   if (isCanvasLayer.value) {
     canvasStore.resetFilters(source.value.id);
     return;
@@ -453,13 +573,13 @@ function resetFilters() {
 }
 
 function centerSource() {
-  if (!source.value) return;
+  if (!source.value) {return;}
   source.value.x = (100 - source.value.width) / 2;
   source.value.y = (100 - source.value.height) / 2;
 }
 
 function fillSource() {
-  if (!source.value) return;
+  if (!source.value) {return;}
   source.value.x = 0;
   source.value.y = 0;
   source.value.width = 100;

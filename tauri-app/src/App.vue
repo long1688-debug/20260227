@@ -1,20 +1,30 @@
 <template>
-  <div id="app" class="app">
+  <div
+    id="app"
+    class="app"
+  >
     <!-- 加载状态指示器（仅 Tauri 模式下显示后端等待状态） -->
-    <div v-if="backendLoading" class="backend-loading">
+    <div
+      v-if="backendLoading"
+      class="backend-loading"
+    >
       <div class="loading-content">
-        <div class="spinner"></div>
+        <div class="spinner" />
         <p>正在启动后端服务...</p>
       </div>
     </div>
 
     <!-- 主路由视图 -->
     <router-view />
+
+    <!-- 安卓「摄像直播 / 桌面投屏」全屏回显 -->
+    <MobileCastOverlay />
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue';
+import MobileCastOverlay from '@/components/MobileCastOverlay.vue';
 import {
   initDeviceDetection,
   setupBreakpointListener,

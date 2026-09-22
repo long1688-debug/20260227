@@ -154,14 +154,14 @@ export const useSourceStore = defineStore('source', {
       const existingDevice = !options.forceAdd ? this.sources.find(s => {
         // 本地摄像头类设备：按 deviceId 去重，忽略 type 差异
         if (isLocalCameraType && ['camera', 'usb', 'localCamera', 'localDevice'].includes(s.type)) {
-          if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) return true;
+          if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) {return true;}
           //  fallback：同名同设备也视为重复
-          if (s.name === processedSource.name) return true;
+          if (s.name === processedSource.name) {return true;}
           return false;
         }
         // 其他类型保持原有严格匹配
-        if (s.type !== processedSource.type) return false;
-        if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) return true;
+        if (s.type !== processedSource.type) {return false;}
+        if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) {return true;}
         if (processedSource.type === 'networkCamera') {
           return isSameCamera(s, processedSource) || (cameraAddress && (s.address === cameraAddress || s.rtspUrl === cameraAddress || s.onvifUrl === cameraAddress));
         }

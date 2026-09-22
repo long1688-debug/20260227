@@ -5,29 +5,37 @@
       <button
         class="quick-action-btn"
         :class="{ 'streaming-active': isStreaming }"
-        @click="handleToggleStream"
         :title="isStreaming ? '停止直播' : '开始直播'"
+        @click="handleToggleStream"
       >
-        <el-icon v-if="!isStreaming"><VideoCamera /></el-icon>
+        <el-icon v-if="!isStreaming">
+          <VideoCamera />
+        </el-icon>
         <span v-if="!isStreaming">开始直播</span>
-        <span v-else class="streaming-timer">🔴 {{ streamDurationText }}</span>
+        <span
+          v-else
+          class="streaming-timer"
+        >🔴 {{ streamDurationText }}</span>
       </button>
       <button
         class="quick-action-btn"
         :class="{ 'streaming-active': isRecording }"
         :disabled="isRecording"
-        @click="handleStartRecording"
         :title="isRecording ? `录制中 ${canvasRecordTime}` : '开始录制'"
+        @click="handleStartRecording"
       >
         <el-icon><VideoCamera /></el-icon>
         <span v-if="!isRecording">开始录制</span>
-        <span v-else class="streaming-timer">🔴 {{ canvasRecordTime }}</span>
+        <span
+          v-else
+          class="streaming-timer"
+        >🔴 {{ canvasRecordTime }}</span>
       </button>
       <button
         class="quick-action-btn"
         :disabled="!isRecording"
-        @click="handlePauseRecording"
         :title="isRecordingPaused ? '恢复录制' : '暂停录制'"
+        @click="handlePauseRecording"
       >
         <el-icon><VideoPause /></el-icon>
         <span>{{ isRecordingPaused ? '恢复录制' : '暂停录制' }}</span>
@@ -35,8 +43,8 @@
       <button
         class="quick-action-btn"
         :disabled="!isRecording"
-        @click="handleStopRecording"
         title="停止录制"
+        @click="handleStopRecording"
       >
         <el-icon><VideoPlay /></el-icon>
         <span>停止录制</span>
@@ -44,8 +52,8 @@
       <button
         class="quick-action-btn"
         :class="{ 'streaming-active': isPreviewRecording }"
-        @click="handleTogglePreviewRecording"
         :title="isPreviewRecording ? '停止信号源录制' : '信号源录制'"
+        @click="handleTogglePreviewRecording"
       >
         <el-icon><VideoCamera /></el-icon>
         <span>{{ isPreviewRecording ? `🔴 ${previewRecordTime}` : '信号源录制' }}</span>
@@ -59,10 +67,13 @@
         v-for="tab in basicTabs"
         :key="tab.name"
         :class="['tab-icon-btn', { active: !tab.action && activeTab === tab.name }]"
-        @click="handleTabClick(tab)"
         :title="tab.label"
+        @click="handleTabClick(tab)"
       >
-        <component :is="tab.icon" class="tab-icon" />
+        <component
+          :is="tab.icon"
+          class="tab-icon"
+        />
         <span class="tab-label">{{ tab.label }}</span>
       </button>
 
@@ -71,22 +82,28 @@
         v-for="tab in advancedTabs.slice(0, 4)"
         :key="tab.name"
         :class="['tab-icon-btn', { active: activeTab === tab.name }]"
-        @click="handleTabClick(tab)"
         :title="tab.label"
+        @click="handleTabClick(tab)"
       >
-        <component :is="tab.icon" class="tab-icon" />
+        <component
+          :is="tab.icon"
+          class="tab-icon"
+        />
         <span class="tab-label">{{ tab.label }}</span>
       </button>
 
-      <!-- 第三行：虚拟输出、屏幕共享、媒体文件、接收端、视频会议 -->
+      <!-- 第三行：虚拟输出、屏幕共享、移动操控、媒体文件、接收端 -->
       <button
         v-for="tab in advancedTabs.slice(4, 9)"
         :key="tab.name"
         :class="['tab-icon-btn', { active: activeTab === tab.name }]"
-        @click="handleAdvancedTabClick(tab)"
         :title="tab.label"
+        @click="handleAdvancedTabClick(tab)"
       >
-        <component :is="tab.icon" class="tab-icon" />
+        <component
+          :is="tab.icon"
+          class="tab-icon"
+        />
         <span class="tab-label">{{ tab.label }}</span>
       </button>
 
@@ -96,10 +113,13 @@
         :key="tab.name"
         :class="['tab-icon-btn', { active: activeTab === tab.name, 'marker-btn': tab.action === 'marker' }]"
         :disabled="tab.action === 'marker' && !isRecording"
-        @click="handleAdvancedTabClick(tab)"
         :title="tab.action === 'marker' && !isRecording ? '请先点击视频录制，再操作打点标记' : tab.label"
+        @click="handleAdvancedTabClick(tab)"
       >
-        <component :is="tab.icon" class="tab-icon" />
+        <component
+          :is="tab.icon"
+          class="tab-icon"
+        />
         <span class="tab-label">{{ tab.label }}</span>
       </button>
 
@@ -107,8 +127,8 @@
       <button
         class="tab-icon-btn premium-toggle-btn"
         :class="{ active: isPremiumActive }"
-        @click="openPremiumPanel"
         title="高级功能"
+        @click="openPremiumPanel"
       >
         <Monitor class="tab-icon" />
         <span class="tab-label">高级功能</span>
@@ -117,39 +137,77 @@
       <!-- 设置按钮 -->
       <button
         class="tab-icon-btn settings-btn"
-        @click="openSettings"
         title="设置"
+        @click="openSettings"
       >
         <Setting class="tab-icon" />
         <span class="tab-label">设置</span>
       </button>
     </div>
 
-    <div class="tab-divider"></div>
+    <div class="tab-divider" />
 
     <!-- 标签内容区（同一位置只展示一个面板，各功能互斥） -->
     <div class="sidepanel-content-wrapper">
       <!-- 高级功能子功能面板：与辅助工具等面板互斥，不再单独占一块区域 -->
-      <div v-if="isPremiumActive" class="premium-subgrid">
-        <button class="tab-icon-btn" @click="openPremiumFeature('multicam')" title="多机位">
+      <div
+        v-if="isPremiumActive"
+        class="premium-subgrid"
+      >
+        <button
+          class="tab-icon-btn"
+          title="多机位"
+          @click="openPremiumFeature('multicam')"
+        >
           <VideoCamera class="tab-icon" />
           <span class="tab-label">多机位</span>
         </button>
-        <button class="tab-icon-btn" @click="openPremiumFeature('chromakey')" title="虚拟抠像">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
+        <button
+          class="tab-icon-btn"
+          title="虚拟抠像"
+          @click="openPremiumFeature('chromakey')"
+        >
+          <svg
+            class="tab-icon"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+          >
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
           </svg>
           <span class="tab-label">虚拟抠像</span>
         </button>
-        <button class="tab-icon-btn" @click="openPremiumFeature('vr')" title="VR录制">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M20.5 6H22v11h-1.5V6zM3 6h1.5v11H3V6zm14 0H7v11h10V6zm-7 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z"/>
+        <button
+          class="tab-icon-btn"
+          title="VR录制"
+          @click="openPremiumFeature('vr')"
+        >
+          <svg
+            class="tab-icon"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+          >
+            <path d="M20.5 6H22v11h-1.5V6zM3 6h1.5v11H3V6zm14 0H7v11h10V6zm-7 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z" />
           </svg>
           <span class="tab-label">VR录制</span>
         </button>
-        <button class="tab-icon-btn" @click="openPremiumFeature('aitracking')" title="AI跟踪">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
+        <button
+          class="tab-icon-btn"
+          title="AI跟踪"
+          @click="openPremiumFeature('aitracking')"
+        >
+          <svg
+            class="tab-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="3"
+            /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
           </svg>
           <span class="tab-label">AI跟踪</span>
         </button>
@@ -157,7 +215,8 @@
 
       <SubtitlePanel v-if="activeTab === 'ai-voice'" />
       <WebPanel v-if="activeTab === 'web'" />
-      <LayoutPanel v-if="activeTab === 'layout'"
+      <LayoutPanel
+        v-if="activeTab === 'layout'"
         @scene-change="$emit('scene-change', $event)"
         @add-scene="$emit('add-scene', $event)"
         @remove-scene="$emit('remove-scene', $event)"
@@ -173,18 +232,29 @@
         @record-audio-source-change="$emit('record-audio-source-change', $event)"
       />
       <ScreenSharePanel v-if="activeTab === 'screenShare'" />
-      <AiSourceSwitchPanel v-if="activeTab === 'ai-source-switch'" :video-previews="videoPreviews" :canvas-source-map="canvasSourceMap" />
+      <AiSourceSwitchPanel
+        v-if="activeTab === 'ai-source-switch'"
+        :video-previews="videoPreviews"
+        :canvas-source-map="canvasSourceMap"
+      />
       <AiGesturePanel v-if="activeTab === 'ai-gesture'" />
       <VirtualOutputPanel v-if="activeTab === 'virtual-output'" />
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
-      <ReceiversPanel v-if="activeTab === 'receivers'" />
+      <!-- 接收端已改为弹窗显示，不再在侧边栏显示 -->
       <DocumentsPanel v-if="activeTab === 'documents'" />
       <QaAssistantPanel v-if="activeTab === 'qaAssistant'" />
       <VideoMeetingWindow v-if="activeTab === 'meeting'" />
       <PtzControlPanel v-if="activeTab === 'ptz'" />
-      <AidToolsPanel v-if="activeTab === 'aidTools'" ref="aidToolsRef" />
+      <MobileControlPanel v-if="activeTab === 'mobileControl'" />
+      <AidToolsPanel
+        v-if="activeTab === 'aidTools'"
+        ref="aidToolsRef"
+      />
       <!-- 信号源管理面板 - 使用插槽接收父组件内容 -->
-      <div v-if="activeTab === 'sources'" class="sources-panel">
+      <div
+        v-if="activeTab === 'sources'"
+        class="sources-panel"
+      >
         <!-- 🆕 使用独立的信号源管理快捷入口组件 -->
         <SourceManagementShortcut
           @show-add-source="$emit('show-add-source')"
@@ -212,11 +282,23 @@
       </template>
       <div class="dialog-content">
         <VisionAnalysisWindow
-          @close="showVisionDialog = false"
           :external-camera-source="currentCameraSource.source"
           :external-camera-stream="currentCameraSource.stream"
+          @close="showVisionDialog = false"
         />
       </div>
+    </el-dialog>
+
+    <!-- 接收端管理弹窗 -->
+    <el-dialog
+      v-model="showReceiversDialog"
+      title="接收端管理"
+      width="700px"
+      top="5vh"
+      class="receivers-management-dialog"
+      destroy-on-close
+    >
+      <ReceiversPanel />
     </el-dialog>
   </div>
 </template>
@@ -225,7 +307,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRouter } from 'vue-router';
-import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis, Setting } from '@/components/icons';
+import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis, Setting, Phone } from '@/components/icons';
 import { Location } from '@element-plus/icons-vue';
 import { useSourceStore } from '@/stores/sourceStore';
 import { useMediaStore } from '@/stores/mediaStore';
@@ -247,6 +329,7 @@ import AiGesturePanel from './panels/AiGesturePanel.vue';
 import ReceiversPanel from './panels/ReceiversPanel.vue';
 import VirtualOutputPanel from './panels/VirtualOutputPanel.vue';
 import QaAssistantPanel from './panels/QaAssistantPanel.vue';
+import MobileControlPanel from './panels/MobileControlPanel.vue';
 
 // 媒体和信号源 Store
 const sourceStore = useSourceStore();
@@ -311,6 +394,9 @@ const aidToolsRef = ref(null)
 
 // 智能分析弹窗
 const showVisionDialog = ref(false);
+
+// 接收端管理弹窗
+const showReceiversDialog = ref(false);
 
 // 高级功能面板：作为内容区里的一个普通面板，与其它功能互斥（同一位置只展示一个）
 const isPremiumActive = computed(() => activeTab.value === 'premium');
@@ -440,6 +526,9 @@ const handleTabClick = (tab) => {
     if (tab.name === 'visionAnalysis') {
       // 打开智能分析弹窗
       showVisionDialog.value = true
+    } else if (tab.name === 'receivers') {
+      // 打开接收端管理弹窗
+      showReceiversDialog.value = true
     } else {
       // 触发添加信号源对话框（包含网络摄像机扫描功能）
       console.log('[SidePanel] 触发 show-add-source-dialog 事件')
@@ -456,6 +545,8 @@ const handleTabClick = (tab) => {
 // 处理高级标签点击（包含action的标签）
 const handleAdvancedTabClick = (tab) => {
   if (tab.action === 'window') {
+    handleTabClick(tab)
+  } else if (tab.action === 'dialog') {
     handleTabClick(tab)
   } else if (tab.action === 'desktop') {
     switchToDesktop()
@@ -568,8 +659,9 @@ const advancedTabs = [
   { name: 'ai-gesture', label: 'AI手势', icon: DataAnalysis },
   { name: 'virtual-output', label: '虚拟输出', icon: VideoCamera },
   { name: 'screenShare', label: '屏幕共享', icon: Monitor },
+  { name: 'mobileControl', label: '移动操控', icon: Phone },
   { name: 'mediaFiles', label: '媒体文件', icon: Film },
-  { name: 'receivers', label: '接收端', icon: VideoCamera },
+  { name: 'receivers', label: '接收端', icon: VideoCamera, action: 'dialog' },
   { name: 'meeting', label: '视频会议', icon: VideoMeeting, action: 'window' },
   { name: 'ptz', label: '云台控制', icon: Monitor },
   { name: 'documents', label: '文档课件', icon: Document },

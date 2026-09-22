@@ -6,13 +6,16 @@
     top="3vh"
     :close-on-click-modal="false"
     class="chromakey-dialog-wrapper"
-    @close="handleClose"
     :z-index="2000"
     append-to-body
+    @close="handleClose"
   >
     <!-- 抠像模式选择 -->
     <el-form-item label="抠像模式">
-      <el-radio-group v-model="keyingMode" @change="onModeChange">
+      <el-radio-group
+        v-model="keyingMode"
+        @change="onModeChange"
+      >
         <el-radio value="ai">
           <div style="display: flex; align-items: center; gap: 8px">
             <span>🤖</span>
@@ -29,56 +32,107 @@
     </el-form-item>
 
     <!-- AI 人像分割设置 -->
-    <div v-if="keyingMode === 'ai'" class="ai-settings">
+    <div
+      v-if="keyingMode === 'ai'"
+      class="ai-settings"
+    >
       <el-form-item label="启用 AI 抠像">
-        <el-switch v-model="config.ai.enabled" @change="onAiEnabledChange" />
+        <el-switch
+          v-model="config.ai.enabled"
+          @change="onAiEnabledChange"
+        />
       </el-form-item>
 
       <el-form-item label="AI 模型">
-        <el-select v-model="config.ai.model" :disabled="config.ai.enabled">
-          <el-option label="IS-Net (高精度)" value="isnet" />
-          <el-option label="MobileNet (快速)" value="mobilenet" />
+        <el-select
+          v-model="config.ai.model"
+          :disabled="config.ai.enabled"
+        >
+          <el-option
+            label="IS-Net (高精度)"
+            value="isnet"
+          />
+          <el-option
+            label="MobileNet (快速)"
+            value="mobilenet"
+          />
         </el-select>
       </el-form-item>
 
       <el-form-item label="处理帧率">
         <el-select v-model="config.ai.fps">
-          <el-option label="15 FPS (推荐)" :value="15" />
-          <el-option label="20 FPS" :value="20" />
-          <el-option label="30 FPS (性能要求高)" :value="30" />
+          <el-option
+            label="15 FPS (推荐)"
+            :value="15"
+          />
+          <el-option
+            label="20 FPS"
+            :value="20"
+          />
+          <el-option
+            label="30 FPS (性能要求高)"
+            :value="30"
+          />
         </el-select>
       </el-form-item>
 
       <!-- 模型下载 -->
       <el-form-item label="模型下载">
         <div class="model-download-section">
-          <div v-if="modelStatus === 'not_downloaded'" class="download-actions">
-            <el-button type="primary" @click="handleDownloadModel" :loading="isDownloading">
+          <div
+            v-if="modelStatus === 'not_downloaded'"
+            class="download-actions"
+          >
+            <el-button
+              type="primary"
+              :loading="isDownloading"
+              @click="handleDownloadModel"
+            >
               <el-icon><Download /></el-icon>
               下载 SegFormer 模型
             </el-button>
             <span class="download-tip">约 100MB，首次使用需下载</span>
           </div>
 
-          <div v-else-if="modelStatus === 'downloading'" class="download-progress">
+          <div
+            v-else-if="modelStatus === 'downloading'"
+            class="download-progress"
+          >
             <el-progress
               :percentage="downloadPercent"
               :status="downloadStatus"
               :stroke-width="16"
               :show-text="true"
             />
-            <div class="progress-text">{{ downloadText }}</div>
+            <div class="progress-text">
+              {{ downloadText }}
+            </div>
           </div>
 
-          <div v-else-if="modelStatus === 'completed'" class="download-completed">
-            <el-icon class="success-icon"><CircleCheck /></el-icon>
+          <div
+            v-else-if="modelStatus === 'completed'"
+            class="download-completed"
+          >
+            <el-icon class="success-icon">
+              <CircleCheck />
+            </el-icon>
             <span>模型已下载完成</span>
           </div>
 
-          <div v-else-if="modelStatus === 'error'" class="download-error">
-            <el-icon class="error-icon"><CircleClose /></el-icon>
+          <div
+            v-else-if="modelStatus === 'error'"
+            class="download-error"
+          >
+            <el-icon class="error-icon">
+              <CircleClose />
+            </el-icon>
             <span>下载失败: {{ downloadError }}</span>
-            <el-button size="small" @click="handleDownloadModel">重试</el-button>
+            <el-button
+              size="small"
+              @click="handleDownloadModel"
+            >
+              重试
+            </el-button>
           </div>
         </div>
       </el-form-item>
@@ -100,28 +154,37 @@
     </div>
 
     <!-- 绿幕抠像设置 -->
-    <div v-if="keyingMode === 'chroma'" class="chroma-settings">
+    <div
+      v-if="keyingMode === 'chroma'"
+      class="chroma-settings"
+    >
       <el-form-item label="启用绿幕">
         <el-switch v-model="config.chromakey.enabled" />
       </el-form-item>
 
       <el-form-item label="抠像颜色">
-        <el-radio-group v-model="selectedColor" @change="onColorChange">
+        <el-radio-group
+          v-model="selectedColor"
+          @change="onColorChange"
+        >
           <el-radio value="green">
             <div style="display: flex; align-items: center; gap: 8px">
-              <div style="width: 24px; height: 24px; background: #00FF00; border-radius: 4px; border: 2px solid #FFFFFF;"></div>
+              <div style="width: 24px; height: 24px; background: #00FF00; border-radius: 4px; border: 2px solid #FFFFFF;" />
               <span>绿色</span>
             </div>
           </el-radio>
           <el-radio value="blue">
             <div style="display: flex; align-items: center; gap: 8px">
-              <div style="width: 24px; height: 24px; background: #0000FF; border-radius: 4px; border: 2px solid #FFFFFF;"></div>
+              <div style="width: 24px; height: 24px; background: #0000FF; border-radius: 4px; border: 2px solid #FFFFFF;" />
               <span>蓝色</span>
             </div>
           </el-radio>
           <el-radio value="custom">
             <div style="display: flex; align-items: center; gap: 8px">
-              <el-color-picker v-model="customColor" size="small" />
+              <el-color-picker
+                v-model="customColor"
+                size="small"
+              />
               <span>自定义</span>
             </div>
           </el-radio>
@@ -136,7 +199,9 @@
           :step="0.05"
           :format-tooltip="formatTooltip"
         />
-        <div class="slider-value">{{ (config.chromakey.similarity * 100).toFixed(0) }}%</div>
+        <div class="slider-value">
+          {{ (config.chromakey.similarity * 100).toFixed(0) }}%
+        </div>
         <div class="form-tip">
           控制颜色匹配的严格程度。值越大，匹配范围越广
         </div>
@@ -150,64 +215,97 @@
           :step="0.01"
           :format-tooltip="formatTooltip"
         />
-        <div class="slider-value">{{ (config.chromakey.blend * 100).toFixed(0) }}%</div>
+        <div class="slider-value">
+          {{ (config.chromakey.blend * 100).toFixed(0) }}%
+        </div>
         <div class="form-tip">
           控制边缘的平滑程度。值越大，边缘越柔和
         </div>
       </el-form-item>
 
       <el-form-item label="背景类型">
-        <el-radio-group v-model="backgroundType" @change="onBackgroundTypeChange">
-          <el-radio value="none">无背景</el-radio>
-          <el-radio value="image">图片</el-radio>
-          <el-radio value="video">视频</el-radio>
-          <el-radio value="blur">模糊</el-radio>
-          <el-radio value="color">纯色</el-radio>
+        <el-radio-group
+          v-model="backgroundType"
+          @change="onBackgroundTypeChange"
+        >
+          <el-radio value="none">
+            无背景
+          </el-radio>
+          <el-radio value="image">
+            图片
+          </el-radio>
+          <el-radio value="video">
+            视频
+          </el-radio>
+          <el-radio value="blur">
+            模糊
+          </el-radio>
+          <el-radio value="color">
+            纯色
+          </el-radio>
         </el-radio-group>
       </el-form-item>
 
-      <el-form-item v-if="backgroundType === 'image'" label="背景图片">
+      <el-form-item
+        v-if="backgroundType === 'image'"
+        label="背景图片"
+      >
         <div class="background-input">
           <el-input
             v-model="config.chromakey.background_image"
             placeholder="C:\\backgrounds\\classroom.jpg"
             readonly
           />
-          <el-button @click="selectBackground('image')">浏览</el-button>
+          <el-button @click="selectBackground('image')">
+            浏览
+          </el-button>
         </div>
         <div class="form-tip">
           选择一张背景图片替换绿幕。支持 JPG/PNG 格式
         </div>
       </el-form-item>
 
-      <el-form-item v-if="backgroundType === 'video'" label="背景视频">
+      <el-form-item
+        v-if="backgroundType === 'video'"
+        label="背景视频"
+      >
         <div class="background-input">
           <el-input
             v-model="config.chromakey.background_video"
             placeholder="C:\\backgrounds\\ocean.mp4"
             readonly
           />
-          <el-button @click="selectBackground('video')">浏览</el-button>
+          <el-button @click="selectBackground('video')">
+            浏览
+          </el-button>
         </div>
         <div class="form-tip">
           选择一个视频文件作为动态背景。支持 MP4/WebM 格式，将自动循环播放
         </div>
       </el-form-item>
 
-      <el-form-item v-if="backgroundType === 'blur'" label="模糊强度">
+      <el-form-item
+        v-if="backgroundType === 'blur'"
+        label="模糊强度"
+      >
         <el-slider
           v-model="config.chromakey.blur_intensity"
           :min="5"
           :max="30"
           :step="1"
         />
-        <div class="slider-value">{{ config.chromakey.blur_intensity }}px</div>
+        <div class="slider-value">
+          {{ config.chromakey.blur_intensity }}px
+        </div>
         <div class="form-tip">
           对原始画面进行模糊处理作为背景
         </div>
       </el-form-item>
 
-      <el-form-item v-if="backgroundType === 'color'" label="背景颜色">
+      <el-form-item
+        v-if="backgroundType === 'color'"
+        label="背景颜色"
+      >
         <el-color-picker v-model="config.chromakey.background_color" />
         <div class="form-tip">
           选择纯色作为背景
@@ -237,29 +335,62 @@
       <h4>参数预览</h4>
       <div class="preview-grid">
         <div class="preview-card">
-          <div class="preview-label">模式</div>
-          <div class="preview-value">{{ keyingMode === 'ai' ? 'AI 人像分割' : '绿幕抠像' }}</div>
+          <div class="preview-label">
+            模式
+          </div>
+          <div class="preview-value">
+            {{ keyingMode === 'ai' ? 'AI 人像分割' : '绿幕抠像' }}
+          </div>
         </div>
-        <div v-if="keyingMode === 'ai'" class="preview-card">
-          <div class="preview-label">帧率</div>
-          <div class="preview-value">{{ config.ai.fps }} FPS</div>
+        <div
+          v-if="keyingMode === 'ai'"
+          class="preview-card"
+        >
+          <div class="preview-label">
+            帧率
+          </div>
+          <div class="preview-value">
+            {{ config.ai.fps }} FPS
+          </div>
         </div>
-        <div v-if="keyingMode === 'chroma'" class="preview-card">
-          <div class="preview-label">颜色</div>
-          <div class="preview-value" :style="{ backgroundColor: previewColor }">
+        <div
+          v-if="keyingMode === 'chroma'"
+          class="preview-card"
+        >
+          <div class="preview-label">
+            颜色
+          </div>
+          <div
+            class="preview-value"
+            :style="{ backgroundColor: previewColor }"
+          >
             {{ colorLabel }}
           </div>
         </div>
-        <div v-if="keyingMode === 'chroma'" class="preview-card">
-          <div class="preview-label">相似度</div>
-          <div class="preview-value">{{ similarityLabel }}</div>
+        <div
+          v-if="keyingMode === 'chroma'"
+          class="preview-card"
+        >
+          <div class="preview-label">
+            相似度
+          </div>
+          <div class="preview-value">
+            {{ similarityLabel }}
+          </div>
         </div>
       </div>
     </div>
 
     <template #footer>
-      <el-button @click="handleReset">重置</el-button>
-      <el-button type="primary" @click="handleSave">保存配置</el-button>
+      <el-button @click="handleReset">
+        重置
+      </el-button>
+      <el-button
+        type="primary"
+        @click="handleSave"
+      >
+        保存配置
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -359,7 +490,7 @@ const onColorChange = () => {
 }
 
 const hexToRrggbb = (hex) => {
-  if (!hex || !hex.startsWith('#')) return '0x00FF00'
+  if (!hex || !hex.startsWith('#')) {return '0x00FF00'}
   const r = parseInt(hex.slice(1, 3), 16).toString(16).padStart(2, '0')
   const g = parseInt(hex.slice(3, 5), 16).toString(16).padStart(2, '0')
   const b = parseInt(hex.slice(5, 7), 16).toString(16).padStart(2, '0')
@@ -468,7 +599,7 @@ const handleDownloadModel = async () => {
 }
 
 const formatBytes = (bytes) => {
-  if (bytes === 0) return '0 B'
+  if (bytes === 0) {return '0 B'}
   const k = 1024
   const sizes = ['B', 'KB', 'MB', 'GB']
   const i = Math.floor(Math.log(bytes) / Math.log(k))

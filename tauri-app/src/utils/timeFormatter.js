@@ -27,9 +27,9 @@ export function formatDuration(seconds) {
   const secs = Math.floor(seconds % 60)
 
   const parts = []
-  if (hours > 0) parts.push(`${hours}小时`)
-  if (minutes > 0) parts.push(`${minutes}分`)
-  if (secs > 0 || parts.length === 0) parts.push(`${secs}秒`)
+  if (hours > 0) {parts.push(`${hours}小时`)}
+  if (minutes > 0) {parts.push(`${minutes}分`)}
+  if (secs > 0 || parts.length === 0) {parts.push(`${secs}秒`)}
 
   return parts.join('')
 }
@@ -51,17 +51,17 @@ export function formatRelativeTime(date) {
   const now = new Date()
   const diff = Math.floor((now - date) / 1000)
 
-  if (diff < 60) return '刚刚'
-  if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`
-  if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`
-  if (diff < 2592000) return `${Math.floor(diff / 86400)}天前`
-  if (diff < 31536000) return `${Math.floor(diff / 2592000)}个月前`
+  if (diff < 60) {return '刚刚'}
+  if (diff < 3600) {return `${Math.floor(diff / 60)}分钟前`}
+  if (diff < 86400) {return `${Math.floor(diff / 3600)}小时前`}
+  if (diff < 2592000) {return `${Math.floor(diff / 86400)}天前`}
+  if (diff < 31536000) {return `${Math.floor(diff / 2592000)}个月前`}
   return `${Math.floor(diff / 31536000)}年前`
 }
 
 // 格式化文件大小（使用中文单位：兆/GB等）
 export function formatFileSize(bytes) {
-  if (bytes === 0) return '0 B'
+  if (bytes === 0) {return '0 B'}
   const units = ['B', 'KB', '兆', 'GB', 'TB']
   let size = bytes
   let unitIndex = 0
@@ -90,7 +90,7 @@ export function formatBitrate(bps) {
 
 // 解析时间字符串为秒
 export function parseTime(timeStr) {
-  if (typeof timeStr === 'number') return timeStr
+  if (typeof timeStr === 'number') {return timeStr}
 
   const parts = timeStr.split(':').map(Number)
   let seconds = 0

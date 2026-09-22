@@ -1,75 +1,37 @@
 {
   "server": {
-    "name": "实训教学系统后端服务",
-    "version": "1.0.0",
-    "httpPort": 8088,
-    "wsPort": 8081,
-    "host": "0.0.0.0"
+    "port": 3000,
+    "host": "0.0.0.0",
+    "cors": {
+      "origin": "*",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE",
+        "OPTIONS"
+      ],
+      "allowedHeaders": [
+        "Content-Type",
+        "Authorization"
+      ]
+    }
   },
   "database": {
-    "type": "memory",
-    "dataDir": "./data",
-    "backupInterval": 3600000
+    "type": "sqlite",
+    "path": "./data/server.db"
   },
   "auth": {
-    "sessionTimeout": 3600000,
-    "secretKey": "training_system_secret_key_2024",
-    "defaultAccounts": {
-      "admin": {
-        "password": "admin123",
-        "role": "admin",
-        "name": "管理员"
-      },
-      "teacher1": {
-        "password": "teacher123",
-        "role": "teacher",
-        "name": "张老师"
-      }
-    }
-  },
-  "vision": {
-    "enabled": true,
-    "dangerousObjects": [
-      "knife",
-      "scissors",
-      "baseball bat",
-      "fork",
-      "hammer",
-      "screwdriver"
-    ],
-    "tools": [
-      "knife",
-      "scissors",
-      "fork",
-      "spoon",
-      "cup",
-      "bottle",
-      "cell phone",
-      "laptop",
-      "book",
-      "backpack"
-    ],
-    "safetyScoreDeduction": 20,
-    "maxResults": 500
-  },
-  "evaluation": {
-    "maxHistory": 1000,
-    "scoring": {
-      "safeOperation": 40,
-      "correctTools": 30,
-      "properPosture": 20,
-      "timeEfficiency": 10
-    }
+    "jwtSecret": "change-this-to-a-secure-random-string",
+    "tokenExpiry": "24h"
   },
   "logging": {
     "level": "info",
-    "file": "./server.log",
-    "maxSize": "10MB",
-    "maxFiles": 5
+    "file": "./logs/server.log"
   },
-  "cast": {
-    "sdpSanitize": {
-      "filterTcpCandidates": true
-    }
+  "features": {
+    "enableLicense": true,
+    "enableAI": true,
+    "enableRecording": true
   }
 }

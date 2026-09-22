@@ -1,6 +1,11 @@
 <template>
-  <div v-if="showSubtitle" class="global-subtitle-overlay">
-    <div class="global-subtitle-text">{{ subtitleText }}</div>
+  <div
+    v-if="showSubtitle"
+    class="global-subtitle-overlay"
+  >
+    <div class="global-subtitle-text">
+      {{ subtitleText }}
+    </div>
   </div>
 </template>
 

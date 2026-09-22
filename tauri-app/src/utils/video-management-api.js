@@ -125,10 +125,10 @@ export async function createRecordingFileWriter(filename) {
   let failed = null;
 
   const append = (blob) => {
-    if (!blob || blob.size === 0) return queue;
+    if (!blob || blob.size === 0) {return queue;}
     queue = queue
       .then(async () => {
-        if (failed) return;
+        if (failed) {return;}
         const base64 = await blobToBase64(blob);
         totalBytes = await appendVideoBlobChunk(filename, base64);
       })
@@ -141,7 +141,7 @@ export async function createRecordingFileWriter(filename) {
 
   const finish = async (source, durationSec) => {
     await queue;
-    if (failed) throw failed;
+    if (failed) {throw failed;}
     return finishVideoBlobFile(filename, source, durationSec);
   };
 
@@ -234,10 +234,10 @@ export async function listRecordedVideos() {
  * @returns {Promise<string>} 可直接赋给 img/video 的 URL
  */
 export async function toPlayableUrl(filePath) {
-  if (!filePath) return '';
+  if (!filePath) {return '';}
   let p = String(filePath);
   // 已经是可用 URL（含后端返回的 asset URL）直接放行
-  if (/^(https?|blob|data|asset|tauri|rtsp|rtsps):/i.test(p)) return p;
+  if (/^(https?|blob|data|asset|tauri|rtsp|rtsps):/i.test(p)) {return p;}
   // file:///E:/x.mp4 → E:/x.mp4
   if (/^file:\/\//i.test(p)) {
     p = decodeURIComponent(p.replace(/^file:\/\//i, ''));

@@ -62,7 +62,7 @@ export class RenderEngine {
    * 启动渲染循环
    */
   start() {
-    if (this._keepRunning) return;
+    if (this._keepRunning) {return;}
     
     this._keepRunning = true;
     this._renderLoop();
@@ -84,7 +84,7 @@ export class RenderEngine {
    * 仅在视频帧实际更新时才绘制，消除渲染循环与视频刷新节拍不同步造成的时序滞后
    */
   _renderLoop() {
-    if (!this._keepRunning) return;
+    if (!this._keepRunning) {return;}
 
     // 先泵入本帧的绘制信号
     this._onDraw();

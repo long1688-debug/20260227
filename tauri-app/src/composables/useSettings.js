@@ -24,7 +24,8 @@ export function useSettings() {
     videoFrameRate: 30,
     videoBitrate: 4000,
     videoEncoder: 'h264',
-    audioSource: 'mic',
+    // 多路混合 = 系统声音(视频声音) + 麦克风同时推流
+    audioSource: 'mixed',
     enableNoiseReduction: true,
     enableAudioMonitoring: true,
     audioMixRatio: 50,
@@ -275,7 +276,7 @@ export function useSettings() {
         videoFrameRate: 30,
         videoBitrate: 4000,
         videoEncoder: 'h264',
-        audioSource: 'mic',
+        audioSource: 'mixed',
         enableNoiseReduction: true,
         enableAudioMonitoring: true,
         audioMixRatio: 50,

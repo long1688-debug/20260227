@@ -1,5 +1,8 @@
 <template>
-  <div class="receivers-panel" @contextmenu.prevent>
+  <div
+    class="receivers-panel"
+    @contextmenu.prevent
+  >
     <!-- 顶部统计 -->
     <div class="panel-header">
       <div class="header-stats">
@@ -16,7 +19,12 @@
           <span class="stat-label">推流中</span>
         </div>
       </div>
-      <el-button link type="primary" size="small" @click="showAddDialog = true">
+      <el-button
+        link
+        type="primary"
+        size="small"
+        @click="showAddDialog = true"
+      >
         + 添加
       </el-button>
     </div>
@@ -31,7 +39,10 @@
         @click="currentFilter = tab.key"
       >
         {{ tab.label }}
-        <span v-if="tab.count !== undefined" class="tab-count">{{ tab.count }}</span>
+        <span
+          v-if="tab.count !== undefined"
+          class="tab-count"
+        >{{ tab.count }}</span>
       </button>
     </div>
 
@@ -47,16 +58,11 @@
           connecting: receiver.connecting,
           student: receiver.isStudent
         }"
+        @click="openDetailDialog(receiver)"
       >
         <!-- 左侧标识 -->
         <div class="receiver-badge">
-          <span class="badge-icon">{{ receiver.isStudent ? '👤' : '📡' }}</span>
-          <div class="capability-icons">
-            <span v-if="receiver.capabilities?.camera || receiver.cameraEnabled" title="摄像头" class="cap" :class="{ active: receiver.cameraEnabled }">📷</span>
-            <span v-if="receiver.capabilities?.remoteDesktop || receiver.remoteDesktopEnabled" title="远程桌面" class="cap" :class="{ active: receiver.remoteDesktopEnabled }">🖥️</span>
-            <span v-if="receiver.capabilities?.audio || receiver.audioEnabled" title="音频" class="cap" :class="{ active: receiver.audioEnabled }">🔊</span>
-            <span v-if="receiver.handRaised" title="举手" class="cap raised">✋</span>
-          </div>
+          <span class="badge-icon">{{ receiver.isStudent ? '' : '📡' }}</span>
         </div>
 
         <!-- 信息区 -->
@@ -64,9 +70,25 @@
           <div class="receiver-name-row">
             <span class="name">{{ receiver.name }}</span>
             <div class="status-tags">
-              <el-tag v-if="receiver.isStreaming" size="small" type="success">推流中</el-tag>
-              <el-tag v-else-if="receiver.isStudent && receiver.online" size="small" type="info">在线</el-tag>
-              <el-tag v-else-if="!receiver.isStudent" :type="connectionTagType(receiver)" size="small">
+              <el-tag
+                v-if="receiver.isStreaming"
+                size="small"
+                type="success"
+              >
+                推流中
+              </el-tag>
+              <el-tag
+                v-else-if="receiver.isStudent && receiver.online"
+                size="small"
+                type="info"
+              >
+                在线
+              </el-tag>
+              <el-tag
+                v-else-if="!receiver.isStudent"
+                :type="connectionTagType(receiver)"
+                size="small"
+              >
                 {{ connectionLabel(receiver) }}
               </el-tag>
             </div>
@@ -75,216 +97,273 @@
           <!-- 连接信息 -->
           <div class="connection-info">
             <template v-if="receiver.isStudent">
-              <el-tag size="small" :type="getNetworkType(receiver.networkQuality)">
+              <el-tag
+                size="small"
+                :type="getNetworkType(receiver.networkQuality)"
+              >
                 {{ receiver.networkQuality || '未知' }}
               </el-tag>
-              <span v-if="receiver.joinTime" class="join-time">
+              <span
+                v-if="receiver.joinTime"
+                class="join-time"
+              >
                 {{ formatJoinTime(receiver.joinTime) }} 加入
               </span>
             </template>
             <template v-else>
               <span class="teacher-ip">
                 <template v-if="receiver.teacherIP">
-                  📶 {{ receiver.teacherIP }}:8082
+                  {{ receiver.teacherIP }}:8082
                 </template>
                 <template v-else>
-                  ⚠️ 未配置教师IP
+                  未配置教师IP
                 </template>
               </span>
             </template>
           </div>
 
           <!-- 推流统计 -->
-          <div v-if="receiver.stats" class="stats-row">
+          <div
+            v-if="receiver.stats && receiver.isStreaming"
+            class="stats-row"
+          >
             <span>{{ receiver.stats.fps }} fps</span>
             <span>{{ formatBitrate(receiver.stats.bitrate) }}</span>
             <span>{{ receiver.stats.frameCount }} 帧</span>
           </div>
         </div>
 
-        <!-- 操作区 -->
-        <div class="receiver-ops">
-          <!-- 信号源选择 -->
-          <el-select
-            v-model="sourceBindings[receiver.id]"
-            placeholder="选择信号源"
-            size="small"
-            :disabled="receiver.isStreaming"
-            class="source-select"
-            @change="(val) => onSourceChange(receiver.id, val)"
+        <!-- 右侧操作区 -->
+        <div class="receiver-actions">
+          <button
+            class="detail-btn"
+            @click.stop="openDetailDialog(receiver)"
+            title="详情"
           >
-            <el-option
-              v-for="src in streamableSources"
-              :key="src.id"
-              :label="src.name"
-              :value="src.id"
-            />
-          </el-select>
-
-          <div class="action-btns">
-            <!-- 推流按钮 -->
-            <el-button
-              :type="receiver.isStreaming ? 'danger' : 'primary'"
-              size="small"
-              :disabled="!sourceBindings[receiver.id]"
-              @click="toggleStream(receiver)"
-            >
-              {{ receiver.isStreaming ? '停止' : '推流' }}
-            </el-button>
-
-            <!-- 连接按钮（仅通用接收端） -->
-            <template v-if="!receiver.isStudent">
-              <el-button
-                v-if="!receiver.connected && !receiver.connecting"
-                link
-                size="small"
-                type="success"
-                :disabled="!receiver.teacherIP"
-                @click="connectReceiver(receiver.id)"
-                title="连接到教师端"
-              >
-                <el-icon><Connection /></el-icon>
-              </el-button>
-              <el-button
-                v-else-if="receiver.connected"
-                link
-                size="small"
-                type="danger"
-                @click="disconnectReceiver(receiver.id)"
-                title="断开连接"
-              >
-                <el-icon><CircleClose /></el-icon>
-              </el-button>
-              <el-button
-                v-else-if="receiver.connecting"
-                link
-                size="small"
-                loading
-                title="连接中..."
-              >
-                <el-icon><Loading /></el-icon>
-              </el-button>
-            </template>
-
-            <!-- 高级功能按钮 -->
-            <el-button
-              v-if="(receiver.capabilities?.remoteDesktop || receiver.remoteDesktopEnabled) && receiver.connected"
-              link
-              size="small"
-              :type="receiver.remoteDesktopEnabled ? 'success' : ''"
-              @click="toggleCapability(receiver, 'remoteDesktop')"
-              title="远程桌面"
-            >
-              <el-icon><Monitor /></el-icon>
-            </el-button>
-            <el-button
-              v-if="(receiver.capabilities?.camera || receiver.cameraEnabled) && receiver.connected"
-              link
-              size="small"
-              :type="receiver.cameraEnabled ? 'success' : ''"
-              @click="toggleCapability(receiver, 'camera')"
-              title="摄像头"
-            >
-              <el-icon><VideoCamera /></el-icon>
-            </el-button>
-            <el-button
-              v-if="(receiver.capabilities?.audio || receiver.audioEnabled) && receiver.connected"
-              link
-              size="small"
-              :type="receiver.audioEnabled ? 'success' : ''"
-              @click="toggleCapability(receiver, 'audio')"
-              title="音频"
-            >
-              <el-icon><Microphone /></el-icon>
-            </el-button>
-            <el-button
-              v-if="receiver.connected"
-              link
-              size="small"
-              :type="receiver.handRaised ? 'warning' : ''"
-              @click="toggleHandRaise(receiver)"
-              title="举手"
-            >
-              ✋
-            </el-button>
-
-            <!-- 电源管理按钮 -->
-            <el-dropdown trigger="click" @command="(cmd) => handlePowerAction(receiver, cmd)">
-              <el-button
-                link
-                size="small"
-                title="电源管理"
-              >
-                ⚡
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="powerOn" :disabled="receiver.connected">
-                    <span>🔌 远程开机</span>
-                  </el-dropdown-item>
-                  <el-dropdown-item command="shutdown" :disabled="!receiver.connected">
-                    <span>⏻ 远程关机</span>
-                  </el-dropdown-item>
-                  <el-dropdown-item command="restart" :disabled="!receiver.connected">
-                    <span>🔄 远程重启</span>
-                  </el-dropdown-item>
-                  <el-dropdown-item command="sleep" :disabled="!receiver.connected">
-                    <span>💤 远程休眠</span>
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-
-            <!-- 通用接收端配置/删除 -->
-            <template v-if="!receiver.isStudent">
-              <el-button
-                link
-                size="small"
-                @click="editReceiver(receiver)"
-                title="编辑"
-              >
-                <el-icon><Edit /></el-icon>
-              </el-button>
-              <el-button
-                link
-                type="danger"
-                size="small"
-                :disabled="receiver.isStreaming || receiver.connected"
-                @click="removeGeneric(receiver.id)"
-                title="删除"
-              >
-                <el-icon><Delete /></el-icon>
-              </el-button>
-            </template>
-          </div>
+            <el-icon><MoreFilled /></el-icon>
+          </button>
         </div>
       </div>
 
       <!-- 空状态 -->
-      <div v-if="filteredReceivers.length === 0" class="empty-state">
-        <div class="empty-icon">📡</div>
+      <div
+        v-if="filteredReceivers.length === 0"
+        class="empty-state"
+      >
+        <div class="empty-icon">
+          📡
+        </div>
         <p>{{ emptyText }}</p>
       </div>
     </div>
 
-    <!-- 底部批量操作 -->
-    <div v-if="allReceivers.length > 0" class="batch-bar">
-      <el-button size="small" type="primary" @click="connectAll">
-        全部连接
-      </el-button>
-      <el-button size="small" type="warning" @click="disconnectAll">
-        全部断开
-      </el-button>
-      <el-button size="small" type="primary" @click="startAll">
-        全部推流
-      </el-button>
-      <el-button size="small" type="danger" @click="stopAll">
-        全部停止
-      </el-button>
-      <el-button size="small" @click="copyUrls">
-        复制地址
-      </el-button>
-    </div>
+    <!-- 接收端详情弹窗（Teleport 到 body，避免被父容器裁剪） -->
+    <Teleport to="body">
+      <div
+        v-if="showDetailDialog && detailReceiver"
+        class="detail-overlay"
+        @click.self="showDetailDialog = false"
+      >
+        <div class="detail-modal">
+          <!-- 弹窗头部 -->
+          <div class="detail-header">
+            <span class="detail-title">{{ detailReceiver.name }}</span>
+            <button class="detail-close" @click="showDetailDialog = false">✕</button>
+          </div>
+
+          <!-- 弹窗内容 -->
+          <div class="detail-body">
+            <!-- 基本信息 -->
+            <div class="detail-section">
+              <div class="section-title">基本信息</div>
+              <div class="detail-row">
+                <span class="label">类型</span>
+                <span class="value">{{ detailReceiver.isStudent ? '学生端' : '通用接收端' }}</span>
+              </div>
+              <div class="detail-row">
+                <span class="label">状态</span>
+                <span class="value">
+                  <el-tag
+                    v-if="detailReceiver.isStreaming"
+                    size="small"
+                    type="success"
+                  >
+                    推流中
+                  </el-tag>
+                  <el-tag
+                    v-else-if="detailReceiver.connected"
+                    size="small"
+                    type="success"
+                  >
+                    已连接
+                  </el-tag>
+                  <el-tag
+                    v-else-if="detailReceiver.connecting"
+                    size="small"
+                    type="warning"
+                  >
+                    连接中
+                  </el-tag>
+                  <el-tag
+                    v-else
+                    size="small"
+                    type="info"
+                  >
+                    未连接
+                  </el-tag>
+                </span>
+              </div>
+              <div
+                v-if="!detailReceiver.isStudent && detailReceiver.teacherIP"
+                class="detail-row"
+              >
+                <span class="label">教师IP</span>
+                <span class="value">{{ detailReceiver.teacherIP }}:8082</span>
+              </div>
+              <div
+                v-if="detailReceiver.stats && detailReceiver.isStreaming"
+                class="detail-row"
+              >
+                <span class="label">推流信息</span>
+                <span class="value">{{ detailReceiver.stats.fps }} fps / {{ formatBitrate(detailReceiver.stats.bitrate) }} / {{ detailReceiver.stats.frameCount }} 帧</span>
+              </div>
+            </div>
+
+            <!-- 信号源选择 -->
+            <div class="detail-section">
+              <div class="section-title">信号源</div>
+              <el-select
+                v-model="sourceBindings[detailReceiver.id]"
+                placeholder="选择信号源"
+                :disabled="detailReceiver.isStreaming"
+                class="detail-source-select"
+                @change="(val) => onSourceChange(detailReceiver.id, val)"
+              >
+                <el-option
+                  v-for="src in streamableSources"
+                  :key="src.id"
+                  :label="src.name"
+                  :value="src.id"
+                />
+              </el-select>
+            </div>
+
+            <!-- 功能控制 -->
+            <div
+              v-if="detailReceiver.connected"
+              class="detail-section"
+            >
+              <div class="section-title">功能控制</div>
+              <div class="capability-controls">
+                <div
+                  v-if="detailReceiver.capabilities?.remoteDesktop || detailReceiver.remoteDesktopEnabled"
+                  class="cap-control"
+                >
+                  <span class="cap-label">远程桌面</span>
+                  <el-switch
+                    v-model="detailReceiver.remoteDesktopEnabled"
+                    @change="(val) => toggleCapability(detailReceiver, 'remoteDesktop', val)"
+                  />
+                </div>
+                <div
+                  v-if="detailReceiver.capabilities?.camera || detailReceiver.cameraEnabled"
+                  class="cap-control"
+                >
+                  <span class="cap-label">摄像头</span>
+                  <el-switch
+                    v-model="detailReceiver.cameraEnabled"
+                    @change="(val) => toggleCapability(detailReceiver, 'camera', val)"
+                  />
+                </div>
+                <div
+                  v-if="detailReceiver.capabilities?.audio || detailReceiver.audioEnabled"
+                  class="cap-control"
+                >
+                  <span class="cap-label">音频</span>
+                  <el-switch
+                    v-model="detailReceiver.audioEnabled"
+                    @change="(val) => toggleCapability(detailReceiver, 'audio', val)"
+                  />
+                </div>
+                <div class="cap-control">
+                  <span class="cap-label">举手</span>
+                  <el-switch
+                    v-model="detailReceiver.handRaised"
+                    @change="(val) => toggleHandRaise(detailReceiver, val)"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- 电源管理 -->
+            <div
+              v-if="!detailReceiver.isStudent"
+              class="detail-section"
+            >
+              <div class="section-title">电源管理</div>
+              <div class="power-actions">
+                <el-button
+                  size="small"
+                  :disabled="detailReceiver.connected"
+                  @click="handlePowerAction(detailReceiver, 'powerOn')"
+                >
+                  🔌 远程开机
+                </el-button>
+                <el-button
+                  size="small"
+                  type="danger"
+                  :disabled="!detailReceiver.connected"
+                  @click="handlePowerAction(detailReceiver, 'shutdown')"
+                >
+                  ⏻ 远程关机
+                </el-button>
+                <el-button
+                  size="small"
+                  type="warning"
+                  :disabled="!detailReceiver.connected"
+                  @click="handlePowerAction(detailReceiver, 'restart')"
+                >
+                  🔄 远程重启
+                </el-button>
+                <el-button
+                  size="small"
+                  :disabled="!detailReceiver.connected"
+                  @click="handlePowerAction(detailReceiver, 'sleep')"
+                >
+                  💤 远程休眠
+                </el-button>
+              </div>
+            </div>
+
+            <!-- 编辑/删除 -->
+            <div
+              v-if="!detailReceiver.isStudent"
+              class="detail-section"
+            >
+              <div class="section-title">管理</div>
+              <div class="manage-actions">
+                <el-button
+                  size="small"
+                  @click="editFromDetail"
+                >
+                  <el-icon><Edit /></el-icon>
+                  编辑
+                </el-button>
+                <el-button
+                  size="small"
+                  type="danger"
+                  :disabled="detailReceiver.isStreaming || detailReceiver.connected"
+                  @click="removeFromDetail"
+                >
+                  <el-icon><Delete /></el-icon>
+                  删除
+                </el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- 添加/编辑接收端弹窗 -->
     <el-dialog
@@ -296,53 +375,95 @@
       <div class="form-body">
         <div class="form-row">
           <label>名称 *</label>
-          <el-input v-model="form.name" placeholder="如：会议室大屏" />
+          <el-input
+            v-model="form.name"
+            placeholder="如：会议室大屏"
+          />
         </div>
         <div class="form-row">
           <label>教师端IP地址 *</label>
-          <el-input v-model="form.teacherIP" placeholder="192.168.1.100">
-            <template #append>:8082</template>
+          <el-input
+            v-model="form.teacherIP"
+            placeholder="192.168.1.100"
+          >
+            <template #append>
+              :8082
+            </template>
           </el-input>
           <span class="form-hint">接收端通过此IP连接到教师端</span>
         </div>
         <div class="form-row">
           <label>接收端ID</label>
-          <el-input v-model="form.receiverId" placeholder="自动生成" />
+          <el-input
+            v-model="form.receiverId"
+            placeholder="自动生成"
+          />
           <span class="form-hint">留空则自动生成</span>
         </div>
         <div class="form-row">
           <label>MAC地址（用于远程开机）</label>
-          <el-input v-model="form.macAddress" placeholder="00:11:22:33:44:55" />
+          <el-input
+            v-model="form.macAddress"
+            placeholder="00:11:22:33:44:55"
+          />
           <span class="form-hint">用于 Wake-on-LAN 远程开机功能</span>
         </div>
         <div class="form-row">
           <label>通信能力</label>
           <div class="capability-checks">
-            <el-checkbox v-model="form.capabilities.camera">摄像头</el-checkbox>
-            <el-checkbox v-model="form.capabilities.remoteDesktop">远程桌面</el-checkbox>
-            <el-checkbox v-model="form.capabilities.audio">音频</el-checkbox>
-            <el-checkbox v-model="form.capabilities.handRaise">举手</el-checkbox>
+            <el-checkbox v-model="form.capabilities.camera">
+              摄像头
+            </el-checkbox>
+            <el-checkbox v-model="form.capabilities.remoteDesktop">
+              远程桌面
+            </el-checkbox>
+            <el-checkbox v-model="form.capabilities.audio">
+              音频
+            </el-checkbox>
+            <el-checkbox v-model="form.capabilities.handRaise">
+              举手
+            </el-checkbox>
           </div>
         </div>
         <div class="form-row">
           <label>传输方式</label>
           <el-select v-model="form.type">
-            <el-option label="WebSocket (低延迟)" value="websocket" />
-            <el-option label="MJPEG HTTP (兼容性好)" value="mjpeg" />
+            <el-option
+              label="WebSocket (低延迟)"
+              value="websocket"
+            />
+            <el-option
+              label="MJPEG HTTP (兼容性好)"
+              value="mjpeg"
+            />
           </el-select>
         </div>
         <div class="form-row">
           <label>画质</label>
           <el-select v-model="form.quality">
-            <el-option label="高清 (1280x720, 30fps)" value="high" />
-            <el-option label="标清 (640x480, 20fps)" value="medium" />
-            <el-option label="流畅 (480x360, 15fps)" value="low" />
+            <el-option
+              label="高清 (1280x720, 30fps)"
+              value="high"
+            />
+            <el-option
+              label="标清 (640x480, 20fps)"
+              value="medium"
+            />
+            <el-option
+              label="流畅 (480x360, 15fps)"
+              value="low"
+            />
           </el-select>
         </div>
       </div>
       <template #footer>
-        <el-button @click="closeDialog">取消</el-button>
-        <el-button type="primary" @click="saveReceiver">
+        <el-button @click="closeDialog">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="saveReceiver"
+        >
           {{ editingId ? '保存' : '添加' }}
         </el-button>
       </template>
@@ -351,8 +472,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Monitor, VideoCamera, Microphone, Connection, CircleClose, Edit, Delete, Loading, Warning } from '@element-plus/icons-vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { Monitor, VideoCamera, Microphone, Connection, CircleClose, Edit, Delete, Loading, Warning, ArrowRight, MoreFilled } from '@element-plus/icons-vue'
 import { useReceiverStore } from '@/stores/receiverStore'
 import { useSourceStore } from '@/stores'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -401,6 +522,32 @@ const streamableSources = computed(() =>
   sourceStore.sources.filter(s => ['camera','localCamera','networkCamera','network','rtsp','onvif','screen','video'].includes(s.type))
 )
 
+// ==================== 详情弹窗 ====================
+
+const showDetailDialog = ref(false)
+const detailReceiver = ref(null)
+
+const openDetailDialog = (receiver) => {
+  detailReceiver.value = receiver
+  showDetailDialog.value = true
+}
+
+const editFromDetail = () => {
+  showDetailDialog.value = false
+  editReceiver(detailReceiver.value)
+}
+
+const removeFromDetail = () => {
+  ElMessageBox.confirm(
+    `确定要删除 ${detailReceiver.value.name} 吗？`,
+    '确认删除',
+    { type: 'warning' }
+  ).then(() => {
+    removeGeneric(detailReceiver.value.id)
+    showDetailDialog.value = false
+  }).catch(() => {})
+}
+
 // ==================== 推流（复用 VideoMatrix 逻辑） ====================
 
 const streamManagers = new Map()
@@ -411,10 +558,10 @@ const getVideoEl = (sourceId) => {
   if (grid) {
     const item = grid.querySelector(`.video-item[data-source-id="${sourceId}"]`)
     const video = item?.querySelector('video')
-    if (video?.readyState >= 2 && video.videoWidth > 0) return video
+    if (video?.readyState >= 2 && video.videoWidth > 0) {return video}
   }
   const pv = document.querySelector(`.source-preview-item[data-source-id="${sourceId}"] video`)
-  if (pv?.readyState >= 2 && pv.videoWidth > 0) return pv
+  if (pv?.readyState >= 2 && pv.videoWidth > 0) {return pv}
   return null
 }
 
@@ -436,10 +583,9 @@ class StreamMgr {
     this.cvs.width = cfg.w; this.cvs.height = cfg.h
     const sid = sourceBindings.value[this.rcv.id]
     const video = getVideoEl(sid)
-    if (!video) throw new Error('无法获取信号源')
+    if (!video) {throw new Error('无法获取信号源')}
     this.video = video; this.cfg = cfg; this.run = true
     const streamId = `matrix_${this.rcv.id}`
-    // 推流目标：通用接收端连接的教师端IP:8080，学生端默认本地教师端
     const pushHost = this.rcv.teacherIP || '127.0.0.1'
     const url = `ws://${pushHost}:8080/matrix/${streamId}`
     try {
@@ -459,11 +605,11 @@ class StreamMgr {
     this.loop()
   }
   loop() {
-    if (this.timer) clearInterval(this.timer)
+    if (this.timer) {clearInterval(this.timer)}
     this.timer = setInterval(() => this.capture(), 1000 / this.cfg.fps)
   }
   async capture() {
-    if (!this.run) return
+    if (!this.run) {return}
     const sid = sourceBindings.value[this.rcv.id]
     const video = getVideoEl(sid)
     if (!video || video.readyState < 2) {
@@ -477,7 +623,7 @@ class StreamMgr {
     }
     try {
       const blob = await new Promise(r => this.cvs.toBlob(r, 'image/jpeg', this.cfg.q))
-      if (!blob) return
+      if (!blob) {return}
       const now = Date.now()
       this.frames.push(now)
       this.frames = this.frames.filter(t => now - t < 1000)
@@ -488,7 +634,7 @@ class StreamMgr {
         this.stats.bitrate = Math.round(this.bytes * 8 / 1000)
         this.bytes = 0; this.lastUpd = now
       }
-      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(blob)
+      if (this.ws?.readyState === WebSocket.OPEN) {this.ws.send(blob)}
       else if (this.http) {
         const fd = new FormData()
         fd.append('frame', blob); fd.append('streamId', this.sid); fd.append('timestamp', now.toString())
@@ -530,39 +676,14 @@ const toggleStream = async (receiver) => {
 
 let statsTimer = null
 const startStats = () => {
-  if (statsTimer) return
+  if (statsTimer) {return}
   statsTimer = setInterval(() => {
     streamManagers.forEach((m, id) => {
       const r = allReceivers.value.find(x => x.id === id)
-      if (r?.isStreaming) receiverStore.setReceiverStats(id, { ...m.stats })
+      if (r?.isStreaming) {receiverStore.setReceiverStats(id, { ...m.stats })}
     })
     if (streamingCount.value === 0) { clearInterval(statsTimer); statsTimer = null }
   }, 1000)
-}
-
-const startAll = async () => {
-  let ok = 0, fail = 0
-  for (const r of allReceivers.value) {
-    if (!r.isStreaming && sourceBindings.value[r.id]) {
-      try {
-        const m = new StreamMgr(r)
-        await m.start()
-        streamManagers.set(r.id, m)
-        receiverStore.setReceiverStreaming(r.id, true)
-        ok++
-      } catch { fail++ }
-    }
-  }
-  startStats()
-  ElMessage.success(`启动 ${ok} 路${fail > 0 ? `，${fail} 路失败` : ''}`)
-}
-
-const stopAll = () => {
-  let n = 0
-  streamManagers.forEach((m, id) => { m.stop(); receiverStore.setReceiverStreaming(id, false); n++ })
-  streamManagers.clear()
-  if (statsTimer) { clearInterval(statsTimer); statsTimer = null }
-  ElMessage.info(`停止 ${n} 路`)
 }
 
 const copyUrls = async () => {
@@ -593,30 +714,18 @@ const disconnectReceiver = (id) => {
   ElMessage.info('已断开连接')
 }
 
-const connectAll = () => {
-  const count = receiverStore.connectAll()
-  if (count > 0) ElMessage.success(`开始连接 ${count} 个接收端`)
-  else ElMessage.warning('没有可连接的接收端（请确保已配置教师IP）')
-}
-
-const disconnectAll = () => {
-  const count = receiverStore.disconnectAll()
-  ElMessage.info(`已断开 ${count} 个连接`)
-}
 
 // ==================== 能力控制 ====================
 
-const toggleCapability = (receiver, capability) => {
-  const current = capability === 'remoteDesktop' ? receiver.remoteDesktopEnabled :
-                  capability === 'camera' ? receiver.cameraEnabled :
-                  capability === 'audio' ? receiver.audioEnabled : false
-  receiverStore.setCapability(receiver.id, capability, !current)
-  ElMessage.success(`${capability === 'remoteDesktop' ? '远程桌面' : capability === 'camera' ? '摄像头' : '音频'} 已${!current ? '开启' : '关闭'}`)
+const toggleCapability = (receiver, capability, value) => {
+  receiverStore.setCapability(receiver.id, capability, value)
+  const nameMap = { remoteDesktop: '远程桌面', camera: '摄像头', audio: '音频' }
+  ElMessage.success(`${nameMap[capability] || capability} 已${value ? '开启' : '关闭'}`)
 }
 
-const toggleHandRaise = (receiver) => {
-  receiverStore.setHandRaised(receiver.id, !receiver.handRaised)
-  ElMessage.info(receiver.handRaised ? '已举手' : '已取消举手')
+const toggleHandRaise = (receiver, value) => {
+  receiverStore.setHandRaised(receiver.id, value)
+  ElMessage.info(value ? '已举手' : '已取消举手')
 }
 
 // ==================== 添加/编辑接收端 ====================
@@ -647,7 +756,6 @@ const handlePowerAction = async (receiver, action) => {
 
   const actionName = actionMap[action] || '电源操作'
 
-  // 远程开机需要MAC地址
   if (action === 'powerOn' && !receiver.macAddress) {
     ElMessage.warning('请先在编辑接收端中配置MAC地址')
     return
@@ -671,12 +779,11 @@ const handlePowerAction = async (receiver, action) => {
 }
 
 const executePowerAction = async (receiver, action) => {
-  if (powerExecuting.value) return
+  if (powerExecuting.value) {return}
   powerExecuting.value = true
 
   try {
     if (action === 'powerOn') {
-      // Wake-on-LAN 开机
       const result = await invoke('wol_send_magic_packet', {
         macAddress: receiver.macAddress,
         broadcastIp: receiver.teacherIP ? receiver.teacherIP.replace(/\.\d+$/, '.255') : '255.255.255.255',
@@ -684,7 +791,6 @@ const executePowerAction = async (receiver, action) => {
       })
       ElMessage.success(result.message || '已发送开机魔法包')
     } else {
-      // 关机/重启/休眠 - 通过WebSocket发送命令到学生端/接收端
       const commandMap = {
         shutdown: 'remote_power_off',
         restart: 'remote_restart',
@@ -731,7 +837,7 @@ const saveReceiver = () => {
     })
     ElMessage.success('已保存')
   } else {
-    receiverStore.addGenericReceiver({
+    const newId = receiverStore.addGenericReceiver({
       name,
       teacherIP: ip,
       receiverId: form.value.receiverId || name,
@@ -740,6 +846,17 @@ const saveReceiver = () => {
       quality: form.value.quality,
       capabilities: { ...form.value.capabilities }
     })
+    if (streamableSources.value.length > 0) {
+      sourceBindings.value[newId] = streamableSources.value[0].id
+    }
+    setTimeout(() => {
+      const ok = receiverStore.connectReceiver(newId)
+      if (ok) {
+        ElMessage.success(`${name} 已添加并自动连接`)
+      } else {
+        ElMessage.warning(`${name} 已添加，但自动连接失败`)
+      }
+    }, 300)
     ElMessage.success('已添加')
   }
   closeDialog()
@@ -772,33 +889,44 @@ const removeGeneric = (id) => {
 // ==================== 辅助 ====================
 
 const connectionTagType = (r) => {
-  if (r.connected) return 'success'
-  if (r.connecting) return 'warning'
-  if (r.connectionError) return 'danger'
+  if (r.connected) {return 'success'}
+  if (r.connecting) {return 'warning'}
+  if (r.connectionError) {return 'danger'}
   return 'info'
 }
 
 const connectionLabel = (r) => {
-  if (r.connected) return '已连接'
-  if (r.connecting) return '连接中'
-  if (r.connectionError) return '错误'
+  if (r.connected) {return '已连接'}
+  if (r.connecting) {return '连接中'}
+  if (r.connectionError) {return '错误'}
   return '未连接'
 }
 
 const getNetworkType = (q) => ({ excellent:'success', good:'success', poor:'warning', offline:'danger' }[q] || 'info')
 const formatBitrate = (kbps) => kbps < 1000 ? `${kbps} kbps` : `${(kbps/1000).toFixed(1)} Mbps`
 const formatJoinTime = (t) => {
-  if (!t) return ''
+  if (!t) {return ''}
   const d = new Date(t)
   return `${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}`
 }
+
+// ==================== 自动推流 ====================
+
+watch(allReceivers, (receivers) => {
+  receivers.forEach(r => {
+    if (r.connected && !r.isStreaming && !r._autoStreamInitiated && sourceBindings.value[r.id]) {
+      r._autoStreamInitiated = true
+      toggleStream(r).catch(() => {})
+    }
+  })
+}, { deep: true })
 
 // ==================== 生命周期 ====================
 
 onMounted(() => {
   try {
     const saved = localStorage.getItem('receiver-source-map')
-    if (saved) sourceBindings.value = JSON.parse(saved)
+    if (saved) {sourceBindings.value = JSON.parse(saved)}
   } catch {}
   receiverStore.startHeartbeat()
 })
@@ -837,22 +965,22 @@ $yellow: #F59E0B;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 12px;
+  padding: 14px 16px;
   border-bottom: 1px solid $border;
   flex-shrink: 0;
 
   .header-stats {
     display: flex;
-    gap: 16px;
+    gap: 20px;
 
     .stat-item {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 2px;
+      gap: 4px;
 
       .stat-value {
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 600;
         color: $text;
 
@@ -860,7 +988,7 @@ $yellow: #F59E0B;
         &.streaming { color: $green; }
       }
       .stat-label {
-        font-size: 10px;
+        font-size: 11px;
         color: $text3;
       }
     }
@@ -869,19 +997,19 @@ $yellow: #F59E0B;
 
 .filter-tabs {
   display: flex;
-  gap: 4px;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 10px 16px;
   border-bottom: 1px solid $border;
   flex-shrink: 0;
   overflow-x: auto;
 
   .filter-tab {
-    padding: 4px 10px;
+    padding: 6px 14px;
     border-radius: 12px;
     border: none;
     background: transparent;
     color: $text2;
-    font-size: 11px;
+    font-size: 12px;
     cursor: pointer;
     transition: all 0.15s;
     white-space: nowrap;
@@ -890,7 +1018,7 @@ $yellow: #F59E0B;
     gap: 4px;
 
     .tab-count {
-      font-size: 9px;
+      font-size: 10px;
       background: rgba(148,163,184,0.12);
       padding: 1px 5px;
       border-radius: 8px;
@@ -904,52 +1032,45 @@ $yellow: #F59E0B;
 .receiver-list {
   flex: 1;
   overflow-y: auto;
-  padding: 8px;
+  padding: 12px;
 }
 
 .receiver-item {
-  display: flex;
-  gap: 10px;
-  padding: 10px;
-  background: $bg-row;
-  border-radius: 6px;
-  margin-bottom: 6px;
-  border: 1.5px solid transparent;
-  transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: $bg-row;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    border: 1.5px solid transparent;
+    transition: all 0.15s;
+    cursor: pointer;
+    user-select: none;
 
-  &:hover { background: $bg-hover; }
-  &.active { border-color: $green; background: rgba($green,0.04); }
-  &.offline { opacity: 0.5; }
-  &.connecting { border-color: $yellow; }
-  &.student { border-left: 3px solid $accent; }
+    &:hover {
+      background: $bg-hover;
+      border-color: $accent;
+    }
+    &:active {
+      transform: scale(0.98);
+    }
+    &.active { border-color: $green; background: rgba($green,0.04); }
+    &.offline { opacity: 0.5; }
+    &.connecting { border-color: $yellow; }
+    &.student { border-left: 3px solid $accent; }
 
   .receiver-badge {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
     flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(59,130,246,0.1);
 
     .badge-icon { font-size: 18px; }
-    .capability-icons {
-      display: flex;
-      gap: 2px;
-      flex-wrap: wrap;
-      justify-content: center;
-      max-width: 60px;
-
-      .cap {
-        font-size: 10px;
-        opacity: 0.3;
-        transition: opacity 0.2s;
-
-        &.active { opacity: 1; }
-        &.raised {
-          opacity: 1;
-          animation: pulse 1s infinite;
-        }
-      }
-    }
   }
 
   .receiver-main {
@@ -965,7 +1086,7 @@ $yellow: #F59E0B;
       gap: 8px;
 
       .name {
-        font-size: 13px;
+        font-size: 14px;
         color: $text;
         font-weight: 500;
         flex: 1;
@@ -976,7 +1097,7 @@ $yellow: #F59E0B;
 
       .status-tags {
         display: flex;
-        gap: 4px;
+        gap: 6px;
         flex-shrink: 0;
       }
     }
@@ -985,7 +1106,7 @@ $yellow: #F59E0B;
       display: flex;
       align-items: center;
       gap: 8px;
-      font-size: 10px;
+      font-size: 11px;
       color: $text3;
 
       .teacher-ip {
@@ -998,25 +1119,16 @@ $yellow: #F59E0B;
 
     .stats-row {
       display: flex;
-      gap: 10px;
-      font-size: 10px;
+      gap: 12px;
+      font-size: 11px;
       color: $accent;
     }
   }
 
-  .receiver-ops {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+  .receiver-arrow {
     flex-shrink: 0;
-
-    .source-select { width: 140px; }
-    .action-btns {
-      display: flex;
-      gap: 4px;
-      justify-content: flex-end;
-      flex-wrap: wrap;
-    }
+    color: $text3;
+    font-size: 16px;
   }
 }
 
@@ -1029,11 +1141,81 @@ $yellow: #F59E0B;
 
 .batch-bar {
   display: flex;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 12px;
+  padding: 14px 16px;
   border-top: 1px solid $border;
   flex-shrink: 0;
   flex-wrap: wrap;
+}
+
+// 详情弹窗样式
+.detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+
+  .detail-section {
+    .section-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: $text;
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid $border;
+    }
+
+    .detail-row {
+      display: flex;
+      align-items: center;
+      padding: 6px 0;
+
+      .label {
+        width: 70px;
+        font-size: 12px;
+        color: $text3;
+        flex-shrink: 0;
+      }
+      .value {
+        font-size: 13px;
+        color: $text;
+      }
+    }
+
+    .detail-source-select {
+      width: 100%;
+    }
+
+    .capability-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+
+      .cap-control {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        background: $bg-row;
+        border-radius: 6px;
+
+        .cap-label {
+          font-size: 13px;
+          color: $text;
+        }
+      }
+    }
+
+    .power-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .manage-actions {
+      display: flex;
+      gap: 8px;
+    }
+  }
 }
 
 .form-body {
@@ -1053,7 +1235,7 @@ $yellow: #F59E0B;
     }
 
     .form-hint {
-      font-size: 10px;
+      font-size: 12px;
       color: $text3;
       margin-top: 2px;
     }
@@ -1064,6 +1246,150 @@ $yellow: #F59E0B;
     gap: 12px;
     flex-wrap: wrap;
   }
+}
+
+// 原生详情弹窗样式
+.detail-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.2s ease;
+
+  .detail-modal {
+    background: $bg;
+    border-radius: 12px;
+    width: 520px;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    border: 1px solid $border;
+    animation: slideUp 0.2s ease;
+
+    .detail-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid $border;
+      flex-shrink: 0;
+
+      .detail-title {
+        font-size: 15px;
+        font-weight: 600;
+        color: $text;
+      }
+
+      .detail-close {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        border: none;
+        background: transparent;
+        color: $text3;
+        font-size: 16px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.15s;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.1);
+          color: $text;
+        }
+      }
+    }
+
+    .detail-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+
+      .detail-section {
+        .section-title {
+          font-size: 13px;
+          font-weight: 600;
+          color: $text;
+          margin-bottom: 10px;
+          padding-bottom: 6px;
+          border-bottom: 1px solid $border;
+        }
+
+        .detail-row {
+          display: flex;
+          align-items: center;
+          padding: 6px 0;
+
+          .label {
+            width: 70px;
+            font-size: 12px;
+            color: $text3;
+            flex-shrink: 0;
+          }
+          .value {
+            font-size: 13px;
+            color: $text;
+          }
+        }
+
+        .detail-source-select {
+          width: 100%;
+        }
+
+        .capability-controls {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+
+          .cap-control {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            background: $bg-row;
+            border-radius: 6px;
+
+            .cap-label {
+              font-size: 13px;
+              color: $text;
+            }
+          }
+        }
+
+        .power-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+
+        .manage-actions {
+          display: flex;
+          gap: 8px;
+        }
+      }
+    }
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 :deep(.receiver-dialog) {
@@ -1085,5 +1411,155 @@ $yellow: #F59E0B;
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
+}
+</style>
+
+<!-- 弹窗样式（非 scoped，因为 Teleport 到 body） -->
+<style lang="scss">
+$bg: #181A20;
+$bg-row: #1E2128;
+$bg-hover: #252830;
+$border: #2A2E35;
+$text: #E2E8F0;
+$text2: #94A3B8;
+$text3: #64748B;
+$accent: #3B82F6;
+$green: #10B981;
+$red: #EF4444;
+$yellow: #F59E0B;
+
+.detail-overlay {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  background: rgba(0, 0, 0, 0.6) !important;
+  z-index: 99999 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  animation: fadeIn 0.2s ease !important;
+
+  .detail-modal {
+    background: $bg !important;
+    border-radius: 12px !important;
+    width: 520px !important;
+    max-height: 80vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5) !important;
+    border: 1px solid $border !important;
+    animation: slideUp 0.2s ease !important;
+
+    .detail-header {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      padding: 16px 20px !important;
+      border-bottom: 1px solid $border !important;
+      flex-shrink: 0 !important;
+
+      .detail-title {
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        color: $text !important;
+      }
+
+      .detail-close {
+        width: 28px !important;
+        height: 28px !important;
+        border-radius: 6px !important;
+        border: none !important;
+        background: transparent !important;
+        color: $text3 !important;
+        font-size: 16px !important;
+        cursor: pointer !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        transition: all 0.15s !important;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.1) !important;
+          color: $text !important;
+        }
+      }
+    }
+
+    .detail-body {
+      flex: 1 !important;
+      overflow-y: auto !important;
+      padding: 20px !important;
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 20px !important;
+
+      .detail-section {
+        .section-title {
+          font-size: 13px !important;
+          font-weight: 600 !important;
+          color: $text !important;
+          margin-bottom: 10px !important;
+          padding-bottom: 6px !important;
+          border-bottom: 1px solid $border !important;
+        }
+
+        .detail-row {
+          display: flex !important;
+          align-items: center !important;
+          padding: 6px 0 !important;
+
+          .label {
+            width: 70px !important;
+            font-size: 12px !important;
+            color: $text3 !important;
+            flex-shrink: 0 !important;
+          }
+
+          .value {
+            flex: 1 !important;
+            font-size: 12px !important;
+            color: $text2 !important;
+          }
+        }
+
+        .detail-source-select {
+          width: 100% !important;
+        }
+
+        .capability-controls {
+          display: flex !important;
+          flex-direction: column !important;
+          gap: 12px !important;
+
+          .cap-control {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            padding: 8px 12px !important;
+            background: $bg-row !important;
+            border-radius: 8px !important;
+
+            .cap-label {
+              font-size: 12px !important;
+              color: $text2 !important;
+            }
+          }
+        }
+
+        .power-actions {
+          display: flex !important;
+          flex-wrap: wrap !important;
+          gap: 8px !important;
+        }
+
+        .manage-actions {
+          display: flex !important;
+          gap: 8px !important;
+        }
+      }
+    }
+  }
 }
 </style>

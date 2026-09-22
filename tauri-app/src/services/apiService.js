@@ -4,10 +4,28 @@
 
 // 动态获取基础URL，优先使用环境变量或构建时配置
 // Vite 会在构建时将 import.meta.env 替换为静态值
-const BASE_URL = import.meta.env.VITE_APP_API_BASE_URL || 
+// 模块加载时先取浏览器推断值；应用启动后由 initApiBaseUrl() 从统一配置（config/network.ini）更新
+let BASE_URL = import.meta.env.VITE_APP_API_BASE_URL || 
                 (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ?
                   `http://${window.location.hostname}:8080` :
                   `${window.location.protocol}//${window.location.hostname}:${window.location.port || 8080}`);
+
+/**
+ * 应用启动时调用：从统一网络配置（config/network.ini）更新服务器基础 URL
+ */
+export async function initApiBaseUrl() {
+  if (import.meta.env.VITE_APP_API_BASE_URL) return; // 显式配置优先，不覆盖
+  try {
+    const { getServiceUrl } = await import('../utils/networkConfig.js')
+    const url = await getServiceUrl('server')
+    if (url) {
+      BASE_URL = url
+      console.log('[apiService] 服务器基础URL已从配置更新:', BASE_URL)
+    }
+  } catch (e) {
+    console.warn('[apiService] 从配置更新基础URL失败，保持默认:', e?.message)
+  }
+}
 
 export default {
   async get(url) {

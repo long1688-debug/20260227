@@ -1,44 +1,85 @@
 <template>
-  <div v-if="castStore.enabled" class="cast-overlay">
+  <div
+    v-if="castStore.enabled"
+    class="cast-overlay"
+  >
     <div class="cast-panel">
       <div class="cast-header">
         <span class="cast-icon">📱</span>
         <span class="cast-title">手机投屏</span>
-        <button class="cast-close" @click="closeAll">✕</button>
+        <button
+          class="cast-close"
+          @click="closeAll"
+        >
+          ✕
+        </button>
       </div>
 
       <div class="cast-content">
         <!-- IP 选择（多网卡时显示） -->
-        <div v-if="ipCandidates.length > 1" class="ip-select-section">
+        <div
+          v-if="ipCandidates.length > 1"
+          class="ip-select-section"
+        >
           <label class="ip-label">本机 IP</label>
-          <select v-model="selectedIp" class="ip-select">
-            <option v-for="c in ipCandidates" :key="c.ip" :value="c.ip">
+          <select
+            v-model="selectedIp"
+            class="ip-select"
+          >
+            <option
+              v-for="c in ipCandidates"
+              :key="c.ip"
+              :value="c.ip"
+            >
               {{ c.is_wireless ? '📶' : '🔗' }} {{ c.name }} ({{ c.ip }})
             </option>
           </select>
         </div>
         <!-- 二维码展示区 -->
         <div class="qrcode-section">
-          <div v-if="activeQrCode" class="qrcode-item active">
+          <div
+            v-if="activeQrCode"
+            class="qrcode-item active"
+          >
             <div class="qrcode-wrapper">
-              <img v-if="activeQrCode.imageUrl" :src="activeQrCode.imageUrl" alt="投屏二维码" />
-              <div v-else class="qrcode-placeholder">二维码生成中...</div>
+              <img
+                v-if="activeQrCode.imageUrl"
+                :src="activeQrCode.imageUrl"
+                alt="投屏二维码"
+              >
+              <div
+                v-else
+                class="qrcode-placeholder"
+              >
+                二维码生成中...
+              </div>
             </div>
             <div class="qrcode-info">
               <span class="qrcode-label">等待连接...</span>
               <span class="qrcode-id">ID: {{ activeQrCode.streamId }}</span>
             </div>
           </div>
-          <div v-else class="no-qrcode">
+          <div
+            v-else
+            class="no-qrcode"
+          >
             <p>点击工具栏"📱 投屏"按钮生成二维码</p>
           </div>
         </div>
 
         <!-- 历史二维码列表（可切换显示） -->
-        <div v-if="castStore.qrCodes.length > 1" class="qrcode-list">
+        <div
+          v-if="castStore.qrCodes.length > 1"
+          class="qrcode-list"
+        >
           <div class="list-header">
             <span>多个二维码</span>
-            <button class="clear-btn" @click="clearAll">清除全部</button>
+            <button
+              class="clear-btn"
+              @click="clearAll"
+            >
+              清除全部
+            </button>
           </div>
           <div
             v-for="(qr, index) in castStore.qrCodes"
@@ -47,14 +88,21 @@
             :class="{ active: activeQrCode?.sessionId === qr.sessionId }"
             @click="setActive(qr.sessionId)"
           >
-            <img v-if="qr.imageUrl" :src="qr.imageUrl" alt="" />
+            <img
+              v-if="qr.imageUrl"
+              :src="qr.imageUrl"
+              alt=""
+            >
             <span>二维码 {{ index + 1 }}</span>
           </div>
         </div>
       </div>
 
       <div class="cast-footer">
-        <button class="generate-btn" @click="generateNewQrCode">
+        <button
+          class="generate-btn"
+          @click="generateNewQrCode"
+        >
           <span>➕</span> 生成新二维码
         </button>
       </div>
@@ -84,7 +132,7 @@ onMounted(async () => {
 
 // 当前显示的二维码
 const activeQrCode = computed(() => {
-  if (castStore.qrCodes.length === 0) return null
+  if (castStore.qrCodes.length === 0) {return null}
   const active = castStore.qrCodes.find(qr => qr.sessionId === castStore.activeSessionId)
   return active || castStore.qrCodes[castStore.qrCodes.length - 1]
 })

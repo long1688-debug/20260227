@@ -54,7 +54,7 @@ let platformInfo = null;
  * 检测当前运行平台
  */
 export async function detectPlatform() {
-  if (platformInfo) return platformInfo;
+  if (platformInfo) {return platformInfo;}
 
   platformInfo = new PlatformInfo();
 
@@ -215,9 +215,9 @@ async function detectInputMode() {
     return InputMode.HYBRID;
   } else if (hasTouch) {
     return InputMode.TOUCH;
-  } else {
+  } 
     return InputMode.MOUSE_KEYBOARD;
-  }
+  
 }
 
 /**

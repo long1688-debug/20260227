@@ -113,7 +113,7 @@ export class RenderShape extends RenderElement {
    * 绘制多边形
    */
   _drawPolygon(context) {
-    if (this._points.length < 3) return;
+    if (this._points.length < 3) {return;}
     
     context.beginPath();
     context.moveTo(this._x + this._points[0].x, this._y + this._points[0].y);
@@ -136,7 +136,7 @@ export class RenderShape extends RenderElement {
    * 绘制路径
    */
   _drawPath(context) {
-    if (!this._pathData) return;
+    if (!this._pathData) {return;}
     
     // 解析SVG路径数据并绘制
     const path = new Path2D(this._pathData);

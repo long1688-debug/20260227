@@ -563,22 +563,19 @@ class SyncStateReplicator {
         }
 
         if (!slave.video._lowLatencyPlayer) {
-          // 🎯 本地视频优化：跳过周期性 currentTime 同步，依赖 seeked 事件同步
-          // 周期性设置 currentTime 会打断浏览器解码流水线，导致卡顿
-          const isLocalVideo = !isRealTimeSource;
-          if (!isLocalVideo) {
-            const timeDiff = Math.abs(master.video.currentTime - slave.video.currentTime);
-            const currentThreshold = this.syncThreshold;
+          //  统一同步策略：所有视频类型（含本地视频）都进行周期性 currentTime 同步
+          // 以预览区域为 Master，确保画布 Slave 与预览区域保持同步
+          const timeDiff = Math.abs(master.video.currentTime - slave.video.currentTime);
+          const currentThreshold = this.syncThreshold;
 
-            if (timeDiff > currentThreshold) {
-              if (timeDiff > 1.0) {
-                slave.video.currentTime = master.video.currentTime;
-              } else {
-                const adjustment = timeDiff > 0 ? 0.05 : -0.05;
-                slave.video.currentTime = Math.max(0, slave.video.currentTime + adjustment);
-              }
-              slave.lastSyncedTime = Date.now();
+          if (timeDiff > currentThreshold) {
+            if (timeDiff > 1.0) {
+              slave.video.currentTime = master.video.currentTime;
+            } else {
+              const adjustment = timeDiff > 0 ? 0.05 : -0.05;
+              slave.video.currentTime = Math.max(0, slave.video.currentTime + adjustment);
             }
+            slave.lastSyncedTime = Date.now();
           }
         }
       }

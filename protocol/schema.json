@@ -1,0 +1,388 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "教学系统统一协议定义",
+  "description": "Single Source of Truth for Rust/JS/TS 消息类型",
+  "definitions": {
+    "ServiceInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Running",
+            "Stopped",
+            "Starting",
+            "Error"
+          ]
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "description"
+      ]
+    },
+    "StreamInfo": {
+      "type": "object",
+      "properties": {
+        "stream_id": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "h264_tcp",
+            "rtmp",
+            "webrtc",
+            "flv"
+          ]
+        },
+        "tcp_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mjpeg_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stream_format": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flv_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ws_flv_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "webrtc_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "teacher_ip": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream_id",
+        "mode"
+      ]
+    },
+    "LiveStreamEvent": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "h264_tcp",
+            "rtmp",
+            "webrtc",
+            "flv"
+          ]
+        },
+        "streamInfo": {
+          "$ref": "#/definitions/StreamInfo"
+        }
+      },
+      "required": [
+        "mode",
+        "streamInfo"
+      ]
+    },
+    "LiveStreamStoppedEvent": {
+      "type": "object",
+      "properties": {
+        "stream_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream_id"
+      ]
+    },
+    "SignalingMessage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "JoinRoom"
+            },
+            "room_id": {
+              "type": "string"
+            },
+            "peer_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room_id",
+            "peer_id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "LeaveRoom"
+            },
+            "room_id": {
+              "type": "string"
+            },
+            "peer_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room_id",
+            "peer_id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "Offer"
+            },
+            "room_id": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "sdp": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room_id",
+            "from",
+            "to",
+            "sdp"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "Answer"
+            },
+            "room_id": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "sdp": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room_id",
+            "from",
+            "to",
+            "sdp"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "IceCandidate"
+            },
+            "room_id": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "candidate": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "type",
+            "room_id",
+            "from",
+            "to",
+            "candidate"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "PeerJoined"
+            },
+            "room_id": {
+              "type": "string"
+            },
+            "peer_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room_id",
+            "peer_id",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "PeerLeft"
+            },
+            "room_id": {
+              "type": "string"
+            },
+            "peer_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room_id",
+            "peer_id"
+          ]
+        }
+      ]
+    },
+    "PeerInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "joined_at": {
+          "type": "integer"
+        },
+        "window_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "joined_at"
+      ]
+    },
+    "DiscoveryPacket": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "DISCOVERY"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "teacher",
+            "student",
+            "server"
+          ]
+        },
+        "ip": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "role",
+        "ip",
+        "port",
+        "name",
+        "timestamp"
+      ]
+    }
+  }
+}

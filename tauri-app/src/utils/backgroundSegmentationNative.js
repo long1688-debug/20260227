@@ -26,7 +26,7 @@ let trackStatus = {
 let modelLoadPromise = null
 
 // GPU并发信号量管理
-let semaphoreQueue = []
+const semaphoreQueue = []
 let isProcessingSemaphore = false
 
 /**
@@ -59,9 +59,8 @@ async function processSemaphoreQueue() {
       await invoke('acquire_gpu_semaphore')
       item.resolve()
       semaphoreQueue.shift()
-
-      // 延迟处理下一个请求，避免瞬时请求过多
-      await new Promise(resolve => setTimeout(resolve, 100))
+      // 注意：这里不再人为延迟 100ms。串行排队本身已经限流，
+      // 额外的 sleep 会让下一帧推理平白多等 100ms，直接拉低 mask 刷新率。
     } catch (e) {
       item.reject(e)
       semaphoreQueue.shift()
@@ -183,12 +182,96 @@ export async function releaseSegmentationModel() {
   }
 }
 
+// ==================== IPC 载荷编码（base64，降低单帧传输开销） ====================
+// Tauri 默认会把 Uint8Array 序列化成 JSON 数字数组：640x360 的 RGBA 帧有 92 万个数字，
+// 约 3.5MB 的 JSON 文本，序列化 + 传输 + 反序列化单帧就要 300ms 以上，是抠像卡顿的主要来源之一。
+// 改成 base64 字符串后同样的数据只有约 1.2MB，IPC 通常能降到 50ms 以内。
+// ipcPayloadFormat: 'b64' | 'array' —— 若后端尚未重编译（仍期望字节数组），自动回退到旧格式。
+let ipcPayloadFormat = 'b64'
+
+// 每块 32KB：避免 String.fromCharCode.apply 参数过多爆栈
+const BASE64_CHUNK_SIZE = 0x8000
+
+/**
+ * 字节序列 → base64 字符串
+ * @param {Uint8Array|Uint8ClampedArray} bytes
+ * @returns {string}
+ */
+function bytesToBase64(bytes) {
+  let str = ''
+  for (let i = 0; i < bytes.length; i += BASE64_CHUNK_SIZE) {
+    str += String.fromCharCode.apply(null, bytes.subarray(i, i + BASE64_CHUNK_SIZE))
+  }
+  return btoa(str)
+}
+
+/**
+ * base64 字符串 → 字节序列
+ * @param {string} b64
+ * @returns {Uint8Array}
+ */
+function base64ToBytes(b64) {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) {out[i] = bin.charCodeAt(i)}
+  return out
+}
+
+/**
+ * 是否为「前后端载荷格式不匹配」类错误（序列化/反序列化失败）
+ * @param {*} error
+ * @returns {boolean}
+ */
+function isIpcPayloadFormatError(error) {
+  const msg = typeof error === 'string' ? error : (error && error.message) || ''
+  return /invalid type|missing expected|expected (?:a )?(?:sequence|string|map|bytes)|invalid value/i.test(msg)
+}
+
+/**
+ * 统一的分割调用：优先 base64（快），失败时回退 JSON 数字数组（兼容旧后端）
+ * @param {string} cmd - tauri 命令名
+ * @param {Uint8Array|Uint8ClampedArray} pixels - RGBA 像素
+ * @param {Object} dims - { width, height, originalWidth, originalHeight }
+ * @returns {Promise<Object>}
+ */
+async function invokeSegmentation(cmd, pixels, dims) {
+  const doInvoke = (imageData) => invoke(cmd, {
+    imageData,
+    width: dims.width,
+    height: dims.height,
+    originalWidth: dims.originalWidth,
+    originalHeight: dims.originalHeight,
+  })
+
+  if (ipcPayloadFormat === 'array') {
+    return doInvoke(new Uint8Array(pixels))
+  }
+
+  try {
+    return await doInvoke(bytesToBase64(pixels))
+  } catch (error) {
+    if (!isIpcPayloadFormatError(error)) {throw error}
+    console.warn('[BackgroundSegmentationNative] base64 载荷被后端拒绝，回退 JSON 数组格式:', error)
+    ipcPayloadFormat = 'array'
+    return doInvoke(new Uint8Array(pixels))
+  }
+}
+
+/**
+ * 解析分割结果中的 mask 载荷（兼容 base64 字符串与旧版字节数组）
+ * @param {*} maskData
+ * @returns {Uint8Array|number[]}
+ */
+function decodeMaskPayload(maskData) {
+  return typeof maskData === 'string' ? base64ToBytes(maskData) : maskData
+}
+
 /**
  * 对图像进行人像分割
  * @param {ImageData} imageData - 输入图像 (RGBA)
  * @returns {ImageData|null} - 分割掩码（白色=人物，透明=背景）
  */
-export async function segmentPerson(imageData) {
+export async function segmentPerson(imageData, frameForCache = imageData) {
   if (!isModelReady) {
     // 自动初始化
     const initResult = await initSegmentationModel()
@@ -216,22 +299,18 @@ export async function segmentPerson(imageData) {
     }
     // 检查输入像素有效性（前100字节不全为0）
     if (diag) {
-      let sum = 0; for (let i = 0; i < Math.min(400, data.length); i++) sum += data[i]
+      let sum = 0; for (let i = 0; i < Math.min(400, data.length); i++) {sum += data[i]}
       console.log(`[Diag:segmentPerson] #${segmentFrameCount} 输入帧: ${origWidth}x${origHeight}, 前100像素和=${sum} (${sum === 0 ? '❌全黑=帧抓取失败' : '✅正常'})`)
     }
 
-    // 直接传摄像机原始分辨率给 Rust 端
-    // Rust 端 preprocess_image 内部做 letterbox resize 到 1024x1024（保持宽高比）
-    const tDs0 = performance.now()
+    // 传摄像机原始分辨率给 Rust 端
+    // Rust 端 preprocess_image 内部 resize 到 1024x1024（模型静态输入尺寸）
     const width = origWidth
     const height = origHeight
-    const downscaledPixels = new Uint8Array(imageData.data)
-    const tDs1 = performance.now()
 
-    // 直传原始 RGBA 字节给 Rust
+    // base64 载荷（避免 Tauri 把 92 万个字节序列化成 JSON 数字数组）
     const tInvoke0 = performance.now()
-    const result = await invoke('segment_image', {
-      imageData: downscaledPixels,
+    const result = await invokeSegmentation('segment_image', data, {
       width,
       height,
       originalWidth: origWidth,
@@ -242,21 +321,20 @@ export async function segmentPerson(imageData) {
     const totalMs = tInvoke1 - t0
     const rustMs = result.inference_time_ms
     const ipcMs = (tInvoke1 - tInvoke0) - rustMs
-    const downscaleMs = tDs1 - tDs0
     const semMs = tSem1 - tSem0
 
     // ===== 分层耗时诊断（前5帧打印，之后每30帧打印一次）=====
     if (diag || segmentFrameCount % 30 === 0) {
       console.log(
         `[Diag:Timing] #${segmentFrameCount} | 总=${totalMs.toFixed(0)}ms | ` +
-        `降采样=${downscaleMs.toFixed(0)}ms | IPC=${ipcMs.toFixed(0)}ms | ` +
+        `IPC(含编码)=${ipcMs.toFixed(0)}ms | ` +
         `Rust推理=${rustMs.toFixed(0)}ms | 信号量等待=${semMs.toFixed(0)}ms | ` +
         `EP=${result.execution_provider}`
       )
     }
 
     // 将原始灰度 mask 转换为 RGBA ImageData
-    const rawMask = result.mask_data
+    const rawMask = decodeMaskPayload(result.mask_data)
     const maskWidth = result.width || origWidth
     const maskHeight = result.height || origHeight
 
@@ -266,9 +344,9 @@ export async function segmentPerson(imageData) {
     for (let i = 0; i < rawMask.length; i += step) {
       const v = rawMask[i]
       maskSum += v
-      if (v < maskMin) maskMin = v
-      if (v > maskMax) maskMax = v
-      if (v > 0) nonZero++
+      if (v < maskMin) {maskMin = v}
+      if (v > maskMax) {maskMax = v}
+      if (v > 0) {nonZero++}
     }
     const sampledCount = Math.ceil(rawMask.length / step)
     const maskMean = maskSum / sampledCount
@@ -276,10 +354,10 @@ export async function segmentPerson(imageData) {
 
     if (diag) {
       let verdict = '✅ 正常'
-      if (maskMean < 5) verdict = '⚠️ mask几乎全黑 - 通道取错或没检测到人'
-      else if (maskMean > 245) verdict = '⚠️ mask几乎全白 - 取到了背景通道需要反转'
-      else if (nonZeroRatio < 0.01) verdict = '⚠️ 人物像素<1% - 画面中无人或预处理有误'
-      else if (nonZeroRatio > 0.95) verdict = '⚠️ 人物像素>95% - 全图误判为人物'
+      if (maskMean < 5) {verdict = '⚠️ mask几乎全黑 - 通道取错或没检测到人'}
+      else if (maskMean > 245) {verdict = '⚠️ mask几乎全白 - 取到了背景通道需要反转'}
+      else if (nonZeroRatio < 0.01) {verdict = '⚠️ 人物像素<1% - 画面中无人或预处理有误'}
+      else if (nonZeroRatio > 0.95) {verdict = '⚠️ 人物像素>95% - 全图误判为人物'}
       console.log(
         `[Diag:Mask] #${segmentFrameCount} | 画布=${origWidth}x${origHeight} | mask=${maskWidth}x${maskHeight} | ` +
         `均值=${maskMean.toFixed(1)} 范围=[${maskMin},${maskMax}] | ` +
@@ -300,9 +378,9 @@ export async function segmentPerson(imageData) {
     // 缓存：同时保存 mask 与对应原始帧（保证同步，避免2.8秒推理延迟导致错位）
     // 复制一份 imageData，防止上游 canvas 被复用导致数据失效
     const frameCopy = new ImageData(
-      new Uint8ClampedArray(imageData.data),
-      imageData.width,
-      imageData.height
+      new Uint8ClampedArray(frameForCache.data),
+      frameForCache.width,
+      frameForCache.height
     )
     lastMaskCache = { mask: maskImageData, frame: frameCopy }
 
@@ -342,7 +420,7 @@ export async function segmentPerson(imageData) {
           for (let x = 0; x < debW; x++) {
             const mx = Math.floor(x * sx), my = Math.floor(y * sy)
             const a = (binMask32[my * maskImageData.width + mx] >>> 24) & 0xFF
-            if (a > 60) bin32[y * debW + x] = 0xFFFFFFFF // 白=人物
+            if (a > 60) {bin32[y * debW + x] = 0xFFFFFFFF} // 白=人物
           }
         }
         dctx.putImageData(binImg, 0, debH)
@@ -359,8 +437,8 @@ export async function segmentPerson(imageData) {
             const mx = Math.floor(x * sx), my = Math.floor(y * sy)
             const ox = Math.floor(x * osx), oy = Math.floor(y * osy)
             const alpha = (binMask32[my * maskImageData.width + mx] >>> 24) & 0xFF
-            if (alpha > 60) comp32[y * debW + x] = orig32[oy * origWidth + ox] | 0xFF000000
-            else comp32[y * debW + x] = 0xFF0000FF // 蓝=背景
+            if (alpha > 60) {comp32[y * debW + x] = orig32[oy * origWidth + ox] | 0xFF000000}
+            else {comp32[y * debW + x] = 0xFF0000FF} // 蓝=背景
           }
         }
         dctx.putImageData(comp, debW, debH)
@@ -398,9 +476,8 @@ export async function segmentPerson(imageData) {
     return lastMaskCache ? lastMaskCache.mask : null
   } finally {
     // 释放GPU信号量
-    setTimeout(() => {
-      releaseGPUSemaphore()
-    }, 100)
+    // 立即释放：推理已结束，人为再等 100ms 只会让下一帧多等 100ms
+    releaseGPUSemaphore()
   }
 }
 
@@ -520,10 +597,10 @@ export async function lockSegmentationTarget(x, y, frameData) {
  * @param {ImageData} imageData - 输入图像 (RGBA)
  * @returns {Promise<ImageData|null>} - 仅目标人物的掩码
  */
-export async function segmentTargetPerson(imageData) {
+export async function segmentTargetPerson(imageData, frameForCache = imageData) {
   if (!isModelReady) {
     const initResult = await initSegmentationModel()
-    if (!initResult.success) return null
+    if (!initResult.success) {return null}
   }
   if (!reidReady) {
     // 模型缺失时后端会自动降级为空间 IoU 跟踪（target_embedding=None），
@@ -538,17 +615,16 @@ export async function segmentTargetPerson(imageData) {
     await acquireGPUSemaphore()
 
     const { width: origWidth, height: origHeight, data } = imageData
-    if (!origWidth || !origHeight) return null
+    if (!origWidth || !origHeight) {return null}
 
-    const result = await invoke('segment_target_person', {
-      imageData: new Uint8Array(data),
+    const result = await invokeSegmentation('segment_target_person', data, {
       width: origWidth,
       height: origHeight,
       originalWidth: origWidth,
       originalHeight: origHeight,
     })
 
-    const rawMask = result.mask_data
+    const rawMask = decodeMaskPayload(result.mask_data)
     const maskWidth = result.width || origWidth
     const maskHeight = result.height || origHeight
 
@@ -556,9 +632,9 @@ export async function segmentTargetPerson(imageData) {
 
     // 缓存：同时保存 mask 与对应原始帧
     const frameCopy = new ImageData(
-      new Uint8ClampedArray(imageData.data),
-      imageData.width,
-      imageData.height
+      new Uint8ClampedArray(frameForCache.data),
+      frameForCache.width,
+      frameForCache.height
     )
     lastMaskCache = { mask: maskImageData, frame: frameCopy }
 
@@ -577,9 +653,8 @@ export async function segmentTargetPerson(imageData) {
     console.error('[ReID] 目标分割失败:', error)
     return lastMaskCache ? lastMaskCache.mask : null
   } finally {
-    setTimeout(() => {
-      releaseGPUSemaphore()
-    }, 100)
+    // 立即释放：推理已结束，人为再等 100ms 只会让下一帧多等 100ms
+    releaseGPUSemaphore()
   }
 }
 
@@ -724,6 +799,42 @@ function createMaskImageData(maskData, width, height) {
 }
 
 /**
+ * 把最新一次推理得到的 mask 写入「mask 层」canvas，渲染循环用 destination-in 直接套用。
+ * 阈值在这里一次性完成，替代旧版每帧 CPU 逐像素合成里的阈值判断。
+ * 人物像素写成白色 + mask 作为 alpha：canvas 内部按预乘 alpha 存储，
+ * RGB=255 才能保证 alpha 在 putImageData → drawImage 之间没有精度损失。
+ * @param {CanvasRenderingContext2D} maskCtx - mask 层上下文
+ * @param {ImageData} maskImageData - 推理返回的 mask（alpha 通道 = 灰度值）
+ * @param {number} targetW - mask 层宽度
+ * @param {number} targetH - mask 层高度
+ * @param {number} threshold - 不大于该值的像素视为背景
+ * @returns {boolean} 是否成功写入（尺寸不匹配时返回 false）
+ */
+function writeMaskToLayer(maskCtx, maskImageData, targetW, targetH, threshold) {
+  if (!maskImageData || maskImageData.width !== targetW || maskImageData.height !== targetH) {
+    return false
+  }
+
+  const pixelCount = targetW * targetH
+  const src = maskImageData.data
+  const layer = maskCtx.createImageData(targetW, targetH)
+  const dst = layer.data
+
+  for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+    const alpha = src[p + 3]
+    if (alpha > threshold) {
+      dst[p] = 255
+      dst[p + 1] = 255
+      dst[p + 2] = 255
+      dst[p + 3] = alpha
+    }
+  }
+
+  maskCtx.putImageData(layer, 0, 0)
+  return true
+}
+
+/**
  * 对视频帧进行背景移除
  * @param {HTMLVideoElement} videoElement - 视频元素
  * @param {HTMLCanvasElement} targetCanvas - 目标画布
@@ -786,8 +897,7 @@ export async function applyBackgroundRemoval(videoElement, targetCanvas) {
  * @returns {Object} - { start, stop, getStream, canvas }
  */
 export function createSegmentedStream(videoElement, options = {}) {
-  // 修复：定义 skipFrames 变量，默认值为2
-  const { fps = 15, onProgress, onError, skipFrames = 2, trackTarget = false } = options
+  const { fps = 15, onProgress, onError, trackTarget = false } = options
 
   // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
   let useTargetTracking = trackTarget
@@ -798,26 +908,58 @@ export function createSegmentedStream(videoElement, options = {}) {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
 
-  // 离屏 canvas：仅用于 putImageData 中转，willReadFrequently 加速 CPU 读回
-  const offCanvas = document.createElement('canvas')
-  const offCtx = offCanvas.getContext('2d', { willReadFrequently: true })
+  // 人物层：当前帧 × mask。全部走 GPU 合成，避免每帧 CPU 逐像素循环 + getImageData 读回
+  const personCanvas = document.createElement('canvas')
+  const personCtx = personCanvas.getContext('2d')
+  // mask 层：只在新的推理结果到达时重绘，渲染循环直接 destination-in 套用
+  const maskCanvas = document.createElement('canvas')
+  const maskCtx = maskCanvas.getContext('2d')
 
-  // 帧取临时 canvas：用于从 ctx（GPU 模式）取 getImageData
-  // willReadFrequently 在纯读回 canvas 上使用是安全的
+  // 帧取临时 canvas：仅在需要推理时才做 getImageData（CPU 读回）
   const readCanvas = document.createElement('canvas')
   const readCtx = readCanvas.getContext('2d', { willReadFrequently: true })
 
   let timerId = null
   let isRunning = false
   let isInferring = false
-  let frameCount = 0
   let cachedWidth = 0
   let cachedHeight = 0
-  let cachedOutputData = null
-  let skipCounter = 0
+  let hasMask = false
+
+  /**
+   * 把最新一次推理得到的 mask 写入 mask 层
+   * 阈值在写入时一次性完成（替代旧版逐帧 CPU 合成里的阈值判断）
+   * @param {ImageData} maskImageData
+   * @param {number} threshold - 小于该值的像素视为背景
+   */
+  const updateMaskLayer = (maskImageData, threshold) => {
+    if (writeMaskToLayer(maskCtx, maskImageData, cachedWidth, cachedHeight, threshold)) {
+      hasMask = true
+    }
+  }
+
+  /**
+   * 渲染一帧：当前视频帧用 mask 裁剪后直接输出（透明背景）
+   * 关键点：人物像素取「当前帧」而不是上一次推理时的旧帧 —— 旧实现为保证 mask 与人物对齐，
+   * 一直复用 1 秒前的缓存帧，导致人物只有 ~1fps、画面严重卡顿。
+   * mask 滞后只影响边缘贴合度，人物动作本身保持流畅。
+   */
+  const renderFrame = () => {
+    personCtx.globalCompositeOperation = 'source-over'
+    personCtx.clearRect(0, 0, cachedWidth, cachedHeight)
+    personCtx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+    if (hasMask) {
+      personCtx.globalCompositeOperation = 'destination-in'
+      personCtx.drawImage(maskCanvas, 0, 0, cachedWidth, cachedHeight)
+      personCtx.globalCompositeOperation = 'source-over'
+    }
+    // 必须清空主 canvas：否则 alpha=0 的背景区域会残留上一帧原始画面
+    ctx.clearRect(0, 0, cachedWidth, cachedHeight)
+    ctx.drawImage(personCanvas, 0, 0)
+  }
 
   const start = async () => {
-    if (isRunning) return
+    if (isRunning) {return}
     isRunning = true
 
     console.log('[BackgroundSegmentationNative] 开始实时抠像 (Rust GPU 后端)')
@@ -826,7 +968,7 @@ export function createSegmentedStream(videoElement, options = {}) {
     await initSegmentationModel()
 
     const processFrame = async () => {
-      if (!isRunning) return
+      if (!isRunning) {return}
 
       // 视频未就绪时跳过
       if (!videoElement || videoElement.readyState < 2) {
@@ -843,17 +985,19 @@ export function createSegmentedStream(videoElement, options = {}) {
       if (vw !== cachedWidth || vh !== cachedHeight) {
         canvas.width = vw
         canvas.height = vh
-        offCanvas.width = vw
-        offCanvas.height = vh
+        personCanvas.width = vw
+        personCanvas.height = vh
+        maskCanvas.width = vw
+        maskCanvas.height = vh
         readCanvas.width = vw
         readCanvas.height = vh
         cachedWidth = vw
         cachedHeight = vh
-        cachedOutputData = offCtx.createImageData(vw, vh)
+        hasMask = false // 旧 mask 与新尺寸不匹配，等待下一次推理结果
       }
 
       try {
-        ctx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+        renderFrame()
       } catch (e) {
         console.warn('[BackgroundSegmentationNative] drawImage 失败，视频元素可能已隐藏:', e)
         if (isRunning) {
@@ -862,94 +1006,33 @@ export function createSegmentedStream(videoElement, options = {}) {
         return
       }
 
-      // 从 GPU 主 canvas 取像素：通过 readCanvas 中转（GPU 模式 canvas 不直接 getImageData）
-      const readFrameFromCanvas = () => {
-        readCtx.drawImage(canvas, 0, 0, cachedWidth, cachedHeight)
-        return readCtx.getImageData(0, 0, cachedWidth, cachedHeight)
-      }
-
+      // 只在需要推理时才做 getImageData（CPU 读回），直接从视频元素取最新帧
       let rawFrameData = null
-
-      // 只在需要推理时才从主canvas取最新帧（用于传给segmentPerson）
-      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
-        rawFrameData = readFrameFromCanvas()
+      if (!isInferring) {
+        readCtx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+        rawFrameData = readCtx.getImageData(0, 0, cachedWidth, cachedHeight)
       }
 
-      // === 合成：使用 lastMaskCache.frame（与 mask 同步的原始帧）作为人物像素源 ===
-      // 关键修复：推理耗时2.8s，mask返回时已过40帧，若用最新帧的像素会导致人物与mask严重错位
-      if (lastMaskCache && lastMaskCache.mask && lastMaskCache.frame) {
-        const cachedMask = lastMaskCache.mask
-        const cachedFrame = lastMaskCache.frame
-        const maskW = cachedMask.width
-        const maskH = cachedMask.height
-        // 尺寸校验：确保同步帧和mask与当前画布尺寸兼容（不兼容则跳过，等下一帧推理结果）
-        if (cachedFrame.width === cachedWidth && cachedFrame.height === cachedHeight) {
-          const person32 = new Uint32Array(cachedFrame.data.buffer)  // 与mask同步的人物帧
-          const mask32 = new Uint32Array(cachedMask.data.buffer)
-          const dst32 = new Uint32Array(cachedOutputData.data.buffer)
-
-          const threshold = 30
-
-          // mask 尺寸与 canvas 相同时，直接逐像素处理
-          if (maskW === cachedWidth && maskH === cachedHeight) {
-            const pixelCount = cachedWidth * cachedHeight
-            for (let i = 0; i < pixelCount; i++) {
-              const alpha = mask32[i] >>> 24
-              if (alpha > threshold) {
-                const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                dst32[i] = (adjustedAlpha << 24) | (person32[i] & 0x00FFFFFF)
-              } else {
-                dst32[i] = 0  // 背景：全透明
-              }
-            }
-          } else {
-            // mask 尺寸不同时，进行双线性插值采样
-            const scaleX = maskW / cachedWidth
-            const scaleY = maskH / cachedHeight
-            for (let y = 0; y < cachedHeight; y++) {
-              for (let x = 0; x < cachedWidth; x++) {
-                const srcIdx = y * cachedWidth + x
-                const maskX = Math.floor(x * scaleX)
-                const maskY = Math.floor(y * scaleY)
-                const maskIdx = maskY * maskW + maskX
-                const alpha = mask32[maskIdx] >>> 24
-                if (alpha > threshold) {
-                  const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                  dst32[srcIdx] = (adjustedAlpha << 24) | (person32[srcIdx] & 0x00FFFFFF)
-                } else {
-                  dst32[srcIdx] = 0
-                }
-              }
-            }
-          }
-
-          // 先写入离屏 canvas，再清除主 canvas 后 drawImage（触发 captureStream 帧更新）
-          // 必须清除主 canvas：主 canvas 上已有 drawImage(videoElement) 的原始帧，
-          // 若不清除，offCanvas 中 alpha=0 的背景区域不会覆盖原始帧，导致背景仍显示原始画面
-          offCtx.putImageData(cachedOutputData, 0, 0)
-          ctx.clearRect(0, 0, cachedWidth, cachedHeight)
-          ctx.drawImage(offCanvas, 0, 0)
-        }
-      }
-
-      if (rawFrameData && !isInferring) {
+      // 合成已改为在 renderFrame() 中用 GPU 完成（当前帧 × 最新 mask），
+      // 不再复用上一次推理时的旧帧 —— 旧实现人物只有 ~1fps，是画面卡顿的主因。
+      if (rawFrameData) {
         isInferring = true
 
         const inferFn = (useTargetTracking && getTrackStatusSync().locked) ? segmentTargetPerson : segmentPerson
         inferFn(rawFrameData)
-          .then(() => {
-            if (onProgress) onProgress()
+          .then((mask) => {
+            // 新 mask 到达时写入 mask 层，之后的每一帧由 GPU 直接套用
+            updateMaskLayer(mask, 30)
+            if (onProgress) {onProgress()}
           })
           .catch((error) => {
             console.error('[BackgroundSegmentationNative] 推理失败:', error)
-            if (onError) onError(error)
+            if (onError) {onError(error)}
           })
           .finally(() => {
             isInferring = false
           })
       }
-      skipCounter++
-      frameCount++
 
       if (isRunning) {
         timerId = setTimeout(processFrame, 1000 / fps)
@@ -1012,14 +1095,14 @@ export function createSegmentedStream(videoElement, options = {}) {
  * @param {HTMLVideoElement} videoElement - 视频元素
  * @param {Object} options - 配置选项
  * @param {Object} options.background - 背景配置 { type: 'image'|'video'|'blur'|'color'|'none', src, blurIntensity, color }
- * @param {number} [options.fps=15] - 帧率
- * @param {number} [options.skipFrames=2] - 跳帧数
+ * @param {number} [options.fps=15] - 帧率（渲染/输出帧率，与推理无关）
+ * @param {number} [options.skipFrames] - 已废弃：推理节流改由「上一帧推理完成」自动控制
  * @param {Function} [options.onProgress] - 进度回调
  * @param {Function} [options.onError] - 错误回调
  * @returns {Object} - { start, stop, getStream, canvas, setBackground }
  */
 export function createSegmentedStreamWithBackground(videoElement, options = {}) {
-  const { fps = 15, skipFrames = 2, onProgress, onError, trackTarget = false } = options
+  const { fps = 15, onProgress, onError, trackTarget = false } = options
 
   // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
   let useTargetTracking = trackTarget
@@ -1028,26 +1111,24 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
 
-  // 离屏 canvas：仅用于 putImageData 中转，CPU读回
-  const offCanvas = document.createElement('canvas')
-  const offCtx = offCanvas.getContext('2d', { willReadFrequently: true })
+  // 人物层：当前视频帧 × mask，全部走 GPU 合成
+  // （旧实现每帧做 bgCtx.getImageData + 23万像素 JS 循环，既吃 CPU 又卡主线程）
+  const personCanvas = document.createElement('canvas')
+  const personCtx = personCanvas.getContext('2d')
+  // mask 层：只在新的推理结果到达时重绘一次
+  const maskCanvas = document.createElement('canvas')
+  const maskCtx = maskCanvas.getContext('2d')
 
-  // 临时画布用于绘制背景（只做读回，安全）
-  const bgCanvas = document.createElement('canvas')
-  const bgCtx = bgCanvas.getContext('2d', { willReadFrequently: true })
-
-  // 帧取临时 canvas：GPU canvas 读回中转
+  // 帧取临时 canvas：仅在需要推理时才做 getImageData（CPU 读回）
   const readCanvas = document.createElement('canvas')
   const readCtx = readCanvas.getContext('2d', { willReadFrequently: true })
 
   let timerId = null
   let isRunning = false
   let isInferring = false
-  let frameCount = 0
   let cachedWidth = 0
   let cachedHeight = 0
-  let cachedOutputData = null
-  let skipCounter = 0
+  let hasMask = false
 
   // 虚拟背景状态
   let bgType = 'none' // 'none' | 'image' | 'video' | 'blur' | 'color'
@@ -1150,9 +1231,9 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
   }
 
   // 初始化背景（如果 options 中提供了）
-  if (options.background) {
-    setBackground(options.background)
-  }
+  const backgroundReady = options.background
+    ? setBackground(options.background)
+    : Promise.resolve()
 
   /**
    * 绘制背景到画布
@@ -1213,16 +1294,55 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
     }
   }
 
+  /**
+   * 把最新一次推理得到的 mask 写入 mask 层
+   * @param {ImageData} maskImageData
+   * @param {number} threshold
+   */
+  const updateMaskLayer = (maskImageData, threshold) => {
+    if (writeMaskToLayer(maskCtx, maskImageData, cachedWidth, cachedHeight, threshold)) {
+      hasMask = true
+    }
+  }
+
+  /**
+   * 渲染一帧：背景 → 当前视频帧按 mask 裁剪后叠加，全部走 GPU。
+   *
+   * 关键修复：人物像素取「当前帧」，而不是上一次推理时缓存的旧帧。
+   * 旧实现为了让 mask 与人物严格对齐，一直复用 ~1 秒前的缓存帧，
+   * 结果人物只有约 1fps，看上去画面严重卡顿；
+   * 换成当前帧后人物动作保持流畅，mask 滞后只影响边缘贴合度。
+   */
+  const renderFrame = () => {
+    // 1) 人物层：当前帧
+    personCtx.globalCompositeOperation = 'source-over'
+    personCtx.clearRect(0, 0, cachedWidth, cachedHeight)
+    personCtx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+
+    // 2) 用 mask 的 alpha 裁掉背景区域（全部由 GPU 完成，不再做 CPU 逐像素循环）
+    if (hasMask) {
+      personCtx.globalCompositeOperation = 'destination-in'
+      personCtx.drawImage(maskCanvas, 0, 0, cachedWidth, cachedHeight)
+      personCtx.globalCompositeOperation = 'source-over'
+    }
+
+    // 3) 背景（'none' 时保持透明）+ 4) 人物叠加
+    ctx.clearRect(0, 0, cachedWidth, cachedHeight)
+    drawBackground(ctx, cachedWidth, cachedHeight, videoElement)
+    ctx.drawImage(personCanvas, 0, 0)
+  }
+
   const start = async () => {
-    if (isRunning) return
+    if (isRunning) {return}
     isRunning = true
 
     console.log('[SegmentedStream+BG] 开始AI抠像+虚拟背景 (Rust GPU 后端)')
 
     await initSegmentationModel()
+    await backgroundReady
 
     const processFrame = async () => {
-      if (!isRunning) return
+      if (!isRunning) {return}
 
       if (!videoElement || videoElement.readyState < 2) {
         if (isRunning) {
@@ -1231,25 +1351,27 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
         return
       }
 
-      const vw = videoElement.videoWidth || videoElement.clientWidth || 640
-      const vh = videoElement.videoHeight || videoElement.clientHeight || 480
+      const sourceWidth = videoElement.videoWidth || videoElement.clientWidth || 640
+      const sourceHeight = videoElement.videoHeight || videoElement.clientHeight || 480
+      const renderWidth = Math.min(sourceWidth, 640)
+      const renderHeight = Math.max(1, Math.round(sourceHeight * renderWidth / sourceWidth))
 
-      if (vw !== cachedWidth || vh !== cachedHeight) {
-        canvas.width = vw
-        canvas.height = vh
-        offCanvas.width = vw
-        offCanvas.height = vh
-        bgCanvas.width = vw
-        bgCanvas.height = vh
-        readCanvas.width = vw
-        readCanvas.height = vh
-        cachedWidth = vw
-        cachedHeight = vh
-        cachedOutputData = offCtx.createImageData(vw, vh)
+      if (renderWidth !== cachedWidth || renderHeight !== cachedHeight) {
+        canvas.width = renderWidth
+        canvas.height = renderHeight
+        personCanvas.width = renderWidth
+        personCanvas.height = renderHeight
+        maskCanvas.width = renderWidth
+        maskCanvas.height = renderHeight
+        readCanvas.width = renderWidth
+        readCanvas.height = renderHeight
+        cachedWidth = renderWidth
+        cachedHeight = renderHeight
+        hasMask = false // 尺寸变化后旧 mask 不再匹配，等待下一次推理结果
       }
 
       try {
-        ctx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+        renderFrame()
       } catch (e) {
         console.warn('[SegmentedStream+BG] drawImage 失败:', e)
         if (isRunning) {
@@ -1258,166 +1380,34 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
         return
       }
 
-      // GPU canvas → readCanvas 中转再 getImageData
-      const readFrameFromCanvas = () => {
-        readCtx.drawImage(canvas, 0, 0, cachedWidth, cachedHeight)
-        return readCtx.getImageData(0, 0, cachedWidth, cachedHeight)
-      }
-
+      // 只在上一次推理结束后抓帧，直接从视频元素取最新帧
+      // （不再人为跳帧，也不再重复 getImageData —— 旧实现每次推理要读回两次全帧）
       let rawFrameData = null
-
-      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
-        rawFrameData = readFrameFromCanvas()
-      }
-
-      // === 合成：人物像素使用 lastMaskCache.frame（与mask同步的帧），背景使用最新画面 ===
-      if (lastMaskCache && lastMaskCache.mask && lastMaskCache.frame) {
-        const cachedMask = lastMaskCache.mask
-        const cachedFrame = lastMaskCache.frame
-        const maskW = cachedMask.width
-        const maskH = cachedMask.height
-
-        if (cachedFrame.width === cachedWidth && cachedFrame.height === cachedHeight) {
-          const person32 = new Uint32Array(cachedFrame.data.buffer)  // 与mask同步的人物像素
-          const mask32 = new Uint32Array(cachedMask.data.buffer)
-          const dst32 = new Uint32Array(cachedOutputData.data.buffer)
-
-          const threshold = 30
-
-          // 先绘制背景到 bgCanvas（使用最新画面）
-          bgCtx.clearRect(0, 0, cachedWidth, cachedHeight)
-          drawBackground(bgCtx, cachedWidth, cachedHeight, imgElement)
-
-          // 获取背景像素数据
-          const bgData = bgCtx.getImageData(0, 0, cachedWidth, cachedHeight)
-          const bg32 = new Uint32Array(bgData.data.buffer)
-
-          // 合成：人物像素使用同步帧（person32），背景像素使用最新虚拟背景（bg32）
-          if (maskW === cachedWidth && maskH === cachedHeight) {
-            const pixelCount = cachedWidth * cachedHeight
-            for (let i = 0; i < pixelCount; i++) {
-              const alpha = mask32[i] >>> 24
-              if (alpha > threshold) {
-                // 人物区域：使用与 mask 同步的原始帧像素（避免2.8s延迟导致错位）
-                const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                dst32[i] = (adjustedAlpha << 24) | (person32[i] & 0x00FFFFFF)
-              } else {
-                // 背景区域：使用最新虚拟背景
-                dst32[i] = bg32[i]
-              }
-            }
-          } else {
-            const scaleX = maskW / cachedWidth
-            const scaleY = maskH / cachedHeight
-            for (let y = 0; y < cachedHeight; y++) {
-              for (let x = 0; x < cachedWidth; x++) {
-                const srcIdx = y * cachedWidth + x
-                const maskX = Math.floor(x * scaleX)
-                const maskY = Math.floor(y * scaleY)
-                const maskIdx = maskY * maskW + maskX
-                const alpha = mask32[maskIdx] >>> 24
-                if (alpha > threshold) {
-                  const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                  dst32[srcIdx] = (adjustedAlpha << 24) | (person32[srcIdx] & 0x00FFFFFF)
-                } else {
-                  dst32[srcIdx] = bg32[srcIdx]
-                }
-              }
-            }
-          }
-
-          // 先写入离屏 canvas，再清除主 canvas 后 drawImage（触发 captureStream 帧更新）
-          offCtx.putImageData(cachedOutputData, 0, 0)
-          ctx.clearRect(0, 0, cachedWidth, cachedHeight)
-          ctx.drawImage(offCanvas, 0, 0)
-        }
-      }
-
-      if (skipCounter % (skipFrames + 1) === 0 && !isInferring) {
-        rawFrameData = readFrameFromCanvas()
-      }
-
-      // === 合成：人物像素使用 lastMaskCache.frame（与mask同步的帧），背景使用最新画面 ===
-      if (lastMaskCache && lastMaskCache.mask && lastMaskCache.frame) {
-        const cachedMask = lastMaskCache.mask
-        const cachedFrame = lastMaskCache.frame
-        const maskW = cachedMask.width
-        const maskH = cachedMask.height
-
-        if (cachedFrame.width === cachedWidth && cachedFrame.height === cachedHeight) {
-          const person32 = new Uint32Array(cachedFrame.data.buffer)  // 与mask同步的人物像素
-          const mask32 = new Uint32Array(cachedMask.data.buffer)
-          const dst32 = new Uint32Array(cachedOutputData.data.buffer)
-
-          const threshold = 30
-
-          // 先绘制背景到 bgCanvas（使用最新画面）
-          bgCtx.clearRect(0, 0, cachedWidth, cachedHeight)
-          drawBackground(bgCtx, cachedWidth, cachedHeight, imgElement)
-
-          // 获取背景像素数据
-          const bgData = bgCtx.getImageData(0, 0, cachedWidth, cachedHeight)
-          const bg32 = new Uint32Array(bgData.data.buffer)
-
-          // 合成：人物像素使用同步帧（person32），背景像素使用最新虚拟背景（bg32）
-          if (maskW === cachedWidth && maskH === cachedHeight) {
-            const pixelCount = cachedWidth * cachedHeight
-            for (let i = 0; i < pixelCount; i++) {
-              const alpha = mask32[i] >>> 24
-              if (alpha > threshold) {
-                // 人物区域：使用与 mask 同步的原始帧像素（避免2.8s延迟导致错位）
-                const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                dst32[i] = (adjustedAlpha << 24) | (person32[i] & 0x00FFFFFF)
-              } else {
-                // 背景区域：使用最新虚拟背景
-                dst32[i] = bg32[i]
-              }
-            }
-          } else {
-            const scaleX = maskW / cachedWidth
-            const scaleY = maskH / cachedHeight
-            for (let y = 0; y < cachedHeight; y++) {
-              for (let x = 0; x < cachedWidth; x++) {
-                const srcIdx = y * cachedWidth + x
-                const maskX = Math.floor(x * scaleX)
-                const maskY = Math.floor(y * scaleY)
-                const maskIdx = maskY * maskW + maskX
-                const alpha = mask32[maskIdx] >>> 24
-                if (alpha > threshold) {
-                  const adjustedAlpha = Math.min(255, Math.max(threshold, alpha))
-                  dst32[srcIdx] = (adjustedAlpha << 24) | (person32[srcIdx] & 0x00FFFFFF)
-                } else {
-                  dst32[srcIdx] = bg32[srcIdx]
-                }
-              }
-            }
-          }
-
-          // 先写入离屏 canvas，再清除主 canvas 后 drawImage（触发 captureStream 帧更新）
-          offCtx.putImageData(cachedOutputData, 0, 0)
-          ctx.clearRect(0, 0, cachedWidth, cachedHeight)
-          ctx.drawImage(offCanvas, 0, 0)
-        }
+      let sourceFrameData = null
+      if (!isInferring) {
+        readCtx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+        sourceFrameData = readCtx.getImageData(0, 0, cachedWidth, cachedHeight)
+        rawFrameData = sourceFrameData
       }
 
       if (rawFrameData && !isInferring) {
         isInferring = true
 
         const inferFn = (useTargetTracking && getTrackStatusSync().locked) ? segmentTargetPerson : segmentPerson
-        inferFn(rawFrameData)
-          .then(() => {
-            if (onProgress) onProgress()
+        inferFn(rawFrameData, sourceFrameData || rawFrameData)
+          .then((mask) => {
+            // 新 mask 到达 → 写入 mask 层，之后每一帧由 renderFrame() 用 GPU 套用
+            updateMaskLayer(mask, 60)
+            if (onProgress) {onProgress()}
           })
           .catch((error) => {
             console.error('[BackgroundSegmentationNative] 推理失败:', error)
-            if (onError) onError(error)
+            if (onError) {onError(error)}
           })
           .finally(() => {
             isInferring = false
           })
       }
-      skipCounter++
-      frameCount++
 
       if (isRunning) {
         timerId = setTimeout(processFrame, 1000 / fps)
@@ -1425,6 +1415,40 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
     }
 
     processFrame()
+  }
+
+  const stop = () => {
+    isRunning = false
+    if (timerId) {
+      clearTimeout(timerId)
+      timerId = null
+    }
+    console.log('[SegmentedStream+BG] 停止AI抠像+虚拟背景')
+  }
+
+  const getStream = () => {
+    return canvas.captureStream(fps)
+  }
+
+  /**
+   * 锁定目标人物（需要 target 模式下使用）
+   * @param {number} x - 原始帧像素坐标
+   * @param {number} y - 原始帧像素坐标
+   */
+  const lockTarget = async (x, y) => {
+    return lockSegmentationTarget(x, y)
+  }
+
+  const unlockTarget = async () => {
+    return unlockSegmentationTarget()
+  }
+
+  const setTrackTarget = (enabled) => {
+    useTargetTracking = enabled
+  }
+
+  const getTrackStatus = async () => {
+    return getSegmentationTrackingStatus()
   }
 
   return {
@@ -1454,8 +1478,8 @@ export function isTauriEnvironment() {
  * 获取分割器状态
  */
 export function getSegmenterStatus() {
-  if (isModelReady) return 'ready'
-  if (isModelLoading) return 'loading'
+  if (isModelReady) {return 'ready'}
+  if (isModelLoading) {return 'loading'}
   return 'not_loaded'
 }
 

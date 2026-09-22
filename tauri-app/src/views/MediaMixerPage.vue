@@ -8,7 +8,10 @@
       <AudioSelector />
       
       <!-- 激活音频按钮 -->
-      <el-button type="warning" @click="handleResumeAudio">
+      <el-button
+        type="warning"
+        @click="handleResumeAudio"
+      >
         <el-icon><Bell /></el-icon>
         激活音频
       </el-button>

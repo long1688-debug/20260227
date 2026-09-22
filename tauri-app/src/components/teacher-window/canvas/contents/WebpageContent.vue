@@ -15,41 +15,86 @@
     />
 
     <!-- 加载状态 -->
-    <div v-else-if="isLoading" class="loading-state">
-      <el-icon class="is-loading" :size="32"><Loading /></el-icon>
+    <div
+      v-else-if="isLoading"
+      class="loading-state"
+    >
+      <el-icon
+        class="is-loading"
+        :size="32"
+      >
+        <Loading />
+      </el-icon>
       <p>加载中...</p>
       <small>{{ currentUrl }}</small>
     </div>
 
     <!-- 错误状态 -->
-    <div v-else-if="hasError" class="error-state">
-      <el-icon :size="48"><WarningFilled /></el-icon>
+    <div
+      v-else-if="hasError"
+      class="error-state"
+    >
+      <el-icon :size="48">
+        <WarningFilled />
+      </el-icon>
       <p>加载失败</p>
       <small>{{ errorMessage || '请检查URL是否有效' }}</small>
       <div class="error-actions">
-        <el-button size="small" type="primary" @click="retryLoad">重试</el-button>
-        <el-button size="small" @click="openInNewTab">在新标签页打开</el-button>
+        <el-button
+          size="small"
+          type="primary"
+          @click="retryLoad"
+        >
+          重试
+        </el-button>
+        <el-button
+          size="small"
+          @click="openInNewTab"
+        >
+          在新标签页打开
+        </el-button>
       </div>
     </div>
 
     <!-- 默认占位符 -->
-    <div v-else class="placeholder">
-      <el-icon :size="48"><Link /></el-icon>
+    <div
+      v-else
+      class="placeholder"
+    >
+      <el-icon :size="48">
+        <Link />
+      </el-icon>
       <p>未配置网页URL</p>
       <small>请在属性面板中设置有效的HTTP/HTTPS地址</small>
-      <el-button size="small" type="primary" style="margin-top: 12px" @click="handleSetUrl">
+      <el-button
+        size="small"
+        type="primary"
+        style="margin-top: 12px"
+        @click="handleSetUrl"
+      >
         设置URL
       </el-button>
     </div>
 
     <!-- 缩放控制（可选） -->
-    <div v-if="showZoomControl && isValidUrl" class="zoom-controls">
+    <div
+      v-if="showZoomControl && isValidUrl"
+      class="zoom-controls"
+    >
       <el-button-group size="small">
-        <el-button :disabled="zoomLevel <= 25" @click="zoomOut">
+        <el-button
+          :disabled="zoomLevel <= 25"
+          @click="zoomOut"
+        >
           <el-icon><ZoomOut /></el-icon>
         </el-button>
-        <el-button disabled>{{ zoomLevel }}%</el-button>
-        <el-button :disabled="zoomLevel >= 300" @click="zoomIn">
+        <el-button disabled>
+          {{ zoomLevel }}%
+        </el-button>
+        <el-button
+          :disabled="zoomLevel >= 300"
+          @click="zoomIn"
+        >
           <el-icon><ZoomIn /></el-icon>
         </el-button>
       </el-button-group>
@@ -89,7 +134,7 @@ const currentUrl = computed(() => {
  */
 const isValidUrl = computed(() => {
   const url = currentUrl.value;
-  if (!url || typeof url !== 'string') return false;
+  if (!url || typeof url !== 'string') {return false;}
 
   // 只允许 http 和 https 协议
   try {
@@ -105,7 +150,7 @@ const isValidUrl = computed(() => {
  */
 const iframeSrc = computed(() => {
   const url = currentUrl.value;
-  if (!isValidUrl.value) return '';
+  if (!isValidUrl.value) {return '';}
 
   // 使用Chrome Transform Origin API来实现缩放
   // 注意：这只是一种简单实现，可能不适用于所有网页

@@ -18,28 +18,56 @@
 <template>
   <div class="training-panel">
     <div class="panel-header">
-      <h3 class="panel-title">实训管理</h3>
+      <h3 class="panel-title">
+        实训管理
+      </h3>
       <div class="panel-actions">
-        <el-button type="primary" size="small" @click="handleCreate">新建实训</el-button>
+        <el-button
+          type="primary"
+          size="small"
+          @click="handleCreate"
+        >
+          新建实训
+        </el-button>
       </div>
     </div>
 
     <div class="panel-content">
-      <div v-for="training in trainings" :key="training.id" class="training-card">
+      <div
+        v-for="training in trainings"
+        :key="training.id"
+        class="training-card"
+      >
         <div class="training-header">
           <span class="training-name">{{ training.name }}</span>
-          <el-tag :type="getStatusType(training.status)">{{ training.status }}</el-tag>
+          <el-tag :type="getStatusType(training.status)">
+            {{ training.status }}
+          </el-tag>
         </div>
         <div class="training-info">
           <span>参与学生: {{ training.studentCount }}</span>
           <span>进度: {{ training.progress }}%</span>
         </div>
         <div class="training-progress">
-          <el-progress :percentage="training.progress" :status="getProgressStatus(training.progress)" />
+          <el-progress
+            :percentage="training.progress"
+            :status="getProgressStatus(training.progress)"
+          />
         </div>
         <div class="training-actions">
-          <el-button size="small" @click="handleView(training)">查看</el-button>
-          <el-button size="small" type="primary" @click="handleStart(training)">开始</el-button>
+          <el-button
+            size="small"
+            @click="handleView(training)"
+          >
+            查看
+          </el-button>
+          <el-button
+            size="small"
+            type="primary"
+            @click="handleStart(training)"
+          >
+            开始
+          </el-button>
         </div>
       </div>
     </div>
@@ -60,8 +88,8 @@ const getStatusType = (status) => {
 }
 
 const getProgressStatus = (progress) => {
-  if (progress >= 100) return 'success'
-  if (progress > 50) return 'warning'
+  if (progress >= 100) {return 'success'}
+  if (progress > 50) {return 'warning'}
   return undefined
 }
 

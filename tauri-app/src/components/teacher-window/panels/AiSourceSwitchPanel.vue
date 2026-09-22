@@ -11,18 +11,33 @@
           @change="handleEnableChange"
         />
       </div>
-      <div v-if="isEnabled" class="status-badge" :class="{ active: isMonitoring }">
+      <div
+        v-if="isEnabled"
+        class="status-badge"
+        :class="{ active: isMonitoring }"
+      >
         {{ isMonitoring ? '监控中' : '未启动' }}
       </div>
     </div>
 
     <!-- 识别类型选择 -->
-    <div v-if="isEnabled" class="detect-type-section">
+    <div
+      v-if="isEnabled"
+      class="detect-type-section"
+    >
       <div class="type-row">
         <span class="row-label">识别目标</span>
-        <el-radio-group v-model="detectType" size="small" class="type-radios">
-          <el-radio-button value="person">人员识别</el-radio-button>
-          <el-radio-button value="hand">手部识别</el-radio-button>
+        <el-radio-group
+          v-model="detectType"
+          size="small"
+          class="type-radios"
+        >
+          <el-radio-button value="person">
+            人员识别
+          </el-radio-button>
+          <el-radio-button value="hand">
+            手部识别
+          </el-radio-button>
         </el-radio-group>
       </div>
     </div>
@@ -49,29 +64,41 @@
               <input
                 type="checkbox"
                 :checked="enabledSourceIds.includes(source.id)"
-                @change="handleSourceCheck(source.id, $event.target.checked)"
                 :disabled="!isEnabled"
-              />
+                @change="handleSourceCheck(source.id, $event.target.checked)"
+              >
               <span class="checkbox-label">{{ source.name }}</span>
             </label>
             <span class="source-type">{{ getSourceTypeLabel(source.type) }}</span>
           </div>
 
           <!-- 活跃度指示器 -->
-          <div v-if="isEnabled && enabledSourceIds.includes(source.id)" class="activity-indicator">
+          <div
+            v-if="isEnabled && enabledSourceIds.includes(source.id)"
+            class="activity-indicator"
+          >
             <div class="activity-bar-bg">
-              <div class="activity-bar-fill" :style="{ width: (sourceActivity[source.id] || 0) + '%' }"></div>
+              <div
+                class="activity-bar-fill"
+                :style="{ width: (sourceActivity[source.id] || 0) + '%' }"
+              />
             </div>
             <span class="activity-text">{{ Math.round(sourceActivity[source.id] || 0) }}%</span>
           </div>
 
           <!-- 当前活跃标记 -->
-          <div v-if="currentActiveSourceId === source.id" class="active-badge">
+          <div
+            v-if="currentActiveSourceId === source.id"
+            class="active-badge"
+          >
             当前画面
           </div>
         </div>
 
-        <div v-if="cameraSources.length === 0" class="empty-hint">
+        <div
+          v-if="cameraSources.length === 0"
+          class="empty-hint"
+        >
           <el-icon><VideoCamera /></el-icon>
           <span>暂无摄像头信号源</span>
         </div>
@@ -79,15 +106,35 @@
     </div>
 
     <!-- 日志输出 -->
-    <div v-if="isEnabled && logs.length > 0" class="log-section">
+    <div
+      v-if="isEnabled && logs.length > 0"
+      class="log-section"
+    >
       <div class="log-header">
         <span>切换日志</span>
-        <el-button link type="primary" size="small" @click="logs = []">清空</el-button>
+        <el-button
+          link
+          type="primary"
+          size="small"
+          @click="logs = []"
+        >
+          清空
+        </el-button>
       </div>
-      <div class="log-list" ref="logRef">
-        <div v-for="(log, idx) in logs.slice(-20)" :key="idx" class="log-item">
+      <div
+        ref="logRef"
+        class="log-list"
+      >
+        <div
+          v-for="(log, idx) in logs.slice(-20)"
+          :key="idx"
+          class="log-item"
+        >
           <span class="log-time">{{ log.time }}</span>
-          <span class="log-msg" :class="log.type">{{ log.message }}</span>
+          <span
+            class="log-msg"
+            :class="log.type"
+          >{{ log.message }}</span>
         </div>
       </div>
     </div>
@@ -122,7 +169,7 @@ const logRef = ref(null)
 
 // 监控定时器
 let monitorInterval = null
-let faceDetectInterval = null
+const faceDetectInterval = null
 let lastSwitchTime = 0
 
 // 运动检测用的降采样canvas和前一帧数据
@@ -238,9 +285,9 @@ const getVideoElementForSource = (sourceId) => {
         if (video.readyState >= 2 && video.videoWidth > 0) {
           console.log('[AiSourceSwitchPanel] ✅ 找到可用视频元素:', sourceId)
           return video
-        } else {
+        } 
           console.warn('[AiSourceSwitchPanel] video元素存在但状态不满足:', sourceId)
-        }
+        
       } else {
         console.warn('[AiSourceSwitchPanel] .video-item内没有video元素')
         // 列出item内所有元素标签
@@ -371,7 +418,7 @@ const detectPersons = async (video) => {
       const detector = new FaceDetector({ fastMode: true, maxDetectedFaces: 10 })
       const faces = await detector.detect(video)
       console.log('[AiSourceSwitchPanel] FaceDetector 检测结果:', faces.length, '个面部')
-      if (faces.length > 0) return faces.length
+      if (faces.length > 0) {return faces.length}
     } else {
       console.log('[AiSourceSwitchPanel] 浏览器不支持 FaceDetector，使用 YOLO 检测器')
     }
@@ -430,7 +477,7 @@ const detectPersons = async (video) => {
  * 如果浏览器不支持则返回0
  */
 const detectHands = async (video) => {
-  if (!('HandDetector' in window)) return 0
+  if (!('HandDetector' in window)) {return 0}
   try {
     const detector = new HandDetector({ fastMode: true, maxDetectedHands: 4 })
     const hands = await detector.detect(video)
@@ -606,7 +653,7 @@ const checkSourceActivity = async () => {
 // 切换到指定信号源
 const switchToSource = async (sourceId, score = 0) => {
   const source = cameraSources.value.find(s => s.id === sourceId)
-  if (!source) return
+  if (!source) {return}
 
   currentActiveSourceId.value = sourceId
   lastSwitchTime = Date.now()
@@ -639,13 +686,13 @@ watch(cameraSources, (newSources) => {
   )
   // 清理缓存
   Object.keys(prevFrames).forEach(k => {
-    if (!newSources.some(s => s.id === k)) delete prevFrames[k]
+    if (!newSources.some(s => s.id === k)) {delete prevFrames[k]}
   })
   Object.keys(faceCounts).forEach(k => {
-    if (!newSources.some(s => s.id === k)) delete faceCounts[k]
+    if (!newSources.some(s => s.id === k)) {delete faceCounts[k]}
   })
   Object.keys(handCounts).forEach(k => {
-    if (!newSources.some(s => s.id === k)) delete handCounts[k]
+    if (!newSources.some(s => s.id === k)) {delete handCounts[k]}
   })
 }, { deep: true })
 

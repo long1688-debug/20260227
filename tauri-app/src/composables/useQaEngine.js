@@ -80,9 +80,9 @@ export function useQaEngine() {
         await setupStreamListeners()
 
         return true
-      } else {
+      } 
         throw new Error(result.error || '模型加载失败')
-      }
+      
     } catch (error) {
       console.warn('[QA Engine] 模型加载失败，使用本地知识库:', error.message)
       modelStatus.value = 'error'

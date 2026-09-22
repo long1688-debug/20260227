@@ -1,10 +1,26 @@
 <template>
-  <div v-if="store.logo.enabled" class="logo-overlay" :style="logoPositionStyle">
+  <div
+    v-if="store.logo.enabled"
+    class="logo-overlay"
+    :style="logoPositionStyle"
+  >
     <div class="logo-content">
-      <img v-if="store.logo.type === 'icon' && store.logo.iconUrl" :src="store.logo.iconUrl" class="logo-icon" />
-      <span v-else class="logo-text">{{ store.logo.text }}</span>
+      <img
+        v-if="store.logo.type === 'icon' && store.logo.iconUrl"
+        :src="store.logo.iconUrl"
+        class="logo-icon"
+      >
+      <span
+        v-else
+        class="logo-text"
+      >{{ store.logo.text }}</span>
     </div>
-    <button class="logo-close" @click="store.toggleLogo(false)">✕</button>
+    <button
+      class="logo-close"
+      @click="store.toggleLogo(false)"
+    >
+      ✕
+    </button>
   </div>
 </template>
 

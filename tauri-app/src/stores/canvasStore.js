@@ -334,7 +334,7 @@ export const useCanvasStore = defineStore('canvas', () => {
   function moveUpLayer(sourceId) {
     const sorted = [...sources.value].sort((a, b) => a.zIndex - b.zIndex);
     const index = sorted.findIndex(s => s.id === sourceId);
-    if (index < 0 || index >= sorted.length - 1) return false;
+    if (index < 0 || index >= sorted.length - 1) {return false;}
 
     const current = sorted[index];
     const next = sorted[index + 1];
@@ -348,7 +348,7 @@ export const useCanvasStore = defineStore('canvas', () => {
   function moveDownLayer(sourceId) {
     const sorted = [...sources.value].sort((a, b) => a.zIndex - b.zIndex);
     const index = sorted.findIndex(s => s.id === sourceId);
-    if (index <= 0) return false;
+    if (index <= 0) {return false;}
 
     const current = sorted[index];
     const prev = sorted[index - 1];
@@ -365,24 +365,24 @@ export const useCanvasStore = defineStore('canvas', () => {
    * @param {string} targetId - 目标位置信号源 ID（插入到此位置）
    */
   function moveToLayer(sourceId, targetId) {
-    if (sourceId === targetId) return false;
+    if (sourceId === targetId) {return false;}
     const sorted = [...sources.value].sort((a, b) => a.zIndex - b.zIndex);
     const fromIdx = sorted.findIndex(s => s.id === sourceId);
     const toIdx = sorted.findIndex(s => s.id === targetId);
-    if (fromIdx < 0 || toIdx < 0) return false;
+    if (fromIdx < 0 || toIdx < 0) {return false;}
 
     const [moved] = sorted.splice(fromIdx, 1);
     sorted.splice(toIdx, 0, moved);
     sorted.forEach((s, i) => {
       const src = sources.value.find(x => x.id === s.id);
-      if (src) src.zIndex = i + 1;
+      if (src) {src.zIndex = i + 1;}
     });
     return true;
   }
 
   function duplicateSource(sourceId) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source) return null;
+    if (!source) {return null;}
 
     const newSource = {
       ...JSON.parse(JSON.stringify(source)),
@@ -402,7 +402,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function bringToFront(sourceId) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source) return false;
+    if (!source) {return false;}
 
     const maxZIndex = Math.max(...sources.value.map(s => s.zIndex));
     source.zIndex = maxZIndex + 1;
@@ -415,7 +415,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function sendToBack(sourceId) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source) return false;
+    if (!source) {return false;}
 
     const minZIndex = Math.min(...sources.value.map(s => s.zIndex));
     source.zIndex = minZIndex - 1;
@@ -432,7 +432,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function moveSource(sourceId, deltaX, deltaY) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source || source.locked) return false;
+    if (!source || source.locked) {return false;}
     
     source.x += deltaX;
     source.y += deltaY;
@@ -449,7 +449,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function resizeSource(sourceId, deltaWidth, deltaHeight) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source || source.locked) return false;
+    if (!source || source.locked) {return false;}
     
     source.width += deltaWidth;
     source.height += deltaHeight;
@@ -466,7 +466,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function rotateSource(sourceId, deltaRotation) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source || source.locked) return false;
+    if (!source || source.locked) {return false;}
     
     source.rotation = (source.rotation + deltaRotation) % 360;
     return true;
@@ -481,7 +481,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function updateFilter(sourceId, filterKey, value) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source || !source.filters) return false;
+    if (!source || !source.filters) {return false;}
     
     source.filters[filterKey] = value;
     return true;
@@ -492,7 +492,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function resetFilters(sourceId) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source) return false;
+    if (!source) {return false;}
     
     source.filters = createDefaultFilters();
     return true;
@@ -503,7 +503,7 @@ export const useCanvasStore = defineStore('canvas', () => {
    */
   function getFilterCSS(sourceId) {
     const source = sources.value.find(s => s.id === sourceId);
-    if (!source || !source.filters) return '';
+    if (!source || !source.filters) {return '';}
     
     const { brightness, contrast, saturate, blur, grayscale, sepia, hueRotate } = source.filters;
     return `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturate}%) blur(${blur}px) grayscale(${grayscale}%) sepia(${sepia}%) hue-rotate(${hueRotate}deg)`;

@@ -9,7 +9,7 @@ const SERVER_BASE_URL = import.meta.env.VITE_APP_API_BASE_URL ||
                           `${window.location.protocol}//${window.location.hostname}:${window.location.port || 8080}`);
 
 // ZLMediaKit 媒体服务器地址（用于实际网络质量检测）
-const MEDIA_SERVER_URL = 'http://127.0.0.1:801';
+const MEDIA_SERVER_URL = `http://${window.location.hostname || '127.0.0.1'}:801`;
 
 /**
  * 网络质量监控 Composable
@@ -28,15 +28,15 @@ export function useNetworkMonitor() {
    */
   const getNetworkQuality = (canvasIndex) => {
     const quality = networkQuality.value[canvasIndex];
-    if (!quality) return 'good';
+    if (!quality) {return 'good';}
     
     if (quality.latency < 100 && quality.packetLoss < 1) {
       return 'good';
     } else if (quality.latency < 300 && quality.packetLoss < 5) {
       return 'fair';
-    } else {
+    } 
       return 'poor';
-    }
+    
   };
 
   /**

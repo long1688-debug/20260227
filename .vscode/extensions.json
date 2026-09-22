@@ -1,6 +1,7 @@
 {
     "recommendations": [
         "doubao.doubao-app-share-vscode-plugin",
-        "akainth015.marscode"
+        "akainth015.marscode",
+        "mimo-agent.mimo-agent"
     ]
 }

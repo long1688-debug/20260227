@@ -1,13 +1,21 @@
 <template>
   <div class="webrtc-panel">
-    <h3 class="panel-title">WebRTC 视频会议</h3>
+    <h3 class="panel-title">
+      WebRTC 视频会议
+    </h3>
 
     <!-- 状态显示 -->
     <div class="status-section">
-      <span class="status-badge" :class="{ connected: isConnected }">
+      <span
+        class="status-badge"
+        :class="{ connected: isConnected }"
+      >
         {{ isConnected ? '已连接' : '未连接' }}
       </span>
-      <span class="room-info" v-if="roomId">房间: {{ roomId }}</span>
+      <span
+        v-if="roomId"
+        class="room-info"
+      >房间: {{ roomId }}</span>
     </div>
 
     <!-- 配置区域 -->
@@ -19,7 +27,7 @@
           type="text"
           placeholder="输入房间ID"
           class="form-input"
-        />
+        >
       </div>
       <div class="form-group">
         <label>您的名称:</label>
@@ -28,7 +36,7 @@
           type="text"
           placeholder="输入您的名称"
           class="form-input"
-        />
+        >
       </div>
     </div>
 
@@ -36,22 +44,25 @@
     <div class="button-section">
       <button
         class="btn btn-primary"
-        @click="joinRoom"
         :disabled="isConnected || !roomInput"
+        @click="joinRoom"
       >
         加入房间
       </button>
       <button
         class="btn btn-danger"
-        @click="leaveRoom"
         :disabled="!isConnected"
+        @click="leaveRoom"
       >
         离开房间
       </button>
     </div>
 
     <!-- 本地预览 -->
-    <div class="video-section" v-if="localStream">
+    <div
+      v-if="localStream"
+      class="video-section"
+    >
       <h4>本地预览</h4>
       <div class="video-container">
         <video
@@ -66,7 +77,10 @@
     </div>
 
     <!-- 远程视频列表 -->
-    <div class="remote-section" v-if="remotePeers.length > 0">
+    <div
+      v-if="remotePeers.length > 0"
+      class="remote-section"
+    >
       <h4>远程参与者 ({{ remotePeers.length }})</h4>
       <div class="peers-grid">
         <div
@@ -74,7 +88,9 @@
           :key="peer.id"
           class="peer-card"
         >
-          <div class="peer-name">{{ peer.name }}</div>
+          <div class="peer-name">
+            {{ peer.name }}
+          </div>
           <div class="video-container small">
             <video
               :ref="`remoteVideo-${peer.id}`"
@@ -89,12 +105,22 @@
     </div>
 
     <!-- 成员列表 -->
-    <div class="members-section" v-if="peers.length > 0">
+    <div
+      v-if="peers.length > 0"
+      class="members-section"
+    >
       <h4>房间成员</h4>
       <ul class="members-list">
-        <li v-for="peer in peers" :key="peer.id" class="member-item">
+        <li
+          v-for="peer in peers"
+          :key="peer.id"
+          class="member-item"
+        >
           <span class="member-name">{{ peer.name }}</span>
-          <span class="member-status" :class="{ self: peer.id === peerId }">
+          <span
+            class="member-status"
+            :class="{ self: peer.id === peerId }"
+          >
             {{ peer.id === peerId ? '我' : '' }}
           </span>
         </li>
@@ -102,18 +128,21 @@
     </div>
 
     <!-- 静音控制 -->
-    <div class="mute-controls" v-if="localStream">
+    <div
+      v-if="localStream"
+      class="mute-controls"
+    >
       <button
         class="btn btn-secondary"
-        @click="toggleMute"
         :class="{ active: isAudioMuted }"
+        @click="toggleMute"
       >
         {{ isAudioMuted ? '🔇 取消静音' : '🔊 静音' }}
       </button>
       <button
         class="btn btn-secondary"
-        @click="toggleVideo"
         :class="{ active: isVideoMuted }"
+        @click="toggleVideo"
       >
         {{ isVideoMuted ? '📹 开启视频' : '📷 关闭视频' }}
       </button>
@@ -122,8 +151,15 @@
     <!-- 日志输出 -->
     <div class="logs-section">
       <h4>日志</h4>
-      <div class="logs-container" ref="logsContainer">
-        <div v-for="(log, index) in logs" :key="index" class="log-item">
+      <div
+        ref="logsContainer"
+        class="logs-container"
+      >
+        <div
+          v-for="(log, index) in logs"
+          :key="index"
+          class="log-item"
+        >
           <span class="log-time">{{ log.time }}</span>
           <span class="log-message">{{ log.message }}</span>
         </div>

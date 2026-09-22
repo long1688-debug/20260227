@@ -59,8 +59,8 @@ impl StreamState {
             active_streams: Mutex::new(HashMap::new()),
             gst_processes: Mutex::new(HashMap::new()),
             http_client: Client::new(),
-            zlmediakit_host: "127.0.0.1".to_string(),
-            zlmediakit_port: 801, // ZLMediaKit HTTP 端口
+            zlmediakit_host: crate::network_config::get_config().zlmediakit.host,
+            zlmediakit_port: crate::network_config::get_config().zlmediakit.http_port, // ZLMediaKit HTTP 端口
             zlmediakit_secret: "8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3".to_string(), // ZLMediaKit 配置的密钥
             mobile_connections: Mutex::new(HashMap::new()),
         }

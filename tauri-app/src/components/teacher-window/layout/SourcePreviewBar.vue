@@ -1,6 +1,5 @@
 <template>
   <div class="source-preview-bar">
-
     <div class="preview-container">
       <!-- 预览网格 -->
       <div class="preview-grid">
@@ -36,7 +35,7 @@
                 @play="emitVideoEvent('play', $event, source)"
                 @pause="emitVideoEvent('pause', $event, source)"
                 @seeked="emitVideoEvent('seeked', $event, source)"
-              ></video>
+              />
             </template>
 
             <!-- 媒体文件预览 -->
@@ -56,7 +55,19 @@
                 @play="emitVideoEvent('play', $event, source)"
                 @pause="emitVideoEvent('pause', $event, source)"
                 @seeked="emitVideoEvent('seeked', $event, source)"
-              ></video>
+              />
+              <!-- 本地视频进度条 -->
+              <div class="video-progress-bar">
+                <input
+                  type="range"
+                  class="progress-slider"
+                  :value="videoProgress[source.id] || 0"
+                  :max="videoDuration[source.id] || 100"
+                  @input="onProgressInput($event, source)"
+                  @change="onProgressChange($event, source)"
+                />
+                <span class="progress-time">{{ formatTime(videoProgress[source.id] || 0) }} / {{ formatTime(videoDuration[source.id] || 0) }}</span>
+              </div>
             </template>
 
             <!-- 网络摄像头预览 -->
@@ -68,7 +79,7 @@
                   :src="thumbnails[source.id]"
                   class="thumbnail-image"
                   alt="缩略图"
-                />
+                >
 
                 <video
                   :ref="el => setVideoRef(source.id, el)"
@@ -82,7 +93,7 @@
                   @play="emitVideoEvent('play', $event, source)"
                   @pause="emitVideoEvent('pause', $event, source)"
                   @seeked="emitVideoEvent('seeked', $event, source)"
-                ></video>
+                />
               </div>
             </template>
 
@@ -100,9 +111,12 @@
                   @play="emitVideoEvent('play', $event, source)"
                   @pause="emitVideoEvent('pause', $event, source)"
                   @seeked="emitVideoEvent('seeked', $event, source)"
-                ></video>
+                />
                 <!-- 摄像头占用提示 -->
-                <div v-if="!cameraStreams[source.id]" class="camera-occupied-hint">
+                <div
+                  v-if="!cameraStreams[source.id]"
+                  class="camera-occupied-hint"
+                >
                   <span class="hint-icon">📹</span>
                   <span class="hint-text">已在画布中使用</span>
                 </div>
@@ -123,7 +137,7 @@
                   @play="emitVideoEvent('play', $event, source)"
                   @pause="emitVideoEvent('pause', $event, source)"
                   @seeked="emitVideoEvent('seeked', $event, source)"
-                ></video>
+                />
               </div>
             </template>
 
@@ -141,7 +155,7 @@
                   @play="emitVideoEvent('play', $event, source)"
                   @pause="emitVideoEvent('pause', $event, source)"
                   @seeked="emitVideoEvent('seeked', $event, source)"
-                ></video>
+                />
               </div>
             </template>
 
@@ -160,14 +174,20 @@
                   @play="emitVideoEvent('play', $event, source)"
                   @pause="emitVideoEvent('pause', $event, source)"
                   @seeked="emitVideoEvent('seeked', $event, source)"
-                ></video>
+                />
               </div>
             </template>
 
             <!-- 思维导图预览 -->
             <template v-else-if="source.type === 'mindmap'">
-              <div class="mindmap-preview-wrapper" style="width: 100%; height: 100%; background: #f7f8fa; overflow: hidden;">
-                <MindmapContent :source="source" @request-edit="onDoubleClick(source)" />
+              <div
+                class="mindmap-preview-wrapper"
+                style="width: 100%; height: 100%; background: #f7f8fa; overflow: hidden;"
+              >
+                <MindmapContent
+                  :source="source"
+                  @request-edit="onDoubleClick(source)"
+                />
               </div>
             </template>
 
@@ -175,31 +195,49 @@
             <template v-else-if="['pdf', 'ppt', 'word', 'excel', 'txt', 'image'].includes(source.type)">
               <div class="document-preview-wrapper">
                 <!-- PPT 使用专用组件 -->
-                <PptContent v-if="source.type === 'ppt'" :source="source" class="doc-content-inner" />
+                <PptContent
+                  v-if="source.type === 'ppt'"
+                  :source="source"
+                  class="doc-content-inner"
+                />
                 <!-- Word 使用专用组件 -->
-                <WordContent v-else-if="source.type === 'word'" :source="source" class="doc-content-inner" />
+                <WordContent
+                  v-else-if="source.type === 'word'"
+                  :source="source"
+                  class="doc-content-inner"
+                />
                 <!-- Excel 使用专用组件 -->
-                <ExcelContent v-else-if="source.type === 'excel'" :source="source" class="doc-content-inner" />
+                <ExcelContent
+                  v-else-if="source.type === 'excel'"
+                  :source="source"
+                  class="doc-content-inner"
+                />
                 <!-- PDF 使用 iframe 直接加载 -->
                 <iframe
                   v-else-if="source.type === 'pdf' && source.url"
                   :src="source.url"
                   class="pdf-preview-frame"
                   frameborder="0"
-                ></iframe>
+                />
                 <!-- 图片直接显示 -->
                 <img
                   v-else-if="source.type === 'image' && source.url"
                   :src="source.url"
                   class="image-preview"
                   alt="图片预览"
-                />
+                >
                 <!-- 文本文件显示 -->
-                <div v-else-if="source.type === 'txt'" class="txt-preview">
+                <div
+                  v-else-if="source.type === 'txt'"
+                  class="txt-preview"
+                >
                   <pre>{{ source.content || '文本内容加载中...' }}</pre>
                 </div>
                 <!-- 无 URL 后备显示 -->
-                <div v-else class="doc-icon-fallback">
+                <div
+                  v-else
+                  class="doc-icon-fallback"
+                >
                   <el-icon><Document /></el-icon>
                   <span>{{ source.name }}</span>
                 </div>
@@ -214,45 +252,57 @@
               </div>
             </template>
 
-            <!-- 🎯 统一的源信息叠加层（所有类型共用） -->
+            <!--  源信息叠加层（仅显示名称和类型标签） -->
             <div class="preview-overlay">
               <div class="source-info">
                 <span class="source-name">{{ source.name }}</span>
-                <el-tag :type="getSourceTypeTag(source.type)" size="small">
+                <el-tag
+                  :type="getSourceTypeTag(source.type)"
+                  size="small"
+                >
                   {{ getSourceTypeLabel(source.type) }}
                 </el-tag>
               </div>
-              <div class="source-actions">
-                <el-button
-                  type="primary"
-                  size="small"
-                  circle
-                  title="重命名"
-                  @click.stop="handleRenameSource(source)"
-                >
-                  <el-icon><Edit /></el-icon>
-                </el-button>
-                <el-button
-                  type="danger"
-                  size="small"
-                  circle
-                  title="从预览移除"
-                  @click.stop="removeFromPreview(source)"
-                >
-                  <el-icon><Close /></el-icon>
-                </el-button>
-              </div>
             </div>
+          </div>
+          <!-- 🎯 操作按钮区域（放在视频下方） -->
+          <div class="preview-actions">
+            <el-button
+              type="primary"
+              size="small"
+              circle
+              title="重命名"
+              @click.stop="handleRenameSource(source)"
+            >
+              <el-icon><Edit /></el-icon>
+            </el-button>
+            <el-button
+              type="danger"
+              size="small"
+              circle
+              title="从预览移除"
+              @click.stop="removeFromPreview(source)"
+            >
+              <el-icon><Close /></el-icon>
+            </el-button>
           </div>
         </div>
 
         <!-- 空状态 -->
-        <div v-if="previewSources.length === 0" class="empty-preview">
-          <el-empty description="暂无预览信号源" :image-size="0">
+        <div
+          v-if="previewSources.length === 0"
+          class="empty-preview"
+        >
+          <el-empty
+            description="暂无预览信号源"
+            :image-size="0"
+          >
             <template #image>
-              <span></span>
+              <span />
             </template>
-            <p class="hint">点击信号源管理中的信号源添加到预览</p>
+            <p class="hint">
+              点击信号源管理中的信号源添加到预览
+            </p>
           </el-empty>
         </div>
       </div>
@@ -330,7 +380,7 @@ async function startPreviewRecording() {
     for (const source of recordableSources) {
       try {
         const videoEl = videoRefMap.value[source.id]
-        if (!videoEl) continue
+        if (!videoEl) {continue}
 
         // 获取视频流
         const stream = videoEl.captureStream ? videoEl.captureStream() : (videoEl.srcObject || source.stream)
@@ -346,7 +396,7 @@ async function startPreviewRecording() {
         const capturedSourceType = source.type
 
         recorder.ondataavailable = (e) => {
-          if (e.data.size > 0) chunks.push(e.data)
+          if (e.data.size > 0) {chunks.push(e.data)}
         }
 
         recorder.onstop = () => {
@@ -515,6 +565,10 @@ const thumbnails = ref({})
 // 🎯 播放状态 { sourceId: boolean } - 用于控制缩略图显示
 const isPlaying = ref({})
 
+// 🎯 本地视频进度和时长 { sourceId: number }
+const videoProgress = ref({})
+const videoDuration = ref({})
+
 // 🎯 定义 emit 事件
 const emit = defineEmits([
   'drag-start',
@@ -536,7 +590,7 @@ const emit = defineEmits([
  * 清理 URL 中的反引号和多余空格
  */
 function cleanUrl(url) {
-  if (!url) return url;
+  if (!url) {return url;}
   return url.trim().replace(/^`\s*/, '').replace(/\s*`$/, '');
 }
 
@@ -653,7 +707,7 @@ const onDragEnd = () => {
 // 🎯 鼠标按下（用于自定义拖拽 - 兼容 Tauri）
 const onMouseDown = (event, source) => {
   // 只处理左键
-  if (event.button !== 0) return
+  if (event.button !== 0) {return}
 
   console.log('[SourcePreviewBar] 鼠标按下，开始拖拽:', source.name, source.type)
 
@@ -665,7 +719,7 @@ const onMouseDown = (event, source) => {
     target.draggable = false;
     // 在下一个微任务恢复 draggable，确保 HTML5 dragstart 不会触发
     setTimeout(() => {
-      if (target) target.draggable = true;
+      if (target) {target.draggable = true;}
     }, 0);
   }
 
@@ -781,8 +835,55 @@ const emitVideoEvent = (eventName, event, source) => {
       }
     }
   }
+  // 🎯 本地视频进度和时长跟踪
+  if (source.type === 'localVideo') {
+    const video = event.target;
+    if (video) {
+      if (eventName === 'timeupdate' && video.currentTime !== undefined) {
+        videoProgress.value[source.id] = video.currentTime;
+      }
+      if (eventName === 'loadedmetadata' && video.duration !== undefined && !isNaN(video.duration)) {
+        videoDuration.value[source.id] = video.duration;
+      }
+    }
+  }
   // 发出事件给父组件
   emit(eventName, { event, source })
+}
+
+// 🎯 格式化时间显示 (秒 -> mm:ss)
+const formatTime = (seconds) => {
+  if (!seconds || isNaN(seconds)) {return '00:00';}
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+// 🎯 进度条拖动中（实时更新视频位置，但不触发全局同步）
+const onProgressInput = (event, source) => {
+  const video = videoRefMap.value[source.id];
+  if (video && video.duration) {
+    const newTime = parseFloat(event.target.value);
+    video.currentTime = newTime;
+    videoProgress.value[source.id] = newTime;
+  }
+}
+
+// 🎯 进度条拖动结束（触发全局同步到画布）
+const onProgressChange = (event, source) => {
+  const video = videoRefMap.value[source.id];
+  if (video && video.duration) {
+    const newTime = parseFloat(event.target.value);
+    video.currentTime = newTime;
+    videoProgress.value[source.id] = newTime;
+    // 触发全局同步
+    try {
+      seekAll(newTime, source.id);
+      console.log(`[SourcePreviewBar] 进度条拖动结束全局同步: sourceId=${source.id}, time=${newTime.toFixed(2)}s`);
+    } catch (e) {
+      console.warn('[SourcePreviewBar] seekAll 调用失败:', e);
+    }
+  }
 }
 
 // 自动检测可用摄像头设备
@@ -799,7 +900,7 @@ const getAvailableCameras = async () => {
 // 初始化摄像头视频流
 const initCameraStream = async (source, videoEl) => {
   try {
-    if (!videoEl) return
+    if (!videoEl) {return}
 
     // 🎯 修复：防止重复初始化导致闪烁
     if (videoEl.srcObject) {
@@ -873,7 +974,7 @@ const initCameraStream = async (source, videoEl) => {
 
 // 初始化网络摄像头RTSP流（委托给 useRtspPlayer Composable）
 const initNetworkCameraStream = async (source, videoEl) => {
-  if (!videoEl || !source) return
+  if (!videoEl || !source) {return}
 
   await rtspPlayer.initNetworkCameraStream(source, videoEl, {
     onPlaying: (src) => {
@@ -892,7 +993,7 @@ let mseIdCounter = 0
 
 // 初始化手机投屏 FLV 流（二维码投屏方式）
 const initMobileScreenFlvStream = async (source, videoEl) => {
-  if (!videoEl || !source) return
+  if (!videoEl || !source) {return}
 
   const sourceId = source.id
 
@@ -901,7 +1002,7 @@ const initMobileScreenFlvStream = async (source, videoEl) => {
     return
   }
 
-  let flvUrl = source.stream || source.ws_flv_url || source.flv_url
+  const flvUrl = source.stream || source.ws_flv_url || source.flv_url
   if (!flvUrl) {
     console.warn('[SourcePreviewBar] 手机投屏无有效流地址')
     return
@@ -974,7 +1075,7 @@ const onMobileCastVideoError = (event, source) => {
 
 // 初始化手机 WiFi 投屏 MSE 流（WebSocket + MediaRecorder 方案）
 const initMobileCastMseStream = async (source, videoEl) => {
-  if (!videoEl || !source) return
+  if (!videoEl || !source) {return}
 
   const sourceId = source.id
 
@@ -1021,7 +1122,7 @@ const initMobileCastMseStream = async (source, videoEl) => {
           if (stream) {
             // 注册到全局注册表（用于时序问题：VideoPreview 可能晚于 ready 事件订阅）
             if (typeof window !== 'undefined') {
-              if (!window.__mobileCastStreams) window.__mobileCastStreams = {}
+              if (!window.__mobileCastStreams) {window.__mobileCastStreams = {}}
               window.__mobileCastStreams[sourceId] = stream
             }
             // 通过全局事件总线广播
@@ -1334,9 +1435,11 @@ defineExpose({
     background: var(--bg-primary, #0D1B2A);
     border: 2px solid var(--border-color, #415A77);
     border-radius: 8px;
-    overflow: auto;
+    overflow: hidden;
     cursor: move;
     transition: all 0.2s ease;
+    display: flex;
+    flex-direction: column;
 
     // 🎯 触摸优化：禁用默认触摸行为，防止页面滚动
     touch-action: none;
@@ -1381,13 +1484,66 @@ defineExpose({
 .preview-video {
   position: relative;
   width: 100%;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   background: #000;
 
   .video-element {
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  // 🎯 本地视频进度条
+  .video-progress-bar {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(0, 0, 0, 0.7);
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    z-index: 5;
+
+    .progress-slider {
+      flex: 1;
+      height: 4px;
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+
+      &::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--color-primary, #4CC9F0);
+        cursor: pointer;
+      }
+
+      &::-moz-range-thumb {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--color-primary, #4CC9F0);
+        cursor: pointer;
+        border: none;
+      }
+    }
+
+    .progress-time {
+      font-size: 10px;
+      color: #fff;
+      white-space: nowrap;
+      min-width: 80px;
+      text-align: right;
+    }
   }
 
   // 摄像头预览容器
@@ -1509,7 +1665,7 @@ defineExpose({
     top: 0;
     left: 0;
     right: 0;
-    bottom: 40px;
+    bottom: 0;
     background: linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, transparent 60%, transparent 100%);
     display: flex;
     flex-direction: column;
@@ -1526,9 +1682,15 @@ defineExpose({
     }
   }
 
-  .source-actions {
+  // 🎯 操作按钮区域（视频下方）
+  .preview-actions {
     display: flex;
-    justify-content: flex-end;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    background: var(--bg-primary, #0D1B2A);
+    border-top: 1px solid var(--border-color, #415A77);
 
     .el-button {
       pointer-events: auto !important;

@@ -8,7 +8,7 @@
     @mouseup="onMouseUp"
     @mouseleave="onMouseUp"
   >
-    <slot></slot>
+    <slot />
 
     <svg
       v-if="isDrawing || showSelection"
@@ -66,19 +66,46 @@
     />
 
     <!-- FOV 补偿状态指示器 -->
-    <div class="ptz-fov-indicator" v-if="ptzEnabled">
+    <div
+      v-if="ptzEnabled"
+      class="ptz-fov-indicator"
+    >
       <span>{{ currentZoom.toFixed(1) }}x | FOV: {{ currentFovH.toFixed(0) }}°</span>
-      <button class="fov-settings-btn" @mousedown.stop @mouseup.stop @click.stop="showFovPanel = !showFovPanel" title="FOV 设置">⚙</button>
+      <button
+        class="fov-settings-btn"
+        title="FOV 设置"
+        @mousedown.stop
+        @mouseup.stop
+        @click.stop="showFovPanel = !showFovPanel"
+      >
+        ⚙
+      </button>
     </div>
-    <div class="ptz-status" v-if="statusMessage">
+    <div
+      v-if="statusMessage"
+      class="ptz-status"
+    >
       {{ statusMessage }}
     </div>
 
     <!-- FOV 校准向导面板 -->
-    <div class="fov-panel" v-if="showFovPanel" @mousedown.stop @mouseup.stop @click.stop>
+    <div
+      v-if="showFovPanel"
+      class="fov-panel"
+      @mousedown.stop
+      @mouseup.stop
+      @click.stop
+    >
       <div class="fov-panel-header">
         <span>FOV 视场角设置</span>
-        <button class="fov-close-btn" @mousedown.stop @mouseup.stop @click.stop="showFovPanel = false">✕</button>
+        <button
+          class="fov-close-btn"
+          @mousedown.stop
+          @mouseup.stop
+          @click.stop="showFovPanel = false"
+        >
+          ✕
+        </button>
       </div>
       <div class="fov-panel-body">
         <div class="fov-current">
@@ -93,43 +120,102 @@
         </div>
 
         <div class="fov-section">
-          <button class="fov-action-btn detect" @click="autoDetectFov" :disabled="fovBusy">
+          <button
+            class="fov-action-btn detect"
+            :disabled="fovBusy"
+            @click="autoDetectFov"
+          >
             {{ fovBusy ? '探测中...' : '自动探测 (ONVIF)' }}
           </button>
-          <button class="fov-action-btn calibrate" @click="startCalibration" :disabled="fovBusy">
+          <button
+            class="fov-action-btn calibrate"
+            :disabled="fovBusy"
+            @click="startCalibration"
+          >
             校准向导
           </button>
         </div>
 
-        <div class="fov-section" v-if="!manualInputVisible">
-          <button class="fov-action-btn manual" @click="manualInputVisible = true">手动输入</button>
+        <div
+          v-if="!manualInputVisible"
+          class="fov-section"
+        >
+          <button
+            class="fov-action-btn manual"
+            @click="manualInputVisible = true"
+          >
+            手动输入
+          </button>
         </div>
 
-        <div class="fov-section manual-input" v-if="manualInputVisible">
+        <div
+          v-if="manualInputVisible"
+          class="fov-section manual-input"
+        >
           <div class="fov-input-row">
             <label>HFOV</label>
-            <input type="number" v-model.number="manualHfov" step="0.1" min="10" max="180" />
+            <input
+              v-model.number="manualHfov"
+              type="number"
+              step="0.1"
+              min="10"
+              max="180"
+            >
             <span>°</span>
           </div>
           <div class="fov-input-row">
             <label>VFOV</label>
-            <input type="number" v-model.number="manualVfov" step="0.1" min="10" max="180" />
+            <input
+              v-model.number="manualVfov"
+              type="number"
+              step="0.1"
+              min="10"
+              max="180"
+            >
             <span>°</span>
           </div>
           <div class="fov-input-actions">
-            <button class="fov-btn-ok" @click="applyManualFov">应用</button>
-            <button class="fov-btn-cancel" @click="manualInputVisible = false">取消</button>
+            <button
+              class="fov-btn-ok"
+              @click="applyManualFov"
+            >
+              应用
+            </button>
+            <button
+              class="fov-btn-cancel"
+              @click="manualInputVisible = false"
+            >
+              取消
+            </button>
           </div>
         </div>
 
-        <div class="fov-calibrate-hint" v-if="calibrating">
-          <div class="calibrate-step">步骤 {{ calibrateStep }}/3</div>
-          <div class="calibrate-instruction">{{ calibrateInstruction }}</div>
-          <button class="fov-btn-cancel" @click="cancelCalibration">退出校准</button>
+        <div
+          v-if="calibrating"
+          class="fov-calibrate-hint"
+        >
+          <div class="calibrate-step">
+            步骤 {{ calibrateStep }}/3
+          </div>
+          <div class="calibrate-instruction">
+            {{ calibrateInstruction }}
+          </div>
+          <button
+            class="fov-btn-cancel"
+            @click="cancelCalibration"
+          >
+            退出校准
+          </button>
         </div>
 
-        <div class="fov-result" v-if="fovResult">
-          <div class="fov-result-text" :class="{ success: fovResult.success }">
+        <div
+          v-if="fovResult"
+          class="fov-result"
+        >
+          <div
+            class="fov-result-text"
+            :class="{ success: fovResult.success }"
+          >
             {{ fovResult.message }}
           </div>
         </div>
@@ -137,9 +223,15 @@
     </div>
 
     <!-- 校准模式遮罩 -->
-    <div class="calibrate-overlay" v-if="calibrating" @click.stop="onCalibrateClick">
+    <div
+      v-if="calibrating"
+      class="calibrate-overlay"
+      @click.stop="onCalibrateClick"
+    >
       <div class="calibrate-crosshair">
-        <div class="calibrate-target-hint">{{ calibrateInstruction }}</div>
+        <div class="calibrate-target-hint">
+          {{ calibrateInstruction }}
+        </div>
       </div>
     </div>
   </div>
@@ -281,7 +373,7 @@ const calibrateSteps = [
     if (isZoomNormalized.value) {
       // 归一化设备：设备 [0, 1] → 用户 [1, maxUserZoom]
       const range = deviceZoomMax.value - deviceZoomMin.value
-      if (range <= 0) return 1.0
+      if (range <= 0) {return 1.0}
       const ratio = (deviceZoom - deviceZoomMin.value) / range
       return 1.0 + ratio * (userMaxZoom.value - 1.0)
     }
@@ -312,7 +404,7 @@ const calibrateSteps = [
 
   // ========== 获取设备 FOV ==========
   async function fetchDeviceFov() {
-    if (!props.deviceId) return
+    if (!props.deviceId) {return}
     try {
       const result = await invoke('ptz_get_device_fov', { deviceId: props.deviceId })
       if (result && result.hfov) {
@@ -326,7 +418,7 @@ const calibrateSteps = [
 
   // ========== 获取设备实际 zoom 范围 ==========
   async function fetchDeviceZoomRange(retryCount = 0) {
-    if (!props.deviceId) return
+    if (!props.deviceId) {return}
     const maxRetries = 5
     const retryDelay = 1000 // 1秒间隔重试
     try {
@@ -372,7 +464,7 @@ const calibrateSteps = [
   }
 
 const selectionRect = computed(() => {
-  if (!startPoint.value || !currentPoint.value) return null
+  if (!startPoint.value || !currentPoint.value) {return null}
   const x = Math.min(startPoint.value.x, currentPoint.value.x)
   const y = Math.min(startPoint.value.y, currentPoint.value.y)
   const width = Math.abs(currentPoint.value.x - startPoint.value.x)
@@ -381,13 +473,13 @@ const selectionRect = computed(() => {
 })
 
 const dragDirection = computed(() => {
-  if (!startPoint.value || !currentPoint.value) return 0
+  if (!startPoint.value || !currentPoint.value) {return 0}
   return currentPoint.value.x - startPoint.value.x
 })
 
 // ========== 状态同步：从后端获取当前云台位置 ==========
 async function fetchStatus() {
-  if (!props.deviceId) return
+  if (!props.deviceId) {return}
   try {
     const result = await invoke('ptz_get_current_position', {
       deviceId: props.deviceId
@@ -398,7 +490,7 @@ async function fetchStatus() {
       // 原因：部分设备 GetStatus 不返回 Zoom 节点，解析器默认返回 1.0（而非 0.0），
       //       会覆盖正确的 zoom 缓存值，导致连续放大失败、缩小变放大等问题。
       // 前端在 handleFrameZoom 成功后通过 currentStatus.value.zoom = deviceZoom 更新。
-      let zoomVal = currentStatus.value.zoom // 永远保持当前值
+      const zoomVal = currentStatus.value.zoom // 永远保持当前值
 
       currentStatus.value = {
         pan: result.pan ?? 0,
@@ -434,9 +526,9 @@ function screenPointToAbsolutePanTilt(normX, normY) {
 
 function onMouseDown(e) {
   // 冒泡阶段：如果子元素已 stopPropagation，这里不会被调用
-  if (!props.ptzEnabled || !props.deviceId) return
-  if (e.button !== 0) return
-  if (calibrating.value) return
+  if (!props.ptzEnabled || !props.deviceId) {return}
+  if (e.button !== 0) {return}
+  if (calibrating.value) {return}
   e.stopPropagation()
   const rect = getVideoDisplayRect()
   const x = e.clientX - rect.left
@@ -449,7 +541,7 @@ function onMouseDown(e) {
 }
 
 function onMouseMove(e) {
-  if (!isDrawing.value) return
+  if (!isDrawing.value) {return}
   // 拖拽过程中不检查交互式元素（已在 mousedown 时设置了 isDrawing）
   e.stopPropagation()
   const rect = getVideoDisplayRect()
@@ -459,8 +551,8 @@ function onMouseMove(e) {
 }
 
 function onMouseUp(e) {
-  if (!props.ptzEnabled || !props.deviceId) return
-  if (!isDrawing.value) return
+  if (!props.ptzEnabled || !props.deviceId) {return}
+  if (!isDrawing.value) {return}
   // PTZ 操作结束，阻止冒泡
   e.stopPropagation()
   isDrawing.value = false
@@ -609,7 +701,7 @@ async function handleClickMove(normX, normY) {
  * 4. 在用户空间（倍数）中计算，转换为设备空间后发送命令
  */
 async function handleFrameZoom() {
-  if (!selectionRect.value) return
+  if (!selectionRect.value) {return}
   if (isBusy.value) {
     console.warn('[PTZ框选] 设备忙碌，跳过本次框选')
     // 清除框选状态，避免残留
@@ -765,7 +857,7 @@ const H = displayRect.height
     // 因为很多设备 GetStatus 返回的 zoom 值不可靠（可能返回 0）
     // 覆盖本地维护的 zoom 值会导致连续变倍失败
     setTimeout(async () => {
-      if (!props.deviceId) return
+      if (!props.deviceId) {return}
       try {
         const result = await invoke('ptz_get_current_position', {
           deviceId: props.deviceId
@@ -799,7 +891,7 @@ const H = displayRect.height
 
 function showStatus(msg, isError = false) {
   statusMessage.value = msg
-  if (isError) emit('error', new Error(msg))
+  if (isError) {emit('error', new Error(msg))}
   setTimeout(() => {
     statusMessage.value = ''
   }, 3000)
@@ -809,7 +901,7 @@ function showStatus(msg, isError = false) {
 
 // 自动探测 FOV
 async function autoDetectFov() {
-  if (!props.deviceId || fovBusy.value) return
+  if (!props.deviceId || fovBusy.value) {return}
   fovBusy.value = true
   fovResult.value = null
   try {
@@ -830,7 +922,7 @@ async function autoDetectFov() {
 
 // 启动校准向导
 function startCalibration() {
-  if (!props.deviceId) return
+  if (!props.deviceId) {return}
   calibrating.value = true
   calibrateStep.value = 1
   calibrateInstruction.value = calibrateSteps[0].instruction
@@ -848,7 +940,7 @@ function cancelCalibration() {
 
 // 校准模式下点击画面处理
 async function onCalibrateClick(e) {
-  if (!calibrating.value) return
+  if (!calibrating.value) {return}
   e.stopPropagation()
 
   const rect = getVideoDisplayRect()
@@ -862,7 +954,7 @@ async function onCalibrateClick(e) {
   const clickY = (0.5 - normY) * 2
 
   const stepIdx = calibrateStep.value - 1
-  if (stepIdx < 0 || stepIdx >= calibrateSteps.length) return
+  if (stepIdx < 0 || stepIdx >= calibrateSteps.length) {return}
 
   if (calibrateStep.value <= 2) {
     // 校准步骤 1-2: 调用后端校准命令
@@ -910,7 +1002,7 @@ async function onCalibrateClick(e) {
 
 // 手动应用 FOV
 async function applyManualFov() {
-  if (!props.deviceId || !manualHfov.value || !manualVfov.value) return
+  if (!props.deviceId || !manualHfov.value || !manualVfov.value) {return}
   try {
     await invoke('ptz_set_device_fov', {
       deviceId: props.deviceId,

@@ -398,7 +398,7 @@ function getSessionStatusTypeFromSession(session: MobileScreenStatus): string {
 function getSessionStreamUrl(serial: string): string {
   const session = getDeviceSession(serial)
   if (!session) return ''
-  return session.ws_flv_url || session.flv_url || `http://localhost:801/live/${session.stream_id}.live.flv`
+  return session.ws_flv_url || session.flv_url || `http://${window.location.hostname || 'localhost'}:801/live/${session.stream_id}.live.flv`
 }
 
 // WiFi会话列表（只显示活跃会话）

@@ -23,7 +23,7 @@ const deviceChangeCallbacks = []
 const deviceListUpdateCallbacks = []
 
 function normalizeSourceId(sourceId) {
-  if (!sourceId) return ''
+  if (!sourceId) {return ''}
   return String(sourceId).replace(/_canvas_[^_]+$/, '')
 }
 
@@ -64,7 +64,7 @@ export function usePtzStore() {
     deviceChangeCallbacks.push(callback)
     return () => {
       const idx = deviceChangeCallbacks.indexOf(callback)
-      if (idx >= 0) deviceChangeCallbacks.splice(idx, 1)
+      if (idx >= 0) {deviceChangeCallbacks.splice(idx, 1)}
     }
   }
 
@@ -95,7 +95,7 @@ export function usePtzStore() {
     deviceListUpdateCallbacks.push(callback)
     return () => {
       const idx = deviceListUpdateCallbacks.indexOf(callback)
-      if (idx >= 0) deviceListUpdateCallbacks.splice(idx, 1)
+      if (idx >= 0) {deviceListUpdateCallbacks.splice(idx, 1)}
     }
   }
 

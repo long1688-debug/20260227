@@ -65,7 +65,7 @@ export async function onEvent(eventName, handler) {
  * 监听一次事件（自动取消）
  */
 export async function onceEvent(eventName, handler) {
-  if (!window.__TAURI__) return () => {};
+  if (!window.__TAURI__) {return () => {};}
 
   try {
     const { once } = await import('@tauri-apps/api/event');

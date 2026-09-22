@@ -1,5 +1,8 @@
 <template>
-  <div class="text-content" :style="textStyle">
+  <div
+    class="text-content"
+    :style="textStyle"
+  >
     {{ source.properties?.content || '双击编辑文本' }}
   </div>
 </template>

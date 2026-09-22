@@ -19,7 +19,7 @@ export class OfflineSpeechRecognitionService {
     this.onEnd = options.onEnd || (() => {})
     this.onProgress = options.onProgress || (() => {})
     this.lang = options.lang || 'zh'
-    this.model = options.model || 'base'
+    this.model = options.model || 'small'
 
     // 实际使用的模型类型（init 时可能因本地模型不存在而回退）
     this._resolvedModel = this.model
@@ -27,21 +27,21 @@ export class OfflineSpeechRecognitionService {
 
   /**
    * 初始化服务（加载本地 Whisper ggml 模型到 Rust 后端）
-   * 先尝试请求的模型，失败后自动回退到 base 模型
+   * 先尝试请求的模型，失败后自动回退到 small 模型
    * （check_whisper_model_exists 使用简单相对路径可能失效，因此直接用 init_whisper 测试，
    * 它内部的 resolve_model_path 有多路径回退策略，更可靠）
    */
   async init() {
-    if (this.isReady) return
+    if (this.isReady) {return}
 
     const modelCandidates = []
 
-    // 优先使用请求的模型（如果不是 base）
-    if (this.model !== 'base') {
+    // 优先使用请求的模型（如果不是 small）
+    if (this.model !== 'small') {
       modelCandidates.push(this.model)
     }
-    // base 作为回退
-    modelCandidates.push('base')
+    // small 作为回退
+    modelCandidates.push('small')
 
     let lastError = null
 
@@ -193,7 +193,7 @@ export class OfflineStreamRecognitionService {
     this.onEnd = options.onEnd || (() => {})
     this.onProgress = options.onProgress || (() => {})
     this.lang = options.lang || 'zh'
-    this.model = options.model || 'base'
+    this.model = options.model || 'small'
     this.bufferSize = options.bufferSize || 4096
     this.recognitionInterval = options.recognitionInterval || 3000
     this.recognitionTimer = null
@@ -222,7 +222,7 @@ export class OfflineStreamRecognitionService {
   }
 
   async startStream() {
-    if (this.isRecognizing) return false
+    if (this.isRecognizing) {return false}
 
     try {
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -322,7 +322,7 @@ export class LocalSubtitleGenerator {
     try {
       this.service = new OfflineSpeechRecognitionService({
         lang: 'zh',
-        model: 'base',
+        model: 'small',
         onResult: (result) => {
           console.log('[SubtitleGen] 识别结果:', result)
           if (result.segments) {

@@ -9,10 +9,28 @@ import apiService from '@/services/apiService';
 
 // 动态确定远程桌面WebSocket地址
 // Vite 会在构建时将 import.meta.env 替换为静态值
-const REMOTE_DESKTOP_BASE_URL = import.meta.env.VITE_APP_WS_BASE_URL ||
+// 模块加载时先取浏览器推断值（端口 8082）；应用启动后由 initRemoteDesktopWsUrl() 从统一配置更新
+let REMOTE_DESKTOP_BASE_URL = import.meta.env.VITE_APP_WS_BASE_URL ||
                                 (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ?
-                                  `ws://${window.location.hostname}:8080` :
-                                  `ws${window.location.protocol === 'https:' ? 's' : ''}://${window.location.hostname}:${window.location.port || 8080}`);
+                                  `ws://${window.location.hostname}:8082` :
+                                  `ws${window.location.protocol === 'https:' ? 's' : ''}://${window.location.hostname}:${window.location.port || 8082}`);
+
+/**
+ * 应用启动时调用：从统一网络配置（config/network.ini）更新远程桌面 WebSocket 地址
+ */
+export async function initRemoteDesktopWsUrl() {
+  if (import.meta.env.VITE_APP_WS_BASE_URL) return; // 显式配置优先，不覆盖
+  try {
+    const { getServiceUrl } = await import('../utils/networkConfig.js')
+    const url = await getServiceUrl('websocket')
+    if (url) {
+      REMOTE_DESKTOP_BASE_URL = url
+      console.log('[studentStore] 远程桌面WS地址已从配置更新:', REMOTE_DESKTOP_BASE_URL)
+    }
+  } catch (e) {
+    console.warn('[studentStore] 从配置更新WS地址失败，保持默认:', e?.message)
+  }
+}
 
 export const useStudentStore = defineStore('student', () => {
   // ==================== State ====================

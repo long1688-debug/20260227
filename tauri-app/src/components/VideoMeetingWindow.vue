@@ -6,9 +6,12 @@
         <span v-if="isMeetingActive">{{ currentMeeting.name }}</span>
         <span v-else>视频会议</span>
       </div>
-      <div class="window-spacer"></div>
+      <div class="window-spacer" />
       <div class="window-controls">
-        <button class="window-btn close" @click="handleClose">
+        <button
+          class="window-btn close"
+          @click="handleClose"
+        >
           <el-icon><Close /></el-icon>
         </button>
       </div>
@@ -17,7 +20,10 @@
     <!-- 主内容区 -->
     <div class="main-content">
       <!-- 会话前状态：创建/加入会议 -->
-      <div v-if="!isMeetingActive" class="meeting-entry">
+      <div
+        v-if="!isMeetingActive"
+        class="meeting-entry"
+      >
         <div class="entry-container">
           <div class="entry-tabs">
             <button
@@ -41,62 +47,125 @@
           </div>
 
           <!-- 创建会议 -->
-          <div v-if="entryMode === 'create'" class="entry-form">
+          <div
+            v-if="entryMode === 'create'"
+            class="entry-form"
+          >
             <div class="form-group">
               <label>会议名称</label>
-              <input v-model="newMeetingName" placeholder="输入会议名称" />
+              <input
+                v-model="newMeetingName"
+                placeholder="输入会议名称"
+              >
             </div>
             <div class="form-group">
               <label>会议密码（可选）</label>
-              <input v-model="newMeetingPassword" type="password" placeholder="设置会议密码" />
+              <input
+                v-model="newMeetingPassword"
+                type="password"
+                placeholder="设置会议密码"
+              >
             </div>
             <div class="form-group checkbox">
-              <input v-model="requirePassword" type="checkbox" id="require-pwd" />
+              <input
+                id="require-pwd"
+                v-model="requirePassword"
+                type="checkbox"
+              >
               <label for="require-pwd">启用密码</label>
             </div>
-            <button class="submit-btn" @click="createMeeting">创建并开始</button>
+            <button
+              class="submit-btn"
+              @click="createMeeting"
+            >
+              创建并开始
+            </button>
           </div>
 
           <!-- 加入会议 -->
-          <div v-if="entryMode === 'join'" class="entry-form">
+          <div
+            v-if="entryMode === 'join'"
+            class="entry-form"
+          >
             <div class="form-group">
               <label>会议ID</label>
-              <input v-model="joinMeetingId" placeholder="输入会议ID" />
+              <input
+                v-model="joinMeetingId"
+                placeholder="输入会议ID"
+              >
             </div>
             <div class="form-group">
               <label>会议密码</label>
-              <input v-model="joinMeetingPassword" type="password" placeholder="输入会议密码" />
+              <input
+                v-model="joinMeetingPassword"
+                type="password"
+                placeholder="输入会议密码"
+              >
             </div>
             <div class="form-group checkbox">
-              <input v-model="saveMeetingInfo" type="checkbox" id="save-info" />
+              <input
+                id="save-info"
+                v-model="saveMeetingInfo"
+                type="checkbox"
+              >
               <label for="save-info">记住会议信息</label>
             </div>
-            <button class="submit-btn" @click="joinMeeting">加入会议</button>
+            <button
+              class="submit-btn"
+              @click="joinMeeting"
+            >
+              加入会议
+            </button>
           </div>
 
           <!-- 预约会议 -->
-          <div v-if="entryMode === 'schedule'" class="entry-form">
+          <div
+            v-if="entryMode === 'schedule'"
+            class="entry-form"
+          >
             <div class="form-group">
               <label>会议名称</label>
-              <input v-model="scheduleMeetingName" placeholder="输入会议名称" />
+              <input
+                v-model="scheduleMeetingName"
+                placeholder="输入会议名称"
+              >
             </div>
             <div class="form-group">
               <label>会议日期</label>
-              <input v-model="scheduleMeetingDate" type="date" />
+              <input
+                v-model="scheduleMeetingDate"
+                type="date"
+              >
             </div>
             <div class="form-group">
               <label>会议时间</label>
-              <input v-model="scheduleMeetingTime" type="time" />
+              <input
+                v-model="scheduleMeetingTime"
+                type="time"
+              >
             </div>
             <div class="form-group">
               <label>会议密码（可选）</label>
-              <input v-model="scheduleMeetingPassword" type="password" placeholder="设置会议密码" />
+              <input
+                v-model="scheduleMeetingPassword"
+                type="password"
+                placeholder="设置会议密码"
+              >
             </div>
             <div class="form-group checkbox">
-              <input v-model="scheduleRequirePassword" type="checkbox" id="schedule-pwd" />
+              <input
+                id="schedule-pwd"
+                v-model="scheduleRequirePassword"
+                type="checkbox"
+              >
               <label for="schedule-pwd">启用密码</label>
             </div>
-            <button class="submit-btn" @click="scheduleMeeting">预约会议</button>
+            <button
+              class="submit-btn"
+              @click="scheduleMeeting"
+            >
+              预约会议
+            </button>
           </div>
 
           <!-- 预约会议列表 -->
@@ -104,17 +173,25 @@
             <div class="section-header">
               <span class="section-title">预约会议</span>
             </div>
-            <div v-if="scheduledMeetings.length === 0" class="empty-state">
+            <div
+              v-if="scheduledMeetings.length === 0"
+              class="empty-state"
+            >
               暂无预约会议
             </div>
-            <div v-else class="meeting-list">
+            <div
+              v-else
+              class="meeting-list"
+            >
               <div
                 v-for="meeting in scheduledMeetings"
                 :key="meeting.id"
                 class="meeting-item"
               >
                 <div class="meeting-info">
-                  <div class="meeting-name">{{ meeting.name }}</div>
+                  <div class="meeting-name">
+                    {{ meeting.name }}
+                  </div>
                   <div class="meeting-time">
                     {{ formatDate(meeting.scheduledTime) }} {{ meeting.scheduledTime.split('T')[1]?.slice(0, 5) }}
                   </div>
@@ -123,10 +200,17 @@
                   <span :class="['status-badge', meeting.status]">{{ getMeetingStatusText(meeting.status) }}</span>
                 </div>
                 <div class="meeting-actions">
-                  <button v-if="meeting.status === 'upcoming'" class="action-btn primary" @click="joinScheduledMeeting(meeting)">
+                  <button
+                    v-if="meeting.status === 'upcoming'"
+                    class="action-btn primary"
+                    @click="joinScheduledMeeting(meeting)"
+                  >
                     加入
                   </button>
-                  <button class="action-btn danger" @click="cancelScheduledMeeting(meeting)">
+                  <button
+                    class="action-btn danger"
+                    @click="cancelScheduledMeeting(meeting)"
+                  >
                     取消
                   </button>
                 </div>
@@ -137,10 +221,16 @@
       </div>
 
       <!-- 会议进行中状态 -->
-      <div v-else class="meeting-active">
+      <div
+        v-else
+        class="meeting-active"
+      >
         <!-- 视频网格区域 -->
         <div class="video-grid-container">
-          <div class="video-grid" :class="`grid-${videoGridLayout}`">
+          <div
+            class="video-grid"
+            :class="`grid-${videoGridLayout}`"
+          >
             <!-- 本地视频 -->
             <div class="video-item local">
               <!-- 本地摄像头预览 -->
@@ -151,14 +241,21 @@
                 playsinline
                 muted
                 class="local-video-mirror"
-              ></video>
+              />
               <!-- 无摄像头时的占位符 -->
-              <div v-else class="video-placeholder">
+              <div
+                v-else
+                class="video-placeholder"
+              >
                 <el-icon><User /></el-icon>
                 <span>我 (教师)</span>
               </div>
-              <div class="video-status-badge online">在线</div>
-              <div class="local-video-label">我 (教师)</div>
+              <div class="video-status-badge online">
+                在线
+              </div>
+              <div class="local-video-label">
+                我 (教师)
+              </div>
             </div>
 
             <!-- 远程视频 -->
@@ -182,21 +279,33 @@
                 :muted="participant.muted"
                 @loadedmetadata="onVideoLoaded(participant.id)"
                 @play="onVideoPlay(participant.id)"
-              ></video>
+              />
 
               <!-- 视频占位符（视频关闭时显示） -->
-              <div v-else class="video-placeholder">
+              <div
+                v-else
+                class="video-placeholder"
+              >
                 <el-icon><User /></el-icon>
                 <span>{{ participant.name }}</span>
               </div>
 
-              <div class="video-status-badge" :class="participant.status">
+              <div
+                class="video-status-badge"
+                :class="participant.status"
+              >
                 {{ getStatusText(participant.status) }}
               </div>
-              <div v-if="participant.muted" class="mute-indicator">
+              <div
+                v-if="participant.muted"
+                class="mute-indicator"
+              >
                 <el-icon><VideoPause /></el-icon>
               </div>
-              <div v-if="!participant.videoEnabled" class="video-disabled-indicator">
+              <div
+                v-if="!participant.videoEnabled"
+                class="video-disabled-indicator"
+              >
                 <el-icon><VideoCamera /></el-icon>
               </div>
             </div>
@@ -207,7 +316,9 @@
         <div class="side-panel">
           <!-- 会议信息 -->
           <div class="panel-section">
-            <div class="panel-title">会议信息</div>
+            <div class="panel-title">
+              会议信息
+            </div>
             <div class="meeting-info-card">
               <div class="info-row">
                 <span class="info-label">会议名称：</span>
@@ -216,7 +327,10 @@
               <div class="info-row">
                 <span class="info-label">会议ID：</span>
                 <span class="info-value meeting-id">{{ currentMeeting.id }}</span>
-                <button class="copy-btn" @click="copyMeetingId">
+                <button
+                  class="copy-btn"
+                  @click="copyMeetingId"
+                >
                   <el-icon><CopyDocument /></el-icon>
                 </button>
               </div>
@@ -233,7 +347,9 @@
 
           <!-- 互动模式 -->
           <div class="panel-section">
-            <div class="panel-title">互动模式</div>
+            <div class="panel-title">
+              互动模式
+            </div>
             <div class="mode-buttons">
               <button
                 :class="['mode-btn', { active: meetingMode === 'video' }]"
@@ -253,8 +369,13 @@
           </div>
 
           <!-- 屏幕共享远程控制 -->
-          <div v-if="meetingMode === 'screen'" class="panel-section">
-            <div class="panel-title">屏幕控制</div>
+          <div
+            v-if="meetingMode === 'screen'"
+            class="panel-section"
+          >
+            <div class="panel-title">
+              屏幕控制
+            </div>
             <button
               class="remote-control-btn"
               :disabled="!isRemoteControlEnabled"
@@ -273,7 +394,11 @@
             </div>
             <!-- 测试按钮 -->
             <div class="test-controls">
-              <button v-if="isDevMode" class="test-btn" @click="addParticipant">
+              <button
+                v-if="isDevMode"
+                class="test-btn"
+                @click="addParticipant"
+              >
                 <el-icon><User /></el-icon>
                 <span>模拟加入</span>
               </button>
@@ -288,16 +413,21 @@
                   <el-icon><User /></el-icon>
                 </div>
                 <div class="participant-info">
-                  <div class="participant-name">{{ participant.name }}</div>
-                  <div class="participant-status" :class="participant.status">
+                  <div class="participant-name">
+                    {{ participant.name }}
+                  </div>
+                  <div
+                    class="participant-status"
+                    :class="participant.status"
+                  >
                     {{ getStatusText(participant.status) }}
                   </div>
                 </div>
                 <div class="participant-actions">
                   <button
                     class="action-btn-small"
-                    @click="toggleMute(participant)"
                     :title="participant.muted ? '取消静音' : '静音'"
+                    @click="toggleMute(participant)"
                   >
                     <el-icon>
                       <Microphone v-if="!participant.muted" />
@@ -306,15 +436,15 @@
                   </button>
                   <button
                     class="action-btn-small"
-                    @click="toggleVideo(participant)"
                     :title="participant.videoEnabled ? '关闭视频' : '开启视频'"
+                    @click="toggleVideo(participant)"
                   >
                     <el-icon><VideoCamera /></el-icon>
                   </button>
                   <button
                     class="action-btn-small danger"
-                    @click="removeParticipant(participant)"
                     title="移除参会者"
+                    @click="removeParticipant(participant)"
                   >
                     <el-icon><VideoStop /></el-icon>
                   </button>
@@ -327,7 +457,13 @@
           <div class="panel-section meeting-notes-section">
             <div class="panel-title">
               <span>会议纪要</span>
-              <el-tag v-if="meetingNotes.length > 0" size="small" type="success">{{ meetingNotes.length }}条</el-tag>
+              <el-tag
+                v-if="meetingNotes.length > 0"
+                size="small"
+                type="success"
+              >
+                {{ meetingNotes.length }}条
+              </el-tag>
             </div>
 
             <!-- 会议记录控制 -->
@@ -335,8 +471,8 @@
               <button
                 class="notes-control-btn"
                 :class="{ active: isRecordingNotes }"
-                @click="toggleMeetingNotesRecording"
                 :disabled="!isMeetingActive"
+                @click="toggleMeetingNotesRecording"
               >
                 <el-icon><Microphone v-if="!isRecordingNotes" /><VideoStop v-else /></el-icon>
                 <span>{{ isRecordingNotes ? '停止记录' : '开始记录' }}</span>
@@ -344,7 +480,10 @@
             </div>
 
             <!-- 会议记录列表 -->
-            <div class="meeting-notes-list" v-if="meetingNotes.length > 0">
+            <div
+              v-if="meetingNotes.length > 0"
+              class="meeting-notes-list"
+            >
               <div
                 v-for="(note, index) in meetingNotes"
                 :key="index"
@@ -354,20 +493,37 @@
                   <span class="note-time">{{ formatNoteTime(note.timestamp) }}</span>
                   <span class="note-speaker">{{ note.speaker || '未知' }}</span>
                 </div>
-                <div class="note-content">{{ note.content }}</div>
+                <div class="note-content">
+                  {{ note.content }}
+                </div>
               </div>
             </div>
-            <div v-else class="empty-notes">
-              <el-empty description="暂无会议记录" :image-size="80" />
+            <div
+              v-else
+              class="empty-notes"
+            >
+              <el-empty
+                description="暂无会议记录"
+                :image-size="80"
+              />
             </div>
 
             <!-- 导出按钮 -->
-            <div class="meeting-notes-actions" v-if="meetingNotes.length > 0">
-              <button class="export-btn" @click="exportMeetingNotes('txt')">
+            <div
+              v-if="meetingNotes.length > 0"
+              class="meeting-notes-actions"
+            >
+              <button
+                class="export-btn"
+                @click="exportMeetingNotes('txt')"
+              >
                 <el-icon><Document /></el-icon>
                 <span>导出TXT</span>
               </button>
-              <button class="export-btn" @click="exportMeetingNotes('json')">
+              <button
+                class="export-btn"
+                @click="exportMeetingNotes('json')"
+              >
                 <el-icon><Files /></el-icon>
                 <span>导出JSON</span>
               </button>
@@ -376,7 +532,10 @@
 
           <!-- 邀请按钮 -->
           <div class="panel-section">
-            <button class="invite-btn" @click="inviteParticipants">
+            <button
+              class="invite-btn"
+              @click="inviteParticipants"
+            >
               <el-icon><CopyDocument /></el-icon>
               <span>复制邀请信息</span>
             </button>
@@ -427,8 +586,13 @@
       <div class="camera-dialog-content">
         <!-- 摄像头模式选择 -->
         <div class="camera-mode-section">
-          <div class="section-title">选择摄像头模式</div>
-          <ElRadioGroup v-model="cameraMode" class="mode-radio-group">
+          <div class="section-title">
+            选择摄像头模式
+          </div>
+          <ElRadioGroup
+            v-model="cameraMode"
+            class="mode-radio-group"
+          >
             <ElRadio label="physical">
               <span class="radio-icon">📷</span>
               <span>物理摄像头</span>
@@ -443,8 +607,13 @@
         </div>
 
         <!-- 物理摄像头选择 -->
-        <div v-if="cameraMode === 'physical'" class="camera-select-section">
-          <div class="section-title">选择摄像头设备</div>
+        <div
+          v-if="cameraMode === 'physical'"
+          class="camera-select-section"
+        >
+          <div class="section-title">
+            选择摄像头设备
+          </div>
           <ElSelect
             v-model="selectedCameraId"
             placeholder="请选择摄像头"
@@ -458,15 +627,23 @@
               :value="camera.id"
             />
           </ElSelect>
-          <div v-if="availableCameras.length === 0" class="empty-tip">
+          <div
+            v-if="availableCameras.length === 0"
+            class="empty-tip"
+          >
             <span class="empty-icon">📷</span>
             <span>未检测到摄像头设备</span>
           </div>
         </div>
 
         <!-- 虚拟摄像头说明 -->
-        <div v-if="cameraMode === 'virtual'" class="virtual-camera-section">
-          <div class="section-title">虚拟摄像头说明</div>
+        <div
+          v-if="cameraMode === 'virtual'"
+          class="virtual-camera-section"
+        >
+          <div class="section-title">
+            虚拟摄像头说明
+          </div>
           <div class="virtual-info">
             <div class="info-item">
               <span class="info-icon">🖥️</span>
@@ -493,11 +670,13 @@
       </div>
 
       <template #footer>
-        <ElButton @click="showCameraDialog = false">取消</ElButton>
+        <ElButton @click="showCameraDialog = false">
+          取消
+        </ElButton>
         <ElButton
           type="primary"
-          @click="switchCamera"
           :disabled="cameraMode === 'physical' && !selectedCameraId"
+          @click="switchCamera"
         >
           {{ cameraMode === 'physical' ? '使用摄像头' : '启用虚拟摄像头' }}
         </ElButton>
@@ -576,12 +755,12 @@ const videoGridLayout = computed(() => {
   const totalParticipants = localParticipants.value.length + remoteParticipants.value.length;
 
   // 根据总人数返回网格布局
-  if (totalParticipants <= 1) return 1;      // 1格：1x1
-  if (totalParticipants <= 4) return 2;      // 4格：2x2
-  if (totalParticipants <= 9) return 3;      // 9格：3x3
-  if (totalParticipants <= 16) return 4;     // 16格：4x4
-  if (totalParticipants <= 25) return 5;     // 25格：5x5
-  if (totalParticipants <= 36) return 6;     // 36格：6x6
+  if (totalParticipants <= 1) {return 1;}      // 1格：1x1
+  if (totalParticipants <= 4) {return 2;}      // 4格：2x2
+  if (totalParticipants <= 9) {return 3;}      // 9格：3x3
+  if (totalParticipants <= 16) {return 4;}     // 16格：4x4
+  if (totalParticipants <= 25) {return 5;}     // 25格：5x5
+  if (totalParticipants <= 36) {return 6;}     // 36格：6x6
   return 7;                                    // 49格：7x7（最大支持49人）
 });
 
@@ -705,7 +884,7 @@ const toggleVideo = (participant) => {
 // 会议时长
 const meetingStartTime = ref(null);
 const meetingDuration = computed(() => {
-  if (!meetingStartTime.value) return '00:00:00';
+  if (!meetingStartTime.value) {return '00:00:00';}
   const diff = Date.now() - meetingStartTime.value;
   const hours = Math.floor(diff / 3600000);
   const minutes = Math.floor((diff % 3600000) / 60000);

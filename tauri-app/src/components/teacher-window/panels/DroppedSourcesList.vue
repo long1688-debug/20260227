@@ -8,13 +8,23 @@
 
     <!-- 信号源列表 -->
     <div class="dropped-sources-list">
-      <div v-if="placedSources.length === 0" class="empty-state">
-        <div class="empty-icon">📺</div>
+      <div
+        v-if="placedSources.length === 0"
+        class="empty-state"
+      >
+        <div class="empty-icon">
+          📺
+        </div>
         <p>视频区域暂无信号源</p>
-        <p class="empty-hint">从预览区域拖拽信号源到视频区域</p>
+        <p class="empty-hint">
+          从预览区域拖拽信号源到视频区域
+        </p>
       </div>
 
-      <div v-else class="sources-list">
+      <div
+        v-else
+        class="sources-list"
+      >
         <div
           v-for="item in placedSources"
           :key="item.source.id"
@@ -25,8 +35,13 @@
           }"
         >
           <!-- 信号源信息 -->
-          <div class="source-main" @click="handleSelectSource(item.source)">
-            <div class="source-icon">{{ getSourceTypeIcon(item.source.type) }}</div>
+          <div
+            class="source-main"
+            @click="handleSelectSource(item.source)"
+          >
+            <div class="source-icon">
+              {{ getSourceTypeIcon(item.source.type) }}
+            </div>
             <div class="source-info">
               <div class="source-name-row">
                 <span class="source-name">{{ item.source.name }}</span>
@@ -54,16 +69,16 @@
             <el-button
               size="small"
               :type="selectedSourceId === item.source.id ? 'primary' : 'default'"
-              @click.stop="handleSelectSource(item.source)"
               title="选中信号源"
+              @click.stop="handleSelectSource(item.source)"
             >
               <el-icon><Select /></el-icon>
             </el-button>
             <el-button
               size="small"
               type="warning"
-              @click.stop="handleRemoveFromCanvas(item.canvasIndex, item.source)"
               title="从视频区域移除"
+              @click.stop="handleRemoveFromCanvas(item.canvasIndex, item.source)"
             >
               <el-icon><Close /></el-icon>
             </el-button>
@@ -73,8 +88,16 @@
     </div>
 
     <!-- 批量操作 -->
-    <div v-if="placedSources.length > 0" class="bulk-actions">
-      <el-button size="small" @click="handleClearAll" type="danger" plain>
+    <div
+      v-if="placedSources.length > 0"
+      class="bulk-actions"
+    >
+      <el-button
+        size="small"
+        type="danger"
+        plain
+        @click="handleClearAll"
+      >
         <el-icon><Delete /></el-icon>
         清空所有
       </el-button>

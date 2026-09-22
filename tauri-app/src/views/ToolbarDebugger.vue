@@ -142,7 +142,10 @@ onMounted(() => {
             :step="10"
           />
         </div>
-        <el-button type="primary" @click="resizeWindow">
+        <el-button
+          type="primary"
+          @click="resizeWindow"
+        >
           应用尺寸
         </el-button>
       </div>
@@ -181,11 +184,22 @@ onMounted(() => {
 
       <div class="tool-selector">
         <h4>当前工具: {{ activeTool }}</h4>
-        <el-radio-group v-model="activeTool" size="small">
-          <el-radio-button value="select">选择</el-radio-button>
-          <el-radio-button value="pen">画笔</el-radio-button>
-          <el-radio-button value="highlighter">荧光</el-radio-button>
-          <el-radio-button value="eraser">橡皮</el-radio-button>
+        <el-radio-group
+          v-model="activeTool"
+          size="small"
+        >
+          <el-radio-button value="select">
+            选择
+          </el-radio-button>
+          <el-radio-button value="pen">
+            画笔
+          </el-radio-button>
+          <el-radio-button value="highlighter">
+            荧光
+          </el-radio-button>
+          <el-radio-button value="eraser">
+            橡皮
+          </el-radio-button>
         </el-radio-group>
       </div>
     </div>
@@ -194,13 +208,22 @@ onMounted(() => {
     <div class="section">
       <h3>⚡ 快捷操作</h3>
       <div class="quick-actions">
-        <el-button type="primary" @click="showToolbar">
+        <el-button
+          type="primary"
+          @click="showToolbar"
+        >
           显示工具栏
         </el-button>
-        <el-button type="danger" @click="hideToolbar">
+        <el-button
+          type="danger"
+          @click="hideToolbar"
+        >
           隐藏工具栏
         </el-button>
-        <el-button type="warning" @click="refreshToolbar">
+        <el-button
+          type="warning"
+          @click="refreshToolbar"
+        >
           刷新工具栏
         </el-button>
         <el-button @click="getWindowInfo">

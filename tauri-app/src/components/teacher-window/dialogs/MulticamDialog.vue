@@ -6,11 +6,14 @@
     top="3vh"
     :close-on-click-modal="false"
     class="multicam-dialog-wrapper"
-    @close="handleClose"
     :z-index="2000"
     append-to-body
+    @close="handleClose"
   >
-    <el-form :model="config" label-width="120px">
+    <el-form
+      :model="config"
+      label-width="120px"
+    >
       <!-- 摄像头列表 -->
       <el-form-item label="摄像头">
         <div class="camera-list">
@@ -25,20 +28,57 @@
               <span class="camera-device">{{ camera.device_path }}</span>
             </div>
             <div class="camera-config">
-              <el-select v-model="camera.resolution" size="small" style="width: 120px; margin-right: 8px">
-                <el-option label="1920x1080" value="1920x1080" />
-                <el-option label="1280x720" value="1280x720" />
-                <el-option label="854x480" value="854x480" />
+              <el-select
+                v-model="camera.resolution"
+                size="small"
+                style="width: 120px; margin-right: 8px"
+              >
+                <el-option
+                  label="1920x1080"
+                  value="1920x1080"
+                />
+                <el-option
+                  label="1280x720"
+                  value="1280x720"
+                />
+                <el-option
+                  label="854x480"
+                  value="854x480"
+                />
               </el-select>
-              <el-select v-model="camera.frame_rate" size="small" style="width: 80px">
-                <el-option label="30" :value="30" />
-                <el-option label="24" :value="24" />
-                <el-option label="15" :value="15" />
+              <el-select
+                v-model="camera.frame_rate"
+                size="small"
+                style="width: 80px"
+              >
+                <el-option
+                  label="30"
+                  :value="30"
+                />
+                <el-option
+                  label="24"
+                  :value="24"
+                />
+                <el-option
+                  label="15"
+                  :value="15"
+                />
               </el-select>
             </div>
             <div class="camera-actions">
-              <el-button size="small" @click="switchActiveCamera(index)">切换</el-button>
-              <el-button size="small" type="danger" @click="removeCamera(index)">删除</el-button>
+              <el-button
+                size="small"
+                @click="switchActiveCamera(index)"
+              >
+                切换
+              </el-button>
+              <el-button
+                size="small"
+                type="danger"
+                @click="removeCamera(index)"
+              >
+                删除
+              </el-button>
             </div>
           </div>
 
@@ -55,39 +95,79 @@
       <!-- 切换模式 -->
       <el-form-item label="切换模式">
         <el-radio-group v-model="config.switch_mode">
-          <el-radio value="manual">手动切换</el-radio>
-          <el-radio value="auto">自动切换</el-radio>
+          <el-radio value="manual">
+            手动切换
+          </el-radio>
+          <el-radio value="auto">
+            自动切换
+          </el-radio>
         </el-radio-group>
       </el-form-item>
 
       <!-- 自动切换间隔 -->
-      <el-form-item v-if="config.switch_mode === 'auto'" label="切换间隔">
-        <el-input-number v-model="config.auto_switch_interval" :min="5" :max="300" :step="5" />
+      <el-form-item
+        v-if="config.switch_mode === 'auto'"
+        label="切换间隔"
+      >
+        <el-input-number
+          v-model="config.auto_switch_interval"
+          :min="5"
+          :max="300"
+          :step="5"
+        />
         <span style="margin-left: 8px">秒</span>
       </el-form-item>
 
       <!-- 输出配置 -->
       <el-form-item label="输出分辨率">
         <el-select v-model="outputConfig.resolution">
-          <el-option label="1920x1080" value="1920x1080" />
-          <el-option label="1280x720" value="1280x720" />
-          <el-option label="854x480" value="854x480" />
+          <el-option
+            label="1920x1080"
+            value="1920x1080"
+          />
+          <el-option
+            label="1280x720"
+            value="1280x720"
+          />
+          <el-option
+            label="854x480"
+            value="854x480"
+          />
         </el-select>
       </el-form-item>
 
       <el-form-item label="编码器">
         <el-select v-model="outputConfig.encoder">
-          <el-option label="libx264 (CPU)" value="libx264" />
-          <el-option label="h264_nvenc (NVIDIA)" value="h264_nvenc" />
-          <el-option label="h264_qsv (Intel)" value="h264_qsv" />
-          <el-option label="h264_amf (AMD)" value="h264_amf" />
+          <el-option
+            label="libx264 (CPU)"
+            value="libx264"
+          />
+          <el-option
+            label="h264_nvenc (NVIDIA)"
+            value="h264_nvenc"
+          />
+          <el-option
+            label="h264_qsv (Intel)"
+            value="h264_qsv"
+          />
+          <el-option
+            label="h264_amf (AMD)"
+            value="h264_amf"
+          />
         </el-select>
       </el-form-item>
     </el-form>
 
     <template #footer>
-      <el-button @click="handleClose">取消</el-button>
-      <el-button type="primary" @click="handleStart">开始录制</el-button>
+      <el-button @click="handleClose">
+        取消
+      </el-button>
+      <el-button
+        type="primary"
+        @click="handleStart"
+      >
+        开始录制
+      </el-button>
     </template>
 
     <!-- 添加摄像头对话框 -->
@@ -97,12 +177,21 @@
       width="500px"
       append-to-body
     >
-      <el-form :model="newCamera" label-width="100px">
+      <el-form
+        :model="newCamera"
+        label-width="100px"
+      >
         <el-form-item label="名称">
-          <el-input v-model="newCamera.name" placeholder="摄像头名称" />
+          <el-input
+            v-model="newCamera.name"
+            placeholder="摄像头名称"
+          />
         </el-form-item>
         <el-form-item label="设备路径">
-          <el-input v-model="newCamera.device_path" placeholder="USB Camera 1" />
+          <el-input
+            v-model="newCamera.device_path"
+            placeholder="USB Camera 1"
+          />
           <div class="form-tip">
             Windows: 使用设备管理器中的友好名称<br>
             查看命令: Get-PnpDevice | Where-Object {$_.FriendlyName -like "*camera*"}
@@ -110,8 +199,15 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showAddCameraDialog = false">取消</el-button>
-        <el-button type="primary" @click="addCamera">添加</el-button>
+        <el-button @click="showAddCameraDialog = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="addCamera"
+        >
+          添加
+        </el-button>
       </template>
     </el-dialog>
   </el-dialog>

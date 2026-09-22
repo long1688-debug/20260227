@@ -1,10 +1,18 @@
 <template>
-  <div v-if="store.timer.enabled" class="timer-overlay">
+  <div
+    v-if="store.timer.enabled"
+    class="timer-overlay"
+  >
     <div class="timer-panel">
       <div class="timer-header">
         <span class="timer-icon">⏱️</span>
         <span class="timer-title">计时器</span>
-        <button class="timer-close" @click="store.toggleTimer(false)">✕</button>
+        <button
+          class="timer-close"
+          @click="store.toggleTimer(false)"
+        >
+          ✕
+        </button>
       </div>
       <div class="timer-display">
         <span class="timer-value">{{ store.formattedTimer }}</span>
@@ -12,19 +20,22 @@
       <div class="timer-controls">
         <button 
           class="control-btn start" 
-          @click="store.startTimer()"
           :disabled="store.timer.running"
+          @click="store.startTimer()"
         >
           ▶️ 开始
         </button>
         <button 
           class="control-btn pause" 
-          @click="store.pauseTimer()"
           :disabled="!store.timer.running"
+          @click="store.pauseTimer()"
         >
           ⏸️ 暂停
         </button>
-        <button class="control-btn reset" @click="store.resetTimer()">
+        <button
+          class="control-btn reset"
+          @click="store.resetTimer()"
+        >
           🔄 重置
         </button>
       </div>

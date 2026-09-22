@@ -7,7 +7,8 @@
   "ignore": [
     "node_modules",
     "dist",
-    "data"
+    "data",
+    "license_data"
   ],
   "delay": 500,
   "env": {

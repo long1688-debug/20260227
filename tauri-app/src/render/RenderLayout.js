@@ -247,10 +247,10 @@ export class RenderLayout {
    */
   draw(context) {
     // 自由布局不绘制任何背景，保持完全空白
-    if (this._type === 'free') return;
+    if (this._type === 'free') {return;}
 
     this._regions.forEach(region => {
-      if (!region.visible) return;
+      if (!region.visible) {return;}
 
       // 如果没有源，显示占位符
       if (!region.sourceId) {
@@ -282,10 +282,10 @@ export class RenderLayout {
     // }
 
     this._regions.forEach(region => {
-      if (!region.visible) return;
+      if (!region.visible) {return;}
 
       // 自由布局不显示区域边框
-      if (this._type === 'free') return;
+      if (this._type === 'free') {return;}
 
       // 只有没有信号源时才显示边界条，添加信号源后边界条消失
       if (!region.sourceId) {
@@ -300,10 +300,10 @@ export class RenderLayout {
   }
 
   _drawGridLayoutOverlay(context) {
-    if (this._regions.length === 0) return;
+    if (this._regions.length === 0) {return;}
 
     const visibleRegions = this._regions.filter(r => r.visible);
-    if (visibleRegions.length === 0) return;
+    if (visibleRegions.length === 0) {return;}
 
     // 获取第一个可见区域作为参考
     const firstRegion = visibleRegions[0];
@@ -355,7 +355,7 @@ export class RenderLayout {
 
   _drawFreeLayoutGrid(context) {
     const region = this._regions[0];
-    if (!region || !region.visible) return;
+    if (!region || !region.visible) {return;}
 
     const gridCount = 20;
     const stepX = region.width / gridCount;
