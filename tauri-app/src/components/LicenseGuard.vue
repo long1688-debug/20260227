@@ -58,7 +58,7 @@
           <el-button
             type="primary"
             size="default"
-            style="width: 100%; --el-button-bg-color: #4CC9F0; --el-button-border-color: #4CC9F0; --el-button-text-color: #0D1B2A; --el-button-hover-bg-color: #3db8e0; --el-button-hover-border-color: #3db8e0; --el-button-hover-text-color: #0D1B2A; --el-color-primary: #4CC9F0; --el-color-primary-light-3: #7dd8f5; --el-color-primary-light-5: #a5e4f8; --el-color-primary-light-7: #cdeffa; --el-color-primary-light-9: #f0faff; --el-color-primary-dark-2: #3db8e0;"
+            style="width: 100%; --el-button-bg-color: #415A77; --el-button-border-color: #415A77; --el-button-text-color: #E0E1DD; --el-button-hover-bg-color: #778DA9; --el-button-hover-border-color: #778DA9; --el-button-hover-text-color: #0D1B2A; --el-color-primary: #415A77; --el-color-primary-light-3: #778DA9; --el-color-primary-light-5: #9aabc0; --el-color-primary-light-7: #bdc8d6; --el-color-primary-light-9: #e8edf2; --el-color-primary-dark-2: #31465f;"
             @click="$emit('license-verified')"
           >
             进入系统
@@ -67,7 +67,7 @@
             link
             type="primary"
             size="default"
-            style="width: 100%; --el-color-primary: #4CC9F0; --el-color-primary-light-5: #a5e4f8;"
+            style="width: 100%; --el-color-primary: #778DA9; --el-color-primary-light-5: #9aabc0;"
             @click="showUpgradeForm = !showUpgradeForm"
           >
             {{ showUpgradeForm ? '收起许可证输入' : '已有正式许可证？立即激活' }}
@@ -184,6 +184,7 @@
             type="warning"
             size="default"
             :loading="startingTrial"
+            style="width: 100%; background: #0F2035 !important; border-color: #2D3A4F !important; color: #E0E1DD !important;"
             @click="startTrial"
           >
              未注册试用30分钟
@@ -191,6 +192,7 @@
           <el-button
             type="danger"
             size="default"
+            style="width: 100%; background: #0F2035 !important; border-color: #2D3A4F !important; color: #E0E1DD !important;"
             @click="handleExit"
           >
             退出
@@ -718,16 +720,16 @@ defineExpose({
   flex-direction: column;
   padding: 4px;
   max-height: calc(100vh - 40px);
-  border: 1px solid #1A2A3A;
+  border: 1px solid #2D3A4F;
 
-  /* 覆盖 Element Plus 按钮颜色变量 - 让所有子按钮继承 */
-  --el-color-primary: #4CC9F0 !important;
-  --el-color-primary-light-3: #7dd8f5 !important;
-  --el-color-primary-light-5: #a5e4f8 !important;
-  --el-color-primary-light-7: #cdeffa !important;
-  --el-color-primary-light-8: #e0f5fc !important;
-  --el-color-primary-light-9: #f0faff !important;
-  --el-color-primary-dark-2: #3db8e0 !important;
+  /* 教师端主题色：蓝灰色调（与 TeacherWindow 保持一致） */
+  --el-color-primary: #415A77 !important;
+  --el-color-primary-light-3: #778DA9 !important;
+  --el-color-primary-light-5: #9aabc0 !important;
+  --el-color-primary-light-7: #bdc8d6 !important;
+  --el-color-primary-light-8: #d4dde6 !important;
+  --el-color-primary-light-9: #e8edf2 !important;
+  --el-color-primary-dark-2: #31465f !important;
   --el-color-warning: #facc15 !important;
   --el-color-warning-light-3: #fdd84a !important;
   --el-color-warning-light-5: #fde472 !important;
@@ -772,27 +774,29 @@ defineExpose({
 }
 
 .activation-header {
-  background: #4CC9F0;
+  background: linear-gradient(135deg, #415A77 0%, #1B263B 100%);
   color: #E0E1DD;
-  padding: 4px 10px;
+  padding: 12px 16px;
   text-align: center;
   flex-shrink: 0;
-  border-radius: 6px;
-  margin-bottom: 3px;
+  border-radius: 8px 8px 0 0;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #415A77;
 }
 
 .activation-header h2 {
-  margin: 0 0 1px 0;
-  font-size: 14px;
+  margin: 0 0 4px 0;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.3;
   color: #E0E1DD;
 }
 
 .activation-header p {
   margin: 0;
   color: #C9D1D9;
-  font-size: 9px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .activation-content {
@@ -895,8 +899,8 @@ defineExpose({
   line-height: 1.3;
 }
 
-/* ---------- 按钮图标颜色统一（教师端深色主题） ---------- */
-/* 主按钮（激活许可证、进入系统） */
+/* ---------- 按钮图标颜色统一（教师端深色主题 - 蓝灰色调） ---------- */
+/* 主按钮（激活许可证、进入系统）- 使用教师端亮蓝色 */
 .license-activation :deep(.el-button--primary),
 .license-activated :deep(.el-button--primary) {
   background: #4CC9F0 !important;
@@ -918,52 +922,52 @@ defineExpose({
   color: #0D1B2A !important;
 }
 
-/* 警告按钮（未注册试用30分钟） */
+/* 警告按钮（未注册试用30分钟）- 教师端工具栏风格 */
 .license-activation :deep(.el-button--warning) {
-  background: #facc15 !important;
-  border-color: #facc15 !important;
-  color: #0D1B2A !important;
+  background: #0F2035 !important;
+  border-color: #2D3A4F !important;
+  color: #E0E1DD !important;
 }
 
 .license-activation :deep(.el-button--warning:hover) {
-  background: #eab308 !important;
-  border-color: #eab308 !important;
-  color: #0D1B2A !important;
+  background: #415A77 !important;
+  border-color: #415A77 !important;
+  color: #E0E1DD !important;
 }
 
-/* 危险按钮（退出） */
+/* 危险按钮（退出）- 教师端工具栏风格 */
 .license-activation :deep(.el-button--danger) {
-  background: #ef4444 !important;
-  border-color: #ef4444 !important;
+  background: #0F2035 !important;
+  border-color: #2D3A4F !important;
   color: #E0E1DD !important;
 }
 
 .license-activation :deep(.el-button--danger:hover) {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
+  background: #415A77 !important;
+  border-color: #415A77 !important;
   color: #E0E1DD !important;
 }
 
 /* 链接按钮（已有正式许可证？立即激活） */
 .license-activation :deep(.el-button--primary.is-link) {
-  color: #4CC9F0 !important;
+  color: #778DA9 !important;
 }
 
 .license-activation :deep(.el-button--primary.is-link:hover) {
-  color: #3db8e0 !important;
+  color: #9aabc0 !important;
 }
 
 /* 复制按钮 */
 .license-activation :deep(.el-input-group__append .el-button) {
-  background: #1B263B !important;
-  border-color: #2d3a4f !important;
-  color: #4CC9F0 !important;
+  background: #415A77 !important;
+  border-color: #415A77 !important;
+  color: #E0E1DD !important;
 }
 
 .license-activation :deep(.el-input-group__append .el-button:hover) {
-  background: #2d3a4f !important;
-  border-color: #4CC9F0 !important;
-  color: #4CC9F0 !important;
+  background: #778DA9 !important;
+  border-color: #778DA9 !important;
+  color: #0D1B2A !important;
 }
 
 /* 按钮图标颜色 */
@@ -972,9 +976,9 @@ defineExpose({
   color: inherit !important;
 }
 
-/* Loading 图标颜色 */
+/* Loading 图标颜色 - 教师端蓝灰色 */
 .license-checking :deep(.el-icon.is-loading) {
-  color: #4CC9F0 !important;
+  color: #778DA9 !important;
 }
 
 /* 警告图标颜色 */
@@ -995,11 +999,11 @@ defineExpose({
 }
 
 .license-activation :deep(.el-input__wrapper:hover) {
-  border-color: #4CC9F0 !important;
+  border-color: #778DA9 !important;
 }
 
 .license-activation :deep(.el-input__wrapper.is-focus) {
-  border-color: #4CC9F0 !important;
+  border-color: #778DA9 !important;
 }
 
 .license-activation :deep(.el-input__inner) {
@@ -1057,12 +1061,12 @@ defineExpose({
   align-items: center;
   gap: 10px;
   padding: 28px 36px;
-  background: #0D1B2A;
+  background: #1B263B;
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   color: #C9D1D9;
   font-size: 13px;
-  border: 1px solid #1A2A3A;
+  border: 1px solid #415A77;
 }
 
 .checking-card p {
@@ -1085,7 +1089,7 @@ defineExpose({
   font-size: 40px;
   line-height: 1.1;
   font-weight: 700;
-  color: #4CC9F0;
+  color: #778DA9;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1200,9 +1204,9 @@ body:has(.teacher-window.license-pending),
   box-sizing: border-box;
   border-radius: 8px;
   overflow: hidden;
-  background: #0D1B2A;
+  background: #1B263B;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  border: 1px solid #1A2A3A;
+  border: 1px solid #415A77;
 }
 
 /* 内容区可滚动：内容（机器码+表单+试用信息+天数倒计时）超出卡片高度时
@@ -1216,7 +1220,7 @@ body:has(.teacher-window.license-pending),
 
 /* ========== 按钮颜色统一（非 scoped，覆盖 Element Plus 默认样式） ========== */
 
-/* 主按钮（激活许可证、进入系统）- 天蓝色 */
+/* 主按钮（激活许可证、进入系统）- 教师端亮蓝色 */
 body .teacher-window.license-pending .license-activation .el-button--primary,
 body .teacher-window.license-pending .license-activated .el-button--primary,
 .license-activation .el-button--primary,
@@ -1244,60 +1248,60 @@ body .teacher-window.license-pending .license-activated .el-button--primary:acti
   color: #0D1B2A !important;
 }
 
-/* 警告按钮（未注册试用30分钟）- 黄色 */
+/* 警告按钮（未注册试用30分钟）- 教师端工具栏风格 */
 body .teacher-window.license-pending .license-activation .el-button--warning,
 .license-activation .el-button--warning {
-  background: #facc15 !important;
-  border-color: #facc15 !important;
-  color: #0D1B2A !important;
+  background: #0F2035 !important;
+  border-color: #2D3A4F !important;
+  color: #E0E1DD !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--warning:hover,
 .license-activation .el-button--warning:hover {
-  background: #eab308 !important;
-  border-color: #eab308 !important;
-  color: #0D1B2A !important;
+  background: #415A77 !important;
+  border-color: #415A77 !important;
+  color: #E0E1DD !important;
 }
 
-/* 危险按钮（退出）- 红色 */
+/* 危险按钮（退出）- 教师端工具栏风格 */
 body .teacher-window.license-pending .license-activation .el-button--danger,
 .license-activation .el-button--danger {
-  background: #ef4444 !important;
-  border-color: #ef4444 !important;
+  background: #0F2035 !important;
+  border-color: #2D3A4F !important;
   color: #E0E1DD !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--danger:hover,
 .license-activation .el-button--danger:hover {
-  background: #dc2626 !important;
-  border-color: #dc2626 !important;
+  background: #415A77 !important;
+  border-color: #415A77 !important;
   color: #E0E1DD !important;
 }
 
 /* 链接按钮（已有正式许可证？立即激活） */
 body .teacher-window.license-pending .license-activation .el-button--primary.is-link,
 .license-activation .el-button--primary.is-link {
-  color: #4CC9F0 !important;
+  color: #778DA9 !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--primary.is-link:hover,
 .license-activation .el-button--primary.is-link:hover {
-  color: #3db8e0 !important;
+  color: #9aabc0 !important;
 }
 
 /* 复制按钮 */
 body .teacher-window.license-pending .license-activation .el-input-group__append .el-button,
 .license-activation .el-input-group__append .el-button {
-  background: #1B263B !important;
-  border-color: #2d3a4f !important;
-  color: #4CC9F0 !important;
+  background: #415A77 !important;
+  border-color: #415A77 !important;
+  color: #E0E1DD !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-input-group__append .el-button:hover,
 .license-activation .el-input-group__append .el-button:hover {
-  background: #2d3a4f !important;
-  border-color: #4CC9F0 !important;
-  color: #4CC9F0 !important;
+  background: #778DA9 !important;
+  border-color: #778DA9 !important;
+  color: #0D1B2A !important;
 }
 
 /* 按钮图标颜色继承按钮文字颜色 */
@@ -1308,10 +1312,10 @@ body .teacher-window.license-pending .license-activated .el-button .el-icon,
   color: inherit !important;
 }
 
-/* Loading 图标颜色 - 天蓝色 */
+/* Loading 图标颜色 - 教师端蓝灰色 */
 body .teacher-window.license-pending .license-checking .el-icon.is-loading,
 .license-checking .el-icon.is-loading {
-  color: #4CC9F0 !important;
+  color: #778DA9 !important;
 }
 
 /* 警告图标颜色 - 黄色 */
@@ -1336,12 +1340,12 @@ body .teacher-window.license-pending .license-activation .el-input__wrapper,
 
 body .teacher-window.license-pending .license-activation .el-input__wrapper:hover,
 .license-activation .el-input__wrapper:hover {
-  border-color: #4CC9F0 !important;
+  border-color: #778DA9 !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-input__wrapper.is-focus,
 .license-activation .el-input__wrapper.is-focus {
-  border-color: #4CC9F0 !important;
+  border-color: #778DA9 !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-input__inner,

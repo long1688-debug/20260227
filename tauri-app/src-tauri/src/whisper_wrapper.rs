@@ -98,6 +98,61 @@ mod real_whisper {
             .to_string()
     }
 
+    // Whisper 幻觉过滤
+    // Whisper 在静音/噪声上常产生固定幻觉文本，此处过滤常见模式
+    fn filter_hallucination(text: &str) -> String {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+
+        // 常见幻觉短语（Whisper 在噪声上的典型输出）
+        const HALLUCINATIONS: &[&str] = &[
+            "谢谢", "感谢", "感谢观看", "谢谢大家", "谢谢观看",
+            "请订阅", "请关注", "请点赞", "请喜欢",
+            "字幕由", "字幕", "由",
+            "嗯", "啊", "哦", "呃", "唉",
+            "请", "你", "我", "他", "她",
+            "是", "的", "了", "在", "有",
+            "这个", "那个", "什么",
+        ];
+
+        // 1. 完全匹配常见幻觉短语 → 过滤
+        if HALLUCINATIONS.contains(&trimmed) {
+            return String::new();
+        }
+
+        // 2. 单字符且非中文有意义词 → 过滤
+        let char_count = trimmed.chars().count();
+        if char_count == 1 {
+            return String::new();
+        }
+
+        // 3. 重复模式检测：如"谢谢谢谢谢谢"、"嗯嗯嗯嗯"
+        if char_count >= 4 && char_count <= 20 {
+            let chars: Vec<char> = trimmed.chars().collect();
+            // 检测 2~4 字符的重复单元
+            for unit_len in 2..=4 {
+                if char_count % unit_len == 0 {
+                    let unit: String = chars[..unit_len].iter().collect();
+                    let repeated: String = std::iter::repeat(unit)
+                        .take(char_count / unit_len)
+                        .collect();
+                    if repeated == trimmed {
+                        return String::new();
+                    }
+                }
+            }
+        }
+
+        // 4. 以"字幕"开头的幻觉（如"字幕由AI生成"）
+        if trimmed.starts_with("字幕") || trimmed.starts_with("由") {
+            return String::new();
+        }
+
+        trimmed.to_string()
+    }
+
     impl RealWhisperRecognizer {
         /// 创建 Whisper 识别器
         pub fn new(config: WhisperConfig) -> Result<Self, String> {
@@ -201,7 +256,7 @@ mod real_whisper {
             params.set_print_realtime(false);
             params.set_print_timestamps(false);
             params.set_single_segment(false);
-            params.set_max_len(1); // 最大文本长度（0=无限）
+            params.set_max_len(0); // 最大文本长度（0=无限）
 
             // 设置 initial_prompt 引导简体中文输出和特定词汇识别
             let prompt = "以下是简体中文的语音转写。小何小何，开始录制，停止录制，暂停录制，开始直播，停止直播。";
@@ -228,9 +283,11 @@ mod real_whisper {
 
                 // 繁体转简体 + 清理括号
                 let text_trimmed = traditional_to_simplified(text.trim());
-                if !text_trimmed.is_empty() {
+                // 幻觉过滤：过滤 Whisper 在噪声上的典型幻觉输出
+                let text_filtered = filter_hallucination(&text_trimmed);
+                if !text_filtered.is_empty() {
                     segments.push(WhisperResultSegment {
-                        text: text_trimmed.clone(),
+                        text: text_filtered.clone(),
                         start,
                         end,
                         confidence: 0.8,
@@ -238,7 +295,7 @@ mod real_whisper {
                     if !full_text.is_empty() {
                         full_text.push(' ');
                     }
-                    full_text.push_str(&text_trimmed);
+                    full_text.push_str(&text_filtered);
                 }
             }
 
@@ -383,6 +440,43 @@ pub async fn recognize_audio(
     audio_data: Vec<f32>,
     state: tauri::State<'_, WhisperState>,
 ) -> Result<WhisperResult, String> {
+    // VAD 前置检查：杂音/静音环境下跳过 Whisper 推理，避免幻觉
+    if audio_data.len() > 1600 {
+        let n = audio_data.len() as f32;
+        let rms = (audio_data.iter().map(|&x| x * x).sum::<f32>() / n).sqrt();
+        let mut zcr_count = 0u32;
+        for i in 1..audio_data.len() {
+            if (audio_data[i] >= 0.0) != (audio_data[i - 1] >= 0.0) {
+                zcr_count += 1;
+            }
+        }
+        let zcr_rate = zcr_count as f32 / n;
+        let silent_samples = audio_data
+            .iter()
+            .filter(|&&x| x.abs() < 0.008)
+            .count();
+        let silence_ratio = silent_samples as f32 / n;
+
+        let energy_ok = rms > 0.02;
+        let zcr_ok = zcr_rate < 0.25;
+        let not_silent = silence_ratio < 0.95;
+
+        if !energy_ok || !zcr_ok || !not_silent {
+            println!(
+                "[Whisper] recognize_audio VAD 跳过: RMS={:.4} ZCR={:.4} 静音比={:.2} (能量{} ZCR{} 静音{})",
+                rms, zcr_rate, silence_ratio,
+                if energy_ok { "✓" } else { "✗" },
+                if zcr_ok { "✓" } else { "✗" },
+                if not_silent { "✓" } else { "✗" },
+            );
+            return Ok(WhisperResult {
+                segments: Vec::new(),
+                full_text: String::new(),
+                processing_time_ms: 0,
+            });
+        }
+    }
+
     let guard = state.recognizer.lock().await;
     let recognizer = guard
         .as_ref()

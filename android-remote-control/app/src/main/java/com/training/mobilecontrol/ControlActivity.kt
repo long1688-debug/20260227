@@ -49,7 +49,7 @@ class ControlActivity : AppCompatActivity(),
         const val EXTRA_TOKEN = "token"
         private const val TAG = "MctrlControl"
         /** 构建标识：报错时会带上，用于确认手机上跑的是哪个包 */
-        private const val BUILD_STAMP = "0927-2056"
+        private const val BUILD_STAMP = "0928-2028"
         private const val PING_INTERVAL_MS = 20_000L
         private const val LONG_PRESS_MS = 550L
         private const val MOVE_THROTTLE_MS = 16L
@@ -193,7 +193,11 @@ class ControlActivity : AppCompatActivity(),
             syncMediaStatus()
             updateButtons()
             if (Session.screenFrames > baseline) {
-                Toast.makeText(this, "桌面投屏已开启，画面与声音正在教师端全屏显示", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "桌面投屏已开启，画面与声音正在教师端全屏显示（$BUILD_STAMP）",
+                    Toast.LENGTH_SHORT
+                ).show()
             } else {
                 Toast.makeText(
                     this,
@@ -408,7 +412,10 @@ class ControlActivity : AppCompatActivity(),
             "  dm=${dm.widthPixels}x${dm.heightPixels} d=${dm.density}\n" +
             "winXY=${decorLoc[0]},${decorLoc[1]}  bars=$lastBars\n" +
             "col r=${btnColumn.right}  raw=$lastRawCol  colScr=$colScr" +
-            "  pad=${btnColumn.paddingRight}  tx=${btnColumn.translationX.toInt()}"
+            "  pad=${btnColumn.paddingRight}  tx=${btnColumn.translationX.toInt()}" +
+            "\nsf=${Session.screenFrames} cf=${Session.cameraFrames} au=${Session.audioChunks}" +
+            "  scrOn=${Session.screenOn} run=${ProjectionService.running}" +
+            "  camOn=${Session.cameraOn} sock=${client?.isOpen}"
     }
 
     /**
@@ -433,8 +440,10 @@ class ControlActivity : AppCompatActivity(),
 
     override fun onResume() {
         super.onResume()
-        // 系统状态栏可手动停止投屏，这里同步一次真实状态
-        if (Session.screenOn && !ProjectionService.running) {
+        // 系统状态栏可手动停止投屏，这里同步一次真实状态。
+        // 注意：投屏服务是异步启动的，screenStarting 期间不能判为「已停止」——
+        // 否则会把 screen 误置 false 并同步给教师端，导致全屏回显起不来
+        if (Session.screenOn && !ProjectionService.running && !screenStarting) {
             Session.screenOn = false
             syncMediaStatus()
         }
@@ -878,8 +887,16 @@ class ControlActivity : AppCompatActivity(),
         }
     }
 
+    /** 上次真正发给教师端的媒体开关，用于避免「本地已改、教师端没收到」的不一致 */
+    private var syncedCamera: Boolean? = null
+    private var syncedScreen: Boolean? = null
+
     private fun syncMediaStatus() {
-        client?.sendMediaStatus(Session.cameraOn, Session.screenOn)
+        val c = client ?: return
+        if (!c.isOpen) return
+        c.sendMediaStatus(Session.cameraOn, Session.screenOn)
+        syncedCamera = Session.cameraOn
+        syncedScreen = Session.screenOn
     }
 
     private fun updateButtons() {
@@ -892,6 +909,8 @@ class ControlActivity : AppCompatActivity(),
             ContextCompat.getColorStateList(this, if (camOn) R.color.accent else R.color.panel_border)
         btnScreen.backgroundTintList =
             ContextCompat.getColorStateList(this, if (scrOn) R.color.accent else R.color.panel_border)
+        // 本地状态变了但教师端手上还是旧值时补发一次，保证全屏回显跟着开关走
+        if (syncedCamera != camOn || syncedScreen != scrOn) syncMediaStatus()
     }
 
     // ------------------------------------------------------------- 回传接口

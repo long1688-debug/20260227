@@ -101,18 +101,59 @@ pub async fn start_speech_recognition(
             let audio_data = buffer.take(16000 * 3);
 
             if audio_data.len() >= 16000 {
-                // VAD：计算 RMS，静音时跳过 Whisper 识别（大幅降低 CPU 占用）
-                let rms = (audio_data.iter().map(|&x| x * x).sum::<f32>()
-                    / audio_data.len() as f32).sqrt();
+                // 智能VAD：结合 RMS 能量 + 零交叉率(ZCR) + 静音比例
+                // 单一 RMS 阈值无法区分语音和环境噪声，噪声也会产生足够 RMS 通过门槛
+                // 导致 Whisper 在噪声上产生幻觉（如"(在那裡)"、"請問一下如果"）
+                let n = audio_data.len() as f32;
 
-                if rms < 0.005 {
-                    // 静音，跳过 Whisper 推理
+                // 1. RMS 能量：语音能量通常 > 0.02，环境噪声通常在 0.005~0.02
+                let rms = (audio_data.iter().map(|&x| x * x).sum::<f32>() / n).sqrt();
+
+                // 2. 零交叉率(ZCR)：信号穿过零点的比例
+                //    语音 ZCR 通常 < 0.15（有规律的声带振动）
+                //    白噪声/环境噪声 ZCR 通常 > 0.3（随机信号频繁过零）
+                let mut zcr_count = 0u32;
+                for i in 1..audio_data.len() {
+                    if (audio_data[i] >= 0.0) != (audio_data[i - 1] >= 0.0) {
+                        zcr_count += 1;
+                    }
+                }
+                let zcr_rate = zcr_count as f32 / n;
+
+                // 3. 静音比例：幅度极小的样本占比
+                //    纯噪声几乎无静音样本（ratio≈0），语音有停顿（ratio 0.1~0.6）
+                //    但持续环境噪声的静音比例也较低，需结合 ZCR 综合判断
+                let silence_threshold = 0.008;
+                let silent_samples = audio_data
+                    .iter()
+                    .filter(|&&x| x.abs() < silence_threshold)
+                    .count();
+                let silence_ratio = silent_samples as f32 / n;
+
+                // 综合判定：能量足够 + ZCR 不像噪声 + 不是全静音
+                let energy_ok = rms > 0.02;
+                let zcr_ok = zcr_rate < 0.25;
+                let not_silent = silence_ratio < 0.95;
+                let is_speech = energy_ok && zcr_ok && not_silent;
+
+                if !is_speech {
+                    // 非语音（静音或噪声），跳过 Whisper 推理，避免幻觉
+                    println!(
+                        "[SpeechRecognition] VAD 跳过: RMS={:.4} ZCR={:.4} 静音比={:.2} (能量{} ZCR{} 静音{})",
+                        rms, zcr_rate, silence_ratio,
+                        if energy_ok { "✓" } else { "✗" },
+                        if zcr_ok { "✓" } else { "✗" },
+                        if not_silent { "✓" } else { "✗" },
+                    );
                     last_recognition_time = now;
                     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
                     continue;
                 }
 
-                println!("[SpeechRecognition] VAD 触发: RMS={:.4}", rms);
+                println!(
+                    "[SpeechRecognition] VAD 触发: RMS={:.4} ZCR={:.4} 静音比={:.2}",
+                    rms, zcr_rate, silence_ratio
+                );
 
                 // 用 spawn_blocking 运行 CPU 密集型 Whisper 推理，避免阻塞 tokio 异步运行时
                 let recognizer_clone = whisper_recognizer.clone();

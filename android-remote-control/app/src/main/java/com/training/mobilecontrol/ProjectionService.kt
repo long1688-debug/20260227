@@ -194,14 +194,19 @@ class ProjectionService : Service() {
         projection.registerCallback(projectionCallback, handler)
 
         val dm = resources.displayMetrics
-        val width = dm.widthPixels
-        val height = dm.heightPixels
+        val fullW = dm.widthPixels
+        val fullH = dm.heightPixels
         val dpi = dm.densityDpi
-        if (width <= 0 || height <= 0) {
+        if (fullW <= 0 || fullH <= 0) {
             lastError = "获取屏幕尺寸失败"
             stopSelf()
             return START_NOT_STICKY
         }
+        // 直接按 ≤MAX_WIDTH 宽采集：省掉「全屏 3200x1440 搬运 + 再缩放」两趟最贵的像素操作，
+        // 单帧编码耗时约由 60ms 降到 20ms，摄像头推流不再被挤卡
+        val capScale = if (fullW > MAX_WIDTH) MAX_WIDTH.toFloat() / fullW else 1f
+        val width = ((fullW * capScale).toInt().coerceAtLeast(2)) and 1.inv()
+        val height = ((fullH * capScale).toInt().coerceAtLeast(2)) and 1.inv()
 
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         imageReader = reader
@@ -227,6 +232,7 @@ class ProjectionService : Service() {
         }
         virtualDisplay = display
         running = true
+        statusAsserted = false
         lastError = null
         // 投屏成功，此时才丢弃授权（避免重复/迟到的 onStartCommand 读丢授权）
         pendingResultCode = NO_RESULT_CODE
@@ -340,6 +346,10 @@ class ProjectionService : Service() {
     private val encodeExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "mctrl-encode") }
     private val encodeBusy = AtomicBoolean(false)
 
+    /** 首帧发出后向教师端补发一次「桌面正在回传」，兜住启动期 onResume 把状态误置 false 的竞态 */
+    @Volatile
+    private var statusAsserted = false
+
     private fun onImage(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()
@@ -377,6 +387,10 @@ class ProjectionService : Service() {
                     lastSentAt = now
                     client.sendMedia(Session.FRAME_SCREEN, out.toByteArray())
                     Session.screenFrames += 1
+                    if (!statusAsserted) {
+                        statusAsserted = true
+                        client.sendMediaStatus(Session.cameraOn, true)
+                    }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "回传帧失败: ${e.message}")

@@ -1777,7 +1777,7 @@ fn run_environment_check() -> Result<(), Box<dyn std::error::Error>> {
 
     // 5. 检查模型文件
     let models_dir = exe_dir.join("models");
-    let model_files = ["yolox_s.onnx", "isnet_rmbg.onnx", "ggml-small.bin"];
+    let model_files = ["yolox_s.onnx", "isnet_rmbg.onnx", "ggml-small.bin", "person_reid_youtu_2021nov.onnx"];
     for model in &model_files {
         let model_path = models_dir.join(model);
         if model_path.exists() {

@@ -89,6 +89,7 @@
       "../models/yolox_s.onnx": "models/yolox_s.onnx",
       "../models/isnet_rmbg.onnx": "models/isnet_rmbg.onnx",
       "../models/ggml-small.bin": "models/ggml-small.bin",
+      "../models/person_reid_youtu_2021nov.onnx": "models/person_reid_youtu_2021nov.onnx",
       "../../server/dist/TrainingTeachingSystem-Server.exe": "server/dist/TrainingTeachingSystem-Server.exe",
       "bin/**/*": "bin/",
       "MRCamera.dll": "./MRCamera.dll",

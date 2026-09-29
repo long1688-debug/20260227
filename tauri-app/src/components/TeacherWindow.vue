@@ -503,7 +503,6 @@ import { useSettings } from '@/composables/useSettings'
 
 // 🆕 业务逻辑 Composables（新创建）
 import { useLayoutStates } from '@/composables/useLayoutStates'
-import { useTTSAnnouncements } from '@/composables/useTTS'
 import { usePtzStore } from '@/composables/usePtzStore'
 // 🎯 全局录制管理（画布录制 + 音频选择）
 import { useGlobalRecording } from '@/composables/useGlobalRecording'
@@ -690,11 +689,6 @@ const disconnectFromNodeServer = () => {
     teacherWs = null
   }
 }
-
-// ============================================
-// 🆕 TTS 语音播报初始化
-// ============================================
-const tts = useTTSAnnouncements()
 
 // 🎯 PTZ 设备状态管理
 const ptzStore = usePtzStore()
@@ -2133,8 +2127,6 @@ const handleStartStream = async (opts = {}) => {
         ElMessage.success(`RTMP 直播已开始\nFLV: ${streamInfo.flv_url}`)
       }
 
-      // 🆕 语音播报
-      tts.liveStarted()
     }
   } catch (error) {
     console.error('[TeacherWindow] 开始直播失败', error)
@@ -2152,9 +2144,6 @@ const handleStopStream = async () => {
     await liveStreamingStore.stopStream()
 
     ElMessage.info('直播已停止')
-
-    // 🆕 语音播报
-    tts.liveStopped()
   } catch (error) {
     console.error('[TeacherWindow] 停止直播失败', error)
     ElMessage.error('停止直播失败: ' + (error.message || error))
@@ -2198,8 +2187,6 @@ const handleStartRecording = async () => {
       // 标记会话启动失败不影响录制，只是不能添加标记
     }
 
-    // 🆕 语音播报
-    tts.recordingStarted()
   } catch (error) {
     console.error('[录制] 开始录制失败', error)
     isRecording.value = false
@@ -2208,7 +2195,6 @@ const handleStartRecording = async () => {
       sidePanelRef.value.setRecordingState(false, false)
     }
     ElMessage.error('开始录制失败: ' + (error.message || error))
-    tts.error('录制启动失败')
   }
 }
 
@@ -2230,16 +2216,12 @@ const handlePauseRecording = async (paused) => {
       if (sidePanelRef.value) {
         sidePanelRef.value.setRecordingState(true, true)
       }
-      // 🆕 语音播报
-      tts.recordingPaused()
     } else {
       await globalRecording.resumeRecording()
       isRecordingPaused.value = false
       if (sidePanelRef.value) {
         sidePanelRef.value.setRecordingState(true, false)
       }
-      // 🆕 语音播报
-      tts.recordingResumed()
     }
   } catch (error) {
     console.error('[录制] 暂停/恢复录制失败', error)
@@ -2262,9 +2244,6 @@ const handleStopRecording = async () => {
 
     // 🎯 结束打点标记会话（Tauri 原生）
     await recordingMarkers.endRecordingSession()
-
-    // 🆕 语音播报
-    tts.recordingStopped()
   } catch (error) {
     console.error('[录制] 停止录制失败', error)
     ElMessage.error('停止录制失败')
@@ -2324,8 +2303,6 @@ const handleStartMultiRecording = async () => {
     // 触发录制面板的多路录制开始(使用 MediaRecorder,轻量级)
     window.dispatchEvent(new CustomEvent('start-multi-recording'))
     ElMessage.success('已开始录制所有预览区域摄像头')
-    // 🆕 语音播报
-    tts.recordingStarted()
   } catch (error) {
     console.error('[录制-预览区域] 开始多路录制失败', error)
     ElMessage.error('开始多路录制失败')

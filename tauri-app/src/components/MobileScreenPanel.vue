@@ -2,95 +2,9 @@
   <div class="mobile-screen-panel">
     <div class="panel-header">
       <h3>📱 手机投屏（多设备）</h3>
-      <el-button size="small" @click="loadDevices">🔄 刷新设备</el-button>
     </div>
 
     <div class="panel-content">
-      <!-- 设备列表和投屏控制 -->
-      <div class="devices-grid">
-        <div
-          v-for="device in connectedDevices"
-          :key="device.serial"
-          class="device-card"
-          :class="{ 'active': isDeviceActive(device.serial) }"
-        >
-          <div class="device-header">
-            <div class="device-icon">
-              <span v-if="device.model?.toLowerCase().includes('iphone')">🍎</span>
-              <span v-else>🤖</span>
-            </div>
-            <div class="device-info">
-              <div class="device-name">{{ device.model || device.serial }}</div>
-              <div class="device-serial">{{ device.serial }}</div>
-            </div>
-            <el-tag :type="device.status === 'device' ? 'success' : 'info'" size="small">
-              {{ device.status === 'device' ? '已连接' : device.status }}
-            </el-tag>
-          </div>
-
-          <div v-if="getDeviceSession(device.serial)" class="session-info">
-            <el-alert
-              :title="getSessionStatusText(device.serial)"
-              :type="getSessionStatusType(device.serial)"
-              :closable="false"
-              :show-icon="false"
-              style="padding: 8px 12px; margin-bottom: 8px;"
-            />
-            <div class="stream-urls">
-              <div class="url-row">
-                <span class="url-label">FLV:</span>
-                <code class="url-code">{{ getSessionStreamUrl(device.serial) }}</code>
-              </div>
-            </div>
-            <el-button
-              type="danger"
-              size="small"
-              style="margin-top: 8px; width: 100%;"
-              @click="stopDeviceCapture(device.serial)"
-            >
-              停止投屏
-            </el-button>
-          </div>
-
-          <div v-else class="device-controls">
-            <div class="control-group">
-              <span class="control-label">投屏内容：</span>
-              <el-radio-group :model-value="getDeviceCaptureType(device.serial)" @change="(val) => updateCaptureType(device.serial, val)">
-                <el-radio value="screen" size="small">桌面</el-radio>
-                <el-radio value="camera" size="small">摄像头</el-radio>
-              </el-radio-group>
-            </div>
-
-            <div v-if="getDeviceCaptureType(device.serial) === 'camera'" class="control-group">
-              <span class="control-label">摄像头：</span>
-              <el-radio-group :model-value="getDeviceCameraId(device.serial)" @change="(val) => updateCameraId(device.serial, val)">
-                <el-radio value="back" size="small">后置</el-radio>
-                <el-radio value="front" size="small">前置</el-radio>
-              </el-radio-group>
-            </div>
-
-            <div class="control-group">
-              <span class="control-label">分辨率：</span>
-              <el-select :model-value="getDeviceResolution(device.serial)" @change="(val) => updateResolution(device.serial, val)" size="small" style="width: 120px;">
-                <el-option label="1280x720" value="1280x720" />
-                <el-option label="1920x1080" value="1920x1080" />
-                <el-option label="854x480" value="854x480" />
-              </el-select>
-            </div>
-
-            <el-button
-              type="primary"
-              size="small"
-              style="width: 100%; margin-top: 8px;"
-              @click="startDeviceCapture(device)"
-              :disabled="device.status !== 'device'"
-            >
-              开始投屏
-            </el-button>
-          </div>
-        </div>
-      </div>
-
       <!-- AirPlay镜像投屏区域 -->
       <div class="wifi-section">
         <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -202,7 +116,6 @@
           >
             <div class="session-header">
               <span class="session-type">
-                {{ session.connection_type === 'usb' ? '🔌' : '🌐' }}
                 {{ session.capture_type === 'screen' ? '桌面' : '摄像头' }}
               </span>
               <el-tag :type="getSessionStatusTypeFromSession(session)" size="small">
@@ -229,10 +142,10 @@
       </div>
 
       <!-- 空状态 -->
-      <div v-if="connectedDevices.length === 0 && wifiSessions.length === 0" class="empty-state">
+      <div v-if="wifiSessions.length === 0" class="empty-state">
         <el-empty description="暂无连接的设备" :image-size="80" />
         <p style="color: #909399; font-size: 13px; text-align: center; margin-top: 8px;">
-          使用USB连接手机或在上方输入WiFi地址进行投屏
+          在上方输入WiFi地址进行投屏
         </p>
       </div>
     </div>
@@ -247,12 +160,10 @@ import { useCanvasStore } from '@/stores/canvasStore'
 import { useSourceStore } from '@/stores/sourceStore'
 import { SOURCE_TYPES } from '@/constants/canvasSourceTypes'
 import {
-  listAdbDevices,
   startMobileScreenCapture,
   stopMobileScreenCapture,
   getAllMobileScreenSessions,
   generateStreamId,
-  type AdbDevice,
   type MobileScreenStatus,
   type MobileScreenOptions
 } from '@/services/mobileScreenService'
@@ -276,15 +187,6 @@ interface AirPlaySession {
   webrtc_url: string
   created_at: number
 }
-
-// 设备列表
-const devices = ref<AdbDevice[]>([])
-const loadingDevices = ref(false)
-
-// 只显示已连接的设备
-const connectedDevices = computed(() => {
-  return devices.value.filter(d => d.status === 'device')
-})
 
 // WiFi配置
 const wifiDeviceIp = ref('')
@@ -412,59 +314,6 @@ const wifiSessions = computed(() => {
 const allActiveSessions = computed(() => {
   return allSessions.value.filter(s => s.status === 'starting' || s.status === 'active')
 })
-
-// 加载设备列表
-async function loadDevices() {
-  loadingDevices.value = true
-  try {
-    devices.value = await listAdbDevices()
-    console.log('[手机投屏] 设备列表:', devices.value)
-  } catch (error) {
-    console.error('[手机投屏] 加载设备失败:', error)
-    ElMessage.error('加载设备列表失败')
-  } finally {
-    loadingDevices.value = false
-  }
-}
-
-// 启动USB设备投屏
-async function startDeviceCapture(device: AdbDevice) {
-  const config = getDeviceConfig(device.serial)
-
-  try {
-    const streamId = generateStreamId('usb_screen')
-
-    const options: MobileScreenOptions = {
-      connection_type: 'usb',
-      device_serial: device.serial,
-      capture_type: config.captureType,
-      camera_id: config.cameraId,
-      resolution: config.resolution,
-      framerate: 30,
-      bitrate: 4000
-    }
-
-    await startMobileScreenCapture(streamId, options)
-    ElMessage.success(`${device.model || device.serial} 投屏已启动`)
-    await refreshSessions()
-  } catch (error: any) {
-    ElMessage.error(`启动投屏失败: ${error}`)
-  }
-}
-
-// 停止设备投屏
-async function stopDeviceCapture(serial: string) {
-  const session = getDeviceSession(serial)
-  if (!session) return
-
-  try {
-    await stopMobileScreenCapture(session.stream_id)
-    ElMessage.success('投屏已停止')
-    await refreshSessions()
-  } catch (error: any) {
-    ElMessage.error(`停止投屏失败: ${error}`)
-  }
-}
 
 // 启动WiFi接收
 async function startWifiCapture() {
@@ -694,7 +543,6 @@ async function playWifiStream(session: any) {
 
 // 生命周期
 onMounted(() => {
-  loadDevices()
   refreshSessions()
   refreshAirPlayStatus()
   refreshAirPlaySessions()

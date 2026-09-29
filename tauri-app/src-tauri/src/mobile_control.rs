@@ -424,7 +424,10 @@ async fn handle_connection(
 
     // 3. 主循环：下行桌面帧 / 上行输入与媒体
     let mut frames = tx.subscribe();
-    let mut last_media = Instant::now() - MIN_MEDIA_INTERVAL;
+    // 摄像头与桌面各自独立节流：两者共用一个时间槽会互相抢预算，
+    // 桌面帧一多就把摄像头帧挤掉，表现为「手机直播很卡」
+    let mut last_camera = Instant::now() - MIN_MEDIA_INTERVAL;
+    let mut last_screen = Instant::now() - MIN_MEDIA_INTERVAL;
     let mut last_audio = Instant::now() - MIN_MEDIA_INTERVAL;
     loop {
         tokio::select! {
@@ -452,7 +455,14 @@ async fn handle_connection(
                         }
                     }
                     Some(Ok(Message::Binary(b))) => {
-                        handle_media_frame(&b, id, &app, &mut last_media, &mut last_audio);
+                        handle_media_frame(
+                            &b,
+                            id,
+                            &app,
+                            &mut last_camera,
+                            &mut last_screen,
+                            &mut last_audio,
+                        );
                     }
                     Some(Ok(Message::Ping(p))) => {
                         let _ = sink.send(Message::Pong(p)).await;
@@ -557,7 +567,8 @@ fn handle_media_frame(
     data: &[u8],
     id: u64,
     app: &AppHandle,
-    last: &mut Instant,
+    last_camera: &mut Instant,
+    last_screen: &mut Instant,
     last_audio: &mut Instant,
 ) {
     if data.len() < 2 || !HOST_WATCHING.load(Ordering::SeqCst) {
@@ -570,8 +581,12 @@ fn handle_media_frame(
         _ => return,
     };
 
-    // 音频块自带约 100ms 间隔，单独节流，避免被视频帧挤掉造成卡顿
-    let slot = if kind == "audio" { last_audio } else { last };
+    // 每类帧各占一个时间槽：音频约 100ms 一块，摄像头与桌面互不挤占
+    let slot = match kind {
+        "audio" => last_audio,
+        "camera" => last_camera,
+        _ => last_screen,
+    };
     if slot.elapsed() < MIN_MEDIA_INTERVAL {
         return;
     }
@@ -598,6 +613,15 @@ fn handle_media_frame(
         .unwrap_or_else(|| "Android".to_string());
     if let Ok(mut state) = STATE.lock() {
         state.media_frames += 1;
+        // 有帧到达即置位：媒体开关的文本状态可能在启动期竞态中丢失，
+        // 以实际画面为准自愈，否则全屏回显永远起不来（投不到教师端）
+        if let Some(c) = state.controllers.get_mut(&id) {
+            match kind {
+                "camera" => c.camera = true,
+                "screen" => c.screen = true,
+                _ => {}
+            }
+        }
     }
     let mut payload = serde_json::json!({
         "deviceId": id,
