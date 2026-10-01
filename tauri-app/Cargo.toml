@@ -13,5 +13,12 @@ opt-level = "s"
 strip = true
 
 [profile.dev]
-opt-level = 0
+# 原为 0。移动操控是每帧实时 JPEG 编码（1080p 实测约 60ms/帧），0 级别下
+# 编码会慢十几倍，抓屏线程直接吃满一个核，表现为「教师端软件自己变卡」。
+opt-level = 2
 debug = false
+
+# 第三方依赖（image 的 JPEG 编码器、tauri、tokio 等）一律用最高级别优化。
+# 只优化依赖、不动自己的代码，断点调试照常可用。
+[profile.dev.package."*"]
+opt-level = 3

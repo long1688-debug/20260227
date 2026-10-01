@@ -165,13 +165,22 @@ async function getPortPids(port) {
     proc.stdout.on('data', d => { output += d.toString() })
     proc.on('exit', () => {
       const pids = new Set()
+      const want = String(port)
       const lines = output.split(/\r?\n/)
       for (const line of lines) {
-        // 匹配 LISTENING、ESTABLISHED、TIME_WAIT 等所有状态的连接
+        // findstr 是子串匹配，:801 会连 :8010、:1801 甚至临时端口一起命中。
+        // 必须按列解析 netstat（proto 本地地址 外部地址 状态 PID），
+        // 只认「状态为 LISTENING 且本地端口恰好等于目标端口」的行。
+        // 否则会误杀无关进程（实测误杀到 svchost，甚至连带杀掉本脚本自己）。
         const trimmed = line.trim()
         if (!trimmed) continue
         const parts = trimmed.split(/\s+/)
+        if (parts.length < 5) continue
+        const localPort = parts[1].split(':').pop()
+        const state = parts[3]
         const pid = parts[parts.length - 1]
+        if (localPort !== want) continue
+        if (!/^LISTENING$/i.test(state)) continue
         if (pid && /^\d+$/.test(pid) && pid !== '0') {
           pids.add(pid)
         }
@@ -1150,12 +1159,24 @@ async function main() {
   })
 
   // 任一进程非正常退出时的处理
+  //
+  // ZLM（ZLMediaKit）在这台机器上会不定时自己崩掉（code=1，退出前常见
+  // WebRtcSession "connection reset by peer"）。它只服务推流 / WebRTC，
+  // 与移动操控无关；一旦它崩就全局收摊，会把已经编译好的教师端一起带走，
+  // 导致联调反复中断。因此对 ZLM 单独放行：只告警，不触发全局清理。
+  const NON_FATAL_PROCS = new Set(['ZLM'])
+
   procs.forEach(({ name, proc }) => {
     proc.on('exit', code => {
-      if (code !== 0 && code !== null && !cleaning) {
-        console.log(`[dev-all] ${name} 意外退出 (code=${code})，关闭所有进程...`)
-        cleanup()
+      if (code === 0 || code === null || cleaning) { return }
+      if (NON_FATAL_PROCS.has(name)) {
+        console.warn(
+          `[dev-all] ${name} 意外退出 (code=${code})，不影响其余服务（需要推流/WebRTC 功能时手动重启 dev-all）`
+        )
+        return
       }
+      console.log(`[dev-all] ${name} 意外退出 (code=${code})，关闭所有进程...`)
+      cleanup()
     })
   })
 }

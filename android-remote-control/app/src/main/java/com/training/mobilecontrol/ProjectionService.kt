@@ -1,9 +1,11 @@
 package com.training.mobilecontrol
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -41,9 +43,14 @@ class ProjectionService : Service() {
     companion object {
         private const val TAG = "ProjectionService"
         private const val CHANNEL_ID = "mctrl_projection"
-        private const val NOTIFICATION_ID = 1001
+
+        /** 供 ControlActivity 清理「已停止」残留通知用 */
+        const val NOTIFICATION_ID = 1001
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "data"
+
+        /** 通知栏「停止投屏」按钮：ControlActivity 收到后停掉投屏服务 */
+        const val EXTRA_STOP_SCREEN = "stopScreen"
 
         /**
          * resultCode 的「未设置」哨兵值。
@@ -59,6 +66,11 @@ class ProjectionService : Service() {
         /** 最近一次启动失败原因（供控制页展示） */
         @Volatile
         var lastError: String? = null
+
+        /** 服务为何停止：`sys-revoke`=系统/用户撤销录屏，`destroyed`=被 stopService/销毁，
+         *  启动成功期间为 `-`。联调用，随诊断浮层一起删除。 */
+        @Volatile
+        var stopReason: String = "-"
 
         /**
          * 录屏授权通过 Intent extras 传递时，部分机型序列化会失败。
@@ -89,7 +101,89 @@ class ProjectionService : Service() {
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.i(TAG, "录屏被系统/用户停止")
+            stopReason = "sys-revoke"
+            // 立刻把真实状态告诉教师端，别等 Activity 回到前台才同步，
+            // 否则教师端会一直停在「桌面投屏」全屏上
+            running = false
+            Session.screenOn = false
+            try {
+                Session.client?.sendMediaStatus(Session.cameraOn, false)
+            } catch (_: Exception) {
+            }
+            // ① 直接拉起：原生 Android 可用；MIUI 等 ROM 会静默拦截后台启动 Activity
+            bringBackControlUi()
+            // ② 兜底：留一条带「打开控制界面」按钮的通知。
+            //    PendingIntent 由系统代为启动，不受后台启动限制，MIUI 也拦不住
+            postStoppedNotification()
             stopSelf()
+        }
+    }
+
+    /**
+     * 把控制界面拉回前台。
+     * 用 REORDER_TO_FRONT 复用任务栈里已有的实例（系统销毁过则会新建，
+     * 新实例会通过 Session.client 自动接回原有 WebSocket）。
+     */
+    private fun bringBackControlUi() {
+        // ① 首选 moveTaskToFront：只是把自己的任务栈提到前台，并不新建 Activity，
+        //    MIUI 等 ROM 的「后台启动 Activity」限制管不到它 —— 这是回到控制界面
+        //    最可靠的方式（用户点的是系统那条「停止共享」，此时应用已在后台）
+        if (moveOwnTaskToFront()) {
+            Log.i(TAG, "已通过 moveTaskToFront 把控制界面拉回前台")
+            return
+        }
+
+        // ② 兜底：原生 Android 可用；MIUI 等 ROM 会静默拦截后台启动 Activity
+        try {
+            val intent = Intent(this, ControlActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "拉回控制界面失败: $e")
+        }
+
+        // ③ 再兜底：延迟重试一次。部分 ROM 在 onStop 之后才生效拦截，
+        //    紧接着的那次 startActivity 会被吞掉，隔几百毫秒再试就能过
+        handler.postDelayed({
+            try {
+                val intent = Intent(this, ControlActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                Log.w(TAG, "延迟拉回控制界面仍失败: $e")
+            }
+        }, 400)
+    }
+
+    /** 把本应用的任务栈提到前台（只对自己 app 的任务有效，不需要额外权限） */
+    private fun moveOwnTaskToFront(): Boolean {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        val taskId = try {
+            val target = am.appTasks.firstOrNull {
+                it.taskInfo?.baseIntent?.component?.className == ControlActivity::class.java.name
+            } ?: am.appTasks.firstOrNull()
+            target?.taskInfo?.taskId
+        } catch (e: Exception) {
+            Log.w(TAG, "读取任务栈失败: $e")
+            null
+        } ?: return false
+        return try {
+            // API 33+ 的签名是 void（早期版本返回 boolean），只能用是否抛异常判断成败
+            am.moveTaskToFront(taskId, 0)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "moveTaskToFront 失败: $e")
+            false
         }
     }
 
@@ -102,6 +196,58 @@ class ProjectionService : Service() {
     }
 
     /**
+     * 打开控制界面的 PendingIntent。
+     * stopScreen=true 时附带「停止投屏」标记，ControlActivity 收到后停掉投屏服务。
+     */
+    private fun openControlUiIntent(stopScreen: Boolean): PendingIntent {
+        val intent = Intent(this, ControlActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        if (stopScreen) intent.putExtra(EXTRA_STOP_SCREEN, true)
+        return PendingIntent.getActivity(
+            this,
+            if (stopScreen) 2 else 1,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    /** stopped=false 投屏中（常驻）；stopped=true 已被系统停止（可点击返回） */
+    private fun buildNotification(stopped: Boolean): Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentIntent(openControlUiIntent(false))
+        if (stopped) {
+            // 已被系统停止：只需「打开控制界面」
+            builder.setContentTitle("桌面投屏已停止")
+                .setContentText("点击打开控制界面")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVibrate(longArrayOf(0, 200, 120, 200))
+                .setAutoCancel(true)
+                .addAction(
+                    NotificationCompat.Action.Builder(
+                        android.R.drawable.ic_menu_view, "打开控制界面", openControlUiIntent(false)
+                    ).build()
+                )
+        } else {
+            // 投屏中：「停止投屏」一步到位（停掉投屏 + 回到控制界面），外加「打开控制界面」
+            builder.setContentTitle(getString(R.string.projection_channel_name))
+                .setContentText(getString(R.string.projection_notification))
+                .setOngoing(true)
+                .addAction(
+                    NotificationCompat.Action.Builder(
+                        android.R.drawable.ic_menu_close_clear_cancel, "停止投屏", openControlUiIntent(true)
+                    ).build()
+                )
+                .addAction(
+                    NotificationCompat.Action.Builder(
+                        android.R.drawable.ic_menu_view, "打开控制界面", openControlUiIntent(false)
+                    ).build()
+                )
+        }
+        return builder.build()
+    }
+
+    /**
      * 每次 startForegroundService 之后都必须调用 startForeground，
      * 否则服务已在运行时重复启动会触发「did not then call Service.startForeground()」崩溃。
      *
@@ -109,12 +255,7 @@ class ProjectionService : Service() {
      */
     private fun startForegroundSafe(): Boolean {
         return try {
-            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle(getString(R.string.projection_channel_name))
-                .setContentText(getString(R.string.projection_notification))
-                .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setOngoing(true)
-                .build()
+            val notification: Notification = buildNotification(stopped = false)
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
@@ -128,6 +269,16 @@ class ProjectionService : Service() {
             Log.e(TAG, "startForeground 失败", e)
             lastError = "前台服务启动失败：${e.javaClass.simpleName}: ${e.message}"
             false
+        }
+    }
+
+    /** 投屏被系统停止后留一条可点击的通知，作为「返回控制界面」的可靠入口 */
+    private fun postStoppedNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIFICATION_ID, buildNotification(stopped = true))
+        } catch (e: Exception) {
+            Log.w(TAG, "发送「已停止」通知失败: $e")
         }
     }
 
@@ -234,6 +385,7 @@ class ProjectionService : Service() {
         running = true
         statusAsserted = false
         lastError = null
+        stopReason = "-"
         // 投屏成功，此时才丢弃授权（避免重复/迟到的 onStartCommand 读丢授权）
         pendingResultCode = NO_RESULT_CODE
         pendingData = null
@@ -342,9 +494,12 @@ class ProjectionService : Service() {
         audioThread = null
     }
 
-    /** YUV→RGB 与 JPEG 编码放到后台线程，避免卡住主线程；编码中则丢帧 */
+    /** YUV→H.264 编码放到后台线程，避免卡住主线程；编码中则丢帧 */
     private val encodeExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "mctrl-encode") }
     private val encodeBusy = AtomicBoolean(false)
+
+    /** H.264 编码器 */
+    private var h264Encoder: H264VideoEncoder? = null
 
     /** 首帧发出后向教师端补发一次「桌面正在回传」，兜住启动期 onResume 把状态误置 false 的竞态 */
     @Volatile
@@ -368,28 +523,43 @@ class ProjectionService : Service() {
         encodeBusy.set(true)
         encodeExecutor.execute {
             try {
-                val client = Session.client
-                if (client != null && client.isOpen) {
-                    val bitmap = YuvUtil.imageToBitmap(image) ?: return@execute
-                    val w = bitmap.width
-                    val h = bitmap.height
-                    val scale = (MAX_WIDTH.toFloat() / w).coerceAtMost(1f)
-                    val targetW = ((w * scale).toInt()).coerceAtLeast(2) and 1.inv()
-                    val targetH = ((h * scale).toInt()).coerceAtLeast(2) and 1.inv()
-                    val scaled = if (scale < 1f)
-                        Bitmap.createScaledBitmap(bitmap, targetW, targetH, true) else bitmap
+                // 初始化 H.264 编码器（首次调用时）
+                if (h264Encoder == null) {
+                    val w = image.width
+                    val h = image.height
+                    h264Encoder = H264VideoEncoder(
+                        width = w,
+                        height = h,
+                        fps = FPS,
+                        bitrate = 2_000_000,
+                        useSurface = false
+                    ).apply {
+                        setCallback(object : H264VideoEncoder.Callback {
+                            override fun onEncodedNalu(data: ByteArray, isKeyFrame: Boolean, timestampUs: Long) {
+                                // 通过 TCP 发送 H.264 NALU
+                                Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
+                            }
+                            override fun onError(error: Exception) {
+                                Log.e(TAG, "H.264 编码错误", error)
+                            }
+                        })
+                        start()
+                    }
+                    Log.i(TAG, "H.264 编码器已初始化: ${w}x${h}@${FPS}fps")
+                }
 
-                    val out = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
-                    if (scaled !== bitmap) scaled.recycle()
-                    bitmap.recycle()
+                val encoder = h264Encoder ?: return@execute
 
+                // 将 Image 转换为 NV21 并编码
+                val nv21 = YuvUtil.imageToNv21(image)
+                if (nv21 != null) {
+                    encoder.encodeFrame(nv21, image.width, image.height)
                     lastSentAt = now
-                    client.sendMedia(Session.FRAME_SCREEN, out.toByteArray())
                     Session.screenFrames += 1
+
                     if (!statusAsserted) {
                         statusAsserted = true
-                        client.sendMediaStatus(Session.cameraOn, true)
+                        Session.client?.sendMediaStatus(Session.cameraOn, true)
                     }
                 }
             } catch (e: Exception) {
@@ -406,7 +576,23 @@ class ProjectionService : Service() {
 
     override fun onDestroy() {
         running = false
+        if (stopReason == "-") stopReason = "destroyed"
+
+        // 无论因何销毁（含被系统回收、编码器异常），都必须告诉教师端「已停止」，
+        // 否则教师端会一直停在投屏全屏上出不来。
+        // 正常点「停止投屏」时 ControlActivity 已经发过一次，重复发是幂等的。
+        Session.screenOn = false
+        try {
+            Session.client?.sendMediaStatus(Session.cameraOn, false)
+        } catch (_: Exception) {
+        }
+
         stopAudioCapture()
+
+        // 停止 H.264 编码器
+        h264Encoder?.stop()
+        h264Encoder = null
+
         encodeExecutor.shutdown()
         try {
             virtualDisplay?.release()

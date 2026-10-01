@@ -5,8 +5,8 @@ package com.training.mobilecontrol
  *
  * 教师端、安卓端各有一条数据链路：
  *  - 下行：教师端桌面 JPEG 帧（二进制，首字节 0x00）
- *  - 上行：安卓摄像头 0x01 / 安卓桌面 0x02 的 JPEG 帧
- *  - 上行：输入事件 JSON、媒体开关状态 JSON
+ *  - 上行：安卓摄像头 0x01 / 安卓桌面 0x02 的 JPEG 帧（旧方案）
+ *  - 上行：H.264/AAC 流（新方案，通过 StreamProtocol TCP 连接）
  */
 object Session {
     const val FRAME_DESKTOP: Int = 0x00
@@ -17,6 +17,10 @@ object Session {
 
     @Volatile
     var client: TeacherClient? = null
+
+    /** H.264 流媒体发送器（新方案） */
+    @Volatile
+    var streamSender: TcpStreamSender? = null
 
     /** 安卓摄像头是否正在回传 */
     @Volatile
@@ -37,6 +41,10 @@ object Session {
     @Volatile
     var audioChunks: Long = 0
 
+    /** H.264 流媒体接收端口（教师端 welcome 消息下发；0 = 尚未同步，兜底用 控制端口+1） */
+    @Volatile
+    var streamPort: Int = 0
+
     /** 服务端地址（扫码/手动输入后缓存，供「连接上次」使用） */
     @Volatile
     var ip: String = ""
@@ -51,7 +59,11 @@ object Session {
         cameraOn = false
         screenOn = false
         client = null
+        streamSender?.disconnect()
+        streamSender = null
         cameraFrames = 0
         screenFrames = 0
+        audioChunks = 0
+        streamPort = 0
     }
 }

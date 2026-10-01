@@ -133,6 +133,8 @@ mod vision_service;
 #[cfg(feature = "ai-vision")]
 mod python_inference_manager;
 #[cfg(feature = "ai-vision")]
+mod pose_estimator;
+#[cfg(feature = "ai-vision")]
 mod background_segmentation;
 #[cfg(feature = "ai-vision")]
 mod gpu_semaphore;
@@ -148,9 +150,19 @@ mod low_latency_player;
 #[cfg(feature = "mobile-screen")]
 mod mobile_screen;
 
+// ===== H.264 流媒体接收服务（教师端，替代 JPEG 推流方案） =====
+#[cfg(feature = "role-teacher")]
+mod h264_stream_service;
+
 // ===== 移动操控（安卓端远程操控教师端，教师端独有） =====
 #[cfg(feature = "role-teacher")]
 mod mobile_control;
+
+// ===== 移动操控重写：协议 + 会话状态机（P1 骨架，纯逻辑） =====
+#[cfg(feature = "role-teacher")]
+mod mc_protocol;
+#[cfg(feature = "role-teacher")]
+mod mc_session;
 
 // ===== AirPlay（教师端） =====
 #[cfg(feature = "airplay")]
@@ -270,6 +282,8 @@ use vision_service::*;
 #[cfg(feature = "ai-vision")]
 use python_inference_manager::*;
 #[cfg(feature = "ai-vision")]
+use pose_estimator::*;
+#[cfg(feature = "ai-vision")]
 use background_segmentation::*;
 #[cfg(feature = "ai-vision")]
 use gpu_semaphore::*;
@@ -290,6 +304,10 @@ use power_command_handler::*;
 // ===== 手机投屏 Use =====
 #[cfg(feature = "mobile-screen")]
 use mobile_screen::*;
+
+// ===== H.264 流媒体接收 Use =====
+#[cfg(feature = "role-teacher")]
+use h264_stream_service::*;
 
 // ===== AirPlay Use =====
 #[cfg(feature = "airplay")]
@@ -568,6 +586,10 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     {
         builder = builder.manage(AiTracker::new());
     }
+    #[cfg(feature = "ai-vision")]
+    {
+        builder = builder.manage(PoseEstimator::new());
+    }
     #[cfg(feature = "camera-db")]
     {
         // 摄像机数据库将在 setup 中初始化
@@ -629,16 +651,27 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
             .manage(GpuSemaphoreState::new(gpu_concurrency));
     }
 
-    // ===== 低延迟播放器（学生端/接收端） =====
+    // ===== 低延迟播放器（教师端/学生端/接收端） =====
     #[cfg(feature = "low-latency-player")]
     {
-        builder = builder.manage(std::sync::Mutex::new(LowLatencyPlayer::new()));
+        // 帧数据广播通道：LLP 解码出的每帧以 base64 JPEG 发布，教师端 AI 跟踪消费者订阅。
+        // 必须与 LLP 一起注册，否则 llp_start_playback 会因缺少 state 直接失败。
+        let (frame_tx, _frame_rx) = tokio::sync::broadcast::channel::<String>(64);
+        builder = builder
+            .manage(std::sync::Mutex::new(LowLatencyPlayer::new()))
+            .manage(frame_tx);
     }
 
     // ===== 手机投屏（教师端） =====
     #[cfg(feature = "mobile-screen")]
     {
         builder = builder.manage(MobileScreenState::new());
+    }
+
+    // ===== H.264 流媒体接收服务（教师端） =====
+    #[cfg(feature = "role-teacher")]
+    {
+        // H.264 流媒体服务使用全局状态，无需额外 manage
     }
 
     // ===== AirPlay（教师端） =====
@@ -810,6 +843,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         ptz_set_preset,
         ptz_remove_preset,
         ptz_set_speed,
+        ptz_set_invert_tilt,
+        ptz_set_invert_pan,
         ptz_list_devices,
         check_ptz_capability,
         get_camera_details,
@@ -958,6 +993,14 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_segmentation_tracking_status,
         acquire_gpu_semaphore,
         release_gpu_semaphore,
+        pose_estimator::load_pose_models,
+        pose_estimator::detect_pose,
+        pose_estimator::is_pose_model_loaded,
+        pose_estimator::detect_objects_command,
+        pose_estimator::detect_faces_command,
+        pose_estimator::analyze_image_command,
+        pose_estimator::batch_test_command,
+        pose_estimator::analyze_emotions_command,
         qa_load_model,
         qa_query_stream,
         qa_set_system_prompt,
@@ -994,6 +1037,19 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         mobile_control::refresh_mobile_control_token,
         mobile_control::set_mobile_control_watching,
         mobile_control::set_mobile_control_config,
+        // H.264 流媒体接收服务（替代 JPEG 推流方案）
+        h264_stream_service::start_stream_service,
+        h264_stream_service::stop_stream_service,
+        h264_stream_service::get_stream_service_status,
+        h264_stream_service::request_iframe,
+        // 🎯 低延迟播放器（GStreamer 解码 → JPEG → MJPEG）：教师端摄像预览
+        //    同时也是 AI 自动跟踪的帧来源（发往 main 里的帧数据广播通道）
+        llp_start_playback,
+        llp_stop_playback,
+        llp_pause_playback,
+        llp_resume_playback,
+        llp_get_session_info,
+        llp_get_active_sessions,
     ]);
     }
 
@@ -1218,6 +1274,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         ptz_set_preset,
         ptz_remove_preset,
         ptz_set_speed,
+        ptz_set_invert_tilt,
+        ptz_set_invert_pan,
         ptz_list_devices,
         check_ptz_capability,
         get_camera_details,
@@ -1293,6 +1351,14 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_segmentation_tracking_status,
         acquire_gpu_semaphore,
         release_gpu_semaphore,
+        pose_estimator::load_pose_models,
+        pose_estimator::detect_pose,
+        pose_estimator::is_pose_model_loaded,
+        pose_estimator::detect_objects_command,
+        pose_estimator::detect_faces_command,
+        pose_estimator::analyze_image_command,
+        pose_estimator::batch_test_command,
+        pose_estimator::analyze_emotions_command,
         // 服务注册表
         service_registry::init_service_registry,
         service_registry::get_service_status,
@@ -1618,7 +1684,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = main_window.eval("window.location.hash = '#/vms'");
                     let _ = main_window.set_title("实训教学实践系统 - 视频管理系统");
                 } else {
-                    println!("[Main] 👨‍🏫 以教师端模式启动...");
+                    println!("[Main] 👨🏫 以教师端模式启动...");
                     let _ = main_window.eval("window.location.hash = '#/teacher'");
                     let _ = main_window.set_title("实训教学实践系统 - 教师端");
 
@@ -1634,6 +1700,17 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                             println!("[Main] 教师端本机 IP: {}", local_ip);
                             if let Err(e) = udp_discovery::start_teacher_broadcast(local_ip, server_port).await {
                                 eprintln!("[Main] UDP 广播启动失败: {}", e);
+                            }
+                        });
+                    }
+
+                    // 教师端自动启动 H.264 流媒体接收服务（用于接收安卓端摄像直播/桌面投屏）
+                    {
+                        let app_handle = app.handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            match h264_stream_service::start_stream_service(app_handle, None).await {
+                                Ok(status) => println!("[Main] ✅ H.264 流媒体服务已启动，端口: {}", status.port),
+                                Err(e) => eprintln!("[Main] ❌ H.264 流媒体服务启动失败: {}", e),
                             }
                         });
                     }
@@ -1659,10 +1736,172 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     match start_python_inference(app_handle).await {
+                        Ok(pid) if pid.starts_with("skipped") => println!("[Main] ⏭️ Python 推理服务已跳过: {} (功能由 Rust 原生实现)", pid),
                         Ok(pid) => println!("[Main] ✅ Python 推理服务已启动, PID={}", pid),
                         Err(e) => println!("[Main] ⚠️ Python 推理服务启动失败: {} (将使用降级模式)", e),
                     }
                 });
+            }
+
+            // ===== AI 自动跟踪：PTZ 注入 + 帧数据通道 + 帧消费者 =====
+            //
+            // 帧来源：low_latency_player 的 GStreamer 管线（RTSP 解码 → JPEG）把每帧
+            // 以 {sessionId, data(base64 JPEG), width, height} 的 JSON 发到 broadcast 通道；
+            // 这里消费后交给 AiTracker 推理，并按锁定状态下发 PTZ 速度指令。
+            #[cfg(all(feature = "ptz-ai-track", feature = "low-latency-player"))]
+            {
+                // 1) 让 AiTracker 持有 PTZ 管理器（否则 track_target 直接返回 Stop）
+                let ptz_manager =
+                    std::sync::Arc::new(app.state::<PtzDeviceManager>().inner().clone());
+                app.state::<AiTracker>().inner().set_ptz_manager(ptz_manager);
+                println!("[Main] ✅ AI 跟踪器已绑定 PTZ 管理器");
+
+                // 2) 订阅帧数据广播通道（通道在 builder 阶段随 LLP 一起注册）
+                let frame_rx = app
+                    .state::<tokio::sync::broadcast::Sender<String>>()
+                    .subscribe();
+
+                // 3) 帧消费者：解码 → 推理 → 跟踪
+                let app_handle_for_frame = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    use tokio::sync::broadcast::error::RecvError;
+
+                    let tracker = app_handle_for_frame.state::<AiTracker>().clone();
+                    let mut receiver = frame_rx;
+                    let mut frame_recv_count: u64 = 0;
+
+                    loop {
+                        let payload = match receiver.recv().await {
+                            Ok(p) => p,
+                            Err(RecvError::Lagged(n)) => {
+                                log::warn!(
+                                    "[Main] 帧消费者: 接收延迟, 跳过 {} 帧 (已接收 {} 帧)",
+                                    n,
+                                    frame_recv_count
+                                );
+                                continue;
+                            }
+                            Err(RecvError::Closed) => {
+                                log::warn!(
+                                    "[Main] 帧消费者: broadcast channel 已关闭, 共接收 {} 帧",
+                                    frame_recv_count
+                                );
+                                break;
+                            }
+                        };
+                        frame_recv_count += 1;
+
+                        // 未启用跟踪时直接丢弃，避免无谓的解码与推理开销
+                        if !tracker.inner().is_model_loaded() || !tracker.inner().is_tracking_enabled()
+                        {
+                            continue;
+                        }
+
+                        let data: serde_json::Value = match serde_json::from_str(&payload) {
+                            Ok(d) => d,
+                            Err(e) => {
+                                log::error!("[Main] 解析帧数据失败: {}", e);
+                                continue;
+                            }
+                        };
+
+                        let base64_data = data.get("data").and_then(|v| v.as_str()).unwrap_or("");
+                        let width = data.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                        let height = data.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+
+                        let jpeg_data = {
+                            use base64::Engine;
+                            match base64::engine::general_purpose::STANDARD.decode(base64_data) {
+                                Ok(d) => d,
+                                Err(e) => {
+                                    log::error!("[Main] 解码 base64 帧数据失败: {}", e);
+                                    continue;
+                                }
+                            }
+                        };
+
+                        if frame_recv_count % 30 == 1 {
+                            log::info!(
+                                "[Main] 帧消费者: 已接收 {} 帧 ({}x{}), 锁定={}",
+                                frame_recv_count,
+                                width,
+                                height,
+                                tracker.inner().is_target_locked()
+                            );
+                        }
+
+                        // ===== 锁定模式 vs 自由模式 =====
+                        if tracker.inner().is_target_locked() {
+                            // 锁定模式：取全部检测结果，匹配锁定目标后跟随
+                            let all_detections = tracker.inner().process_jpeg_frame_all(&jpeg_data);
+                            let device_id = tracker.inner().get_target_device_id();
+
+                            if all_detections.is_empty() {
+                                // 没有检测到任何目标 → 停止 PTZ（丢失计数由 track_locked 维护）
+                                if !device_id.is_empty() {
+                                    if let Some(manager) = tracker.inner().get_ptz_manager() {
+                                        let _ = manager.stop(&device_id).await;
+                                    }
+                                }
+                                continue;
+                            }
+
+                            if frame_recv_count % 30 == 1 {
+                                log::info!(
+                                    "[Main] 帧{} 锁定模式: 检测到 {} 个目标",
+                                    frame_recv_count,
+                                    all_detections.len()
+                                );
+                            }
+
+                            let decision = tracker
+                                .inner()
+                                .track_locked(&all_detections, width, height)
+                                .await;
+
+                            if let crate::ai_tracker::TrackingDecision::Stop = decision {
+                                if !device_id.is_empty() {
+                                    if let Some(manager) = tracker.inner().get_ptz_manager() {
+                                        let _ = manager.stop(&device_id).await;
+                                    }
+                                }
+                            }
+                        } else {
+                            // 自由模式：只检测不跟踪，必须先锁定目标
+                            if let Some(detection) = tracker.inner().process_jpeg_frame(&jpeg_data) {
+                                if frame_recv_count % 30 == 1 {
+                                    log::info!(
+                                        "[Main] 帧{} 检测到目标(未锁定): {} (置信度={:.3}, 中心=({:.1},{:.1}))",
+                                        frame_recv_count,
+                                        detection.label,
+                                        detection.confidence,
+                                        detection.center_x(),
+                                        detection.center_y()
+                                    );
+                                }
+                            }
+                        }
+                    }
+                });
+                println!("[Main] ✅ AI 跟踪帧消费者已启动");
+
+                // 4) 看门狗：帧流或指令中断但云台仍在移动时强制停转
+                //    （ONVIF ContinuousMove 不带超时，链路一断云台会一直保持最后速度）
+                let watchdog_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut ticker = tokio::time::interval(std::time::Duration::from_millis(200));
+                    loop {
+                        ticker.tick().await;
+                        let tracker = watchdog_handle.state::<AiTracker>();
+                        if tracker.inner().is_tracking_enabled() {
+                            tracker.inner().watchdog_tick().await;
+                        }
+                    }
+                });
+                println!(
+                    "[Main] ✅ AI 跟踪看门狗已启动（{}ms 无帧/指令即停转）",
+                    crate::ai_tracker::TRACK_WATCHDOG_MS
+                );
             }
 
             Ok(())

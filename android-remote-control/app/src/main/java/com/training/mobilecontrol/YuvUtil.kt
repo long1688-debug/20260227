@@ -199,4 +199,61 @@ object YuvUtil {
             null
         }
     }
+
+    /** RGBA Image → NV21（用于 H.264 编码） */
+    fun imageToNv21(image: Image): ByteArray? {
+        return try {
+            val w = image.width
+            val h = image.height
+            if (w <= 0 || h <= 0 || image.planes.isEmpty()) return null
+
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+
+            val nv21 = ByteArray(w * h * 3 / 2)
+            val ySize = w * h
+
+            // 转换 RGBA → NV21
+            // RGBA 格式：每个像素 4 字节 (R, G, B, A)
+            // NV21 格式：Y 平面 + VU 交错平面
+            var yIdx = 0
+            var uvIdx = ySize
+
+            buffer.rewind()
+            val rgba = ByteArray(w * 4)
+
+            for (row in 0 until h) {
+                val rowOffset = row * rowStride
+                buffer.position(rowOffset)
+                buffer.get(rgba, 0, w * pixelStride)
+
+                for (col in 0 until w) {
+                    val pixelOffset = col * pixelStride
+                    val r = rgba[pixelOffset].toInt() and 0xFF
+                    val g = rgba[pixelOffset + 1].toInt() and 0xFF
+                    val b = rgba[pixelOffset + 2].toInt() and 0xFF
+
+                    // RGB → YUV 转换
+                    val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
+                    val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
+                    val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
+
+                    nv21[yIdx++] = y.toByte()
+
+                    // UV 采样（每 2x2 块采样一次）
+                    if (row % 2 == 0 && col % 2 == 0) {
+                        nv21[uvIdx++] = v.toByte()
+                        nv21[uvIdx++] = u.toByte()
+                    }
+                }
+            }
+
+            nv21
+        } catch (e: Exception) {
+            Log.w(TAG, "imageToNv21 失败: ${e.message}")
+            null
+        }
+    }
 }

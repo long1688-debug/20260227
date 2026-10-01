@@ -12,6 +12,7 @@
     <string name="btn_screen_cast">桌面投屏</string>
     <string name="btn_disconnect">断开</string>
     <string name="waiting_desktop">等待教师端画面…</string>
+    <string name="camera_preview">本机摄像头画面</string>
 
     <string name="status_connecting">正在连接教师端…</string>
     <string name="status_closed">已断开（%1$d %2$s），点击画面重试</string>

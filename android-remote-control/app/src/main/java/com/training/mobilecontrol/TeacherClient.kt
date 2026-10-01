@@ -21,8 +21,17 @@ class TeacherClient(
     serverUri: URI,
     private val token: String,
     private val deviceName: String,
-    private val listener: Listener
+    listener: Listener
 ) : WebSocketClient(serverUri) {
+
+    /** 可重挂：Activity 在投屏期间被系统销毁重建时，把回调接到新界面上，
+     *  否则回调会指向已销毁的实例，画面回不来 */
+    @Volatile
+    private var listener: Listener = listener
+
+    fun rebind(l: Listener) {
+        listener = l
+    }
 
     interface Listener {
         fun onSocketOpen()

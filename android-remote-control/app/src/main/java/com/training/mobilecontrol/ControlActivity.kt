@@ -1,8 +1,10 @@
 package com.training.mobilecontrol
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -47,9 +49,11 @@ class ControlActivity : AppCompatActivity(),
         const val EXTRA_IP = "ip"
         const val EXTRA_PORT = "port"
         const val EXTRA_TOKEN = "token"
+        /** 通知栏「停止投屏」按钮：进入后停掉投屏服务并回到控制界面 */
+        const val EXTRA_STOP_SCREEN = "stopScreen"
         private const val TAG = "MctrlControl"
         /** 构建标识：报错时会带上，用于确认手机上跑的是哪个包 */
-        private const val BUILD_STAMP = "0928-2028"
+        private const val BUILD_STAMP = "0929-1540"
         private const val PING_INTERVAL_MS = 20_000L
         private const val LONG_PRESS_MS = 550L
         private const val MOVE_THROTTLE_MS = 16L
@@ -58,6 +62,7 @@ class ControlActivity : AppCompatActivity(),
     }
 
     private lateinit var desktopView: ImageView
+    private lateinit var previewView: androidx.camera.view.PreviewView
     private lateinit var tipOverlay: TextView
     private lateinit var btnCamera: Button
     private lateinit var btnScreen: Button
@@ -148,6 +153,9 @@ class ControlActivity : AppCompatActivity(),
      * 仍失败则把具体异常类名与信息提示出来。
      */
     private fun startProjectionService(resultCode: Int, data: Intent, attempt: Int) {
+        // 初始化 H.264 流媒体连接（如果尚未连接）
+        if (!ensureStreamSender()) return
+
         ProjectionService.pendingResultCode = resultCode
         ProjectionService.pendingData = data
         ProjectionService.lastError = null
@@ -162,10 +170,24 @@ class ControlActivity : AppCompatActivity(),
             Session.screenOn = true
             syncMediaStatus()
             updateButtons()
-            Toast.makeText(this, "正在启动桌面投屏（含系统声音）…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "正在启动桌面投屏（H.264 + 系统声音）…", Toast.LENGTH_SHORT).show()
             val baseline = Session.screenFrames
             // 服务启动有延迟，稍后核对真实状态
             handler.postDelayed({ verifyScreenCast(baseline) }, 1800)
+            // 投屏一起来就把控制界面退到后台：我们自己的全屏回显、按钮和诊断浮层
+            // 都会被一并录进画面，教师端看到的将是这些 UI 而不是手机的真实屏幕。
+            // 投屏由前台服务独立维持，退后台不影响回传
+            handler.postDelayed({
+                if (isFinishing) return@postDelayed
+                if (!moveTaskToBack(true)) {
+                    try {
+                        startActivity(
+                            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+            }, 400)
         } catch (e: Exception) {
             Log.w(TAG, "startForegroundService 失败(第${attempt + 1}次): $e")
             if (attempt < 1) {
@@ -183,6 +205,30 @@ class ControlActivity : AppCompatActivity(),
                 ).show()
             }
         }
+    }
+
+    /**
+     * 停止桌面投屏并同步状态。三态互斥（控制 / 摄像直播 / 桌面投屏）时复用：
+     * 启动另一个回传功能前先调它。toast 传 null 表示不提示（切换场景）。
+     */
+    private fun stopScreenCast(toast: String?) {
+        screenStarting = false
+        try {
+            stopService(Intent(this, ProjectionService::class.java))
+        } catch (_: Exception) {
+        }
+        Session.screenOn = false
+        syncMediaStatus()
+        updateButtons()
+        if (toast != null) Toast.makeText(this, toast, Toast.LENGTH_SHORT).show()
+    }
+
+    /** 停止摄像直播 */
+    private fun stopCameraCast() {
+        cameraStreamer.stop()
+        Session.cameraOn = false
+        syncMediaStatus()
+        updateButtons()
     }
 
     /** 校验投屏服务是否真的跑起来了，避免「点了没反应」 */
@@ -234,13 +280,17 @@ class ControlActivity : AppCompatActivity(),
         }
 
         desktopView = findViewById(R.id.desktopView)
+        previewView = findViewById(R.id.previewView)
         tipOverlay = findViewById(R.id.tipOverlay)
         btnCamera = findViewById(R.id.btnCamera)
         btnScreen = findViewById(R.id.btnScreen)
         btnDisconnect = findViewById(R.id.btnDisconnect)
         btnColumn = findViewById(R.id.btnColumn)
 
-        cameraStreamer = CameraStreamer(this).also { it.sink = this }
+        cameraStreamer = CameraStreamer(this).also {
+            it.sink = this
+            it.previewView = previewView
+        }
 
         setupTouch()
         setupButtons()
@@ -255,6 +305,29 @@ class ControlActivity : AppCompatActivity(),
         }
 
         connect()
+        handleStopScreenExtra()
+    }
+
+    /**
+     * 处理通知栏「停止投屏」按钮：停掉投屏服务，让手机回到可操控教师桌面的控制界面。
+     * 必须立即同步状态，否则教师端会一直停在「桌面投屏」全屏上。
+     */
+    private fun handleStopScreenExtra() {
+        if (!intent.getBooleanExtra(EXTRA_STOP_SCREEN, false)) return
+        try {
+            stopService(Intent(this, ProjectionService::class.java))
+        } catch (_: Exception) {
+        }
+        Session.screenOn = false
+        syncMediaStatus()
+        // 清掉 extra，避免配置变化重建 Activity 时重复执行
+        intent.removeExtra(EXTRA_STOP_SCREEN)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleStopScreenExtra()
     }
 
     /** 避开系统状态栏 / 刘海 / 手势条，保证右侧按钮完整可见、可点 */
@@ -396,6 +469,15 @@ class ControlActivity : AppCompatActivity(),
         diagView = tv
         updateDiagnostics()
         btnColumn.post { updateDiagnostics() }
+        // 诊断必须实时刷新：只在启动/恢复时刷一次会留下陈值，
+        // 拿旧的 run/sf 去判定「帧有没有发出去」会得出相反结论
+        val tick = object : Runnable {
+            override fun run() {
+                updateDiagnostics()
+                handler.postDelayed(this, 500)
+            }
+        }
+        handler.postDelayed(tick, 500)
     }
 
     private fun updateDiagnostics() {
@@ -415,7 +497,8 @@ class ControlActivity : AppCompatActivity(),
             "  pad=${btnColumn.paddingRight}  tx=${btnColumn.translationX.toInt()}" +
             "\nsf=${Session.screenFrames} cf=${Session.cameraFrames} au=${Session.audioChunks}" +
             "  scrOn=${Session.screenOn} run=${ProjectionService.running}" +
-            "  camOn=${Session.cameraOn} sock=${client?.isOpen}"
+            "  camOn=${Session.cameraOn} sock=${client?.isOpen}" +
+            "\nwhy=${ProjectionService.stopReason}  err=${ProjectionService.lastError}"
     }
 
     /**
@@ -447,12 +530,33 @@ class ControlActivity : AppCompatActivity(),
             Session.screenOn = false
             syncMediaStatus()
         }
+        // 从「桌面投屏已停止」通知进入时，清掉残留通知
+        if (!ProjectionService.running && ProjectionService.stopReason == "sys-revoke") {
+            try {
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                    .cancel(ProjectionService.NOTIFICATION_ID)
+            } catch (_: Exception) {
+            }
+        }
         updateButtons()
         applySystemInsetsFallback()
     }
 
     override fun onDestroy() {
-        teardown()
+        // 定时器/心跳都持有 Activity 引用，即使不是主动退出也必须先清掉，避免泄漏
+        handler.removeCallbacksAndMessages(null)
+        // 相机与解码线程绑定在本实例上，销毁即释放
+        try {
+            cameraStreamer.release()
+        } catch (_: Exception) {
+        }
+        try {
+            decodeExecutor.shutdownNow()
+        } catch (_: Exception) {
+        }
+        // 只有真正退出才拆链路：投屏过程中切到后台，系统可能销毁 Activity，
+        // 若此时 teardown 会 stopService + 断开 WebSocket，投屏和回传会一起死
+        if (isFinishing) teardown()
         super.onDestroy()
     }
 
@@ -474,6 +578,20 @@ class ControlActivity : AppCompatActivity(),
         Session.ip = ip
         Session.port = port
         Session.token = token
+
+        // 投屏期间切后台，系统可能销毁并重建 Activity：此时必须复用已有的
+        // 连接（否则会开出第二条 WebSocket、教师端多出一个控制器），
+        // 只把回调重挂到当前界面上
+        val existing = Session.client
+        if (existing != null) {
+            existing.rebind(this)
+            client = existing
+            connected = existing.isOpen
+            handler.removeCallbacks(pingRunnable)
+            handler.postDelayed(pingRunnable, PING_INTERVAL_MS)
+            updateButtons()
+            return
+        }
 
         setOverlay(getString(R.string.status_connecting), false)
 
@@ -503,6 +621,9 @@ class ControlActivity : AppCompatActivity(),
             } catch (_: Exception) {
             }
         }
+        // 释放 H.264 流媒体连接
+        Session.streamSender?.disconnect()
+        Session.streamSender = null
         val c = client
         client = null
         Session.reset()
@@ -546,7 +667,20 @@ class ControlActivity : AppCompatActivity(),
                     Toast.makeText(this, json.optString("message", "连接错误"), Toast.LENGTH_LONG)
                         .show()
                 }
-                "welcome" -> Log.i(TAG, "收到 welcome: $text")
+                "welcome" -> {
+                    Log.i(TAG, "收到 welcome: $text")
+                    // 教师端联动的 H.264 流媒体端口；0 表示未启动，之后按 控制端口+1 兜底
+                    val sp = json.optInt("streamPort", 0)
+                    if (sp > 0 && sp != Session.streamPort) {
+                        Session.streamPort = sp
+                        // 已有流连接指向别的端口时重建（例如旧版本建到了控制端口上）
+                        val cur = Session.streamSender
+                        if (cur != null && cur.getServerPort() != sp) {
+                            cur.disconnect()
+                            Session.streamSender = null
+                        }
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "消息解析失败: ${e.message}")
@@ -803,12 +937,15 @@ class ControlActivity : AppCompatActivity(),
 
         btnCamera.setOnClickListener {
             if (cameraStreamer.isRunning()) {
+                // 停止摄像直播 → 回到控制模式（显示教师端桌面）
                 cameraStreamer.stop()
                 Session.cameraOn = false
                 syncMediaStatus()
                 updateButtons()
                 Toast.makeText(this, "摄像直播已关闭", Toast.LENGTH_SHORT).show()
             } else {
+                // 三态互斥：启动摄像直播前先停掉桌面投屏
+                if (Session.screenOn || ProjectionService.running) stopScreenCast(null)
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                     == PackageManager.PERMISSION_GRANTED
                 ) startCameraCast()
@@ -837,13 +974,15 @@ class ControlActivity : AppCompatActivity(),
 
         btnScreen.setOnClickListener {
             if (Session.screenOn || ProjectionService.running) {
-                screenStarting = false
-                stopService(Intent(this, ProjectionService::class.java))
-                Session.screenOn = false
-                syncMediaStatus()
-                updateButtons()
-                Toast.makeText(this, "桌面投屏已关闭", Toast.LENGTH_SHORT).show()
+                // 停止桌面投屏 → 回到控制模式（显示教师端桌面）
+                stopScreenCast("桌面投屏已关闭")
             } else {
+                // 三态互斥：启动桌面投屏前先停掉摄像直播
+                if (cameraStreamer.isRunning()) {
+                    cameraStreamer.stop()
+                    Session.cameraOn = false
+                    syncMediaStatus()
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED
@@ -856,7 +995,37 @@ class ControlActivity : AppCompatActivity(),
         }
     }
 
+    /**
+     * 确保 H.264 流媒体 TCP 连接已建立。
+     * 端口取教师端 welcome 消息下发的 streamPort（= 控制端口+1），
+     * 未同步时按 控制端口+1 兜底——**绝不能**直接用 Session.port（那是 WebSocket
+     * 控制端口，裸 TCP 流打过去会让教师端握手失败并疯狂断连重试，双方都卡）。
+     */
+    private fun ensureStreamSender(): Boolean {
+        val ip = Session.ip
+        val port = if (Session.streamPort > 0) Session.streamPort else Session.port + 1
+        if (ip.isBlank() || port <= 1) {
+            Toast.makeText(this, "缺少服务器地址，无法启动 H.264 流", Toast.LENGTH_LONG).show()
+            return false
+        }
+        val cur = Session.streamSender
+        if (cur != null) {
+            if (cur.getServerPort() == port) return true
+            cur.disconnect()
+            Session.streamSender = null
+        }
+        Session.streamSender = TcpStreamSender(ip, port, deviceId = Build.MODEL ?: "Android")
+        Session.streamSender?.connect()
+        Log.i(TAG, "H.264 流媒体连接已初始化: $ip:$port")
+        return true
+    }
+
     private fun startCameraCast() {
+        // 初始化 H.264 流媒体连接（如果尚未连接）
+        if (!ensureStreamSender()) return
+
+        // 先显示预览再绑定相机，确保 CameraX 的 surface 在绑定前已就绪
+        previewView.visibility = View.VISIBLE
         cameraStreamer.start(this) { ok, msg ->
             runOnUiThread {
                 Session.cameraOn = ok
@@ -864,7 +1033,7 @@ class ControlActivity : AppCompatActivity(),
                 updateButtons()
                 if (ok) {
                     val baseline = Session.cameraFrames
-                    Toast.makeText(this, "正在启动摄像直播…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "正在启动摄像直播（H.264）…", Toast.LENGTH_SHORT).show()
                     handler.postDelayed({ verifyCameraCast(baseline) }, 1800)
                 } else {
                     Toast.makeText(this, msg ?: "摄像直播启动失败", Toast.LENGTH_LONG).show()
@@ -904,6 +1073,11 @@ class ControlActivity : AppCompatActivity(),
         Session.cameraOn = camOn
         val scrOn = ProjectionService.running || screenStarting
         Session.screenOn = scrOn
+
+        // 显示策略（三态互斥）：
+        //   控制模式 → 手机显示教师端桌面；摄像直播 → 手机显示本机摄像头画面
+        desktopView.visibility = if (camOn) View.INVISIBLE else View.VISIBLE
+        previewView.visibility = if (camOn) View.VISIBLE else View.GONE
 
         btnCamera.backgroundTintList =
             ContextCompat.getColorStateList(this, if (camOn) R.color.accent else R.color.panel_border)

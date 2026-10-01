@@ -14,6 +14,14 @@
         android:contentDescription="@string/waiting_desktop"
         android:scaleType="fitCenter" />
 
+    <!-- 本机摄像头预览（摄像直播时显示，与控制界面互斥） -->
+    <androidx.camera.view.PreviewView
+        android:id="@+id/previewView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/camera_preview"
+        android:visibility="gone" />
+
     <!-- 空态提示 -->
     <TextView
         android:id="@+id/tipOverlay"
