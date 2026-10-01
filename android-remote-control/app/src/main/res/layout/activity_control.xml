@@ -6,13 +6,21 @@
     android:background="#000000"
     android:keepScreenOn="true">
 
-    <!-- 教师端桌面画面 -->
+    <!-- 教师端桌面画面（旧 JPEG 链路兜底；下行 H.264 就绪后隐藏本控件） -->
     <ImageView
         android:id="@+id/desktopView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@string/waiting_desktop"
         android:scaleType="fitCenter" />
+
+    <!-- 教师端桌面视频（下行 H.264 硬解直显，重写版 P2）。
+         解码器首帧渲染前保持 gone，避免露出黑屏。 -->
+    <SurfaceView
+        android:id="@+id/desktopVideoView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
     <!-- 本机摄像头预览（摄像直播时显示，与控制界面互斥） -->
     <androidx.camera.view.PreviewView

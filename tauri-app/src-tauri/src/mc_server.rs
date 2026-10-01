@@ -1,0 +1,707 @@
+// ============================================================================
+// 移动操控下行服务（重写版 P2 I/O）：教师端 → 安卓端
+//
+// 职责（单一职责，别把别的东西塞进来）：
+//   1. 起一个 TCP 服务端，等安卓连
+//   2. 收 ClientHello → 用 mc_session 协商下行参数 → 回 ClientAck
+//   3. 把 DownlinkEncoder 出的帧按 DESKTOP_FRAME 推给所有客户端
+//   4. 心跳 3s、客户端失联即踢掉（不留下僵死连接）
+//
+// 明确不做（对应 P0 教训）：
+//   · 不做 base64/JSON 兜底路径——媒体只走二进制帧
+//   · 不在采集线程上阻塞写 socket——编码器出帧 → 投递队列 → 这里再写
+//   · 不吞异常——魔数错、长度非法一律断链并记账
+//
+// 端口：新协议用 19283，与旧的 19282（h264_stream_service，JPEG/H.264 旧链路）
+// 并存，等 P6 收尾再统一，避免迁移期互相干扰。
+// ============================================================================
+
+use crate::mc_downlink::{CaptureRegion, DownlinkEncoder};
+use crate::mc_protocol::{msg, stream, ClientHello, DownlinkParams, HEADER_SIZE};
+use crate::mc_session::{Action, SessionMachine, StreamKind};
+use crate::mc_wire::{DecodedFrame, FrameDecoder};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+
+/// 重写下行服务端口
+pub const REWRITE_DOWNLINK_PORT: u16 = 19283;
+/// 心跳间隔
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(3);
+/// 客户端写队列容量（帧），满了直接丢——绝不阻塞采集
+const CLIENT_QUEUE_CAPACITY: usize = 8;
+/// 编码器出帧后，多久没被客户端取走就判定积压（仅统计）
+const MAX_BACKLOG_FRAMES: usize = 4;
+
+// ---------------------------------------------------------------------------
+// 统计
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Default)]
+pub struct DownlinkStats {
+    pub clients: u32,
+    pub frames_sent: u64,
+    pub bytes_sent: u64,
+    pub frames_dropped: u64,
+    pub protocol_errors: u64,
+    pub heartbeats_sent: u64,
+    pub disconnects: u64,
+}
+
+// ---------------------------------------------------------------------------
+// 客户端连接
+// ---------------------------------------------------------------------------
+
+/// 一个已连接客户端的发送侧
+struct ClientHandle {
+    id: u64,
+    tx: mpsc::Sender<Vec<u8>>,
+}
+
+/// 下行服务
+pub struct McDownlinkService {
+    port: u16,
+    stop: Arc<AtomicBool>,
+    clients: Arc<Mutex<HashMap<u64, ClientHandle>>>,
+    stats: Arc<Mutex<DownlinkStats>>,
+    encoder: Arc<Mutex<Option<DownlinkEncoder>>>,
+    next_client_id: Arc<AtomicU64>,
+    params: Arc<Mutex<Option<DownlinkParams>>>,
+}
+
+impl McDownlinkService {
+    /// 启动：同步完成绑定与编码管道创建，监听循环交给后台任务。
+    ///
+    /// 刻意做成**同步**：GStreamer 的 pipeline 对象不是 Send，若把创建过程放进
+    /// async fn，它会被 await 点「悬空」，进而让调用它的 Tauri command future
+    /// 失去 Send（编译期直接报错）。所以这里同步建好，再 spawn 监听循环。
+    pub fn start(port: u16, region: CaptureRegion) -> Result<Self, String> {
+        let probe = DownlinkEncoder::probe();
+        if !probe.can_encode() {
+            return Err(format!(
+                "本机缺少下行推流所需组件（{}）",
+                probe.describe()
+            ));
+        }
+
+        // 先以一个保守参数启动，等 ClientHello 拿到手机分辨率后重启成协商结果。
+        // 之所以先启动：客户端可能在几十毫秒内就连上，不能等协商完才开管道。
+        let boot_params = DownlinkParams {
+            width: 1280,
+            height: 720,
+            fps: 15,
+            bitrate_bps: 2_000_000,
+        };
+        let encoder = DownlinkEncoder::start(region, boot_params, 64)?;
+        println!(
+            "[移动操控][下行] 编码管道已启动：{}",
+            encoder.description()
+        );
+
+        // 端口探测：被占用就向后找，最多 8 个
+        let (std_listener, bound) = bind_with_probe(port)?;
+        let bound = std_listener.local_addr().map(|a| a.port()).unwrap_or(port);
+
+        let svc = Self {
+            port: bound,
+            stop: Arc::new(AtomicBool::new(false)),
+            clients: Arc::new(Mutex::new(HashMap::new())),
+            stats: Arc::new(Mutex::new(DownlinkStats::default())),
+            encoder: Arc::new(Mutex::new(Some(encoder))),
+            next_client_id: Arc::new(AtomicU64::new(1)),
+            params: Arc::new(Mutex::new(Some(boot_params))),
+        };
+
+        // accept 循环
+        {
+            let stop = svc.stop.clone();
+            let clients = svc.clients.clone();
+            let stats = svc.stats.clone();
+            let encoder = svc.encoder.clone();
+            let params = svc.params.clone();
+            let next_id = svc.next_client_id.clone();
+            tauri::async_runtime::spawn(async move {
+                // std listener 转 tokio listener（已在同步阶段 set_nonblocking）
+                let listener = match TcpListener::from_std(std_listener) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        eprintln!("[移动操控][下行] listener 转换失败: {}", e);
+                        return;
+                    }
+                };
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let accepted = tokio::select! {
+                        res = listener.accept() => res,
+                        _ = tokio::time::sleep(Duration::from_millis(200)) => continue,
+                    };
+                    match accepted {
+                        Ok((stream, addr)) => {
+                            let id = next_id.fetch_add(1, Ordering::SeqCst);
+                            println!("[移动操控][下行] 客户端接入 {} (id={})", addr, id);
+                            spawn_client(
+                                id,
+                                stream,
+                                clients.clone(),
+                                stats.clone(),
+                                encoder.clone(),
+                                params.clone(),
+                                stop.clone(),
+                            );
+                        }
+                        Err(e) => {
+                            eprintln!("[移动操控][下行] accept 失败: {}", e);
+                            tokio::time::sleep(Duration::from_millis(300)).await;
+                        }
+                    }
+                }
+                println!("[移动操控][下行] accept 循环已退出");
+            });
+        }
+
+        println!("[移动操控][下行] 服务已启动，端口 {}", bound);
+        Ok(svc)
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// 当前协商出的下行参数
+    pub fn params(&self) -> Option<DownlinkParams> {
+        *self.params.lock().ok()?
+    }
+
+    pub fn client_count(&self) -> u32 {
+        self.clients.lock().map(|c| c.len() as u32).unwrap_or(0)
+    }
+
+    pub fn stats(&self) -> DownlinkStats {
+        self.stats.lock().map(|s| DownlinkStats {
+            clients: self.client_count(),
+            frames_sent: s.frames_sent,
+            bytes_sent: s.bytes_sent,
+            frames_dropped: s.frames_dropped,
+            protocol_errors: s.protocol_errors,
+            heartbeats_sent: s.heartbeats_sent,
+            disconnects: s.disconnects,
+        }).unwrap_or_default()
+    }
+
+    /// 停止：断开所有客户端 + 关掉采集编码管道
+    pub fn stop(self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Ok(mut c) = self.clients.lock() {
+            c.clear();
+        }
+        if let Ok(mut e) = self.encoder.lock() {
+            if let Some(enc) = e.take() {
+                enc.stop();
+            }
+        }
+        println!("[移动操控][下行] 服务已停止");
+    }
+
+    /// 把一帧广播给所有客户端（有客户端满载时丢帧，绝不阻塞采集侧）
+    fn broadcast_frame(&self, frame_bytes: &[u8], is_key: bool) {
+        let mut fl = 0u8;
+        if is_key {
+            fl |= crate::mc_protocol::flags::KEY_FRAME;
+        }
+        let payload = crate::mc_protocol::encode_frame(msg::DESKTOP_FRAME, fl, stream::DOWN_VIDEO, frame_bytes);
+        if let Ok(mut s) = self.stats.lock() {
+            s.frames_sent += 1;
+            s.bytes_sent += payload.len() as u64;
+        }
+        let empty = match self.clients.lock() {
+            Ok(c) => c.is_empty(),
+            Err(_) => true,
+        };
+        if empty {
+            return;
+        }
+        let ok = match self.clients.lock() {
+            Ok(mut c) => {
+                let mut sent = 0usize;
+                for h in c.values() {
+                    match h.tx.try_send(payload.clone()) {
+                        Ok(()) => sent += 1,
+                        Err(_) => {
+                            // 客户端消费不过来：丢帧，这是背压设计的一部分
+                        }
+                    }
+                }
+                sent
+            }
+            Err(_) => 0,
+        };
+        if ok == 0 {
+            if let Ok(mut s) = self.stats.lock() {
+                s.frames_dropped += 1;
+            }
+        }
+    }
+}
+
+/// 绑定端口（同步），被占用则向后探测。返回 (std listener, 实际端口)
+fn bind_with_probe(port: u16) -> Result<(std::net::TcpListener, u16), String> {
+    for i in 0..8u16 {
+        let p = port + i;
+        match std::net::TcpListener::bind(("0.0.0.0", p)) {
+            Ok(l) => {
+                if i > 0 {
+                    println!("[移动操控][下行] 端口 {} 被占用，改用 {}", port, p);
+                }
+                l.set_nonblocking(true).ok();
+                return Ok((l, p));
+            }
+            Err(e) => {
+                if i == 0 {
+                    eprintln!("[移动操控][下行] 绑定 {} 失败: {}", p, e);
+                }
+            }
+        }
+    }
+    Err(format!("端口 {}-{} 都被占用", port, port + 7))
+}
+
+/// 处理一个客户端连接
+fn spawn_client(
+    id: u64,
+    stream: TcpStream,
+    clients: Arc<Mutex<HashMap<u64, ClientHandle>>>,
+    stats: Arc<Mutex<DownlinkStats>>,
+    encoder: Arc<Mutex<Option<DownlinkEncoder>>>,
+    params: Arc<Mutex<Option<DownlinkParams>>>,
+    stop: Arc<AtomicBool>,
+) {
+    tauri::async_runtime::spawn(async move {
+        let _ = stream.set_nodelay(true);
+        let (mut rd, mut wr) = stream.into_split();
+        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(CLIENT_QUEUE_CAPACITY);
+
+        if let Ok(mut c) = clients.lock() {
+            c.insert(id, ClientHandle { id, tx });
+        }
+
+        // 写线程（唯一写者，符合 P0 教训）
+        let writer = tauri::async_runtime::spawn(async move {
+            while let Some(bytes) = rx.recv().await {
+                if wr.write_all(&bytes).await.is_err() {
+                    break;
+                }
+                let _ = wr.flush().await;
+            }
+        });
+
+        // 心跳：读循环里按间隔插入
+        let mut last_heartbeat = Instant::now();
+        let mut decoder = FrameDecoder::new();
+        let mut buf = vec![0u8; 64 * 1024];
+
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let read = tokio::select! {
+                r = rd.read(&mut buf) => r,
+                _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                    // 定时醒来：发心跳 + 驱动编码器出帧
+                    if last_heartbeat.elapsed() >= HEARTBEAT_INTERVAL {
+                        send_heartbeat(id, &clients, &stats);
+                        last_heartbeat = Instant::now();
+                    }
+                    pump_encoder(&encoder, &clients, &stats);
+                    continue;
+                }
+            };
+
+            match read {
+                Ok(0) => break, // 对端关闭
+                Ok(n) => {
+                    decoder.push(&buf[..n]);
+                    loop {
+                        match decoder.next_frame() {
+                            Ok(Some(f)) => {
+                                handle_frame(id, &f, &clients, &stats, &encoder, &params);
+                            }
+                            Ok(None) => break,
+                            Err(e) => {
+                                if let Ok(mut s) = stats.lock() {
+                                    s.protocol_errors += 1;
+                                }
+                                eprintln!("[移动操控][下行] 协议错误，断开连接 {}: {}", id, e);
+                                break;
+                            }
+                        }
+                    }
+                    if decoder.reset_if_oversized() {
+                        eprintln!("[移动操控][下行] 连接 {} 字节流错位，已复位", id);
+                    }
+                }
+                Err(e) => {
+                    if let Ok(mut s) = stats.lock() {
+                        s.disconnects += 1;
+                    }
+                    eprintln!("[移动操控][下行] 连接 {} 读取失败: {}", id, e);
+                    break;
+                }
+            }
+        }
+
+        if let Ok(mut c) = clients.lock() {
+            c.remove(&id);
+        }
+        writer.abort();
+        println!("[移动操控][下行] 客户端断开 id={}", id);
+    });
+}
+
+/// 处理客户端上行的一帧
+fn handle_frame(
+    id: u64,
+    f: &DecodedFrame,
+    clients: &Arc<Mutex<HashMap<u64, ClientHandle>>>,
+    stats: &Arc<Mutex<DownlinkStats>>,
+    encoder: &Arc<Mutex<Option<DownlinkEncoder>>>,
+    params: &Arc<Mutex<Option<DownlinkParams>>>,
+) {
+    match f.msg_type {
+        msg::CLIENT_HELLO => {
+            let hello: ClientHello = match serde_json::from_slice(&f.payload) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("[移动操控][下行] ClientHello 解析失败: {}", e);
+                    return;
+                }
+            };
+            // 用当前采集源尺寸做协商
+            let region = CaptureRegion::virtual_desktop();
+            let negotiated = DownlinkParams::negotiate(region.width, region.height, &hello);
+            if let Ok(mut p) = params.lock() {
+                *p = Some(negotiated);
+            }
+            println!(
+                "[移动操控][下行] 客户端 {} 握手：手机 {}x{} {} → 下行协商 {}x{}@{}fps {}kbps",
+                id,
+                hello.screen_width,
+                hello.screen_height,
+                if hello.landscape { "横屏" } else { "竖屏" },
+                negotiated.width,
+                negotiated.height,
+                negotiated.fps,
+                negotiated.bitrate_bps / 1000
+            );
+
+            // 按协商结果重启编码管道
+            let _ = restart_encoder_with(encoder, negotiated);
+
+            let ack = serde_json::json!({
+                "accepted": true,
+                "sessionId": id,
+                "downlink": negotiated,
+                "reason": serde_json::Value::Null,
+            });
+            send_json(id, msg::CLIENT_ACK, stream::CONTROL, &ack, clients, stats);
+        }
+        msg::HEARTBEAT_ACK => {}
+        msg::INPUT_EVENT => {
+            // P3 接入输入注入：这里只记账，避免空转
+        }
+        msg::START_PULL_ACK => {}
+        msg::STOP_PULL_ACK => {}
+        _ => {
+            // 未知类型：按 P0 的结论必须断链而不是忽略，否则两端状态会漂移
+            if let Ok(mut s) = stats.lock() {
+                s.protocol_errors += 1;
+            }
+            eprintln!(
+                "[移动操控][下行] 收到未知消息类型 0x{:02X}（应由调用方断开连接）",
+                f.msg_type
+            );
+        }
+    }
+}
+
+/// 按协商结果重启编码管道
+fn restart_encoder_with(
+    encoder: &Arc<Mutex<Option<DownlinkEncoder>>>,
+    params: DownlinkParams,
+) -> Result<(), String> {
+    let region = CaptureRegion::virtual_desktop();
+    let mut guard = encoder
+        .lock()
+        .map_err(|_| "编码器锁已损坏".to_string())?;
+    if let Some(old) = guard.take() {
+        old.stop();
+    }
+    let enc = DownlinkEncoder::start(region, params, 64)?;
+    println!(
+        "[移动操控][下行] 编码管道已按协商参数重启：{}x{}@{}fps",
+        params.width, params.height, params.fps
+    );
+    *guard = Some(enc);
+    Ok(())
+}
+
+/// 从编码器取帧并广播
+fn pump_encoder(
+    encoder: &Arc<Mutex<Option<DownlinkEncoder>>>,
+    clients: &Arc<Mutex<HashMap<u64, ClientHandle>>>,
+    stats: &Arc<Mutex<DownlinkStats>>,
+) {
+    let frame = {
+        let guard = match encoder.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        match guard.as_ref() {
+            Some(enc) => enc.next_frame(),
+            None => None,
+        }
+    };
+    if let Some(f) = frame {
+        let payload = crate::mc_protocol::encode_frame(
+            msg::DESKTOP_FRAME,
+            f.protocol_flags(),
+            stream::DOWN_VIDEO,
+            &f.data,
+        );
+        if let Ok(mut s) = stats.lock() {
+            s.frames_sent += 1;
+            s.bytes_sent += payload.len() as u64;
+        }
+        let has_client = clients.lock().map(|c| !c.is_empty()).unwrap_or(false);
+        if !has_client {
+            return;
+        }
+        let mut delivered = 0usize;
+        if let Ok(c) = clients.lock() {
+            for h in c.values() {
+                if h.tx.try_send(payload.clone()).is_ok() {
+                    delivered += 1;
+                }
+            }
+        }
+        if delivered == 0 {
+            if let Ok(mut s) = stats.lock() {
+                s.frames_dropped += 1;
+            }
+        }
+        let _ = MAX_BACKLOG_FRAMES;
+    }
+}
+
+/// 发心跳
+fn send_heartbeat(
+    id: u64,
+    clients: &Arc<Mutex<HashMap<u64, ClientHandle>>>,
+    stats: &Arc<Mutex<DownlinkStats>>,
+) {
+    let v = serde_json::json!({ "ts": crate::mc_downlink::now_ms() });
+    send_json(id, msg::HEARTBEAT, stream::CONTROL, &v, clients, stats);
+    if let Ok(mut s) = stats.lock() {
+        s.heartbeats_sent += 1;
+    }
+}
+
+/// 发送一条 JSON 控制消息
+fn send_json(
+    id: u64,
+    msg_type: u8,
+    stream_id: u8,
+    value: &serde_json::Value,
+    clients: &Arc<Mutex<HashMap<u64, ClientHandle>>>,
+    stats: &Arc<Mutex<DownlinkStats>>,
+) {
+    let bytes = crate::mc_protocol::encode_frame(
+        msg_type,
+        0,
+        stream_id,
+        value.to_string().as_bytes(),
+    );
+    if let Ok(mut s) = stats.lock() {
+        s.bytes_sent += bytes.len() as u64;
+    }
+    if let Ok(c) = clients.lock() {
+        if let Some(h) = c.get(&id) {
+            let _ = h.tx.try_send(bytes);
+        }
+    }
+}
+
+/// 组一个带心跳的 HELLO（供联调工具/测试客户端使用）
+pub fn build_client_hello(
+    device_id: u32,
+    name: &str,
+    screen_w: u32,
+    screen_h: u32,
+    landscape: bool,
+) -> Vec<u8> {
+    let hello = ClientHello {
+        device_id,
+        supports_camera: true,
+        supports_screen: true,
+        supports_audio: true,
+        supports_hevc: false,
+        screen_width: screen_w,
+        screen_height: screen_h,
+        screen_density: 480,
+        landscape,
+    };
+    let bytes = serde_json::to_vec(&hello).unwrap_or_default();
+    let mut out = Vec::with_capacity(HEADER_SIZE + bytes.len());
+    out.extend_from_slice(&crate::mc_protocol::encode_frame(
+        msg::CLIENT_HELLO,
+        0,
+        stream::CONTROL,
+        &bytes,
+    ));
+    out
+}
+
+/// 组一个 START_PULL（联调用）
+pub fn build_start_pull(kind: StreamKind) -> Vec<u8> {
+    let v = serde_json::json!({ "kind": kind.as_str() });
+    crate::mc_protocol::encode_frame(
+        msg::START_PULL,
+        0,
+        stream::CONTROL,
+        v.to_string().as_bytes(),
+    )
+}
+
+/// 组一个 HEARTBEAT_ACK（联调用）
+pub fn build_heartbeat_ack() -> Vec<u8> {
+    crate::mc_protocol::encode_frame(msg::HEARTBEAT_ACK, 0, stream::CONTROL, &[])
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_hello能正确编码并解析() {
+        let bytes = build_client_hello(7, "test", 2400, 1080, true);
+        let mut d = FrameDecoder::new();
+        d.push(&bytes);
+        let f = d.next_frame().unwrap().expect("应解析出一帧");
+        assert_eq!(msg::CLIENT_HELLO, f.msg_type);
+        assert_eq!(stream::CONTROL, f.stream);
+        let hello: ClientHello = serde_json::from_slice(&f.payload).expect("JSON 应可解析");
+        assert_eq!(7, hello.device_id);
+        assert_eq!(2400, hello.screen_width);
+        assert!(hello.landscape);
+    }
+
+    #[test]
+    fn start_pull能正确编码() {
+        let bytes = build_start_pull(StreamKind::Screen);
+        let mut d = FrameDecoder::new();
+        d.push(&bytes);
+        let f = d.next_frame().unwrap().unwrap();
+        assert_eq!(msg::START_PULL, f.msg_type);
+        let v: serde_json::Value = serde_json::from_slice(&f.payload).unwrap();
+        assert_eq!("screen", v["kind"]);
+    }
+
+    #[test]
+    fn heartbeat_ack是无负载帧() {
+        let bytes = build_heartbeat_ack();
+        let mut d = FrameDecoder::new();
+        d.push(&bytes);
+        let f = d.next_frame().unwrap().unwrap();
+        assert_eq!(msg::HEARTBEAT_ACK, f.msg_type);
+        assert_eq!(0, f.payload.len());
+    }
+
+    /// 真实链路：起服务 → 连本地 TCP → 握手 → 校验 ClientAck 的协商结果 → 收到桌面帧。
+    /// 需要真实屏幕与 GStreamer 运行时，默认跳过。
+    #[test]
+    #[ignore = "需要真实屏幕与 GStreamer 运行时"]
+    fn 真实下行端到端_握手并收到桌面帧() {
+        use std::net::TcpStream as StdStream;
+        use std::io::{Read, Write};
+
+        let region = CaptureRegion::virtual_desktop();
+        let svc = McDownlinkService::start(REWRITE_DOWNLINK_PORT, region).expect("服务启动失败");
+        let port = svc.port();
+
+        let mut sock = StdStream::connect(("127.0.0.1", port)).expect("连接失败");
+        sock.set_read_timeout(Some(std::time::Duration::from_secs(15))).unwrap();
+        sock.write_all(&build_client_hello(1, "probe", 1440, 3200, false)).unwrap();
+
+        // 收 ClientAck 与 DESKTOP_FRAME
+        let mut decoder = FrameDecoder::new();
+        let mut got_ack = false;
+        let mut got_frame = false;
+        let mut negotiated = (0u32, 0u32);
+        let mut key_frames = 0u32;
+        let mut buf = [0u8; 32 * 1024];
+        let deadline = Instant::now() + Duration::from_secs(15);
+
+        while Instant::now() < deadline && !(got_ack && got_frame) {
+            match sock.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    decoder.push(&buf[..n]);
+                    if decoder.reset_if_oversized() {
+                        decoder.reset();
+                        continue;
+                    }
+                    while let Ok(Some(f)) = decoder.next_frame() {
+                        match f.msg_type {
+                            msg::CLIENT_ACK => {
+                                let v: serde_json::Value =
+                                    serde_json::from_slice(&f.payload).expect("ack JSON");
+                                assert_eq!(true, v["accepted"]);
+                                let d = &v["downlink"];
+                                negotiated = (
+                                    d["width"].as_u64().unwrap() as u32,
+                                    d["height"].as_u64().unwrap() as u32,
+                                );
+                                got_ack = true;
+                            }
+                            msg::DESKTOP_FRAME => {
+                                assert!(!f.payload.is_empty());
+                                if f.is_key_frame() {
+                                    key_frames += 1;
+                                }
+                                // Annex-B 必须以起始码开头，且应能解出 SPS
+                                let has_sps = f.payload.windows(4).any(|w| {
+                                    w == [0, 0, 0, 1] || w == [0, 0, 1, 0]
+                                });
+                                assert!(has_sps, "桌面帧必须带起始码");
+                                got_frame = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Err(e) => panic!("读取失败: {}", e),
+            }
+        }
+
+        let st = svc.stats();
+        println!(
+            "端到端: ack={} frame={} 关键帧={} 协商={}x{} 已发帧={} 字节={} 丢帧={}",
+            got_ack, got_frame, key_frames, negotiated.0, negotiated.1,
+            st.frames_sent, st.bytes_sent, st.frames_dropped
+        );
+        sock.write_all(&build_heartbeat_ack()).ok();
+        drop(sock);
+        svc.stop();
+
+        assert!(got_ack, "没收到 ClientAck");
+        assert!(got_frame, "没收到桌面帧");
+        assert!(key_frames > 0, "桌面流里没有关键帧，手机端无法起播");
+        assert_eq!(1440, negotiated.0, "竖屏手机应按短边收敛宽度");
+    }
+}

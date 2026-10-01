@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.Button
@@ -62,12 +63,22 @@ class ControlActivity : AppCompatActivity(),
     }
 
     private lateinit var desktopView: ImageView
+
+    /** 教师端桌面视频层（下行 H.264 硬解直显，重写版 P2）。出画面后替代 desktopView。 */
+    private lateinit var desktopVideoView: SurfaceView
     private lateinit var previewView: androidx.camera.view.PreviewView
     private lateinit var tipOverlay: TextView
     private lateinit var btnCamera: Button
     private lateinit var btnScreen: Button
     private lateinit var btnDisconnect: Button
     private lateinit var btnColumn: LinearLayout
+
+    /**
+     * 是否还在用旧的 JPEG 下行帧。
+     * 下行 H.264 出了第一帧就置 false，避免两套解码同时跑（那才是真卡顿）。
+     */
+    @Volatile
+    private var downlinkFramesEnabled = true
 
     private var client: TeacherClient? = null
     private lateinit var cameraStreamer: CameraStreamer
@@ -280,6 +291,7 @@ class ControlActivity : AppCompatActivity(),
         }
 
         desktopView = findViewById(R.id.desktopView)
+        desktopVideoView = findViewById(R.id.desktopVideoView)
         previewView = findViewById(R.id.previewView)
         tipOverlay = findViewById(R.id.tipOverlay)
         btnCamera = findViewById(R.id.btnCamera)
@@ -611,6 +623,8 @@ class ControlActivity : AppCompatActivity(),
 
     private fun teardown() {
         handler.removeCallbacksAndMessages(null)
+        stopDownlink()
+        downlinkFramesEnabled = true
         try {
             cameraStreamer.release()
         } catch (_: Exception) {
@@ -669,6 +683,11 @@ class ControlActivity : AppCompatActivity(),
                 }
                 "welcome" -> {
                     Log.i(TAG, "收到 welcome: $text")
+                    // 重写协议的下行端口（教师端桌面 H.264 推送）
+                    val dp = json.optInt("downlinkPort", 0)
+                    if (dp > 0) {
+                        startDownlinkIfNeeded(dp)
+                    }
                     // 教师端联动的 H.264 流媒体端口；0 表示未启动，之后按 控制端口+1 兜底
                     val sp = json.optInt("streamPort", 0)
                     if (sp > 0 && sp != Session.streamPort) {
@@ -691,6 +710,8 @@ class ControlActivity : AppCompatActivity(),
         if (data.isEmpty()) return
         if (data[0].toInt() and 0xFF != Session.FRAME_DESKTOP) return
         if (data.size < 3) return
+        // 下行 H.264 已经出画面时，不再解码旧 JPEG 帧——两套解码同跑就是卡顿的来源
+        if (!downlinkFramesEnabled) return
         if (!frameDecoding.compareAndSet(false, true)) return
         try {
             decodeExecutor.execute {
@@ -1066,6 +1087,81 @@ class ControlActivity : AppCompatActivity(),
         c.sendMediaStatus(Session.cameraOn, Session.screenOn)
         syncedCamera = Session.cameraOn
         syncedScreen = Session.screenOn
+    }
+
+    // ================================================================
+    // 下行链路（重写版 P2）：教师端桌面 → 手机
+    //
+    // 与旧链路的区别：不再收 JPEG base64 逐帧解码，而是连到教师端的
+    // 下行端口收 H.264，用 MediaCodec 硬解后直显到 SurfaceView。
+    // 视频层出画面后隐藏旧 ImageView，出问题时可切回。
+    // ================================================================
+
+    private var downlink: McDownlinkController? = null
+
+    /** 启动下行链路（幂等）。失败不影响旧的 JPEG 链路。 */
+    private fun startDownlinkIfNeeded(port: Int) {
+        if (downlink != null) return
+        try {
+            val wm = resources.displayMetrics
+            ScreenMetrics.width = wm.widthPixels
+            ScreenMetrics.height = wm.heightPixels
+            ScreenMetrics.density = wm.densityDpi
+            ScreenMetrics.landscape = wm.widthPixels > wm.heightPixels
+
+            val ip = Session.ip
+            if (ip.isBlank()) {
+                Log.w(TAG, "下行链路未启动：缺少教师端 IP")
+                return
+            }
+
+            val ctl = McDownlinkController(deviceId = 1, ui = object : McDownlinkController.Ui {
+                override fun onSurfaceReady(surfaceView: SurfaceView) {
+                    runOnUiThread {
+                        McDownlinkViews.switchToLegacy(surfaceView, desktopView)
+                    }
+                }
+
+                override fun onFirstPicture() {
+                    runOnUiThread {
+                        McDownlinkViews.switchToVideo(desktopVideoView, desktopView, tipOverlay)
+                        // 有了实时画面，关掉旧的 JPEG 帧解码，省 CPU
+                        downlinkFramesEnabled = false
+                    }
+                }
+
+                override fun onStatus(text: String) {
+                    Log.i(TAG, "下行状态: $text")
+                }
+
+                override fun onDisconnected(reason: String) {
+                    runOnUiThread {
+                        McDownlinkViews.switchToLegacy(desktopVideoView, desktopView)
+                        // 下行不可用时回退旧链路
+                        downlinkFramesEnabled = true
+                    }
+                    Log.w(TAG, "下行断开: $reason")
+                }
+            })
+            ctl.onSurfaceReady(desktopVideoView)
+            ctl.start(ip, port, desktopVideoView)
+            downlink = ctl
+            Log.i(TAG, "下行链路已启动 $ip:$port")
+        } catch (e: Exception) {
+            // 下行是新增能力，任何异常都不能影响原有功能
+            Log.w(TAG, "下行链路启动失败，回退旧链路", e)
+            downlink = null
+            downlinkFramesEnabled = true
+        }
+    }
+
+    /** 关闭下行链路 */
+    private fun stopDownlink() {
+        try {
+            downlink?.stop()
+        } catch (_: Exception) {
+        }
+        downlink = null
     }
 
     private fun updateButtons() {

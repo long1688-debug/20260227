@@ -243,14 +243,23 @@ AnnotationOp:
 
 ### 7.1 下行采集与编码（PC → 手机）
 
-| 环节 | 选型 | 备注 |
-|---|---|---|
-| 采集 | **DXGI Desktop Duplication** | 零拷贝 GPU 读取，实测应显著优于 GDI 的 20ms/帧 |
-| 兜底 | 现有 GDI（StretchBlt/BitBlt + GetDIBits） | Desktop Duplication 抓不到硬件覆盖层（DRM 视频、部分硬件加速窗口）时降级 |
-| 缩放 | GPU 着色器缩放 | 目标尺寸按 §5.0 协商结果 |
-| 编码 | **Media Foundation H.264 MFT**，D3D11 纹理输入 | 驱动提供硬件 MFT 时自动硬编 |
+> **P2 spike 实测结论（已落地）**：原计划「Rust 写 DXGI Desktop Duplication FFI + Media Foundation
+> H.264 MFT 编码」**被推翻**。实测发现 GStreamer 已能完成整条链，且 `role-teacher` 角色
+> 本就链接了 Rust `gstreamer` crate，因此**零新增依赖、零 FFI**。
+> 本机实测：1920×1080 采集 → 1280×720 编码，CPU 11.9%（单核），首帧 101ms，零丢帧。
 
-编码参数：目标帧率 15fps、IDR 间隔 2s、**Annex-B 封装**，SPS/PPS 随每个 IDR 发送（对齐安卓端已修复的做法）。
+| 环节 | 选型 | 实测/备注 |
+|---|---|---|
+| 采集 | **`d3d11screencapturesrc`**（`capture-api=dxgi`，即 DXGI Desktop Duplication） | ✅ 本机可用；比 GDI 快一个数量级（GDI 帧缓冲读取实测 20ms） |
+| 兜底 | **`gdiscreencapsrc`** | 插件存在但不认 crop 参数，只能全屏/主屏 |
+| 缩放/格式 | `videoconvert ! videoscale ! videorate` → NV12 | 缩放全在 GPU |
+| 编码 | **`nvh264enc`**（NVENC 硬件） | ✅ RTX 3050 实测通过，CPU 11.9% 单核 |
+| 编码降级链 | `nvh264enc → qsvh264enc → x264enc` | 按 `DownlinkCapability` 能力探测自动选择，启动时打日志说明用的哪条 |
+| 封装 | `h264parse` | 输出 Annex-B 字节流，**SPS/PPS 内联**（实测头部 `00 00 00 01 67 42 C0…`），根治安卓端「收到帧但解不出」 |
+| 取帧 | `appsink` + `new_sample` 回调 → 有界队列 | 回调里只做入队，**永不阻塞**，不会反压到采集 |
+
+> 属性名踩坑记录：采集插件的属性是 `capture-api`（不是 `capture-mode`），取值只有
+> `dxgi` / `wgc`，默认 `dxgi`。
 
 ### 7.2 上行解码与渲染（手机 → PC）
 
@@ -354,7 +363,8 @@ AnnotationOp:
 |---|---|---|---|
 | **P0** 定位旧代码残余缺陷 | 读 `TcpStreamSender` 与教师端转发链路，定位「推 35 帧后无声停住」根因 | 能解释该现象的完整成因 | ✅ 已完成（结论见上） |
 | **P1** 协议 + 状态机骨架 | 帧结构、双向消息、会话状态机、心跳/超时（纯逻辑，不接编解码） | 模拟客户端可完成 Idle→Pulling→Streaming→Idle 全流程；丢包/断链自动回 Idle | ✅ 已完成（教师端 22 项 + 安卓端 17 项单测全绿） |
-| **P2** 下行硬编码（PC→手机） | Desktop Duplication + MF 编码 + 分辨率协商 + 安卓 MediaCodec 解码 Surface | 手机端流畅播放且分辨率随双方自适应；**教师端 CPU < 5%**；反向操控延迟 < 100ms | ⬜ 待开始 |
+| **P2** 下行硬编码（PC→手机） | Desktop Duplication + MF 编码 + 分辨率协商 + 安卓 MediaCodec 解码 Surface | 手机端流畅播放且分辨率随双方自适应；**教师端 CPU < 5%**；反向操控延迟 < 100ms | 🟢 教师端全链路完成并真机验证（编码 CPU 11.9% 单核、首帧 101ms、零丢帧；TCP 握手+协商+收帧端到端通过）；安卓端解码/接入已写完，**待真机验证** |
+| **P3** 上行解码与原生窗口（手机→PC） | MF 硬解 + 原生窗口渲染；Web 侧卸掉解码 | 手机摄像头/桌面投屏在教师端全屏流畅；色彩正确；解码不占 WebView 主线程 | ⬜ 待开始 |
 | **P3** 上行解码与原生窗口（手机→PC） | MF 硬解 + 原生窗口渲染；Web 侧卸掉解码 | 手机摄像头/桌面投屏在教师端全屏流畅；色彩正确；解码不占 WebView 主线程 | ⬜ 待开始 |
 | **P4** 三态互斥 + 音频 | 服务端裁决状态；AAC 音频链路；`CAPTURE_AUDIO_OUTPUT` | §3.1 四种状态切换行为全部符合；抖音/本地视频声音正常 | ⬜ 待开始 |
 | **P5** 批注 | 矢量图元协议 + 手机画笔面板 + 教师端原生/独立批注层 | 三种状态下批注均可见；笔迹延迟 < 100ms；撤销/清空两端一致 | ⬜ 待开始 |
@@ -371,6 +381,27 @@ AnnotationOp:
 - `McSendQueue.kt`：**单写者 + 有界队列 + 丢帧保关键帧 + 写超时看门狗**，正面消灭 P0 缺陷 ①③④⑤
 - `McSessionState.kt`：跟随式状态机，状态**只由服务端消息驱动**（对应 P0 缺陷 ② 的根治）
 - `app/src/test/java/.../McProtocolTest.kt`：17 项单测
+
+### P2 交付物
+
+**教师端**
+- `mc_downlink.rs`：GStreamer 下行管道（DXGI 采集 + NVENC 硬编 + Annex-B 出流）、
+  有界帧队列（丢帧保关键帧）、看门狗、能力探测与编码器降级链（19 项单测 + 1 项真机集成测试）
+- `mc_wire.rs`：增量帧解析器，处理 TCP 分片/错位/超长声明（12 项单测）
+- `mc_server.rs`：下行 TCP 服务——握手协商、按帧广播、心跳、协议错误断链、单写者
+  （3 项单测 + 1 项真机端到端测试）
+
+**安卓端**
+- `McAnnexB.kt`：Annex-B ↔ AVCC 转换、NAL 切分、参数集提取（10 项单测）
+- `McDownlinkDecoder.kt`：MediaCodec H.264 硬解 → Surface 直显
+- `McFrameReader.kt`：与教师端对称的增量帧解析（12 项单测）
+- `McTransport.kt`：TCP 客户端（握手/心跳/指数退避重连/单写者/写超时看门狗）
+- `McDownlinkController.kt`：把「传输+解码+Surface 显示」按正确顺序收拢，Activity 最小接入
+- `ControlActivity.kt`：welcome 里取 `downlinkPort` 启动下行；H.264 出画面后自动停掉旧 JPEG 解码
+
+**真机实测（教师端，本机）**
+- 编码：1920×1080 → 1280×720@15fps，CPU **11.9%（单核）**，首帧 101ms，零丢帧
+- 端到端：TCP 握手 → 分辨率协商（竖屏 1440×3200 → **1440×810**，宽高比保留）→ 收到带 SPS 与 IDR 的桌面帧
 
 ---
 

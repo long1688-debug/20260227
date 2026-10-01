@@ -119,6 +119,8 @@ lazy_static! {
     static ref FRAME_TX: Mutex<Option<broadcast::Sender<Vec<u8>>>> = Mutex::new(None);
     static ref APP_HANDLE: Mutex<Option<AppHandle>> = Mutex::new(None);
     static ref CAPTURE_CONFIG: Mutex<CaptureConfig> = Mutex::new(CaptureConfig::default());
+    /// 重写版下行服务实例（教师端桌面 → 手机，H.264 硬编推流）
+    static ref DOWNLINK: Mutex<Option<crate::mc_server::McDownlinkService>> = Mutex::new(None);
     static ref ACCEPT_TASK: Mutex<Option<tauri::async_runtime::JoinHandle<()>>> =
         Mutex::new(None);
 }
@@ -224,6 +226,25 @@ pub async fn start_mobile_control(
     // 桌面采集线程
     std::thread::spawn(move || capture_loop(tx, app, generation));
 
+    // 重写版下行服务：教师端桌面经 DXGI 采集 + NVENC 硬编，用新协议推给手机。
+    // 与上面那条旧链路（JPEG 走 WS）并存，等 P6 收尾再统一。
+    match crate::mc_server::McDownlinkService::start(
+        crate::mc_server::REWRITE_DOWNLINK_PORT,
+        crate::mc_downlink::CaptureRegion::virtual_desktop(),
+    ) {
+        Ok(svc) => {
+            let p = svc.port();
+            if let Ok(mut d) = DOWNLINK.lock() {
+                *d = Some(svc);
+            }
+            log("下行", &format!("下行服务已启动，端口 {}", p));
+        }
+        Err(e) => {
+            // 下行起不来不影响旧的 JPEG 链路，手机仍可看桌面（只是卡）
+            log("下行", &format!("下行服务启动失败（不影响旧链路）: {}", e));
+        }
+    }
+
     log("[移动操控]", &format!("服务已启动，端口 {}", bound_port));
     Ok(current_status()?)
 }
@@ -232,6 +253,14 @@ pub async fn start_mobile_control(
 #[tauri::command]
 pub async fn stop_mobile_control() -> Result<MobileControlStatus, String> {
     STOP.store(true, Ordering::SeqCst);
+    // 停掉重写下行服务（含采集编码管道）
+    let mut dl = match DOWNLINK.lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    if let Some(svc) = dl.take() {
+        svc.stop();
+    }
     if let Ok(mut slot) = ACCEPT_TASK.lock() {
         if let Some(h) = slot.take() {
             h.abort();
@@ -449,6 +478,9 @@ async fn handle_connection(
             "id": id,
             "desktop": {"width": desk_w, "height": desk_h},
             "streamPort": stream_port,
+            // 重写协议的下行端口：教师端桌面经 H.264 硬编推给手机的通道。
+            // 手机收到后用 ClientHello 协商分辨率，随后收 DESKTOP_FRAME。
+            "downlinkPort": crate::mc_server::REWRITE_DOWNLINK_PORT,
             "protocol": {"desktop": FRAME_DESKTOP, "camera": FRAME_CAMERA, "screen": FRAME_SCREEN, "audio": FRAME_AUDIO}
         }),
     )

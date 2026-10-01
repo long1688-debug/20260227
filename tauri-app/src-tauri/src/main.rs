@@ -163,6 +163,15 @@ mod mobile_control;
 mod mc_protocol;
 #[cfg(feature = "role-teacher")]
 mod mc_session;
+// ===== 移动操控重写：下行推流（P2 教师端桌面 → 手机） =====
+#[cfg(feature = "role-teacher")]
+mod mc_downlink;
+// ===== 移动操控重写：协议 I/O 增量帧解析 =====
+#[cfg(feature = "role-teacher")]
+mod mc_wire;
+// ===== 移动操控重写：下行 TCP 服务（教师端 → 安卓端） =====
+#[cfg(feature = "role-teacher")]
+mod mc_server;
 
 // ===== AirPlay（教师端） =====
 #[cfg(feature = "airplay")]
