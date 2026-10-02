@@ -175,6 +175,11 @@ mod mc_server;
 // ===== 移动操控重写：上行解码（手机 → 教师端原生窗口） =====
 #[cfg(feature = "role-teacher")]
 mod mc_uplink;
+// ===== 移动操控重写：批注（手机 → 教师端矢量图元） =====
+#[cfg(feature = "role-teacher")]
+mod mc_annotation;
+#[cfg(feature = "role-teacher")]
+mod mc_annotation_win;
 
 // ===== AirPlay（教师端） =====
 #[cfg(feature = "airplay")]
@@ -1049,6 +1054,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         mobile_control::refresh_mobile_control_token,
         mobile_control::set_mobile_control_watching,
         mobile_control::get_mc_uplink_status,
+        mobile_control::clear_mc_annotation,
         mobile_control::set_mobile_control_config,
         // H.264 流媒体接收服务（替代 JPEG 推流方案）
         h264_stream_service::start_stream_service,

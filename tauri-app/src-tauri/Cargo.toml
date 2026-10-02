@@ -100,9 +100,6 @@ rand = "0.8"
 # 🎯 临时文件支持（用于 RTSP 转码和 Whisper）
 tempfile = "3"
 
-# 🎯 AI 目标检测（使用已有的 ort crate）
-imageproc = "0.23"
-
 # 快速随机数生成（用于 ONVIF）
 fastrand = "2"
 
@@ -170,6 +167,7 @@ windows = { version = "0.52", features = [
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
@@ -200,7 +198,7 @@ role-teacher = [
     "ai-vision", "capture-device", "virtual-camera", "fire-detection", "webrtc",
     "airplay", "mobile-screen", "camera-db", "server-manage", "speech", "tts",
     "subtitle", "power-ctrl", "toolbar", "udp-broadcast",
-    "gstreamer-decoder", "whisper-feature",
+    "gstreamer-decoder", "whisper-feature", "low-latency-player",
     "dep:tokio-tungstenite"
 ]
 role-student = [

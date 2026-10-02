@@ -254,9 +254,9 @@ class McTransport(
         McProtocol.Msg.INPUT_EVENT, 0, McProtocol.Stream.CONTROL, json.toByteArray(), false
     )
 
-    /** 上报批注图元（P5 接入） */
-    fun sendAnnotation(json: String) = enqueue(
-        McProtocol.Msg.ANNOTATION_OP, 0, McProtocol.Stream.ANNOTATION, json.toByteArray(), false
+    /** 上报批注图元（协议字节，见 [McAnnotationProtocol]） */
+    fun sendAnnotationBytes(bytes: ByteArray): McSendQueue.OfferResult = enqueue(
+        McProtocol.Msg.ANNOTATION_OP, 0, McProtocol.Stream.ANNOTATION, bytes, false
     )
 
     /**

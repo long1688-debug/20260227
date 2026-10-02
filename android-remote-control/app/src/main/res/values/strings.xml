@@ -14,6 +14,20 @@
     <string name="waiting_desktop">等待教师端画面…</string>
     <string name="camera_preview">本机摄像头画面</string>
 
+    <!-- 批注（重写版 P5） -->
+    <string name="btn_annotation">批注</string>
+    <string name="ann_pen">画笔</string>
+    <string name="ann_line">直线</string>
+    <string name="ann_arrow">箭头</string>
+    <string name="ann_rect">矩形</string>
+    <string name="ann_text">文字</string>
+    <string name="ann_eraser">橡皮</string>
+    <string name="ann_undo">撤销</string>
+    <string name="ann_clear">清空</string>
+    <string name="ann_done">完成</string>
+    <string name="ann_hint">在教师端画面上直接画笔迹</string>
+    <string name="ann_text_hint">要写的内容</string>
+
     <string name="status_connecting">正在连接教师端…</string>
     <string name="status_closed">已断开（%1$d %2$s），点击画面重试</string>
     <string name="hint_address">教师端地址，如 192.168.1.8:19281</string>

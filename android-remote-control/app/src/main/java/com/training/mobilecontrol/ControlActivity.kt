@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -19,7 +20,9 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -72,6 +75,24 @@ class ControlActivity : AppCompatActivity(),
     private lateinit var btnScreen: Button
     private lateinit var btnDisconnect: Button
     private lateinit var btnColumn: LinearLayout
+
+    // ===== 批注（重写版 P5）=====
+    private lateinit var btnAnnotation: Button
+    private lateinit var annotationView: McAnnotationView
+    private lateinit var annotationPanel: HorizontalScrollView
+    private lateinit var annToolPen: Button
+    private lateinit var annToolLine: Button
+    private lateinit var annToolArrow: Button
+    private lateinit var annToolRect: Button
+    private lateinit var annToolText: Button
+    private lateinit var annToolEraser: Button
+    private lateinit var annUndo: Button
+    private lateinit var annClear: Button
+    private lateinit var annDone: Button
+
+    /** 批注发送器：与下行共用同一条连接 */
+    private var annSender: McAnnotationSender? = null
+    private var annOn = false
 
     /**
      * 是否还在用旧的 JPEG 下行帧。
@@ -298,6 +319,21 @@ class ControlActivity : AppCompatActivity(),
         btnScreen = findViewById(R.id.btnScreen)
         btnDisconnect = findViewById(R.id.btnDisconnect)
         btnColumn = findViewById(R.id.btnColumn)
+
+        // ===== 批注（重写版 P5）=====
+        btnAnnotation = findViewById(R.id.btnAnnotation)
+        annotationView = findViewById(R.id.annotationView)
+        annotationPanel = findViewById(R.id.annotationPanel)
+        annToolPen = findViewById(R.id.annToolPen)
+        annToolLine = findViewById(R.id.annToolLine)
+        annToolArrow = findViewById(R.id.annToolArrow)
+        annToolRect = findViewById(R.id.annToolRect)
+        annToolText = findViewById(R.id.annToolText)
+        annToolEraser = findViewById(R.id.annToolEraser)
+        annUndo = findViewById(R.id.annUndo)
+        annClear = findViewById(R.id.annClear)
+        annDone = findViewById(R.id.annDone)
+        setupAnnotation()
 
         cameraStreamer = CameraStreamer(this).also {
             it.sink = this
@@ -994,6 +1030,7 @@ class ControlActivity : AppCompatActivity(),
         }
 
         btnScreen.setOnClickListener {
+
             if (Session.screenOn || ProjectionService.running) {
                 // 停止桌面投屏 → 回到控制模式（显示教师端桌面）
                 stopScreenCast("桌面投屏已关闭")
@@ -1166,6 +1203,123 @@ class ControlActivity : AppCompatActivity(),
         downlink = null
         // 连接已随控制器一起关闭，上行不能再往这个句柄写
         Session.mcTransport = null
+    }
+
+    // =======================================================================
+    // 批注（重写版 P5）
+    // =======================================================================
+
+    /**
+     * 批注工具栏接线。
+     *
+     * 与下行共用 `Session.mcTransport` 那条连接（ANNOTATION 通道），
+     * 所以批注不需要额外的端口或连接。
+     */
+    private fun setupAnnotation() {
+        val sender = McAnnotationSender { Session.mcTransport }
+        annSender = sender
+        annotationView.sender = sender
+        annotationView.strokeWidthDp = 3
+
+        btnAnnotation.setOnClickListener { setAnnotationOn(!annOn) }
+
+        fun pick(btn: Button, tool: Int) {
+            btn.setOnClickListener {
+                sender.setTool(tool)
+                annotationView.tool = tool
+                highlightTool()
+            }
+        }
+        pick(annToolPen, McAnnotationProtocol.TOOL_PEN)
+        pick(annToolLine, McAnnotationProtocol.TOOL_LINE)
+        pick(annToolArrow, McAnnotationProtocol.TOOL_ARROW)
+        pick(annToolRect, McAnnotationProtocol.TOOL_RECT)
+        pick(annToolText, McAnnotationProtocol.TOOL_TEXT)
+        pick(annToolEraser, McAnnotationProtocol.TOOL_ERASER)
+
+        annUndo.setOnClickListener {
+            sender.undo()
+            // 本地预览也要跟着退一笔，否则手机上还留着、教师端已经没了
+            undoLocalPreview()
+        }
+        annClear.setOnClickListener {
+            sender.clear()
+            annotationView.clearLocal()
+        }
+        annDone.setOnClickListener { setAnnotationOn(false) }
+
+        annotationView.listener = object : McAnnotationView.Listener {
+            override fun onDown(x: Float, y: Float) {}
+            override fun onMove(x: Float, y: Float) {}
+            override fun onUp(x: Float, y: Float) {}
+
+            override fun onTextRequested(x: Float, y: Float) {
+                promptText { text ->
+                    if (text.isNotBlank()) {
+                        annotationView.addText(x, y, text)
+                        sender.onText(x, y, text, 32)
+                    }
+                }
+            }
+        }
+        highlightTool()
+    }
+
+    private fun setAnnotationOn(on: Boolean) {
+        if (on && Session.mcTransport?.connected != true) {
+            Toast.makeText(this, "下行链路未就绪，无法批注", Toast.LENGTH_SHORT).show()
+            return
+        }
+        annOn = on
+        annSender?.setEnabled(on)
+        annotationView.visibility = if (on) View.VISIBLE else View.GONE
+        annotationPanel.visibility = if (on) View.VISIBLE else View.GONE
+        btnAnnotation.setBackgroundTintList(
+            ContextCompat.getColorStateList(
+                this, if (on) R.color.accent else R.color.panel_border
+            )
+        )
+        if (!on) annotationView.clearLocal()
+        Log.i(TAG, "批注已${if (on) "开启" else "关闭"}")
+    }
+
+    private fun highlightTool() {
+        val t = annSender?.tool ?: McAnnotationProtocol.TOOL_PEN
+        val map = listOf(
+            annToolPen to McAnnotationProtocol.TOOL_PEN,
+            annToolLine to McAnnotationProtocol.TOOL_LINE,
+            annToolArrow to McAnnotationProtocol.TOOL_ARROW,
+            annToolRect to McAnnotationProtocol.TOOL_RECT,
+            annToolText to McAnnotationProtocol.TOOL_TEXT,
+            annToolEraser to McAnnotationProtocol.TOOL_ERASER
+        )
+        for ((b, tool) in map) {
+            b.setBackgroundTintList(
+                ContextCompat.getColorStateList(
+                    this, if (t == tool) R.color.accent else R.color.panel_border
+                )
+            )
+        }
+    }
+
+    /** 撤销本地预览的最后一笔 */
+    private fun undoLocalPreview() {
+        annotationView.post { annotationView.undoLastLocal() }
+    }
+
+    /** 文字工具的输入框 */
+    private fun promptText(onOk: (String) -> Unit) {
+        val input = EditText(this).apply {
+            hint = getString(R.string.ann_text_hint)
+            setSingleLine(false)
+            setTextColor(0xFF111111.toInt())
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.ann_text)
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ -> onOk(input.text.toString()) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun updateButtons() {

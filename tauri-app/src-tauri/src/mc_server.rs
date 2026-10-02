@@ -67,9 +67,14 @@ struct ClientHandle {
 struct UplinkState {
     video: Option<McUplinkDecoder>,
     audio: Option<McAudioPlayer>,
+    /// 批注层。独立透明置顶窗口，不是 WebView 里的 canvas
+    annotation: Option<crate::mc_annotation_win::AnnotationOverlay>,
     last_media_at: Option<Instant>,
     video_frames: u64,
     audio_frames: u64,
+    /// 批注图元增量解析器（TCP 可能把一条操作切成两半）
+    ann_reader: crate::mc_annotation::AnnotationReader,
+    ann_ops: u64,
 }
 
 /// 上行状态快照（给前端看，决定是否要退出 WebView 全屏）
@@ -79,6 +84,10 @@ pub struct UplinkSnapshot {
     pub display_on: bool,
     /// 音频正在播放
     pub audio_on: bool,
+    /// 批注层已开
+    pub annotation_on: bool,
+    /// 批注层当前有多少笔
+    pub annotation_strokes: usize,
     pub video_frames: u64,
     pub audio_frames: u64,
     /// 本机解码能力描述（诊断浮层用）
@@ -104,25 +113,39 @@ impl McDownlinkService {
     /// 这是「三态互斥」的前端那一半。教师端原生窗口是服务端裁决的：
     /// 收到手机第一帧就开、断流 3s 就关。前端不自己判断，只跟随这里。
     pub fn uplink_snapshot(&self) -> UplinkSnapshot {
-        let (display_on, audio_on, video_frames, audio_frames, capability) = match self.uplink.lock() {
-            Ok(st) => (
-                st.video.is_some(),
-                st.audio.is_some(),
-                st.video_frames,
-                st.audio_frames,
-                st.video
-                    .as_ref()
-                    .map(|d| d.capability().describe())
-                    .unwrap_or_else(|| McUplinkDecoder::probe().describe()),
-            ),
-            Err(_) => (false, false, 0, 0, String::new()),
-        };
+        let (display_on, audio_on, ann_on, ann_strokes, video_frames, audio_frames, capability) =
+            match self.uplink.lock() {
+                Ok(st) => (
+                    st.video.is_some(),
+                    st.audio.is_some(),
+                    st.annotation.is_some(),
+                    st.annotation.as_ref().map(|o| o.stroke_count()).unwrap_or(0),
+                    st.video_frames,
+                    st.audio_frames,
+                    st.video
+                        .as_ref()
+                        .map(|d| d.capability().describe())
+                        .unwrap_or_else(|| McUplinkDecoder::probe().describe()),
+                ),
+                Err(_) => (false, false, false, 0, 0, 0, String::new()),
+            };
         UplinkSnapshot {
             display_on,
             audio_on,
+            annotation_on: ann_on,
+            annotation_strokes: ann_strokes,
             video_frames,
             audio_frames,
             capability,
+        }
+    }
+
+    /// 教师端主动清空批注（与手机端 Clear 对称）
+    pub fn clear_annotation(&self) {
+        if let Ok(st) = self.uplink.lock() {
+            if let Some(ov) = st.annotation.as_ref() {
+                ov.clear();
+            }
         }
     }
 
@@ -169,9 +192,12 @@ impl McDownlinkService {
             uplink: Arc::new(Mutex::new(UplinkState {
                 video: None,
                 audio: None,
+                annotation: None,
                 last_media_at: None,
                 video_frames: 0,
                 audio_frames: 0,
+                ann_reader: crate::mc_annotation::AnnotationReader::default(),
+                ann_ops: 0,
             })),
         };
 
@@ -273,6 +299,10 @@ impl McDownlinkService {
             }
             if let Some(p) = u.audio.take() {
                 p.stop();
+            }
+            // 批注层也必须关：它是置顶窗口，漏了就留在屏幕上不走
+            if let Some(ov) = u.annotation.take() {
+                ov.stop();
             }
             u.last_media_at = None;
         }
@@ -496,6 +526,38 @@ fn handle_frame(
                 _ => {}
             }
         }
+        // ── 批注图元：手机画 → 教师端透明层呈现 ──
+        // 批注不走 McSendQueue 的丢弃策略（那边只管媒体帧），
+        // 这里每条必达：丢一笔就是教师端少一块内容。
+        x if x == stream::ANNOTATION => {
+            let mut st = match uplink.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            st.ann_reader.push(&f.payload);
+            loop {
+                match st.ann_reader.next() {
+                    Ok(Some(op)) => {
+                        st.ann_ops += 1;
+                        if st.annotation.is_none() {
+                            // 收到第一笔就开批注层，铺满主屏
+                            if let Err(e) = start_annotation(&mut st) {
+                                eprintln!("[移动操控][批注] 批注层启动失败: {}", e);
+                                return;
+                            }
+                        }
+                        if let Some(ov) = st.annotation.as_ref() {
+                            ov.apply(&op);
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        eprintln!("[移动操控][批注] 协议错误，断链: {}", e);
+                        return;
+                    }
+                }
+            }
+        }
         msg::CLIENT_HELLO => {
             let hello: ClientHello = match serde_json::from_slice(&f.payload) {
                 Ok(v) => v,
@@ -571,6 +633,34 @@ fn restart_encoder_with(
     );
     *guard = Some(enc);
     Ok(())
+}
+
+/// 起批注层：铺满主屏。
+///
+/// 坐标是归一化的，所以窗口大小和笔迹落点解耦——这里先按主屏铺满，
+/// 后面 `sync_annotation_bounds` 会跟随视频窗口/主窗口再校准。
+fn start_annotation(st: &mut UplinkState) -> Result<(), String> {
+    let (sw, sh) = primary_screen_size();
+    let ov = crate::mc_annotation_win::AnnotationOverlay::start(0, 0, sw, sh)?;
+    println!("[移动操控][批注] 批注层已开启 {}x{}", sw, sh);
+    st.annotation = Some(ov);
+    Ok(())
+}
+
+/// 主屏尺寸。批注坐标归一化，尺寸只影响笔画粗细的观感，取不到就退回 1080p。
+fn primary_screen_size() -> (i32, i32) {
+    #[cfg(feature = "role-teacher")]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
+        };
+        let w = GetSystemMetrics(SM_CXSCREEN);
+        let h = GetSystemMetrics(SM_CYSCREEN);
+        if w > 0 && h > 0 {
+            return (w, h);
+        }
+    }
+    (1920, 1080)
 }
 
 /// 上行断流检查：连续 `UPLINK_STALL_TIMEOUT_MS` 没有媒体帧，就关掉原生窗口与音频。

@@ -321,6 +321,19 @@ pub fn get_mc_uplink_status() -> Result<crate::mc_server::UplinkSnapshot, String
     }
 }
 
+/// 教师端主动清空手机画上的批注
+///
+/// 与手机端「清空」对称。一期只做教师端→本机清空；
+/// 让手机端也同步清空需要额外下发一条 AnnotationCmd（P6 统一收）。
+#[tauri::command]
+pub fn clear_mc_annotation() -> Result<(), String> {
+    let dl = DOWNLINK.lock().map_err(|_| "下行服务锁已损坏")?;
+    if let Some(svc) = dl.as_ref() {
+        svc.clear_annotation();
+    }
+    Ok(())
+}
+
 /// 更新采集参数（帧率 / 质量 / 最大宽度）
 #[tauri::command]
 pub fn set_mobile_control_config(
