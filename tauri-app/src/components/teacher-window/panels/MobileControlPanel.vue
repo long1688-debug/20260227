@@ -180,13 +180,13 @@
             @change="applyQuality"
           >
             <option value="fast">
-              流畅（6 fps / 1280p）
+              流畅（5 fps / 1280p）
             </option>
             <option value="balanced">
-              均衡（10 fps / 1600p）
+              均衡（6 fps / 1600p）
             </option>
             <option value="clear">
-              清晰（15 fps / 1920p）
+              清晰（8 fps / 1920p）
             </option>
           </select>
         </div>
@@ -236,7 +236,7 @@ import { getLanIpCandidates } from '@/services/mobileScreenService'
 import {
   buildQrPayload,
   getMobileControlStatus,
-  onMobileFrame,
+  subscribeMobileFrames,
   refreshMobileControlToken,
   setMobileControlConfig,
   setMobileControlWatching,
@@ -347,9 +347,9 @@ const refreshToken = async () => {
 
 const applyQuality = async () => {
   const map = {
-    fast: { fps: 6, quality: 60, maxWidth: 1280 },
-    balanced: { fps: 10, quality: 72, maxWidth: 1600 },
-    clear: { fps: 15, quality: 80, maxWidth: 1920 }
+    fast: { fps: 5, quality: 60, maxWidth: 1280 },
+    balanced: { fps: 6, quality: 72, maxWidth: 1600 },
+    clear: { fps: 8, quality: 80, maxWidth: 1920 }
   }
   try {
     await setMobileControlConfig(map[qualityMode.value] || map.balanced)
@@ -388,16 +388,25 @@ const stopPolling = () => {
 }
 
 // ── 安卓回传帧 ──
+// 缩略图 2fps 就够；逐帧更新会让面板缩略图和大图同时解码，教师端会明显卡顿
+let lastThumbAt = 0
+const THUMB_MIN_INTERVAL = 500
 const handleFrame = (frame) => {
   if (frame.kind === 'audio') {return} // 音频由全屏展示组件播放，面板只管画面
+  const now = Date.now()
+  if (now - lastThumbAt < THUMB_MIN_INTERVAL) {return}
+  lastThumbAt = now
   const id = frame.deviceId
   const prev = deviceFrames.value[id] || {}
+  // Blob URL 代替 base64 dataURL：帧是 WS 二进制通道直发的原始字节
+  const url = URL.createObjectURL(new Blob([frame.data], { type: 'image/jpeg' }))
+  if (prev[frame.kind]) {URL.revokeObjectURL(prev[frame.kind])}
   deviceFrames.value = {
     ...deviceFrames.value,
     [id]: {
       ...prev,
-      name: frame.deviceName,
-      [frame.kind]: `data:image/jpeg;base64,${frame.data}`,
+      name: frame.deviceName || prev.name,
+      [frame.kind]: url,
       ts: frame.ts
     }
   }
@@ -415,7 +424,8 @@ const openPreview = (controller, kind) => {
 
 onMounted(async () => {
   try {
-    unlistenFrame = await onMobileFrame(handleFrame)
+    // 双通道订阅：优先本地 WS 二进制帧通道，WS 不可用自动回退 Tauri IPC 事件
+    unlistenFrame = subscribeMobileFrames(handleFrame)
     await setMobileControlWatching(true)
   } catch (e) {
     console.warn('[移动操控] 订阅回传帧失败:', e)
@@ -423,7 +433,31 @@ onMounted(async () => {
   await loadIpCandidates()
   await loadStatus(false)
   await applyQuality()
+
+  // 自动启动服务。
+  //
+  // 以前每次重启教师端都要手动点一次「启动服务」，漏了就变成
+  // 「手机连不上」——端口没监听，手机报 Host unreachable，
+  // 而这个失败现象完全看不出是没启动服务。本机联调因此浪费一轮。
+  // 新协议的下行(19283)、上行裁决、批注全挂在这个服务上，
+  // 所以这里默认拉起来；用户手动停过之后不再自动重启。
+  if (!status.value?.running && !autoStartSuppressed.value) {
+    try {
+      status.value = await startMobileControl()
+      startPolling()
+      await regenerateQr()
+      console.log('[移动操控] 服务已自动启动')
+    } catch (e) {
+      console.warn('[移动操控] 自动启动服务失败，可在面板里手动启动:', e)
+    }
+  }
   if (status.value?.running) {startPolling()}
+})
+
+// 用户手动停过服务就不再自动拉起（本会话内有效）
+const autoStartSuppressed = ref(false)
+watch(() => status.value?.running, (v) => {
+  if (v === false) {autoStartSuppressed.value = true}
 })
 
 onUnmounted(async () => {

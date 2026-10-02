@@ -779,6 +779,26 @@ class ControlActivity : AppCompatActivity(),
             connected = false
             handler.removeCallbacks(pingRunnable)
             setOverlay(getString(R.string.status_closed, code, reason.ifBlank { "closed" }), true)
+            // 把「实际连的是哪个地址」一起显示出来。
+            //
+            // 「Host unreachable」和「Connection refused」是两回事：
+            //   前者 = 这个 IP 在网络上根本不存在（教师机 IP 变了、旧地址过期）
+            //   后者 = 机器在，但那个端口没监听（教师端服务没启动）
+            // 只报一句「已断开」两种情况长得一样，白排查过一轮。
+            if (!remote) {
+                val target = "${Session.ip}:${Session.port}"
+                val hint = when {
+                    reason.contains("unreachable", true) ->
+                        "\n连的是 $target。该 IP 可能已过期——教师端换了网络，" +
+                            "请回到教师端面板重新扫码。"
+                    reason.contains("refused", true) ->
+                        "\n连的是 $target。机器在但端口没开——教师端「移动操控」面板" +
+                            "里点一下「启动服务」。"
+                    else -> "\n连的是 $target。"
+                }
+                Log.w(TAG, "[连接失败] $target → code=$code reason=$reason$hint")
+                tipOverlay.text = getString(R.string.status_closed, code, reason.ifBlank { "closed" }) + hint
+            }
             // 关掉本地回传，避免对着断开的连接空转
             if (cameraStreamer.isRunning()) cameraStreamer.stop()
             Session.cameraOn = false
