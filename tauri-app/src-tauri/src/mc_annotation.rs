@@ -305,10 +305,22 @@ pub struct AnnotationDoc {
     open: Option<Stroke>,
     /// seq 去重 + 乱序重排。断线重连时手机 seq 从头重发，靠它丢弃重复
     last_seq: u32,
-    /// 撤销栈：保存被擦除/被撤销的笔画，按撤销序倒序恢复
-    undo_stack: Vec<Stroke>,
+    /// 撤销栈：按动作倒序保存，「撤销」逐条回退
+    undo_stack: Vec<UndoEntry>,
     /// 撤销栈上限，防止无限增长
     pub undo_limit: usize,
+}
+
+/// 一次可撤销的动作
+///
+/// 撤销必须**按动作回退**，而不是「删掉最后一笔」——后者在「擦除之后」会删错对象：
+/// 「画 A → 画 B → 擦掉 B → 撤销」本该恢复 B，旧实现却会删掉 A。
+#[derive(Debug, Clone)]
+enum UndoEntry {
+    /// 撤销「一笔完成」：记录被移除的笔画
+    Removed(Stroke),
+    /// 撤销「一次擦除」：记录被恢复的笔画
+    Restored(Vec<Stroke>),
 }
 
 /// 一次 apply 的结果，供上层决定要不要触发重绘
@@ -384,6 +396,7 @@ impl AnnotationDoc {
             Op::EndStroke => {
                 if let Some(s) = self.open.take() {
                     // 只有两个点以内也留着：点一下就是一个点，不该消失
+                    self.push_undo(UndoEntry::Removed(s.clone()));
                     self.strokes.push(s);
                     ApplyResult::Changed
                 } else {
@@ -394,14 +407,16 @@ impl AnnotationDoc {
                 if op.points.len() < 2 {
                     return ApplyResult::Ignored;
                 }
-                self.strokes.push(Stroke {
+                let s = Stroke {
                     id: op.stroke_id,
                     tool: op.tool,
                     color: op.color,
                     width: op.width,
                     points: op.points.iter().take(2).map(|p| p.clamped()).collect(),
                     text: String::new(),
-                });
+                };
+                self.push_undo(UndoEntry::Removed(s.clone()));
+                self.strokes.push(s);
                 ApplyResult::Changed
             }
             Op::Text => {
@@ -412,7 +427,7 @@ impl AnnotationDoc {
                 if op.text.is_empty() {
                     return ApplyResult::Ignored;
                 }
-                self.strokes.push(Stroke {
+                let s = Stroke {
                     id: op.stroke_id,
                     tool: Tool::Text,
                     color: op.color,
@@ -420,7 +435,9 @@ impl AnnotationDoc {
                     width: op.width.max(8),
                     points: vec![p],
                     text: op.text.clone(),
-                });
+                };
+                self.push_undo(UndoEntry::Removed(s.clone()));
+                self.strokes.push(s);
                 ApplyResult::Changed
             }
             Op::Erase => {
@@ -444,21 +461,13 @@ impl AnnotationDoc {
                 if self.strokes.len() == before {
                     return ApplyResult::Ignored;
                 }
-                // 逆序入栈，这样连续撤销能按相反顺序恢复
-                for s in removed.into_iter().rev() {
-                    if self.undo_stack.len() >= self.undo_limit {
-                        self.undo_stack.remove(0);
-                    }
-                    self.undo_stack.push(s);
-                }
+                // 整批作为**一个**撤销动作：一次擦除撤一次就该全回来，
+                // 而不是要按笔画数撤好几次
+                self.push_undo(UndoEntry::Restored(removed));
                 ApplyResult::Changed
             }
             Op::Undo => {
-                if let Some(s) = self.strokes.pop() {
-                    if self.undo_stack.len() >= self.undo_limit {
-                        self.undo_stack.remove(0);
-                    }
-                    self.undo_stack.push(s);
+                if self.undo_one() {
                     ApplyResult::Changed
                 } else {
                     ApplyResult::Ignored
@@ -473,6 +482,35 @@ impl AnnotationDoc {
                 self.undo_stack.clear();
                 ApplyResult::Changed
             }
+        }
+    }
+
+    /// 压入撤销栈（超上限丢最老的）
+    fn push_undo(&mut self, e: UndoEntry) {
+        if self.undo_stack.len() >= self.undo_limit {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(e);
+    }
+
+    /// 回退最近一个动作。返回是否有东西可撤。
+    fn undo_one(&mut self) -> bool {
+        match self.undo_stack.pop() {
+            Some(UndoEntry::Removed(s)) => {
+                // 按 id 删：可能被更晚的擦除动过，位置不一定在末尾
+                if let Some(p) = self.strokes.iter().position(|x| x.id == s.id) {
+                    self.strokes.remove(p);
+                }
+                true
+            }
+            Some(UndoEntry::Restored(v)) => {
+                // 逆序插回，保持原来的先后次序
+                for s in v.into_iter().rev() {
+                    self.strokes.push(s);
+                }
+                true
+            }
+            None => false,
         }
     }
 
@@ -529,40 +567,9 @@ impl AnnotationReader {
 }
 
 // ---------------------------------------------------------------------------
-// 笔画生成：手机端采样 → 协议操作
+// （采样去抖在手机端做，见 Kotlin 侧 McAnnotationSender 的 MIN_DIST/MIN_SAMPLE_MS。
+//   教师端不再重复去抖：多点采样只影响带宽，不影响正确性。）
 // ---------------------------------------------------------------------------
-
-/// 采样成点序列：按最小间距去抖。
-/// 30Hz 上报但只保留真正有位移的点——手抖不产生数据，静止时零带宽。
-pub struct StrokeSampler {
-    last: Option<Point>,
-    min_dist: f32,
-}
-
-impl StrokeSampler {
-    pub fn new(min_dist: f32) -> StrokeSampler {
-        StrokeSampler {
-            last: None,
-            min_dist,
-        }
-    }
-
-    /// 该点是否值得上报
-    pub fn accept(&mut self, p: Point) -> bool {
-        let p = p.clamped();
-        match self.last {
-            Some(l) if dist(l.x, l.y, p.x, p.y) < self.min_dist => false,
-            _ => {
-                self.last = Some(p);
-                true
-            }
-        }
-    }
-
-    pub fn reset(&mut self) {
-        self.last = None;
-    }
-}
 
 #[cfg(test)]
 #[allow(non_snake_case)]
@@ -739,13 +746,26 @@ mod tests {
     }
 
     #[test]
-    fn 采样器按最小间距去抖() {
-        let mut s = StrokeSampler::new(0.005);
-        assert!(s.accept(Point::new(0.100, 0.100)));
-        // 位移 0.001 < 0.005：手抖，丢弃
-        assert!(!s.accept(Point::new(0.101, 0.100)));
-        // 明显位移：上报
-        assert!(s.accept(Point::new(0.120, 0.100)));
+    fn 采样去抖在手机端做教师端不重复() {
+        // 教师端不再去抖：同一笔画里位置重复的点应该被保留，
+        // 否则「按住不动再拖走」会在教师端断成两笔
+        let mut d = AnnotationDoc::new();
+        d.apply(&{
+            let mut o = AnnotationOp::new(1, 1, Op::BeginStroke, Tool::Pen);
+            o.points = vec![Point::new(0.1, 0.1)];
+            o
+        });
+        d.apply(&{
+            let mut o = AnnotationOp::new(2, 1, Op::Point, Tool::Pen);
+            o.points = vec![
+                Point::new(0.1, 0.1),
+                Point::new(0.1, 0.1),
+                Point::new(0.5, 0.5),
+            ];
+            o
+        });
+        d.apply(&AnnotationOp::new(3, 1, Op::EndStroke, Tool::Pen));
+        assert_eq!(d.strokes()[0].points.len(), 4, "重复点应保留，保证一笔连续");
     }
 
     #[test]
@@ -774,11 +794,134 @@ mod tests {
                 Tool::Pen,
                 &[(0.1, 0.1 * (i as f32 + 1.0)), (0.2, 0.1)],
             );
+            assert!(
+                d.stats().1 <= 3,
+                "画到第 {} 笔时撤销栈已有 {} 条，超出上限",
+                i + 1,
+                d.stats().1
+            );
         }
-        for _ in 0..10 {
+        // 上限 3 意味着只能撤最近 3 笔；再撤就无动作可撤（被裁掉了）
+        for _ in 0..3 {
+            seq += 1;
+            assert_eq!(
+                d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen)),
+                ApplyResult::Changed
+            );
+        }
+        assert_eq!(d.strokes().len(), 7, "10 笔撤掉 3 笔应剩 7 笔");
+        seq += 1;
+        assert_eq!(
+            d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen)),
+            ApplyResult::Ignored,
+            "超出上限的更早动作已被裁掉，不该还能撤"
+        );
+        assert_eq!(d.strokes().len(), 7);
+    }
+
+    /// 回归：撤销「擦除」要恢复被擦掉的笔画。
+    ///
+    /// 之前的实现把被擦的笔画只 push 进 undo_stack 却从不读回，
+    /// 于是「画 A → 画 B → 擦掉 B → 撤销」会**删掉 A**，B 还不回来。
+    /// 症状是教师端上「擦错了撤销不回来，反倒别的笔迹没了」。
+    #[test]
+    fn 撤销擦除要恢复被擦的笔画() {
+        let mut d = AnnotationDoc::new();
+        let mut seq = 0u32;
+        pen_stroke(&mut d, 1, &mut seq, Tool::Pen, &[(0.10, 0.50), (0.20, 0.50)]);
+        pen_stroke(&mut d, 2, &mut seq, Tool::Pen, &[(0.70, 0.50), (0.80, 0.50)]);
+        assert_eq!(d.strokes().len(), 2);
+
+        // 擦掉 B（id=2）
+        seq += 1;
+        let mut e = AnnotationOp::new(seq, 0, Op::Erase, Tool::Eraser);
+        e.points = vec![Point::new(0.75, 0.50)];
+        assert_eq!(d.apply(&e), ApplyResult::Changed);
+        assert_eq!(d.strokes().len(), 1);
+
+        // 撤销：应恢复 B，而不是删掉 A
+        seq += 1;
+        assert_eq!(d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen)), ApplyResult::Changed);
+        assert_eq!(d.strokes().len(), 2, "撤销擦除后应有两条笔画");
+        let ids: Vec<u32> = d.strokes().iter().map(|s| s.id).collect();
+        assert!(ids.contains(&1), "A 不能被误删");
+        assert!(ids.contains(&2), "B 应该被恢复");
+    }
+
+    /// 撤销「画完一笔」要移除那一笔
+    #[test]
+    fn 撤销新笔画要移除它() {
+        let mut d = AnnotationDoc::new();
+        let mut seq = 0u32;
+        pen_stroke(&mut d, 1, &mut seq, Tool::Pen, &[(0.10, 0.10), (0.20, 0.20)]);
+        pen_stroke(&mut d, 2, &mut seq, Tool::Pen, &[(0.30, 0.30), (0.40, 0.40)]);
+        seq += 1;
+        assert_eq!(d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen)), ApplyResult::Changed);
+        let ids: Vec<u32> = d.strokes().iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![1], "应剩最早那笔");
+    }
+
+    /// 连续撤销要按相反顺序逐笔回退
+    #[test]
+    fn 连续撤销逐笔回退() {
+        let mut d = AnnotationDoc::new();
+        let mut seq = 0u32;
+        for i in 0..3 {
+            pen_stroke(
+                &mut d,
+                i as u32 + 1,
+                &mut seq,
+                Tool::Pen,
+                &[(0.1, 0.1 * (i as f32 + 1.0)), (0.2, 0.1)],
+            );
+        }
+        for expect in [2usize, 1, 0] {
             seq += 1;
             d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen));
+            assert_eq!(d.strokes().len(), expect);
         }
-        assert_eq!(d.stats().1, 3, "撤销栈应被裁到上限");
+        // 撤到底了，再撤应当无事发生
+        seq += 1;
+        assert_eq!(d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen)), ApplyResult::Ignored);
+    }
+
+    /// 混合顺序：擦 → 画 → 撤销 → 撤销 应当一路正确回退
+    #[test]
+    fn 擦与画混合撤销() {
+        let mut d = AnnotationDoc::new();
+        let mut seq = 0u32;
+        pen_stroke(&mut d, 1, &mut seq, Tool::Pen, &[(0.10, 0.50), (0.20, 0.50)]);
+        pen_stroke(&mut d, 2, &mut seq, Tool::Pen, &[(0.70, 0.50), (0.80, 0.50)]);
+        // 擦掉 B
+        seq += 1;
+        let mut e = AnnotationOp::new(seq, 0, Op::Erase, Tool::Eraser);
+        e.points = vec![Point::new(0.75, 0.50)];
+        d.apply(&e);
+        assert_eq!(d.strokes().len(), 1);
+        // 再画 C
+        pen_stroke(&mut d, 3, &mut seq, Tool::Pen, &[(0.40, 0.40), (0.45, 0.45)]);
+        assert_eq!(d.strokes().len(), 2);
+        // 撤销 → 撤掉 C
+        seq += 1;
+        d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen));
+        assert_eq!(d.strokes().len(), 1);
+        // 再撤销 → 恢复 B
+        seq += 1;
+        d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen));
+        let ids: Vec<u32> = d.strokes().iter().map(|s| s.id).collect();
+        assert!(ids.contains(&1) && ids.contains(&2), "A、B 都应还在: {:?}", ids);
+    }
+
+    /// 清空不可撤销（清空就是清空）
+    #[test]
+    fn 清空后再撤销不回退() {
+        let mut d = AnnotationDoc::new();
+        let mut seq = 0u32;
+        pen_stroke(&mut d, 1, &mut seq, Tool::Pen, &[(0.1, 0.1), (0.2, 0.2)]);
+        seq += 1;
+        d.apply(&AnnotationOp::new(seq, 0, Op::Clear, Tool::Pen));
+        seq += 1;
+        assert_eq!(d.apply(&AnnotationOp::new(seq, 0, Op::Undo, Tool::Pen)), ApplyResult::Ignored);
+        assert!(d.is_empty());
     }
 }
