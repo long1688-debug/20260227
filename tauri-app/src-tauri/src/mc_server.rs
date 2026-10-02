@@ -12,8 +12,8 @@
 //   · 不在采集线程上阻塞写 socket——编码器出帧 → 投递队列 → 这里再写
 //   · 不吞异常——魔数错、长度非法一律断链并记账
 //
-// 端口：新协议用 19283，与旧的 19282（h264_stream_service，JPEG/H.264 旧链路）
-// 并存，等 P6 收尾再统一，避免迁移期互相干扰。
+// 端口：新协议用 19287，与旧链路（19281 控制 WS / 19282 H.264 流 /
+// 19283..19286 帧通道 WS）完全错开，等 P6 收尾再统一，避免迁移期互相干扰。
 // ============================================================================
 
 use crate::mc_downlink::{CaptureRegion, DownlinkEncoder};
@@ -30,7 +30,50 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 
 /// 重写下行服务端口
-pub const REWRITE_DOWNLINK_PORT: u16 = 19283;
+pub const REWRITE_DOWNLINK_PORT: u16 = 19287;
+
+/// 旧链路占用端口的区间：控制 WS 19281 / H.264 流 19282 /
+/// 帧通道 WS 探测 19283..19286（h264_stream_service 里的
+/// `for p in (port+1)..(port+5)`）。
+///
+/// 新协议端口必须避开这个区间——真机联调踩过：下行曾定在 19283，
+/// 与帧通道 WS 撞车，两个服务并发抢同一个端口，非确定性谁先 bind 谁拿到。
+/// 撞上时下行静默失败，只留一行「不影响旧链路」的日志，
+/// 表现为「手机连不上」，极难定位。
+pub const LEGACY_PORT_RANGE: std::ops::RangeInclusive<u16> = 19281..=19286;
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod port_tests {
+    use super::*;
+
+    /// 下行端口不能落在旧链路占用的区间里。
+    ///
+    /// 这条如果被违反，后果是「下行随机失效」——因为两个服务并发抢端口，
+    /// 谁赢看调度。所以必须是单测钉死，不能靠约定。
+    #[test]
+    fn 下行端口不与旧链路冲突() {
+        assert!(
+            !LEGACY_PORT_RANGE.contains(&REWRITE_DOWNLINK_PORT),
+            "下行端口 {} 落在旧链路区间 {:?} 内，会与帧通道 WS 抢端口",
+            REWRITE_DOWNLINK_PORT,
+            LEGACY_PORT_RANGE
+        );
+    }
+
+    /// 旧链路探测范围的上界要小于新端口，否则探测会撞进新端口
+    #[test]
+    fn 旧链路探测范围够不到新端口() {
+        // h264_stream_service: for p in (port+1)..(port+5)，port=19282 → 19283..=19286
+        let probe_max = 19282 + 5 - 1;
+        assert!(
+            REWRITE_DOWNLINK_PORT > probe_max,
+            "旧链路探测到 {}，新端口 {} 必须更大",
+            probe_max,
+            REWRITE_DOWNLINK_PORT
+        );
+    }
+}
 /// 心跳间隔
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(3);
 /// 客户端写队列容量（帧），满了直接丢——绝不阻塞采集
@@ -933,6 +976,35 @@ mod tests {
         let f = d.next_frame().unwrap().unwrap();
         assert_eq!(msg::HEARTBEAT_ACK, f.msg_type);
         assert_eq!(0, f.payload.len());
+    }
+
+    /// 防回归：新协议下行端口不能与旧链路的帧通道 WS 抢同一个端口。
+    ///
+    /// 真机联调踩过：下行曾定在 19283，而 `h264_stream_service` 会在
+    /// 19282 之后探测 19283..19286 给帧通道 WS 用。两个服务在
+    /// `start_mobile_control` 里**并发**抢 19283，谁先 bind 谁拿到——
+    /// 非确定性。撞上时下行静默失败，只留一行普通日志，
+    /// 现象是「手机连不上」，排查方向完全跑偏。
+    ///
+    /// 这个测试真的把两个监听都起起来，验证新端口能被绑住。
+    #[test]
+    fn 下行端口不被旧链路探测范围占用() {
+        use std::net::TcpListener;
+        // 模拟旧链路：绑定 19282 后探测 19283..19286
+        let mut occupied = Vec::new();
+        for p in LEGACY_PORT_RANGE {
+            if let Ok(l) = TcpListener::bind(("127.0.0.1", p)) {
+                occupied.push((p, l));
+            }
+        }
+        // 新下行端口必须还能绑上（若失败说明落进了 occupied 区间）
+        let res = TcpListener::bind(("127.0.0.1", REWRITE_DOWNLINK_PORT));
+        assert!(
+            res.is_ok(),
+            "下行端口 {} 已被旧链路占用（区间 {:?}）",
+            REWRITE_DOWNLINK_PORT,
+            occupied.iter().map(|(p, _)| *p).collect::<Vec<_>>()
+        );
     }
 
     /// 真实链路：起服务 → 连本地 TCP → 握手 → 校验 ClientAck 的协商结果 → 收到桌面帧。
