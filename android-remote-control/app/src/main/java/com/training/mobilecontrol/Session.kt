@@ -38,7 +38,16 @@ object Session {
     @Volatile
     var screenOn: Boolean = false
 
-    /** 上行媒体帧计数（用于自检是否真的发出去了） */
+    /**
+     * 音频链路状态说明（联调诊断用）。
+     *
+     * 「教师端没有声音」有好几种断法，而这几种在教师端日志上长得一模一样——
+     * 都是「一个 UP_AUDIO 帧都没到」。所以把断点直接写在手机侧，
+     * 随心跳送到教师端控制台，不用看安卓 logcat 也能定位。
+     */
+    @Volatile
+    var audioNote: String = ""
+
     @Volatile
     var cameraFrames: Long = 0
 

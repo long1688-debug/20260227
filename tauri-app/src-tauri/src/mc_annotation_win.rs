@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 教师端批注层：独立透明置顶窗口（Direct2D 矢量渲染）
 //
 // 为什么是「独立窗口」而不是画进视频窗口：
@@ -860,10 +860,94 @@ mod tests {
         ov.stop();
     }
 
+    /// 验证「视频窗口能真的铺满屏幕」。
+    ///
+    /// 起因：真机截图显示窗口只有视频尺寸、没有铺满。
+    /// 实测结论（gst-launch + 枚举窗口，逐步验证）：
+    /// - 光写 `fullscreen=true` → **无效**，窗口 = 视频尺寸
+    ///   （gst-inspect 原话：Ignored when "fullscreen-toggle-mode" does not
+    ///    include "property"；默认值 none）
+    /// - 加 `fullscreen-toggle-mode=property` → **有效**，1920x1080 可见
+    /// - 用 Win32 SetWindowPos 改尺寸 → **无效**，被 sink 每帧重设回视频尺寸
+    ///
+    /// 这个测试用生产同一条管道描述（build_description），
+    /// 保证测的就是实际会跑的那条。
+    #[test]
+    #[ignore = "需要桌面会话与 GStreamer 运行时"]
+    fn 视频窗口能铺满屏幕() {
+        use gstreamer as gst;
+        use gstreamer::prelude::*;
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, GetWindowRect, IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN,
+        };
+
+        gst::init().expect("GStreamer 初始化失败");
+
+        let cap = super::super::mc_uplink::UplinkCapability {
+            nvdec: true,
+            qsv: false,
+            software: true,
+            d3d11sink: true,
+        };
+        let desc = super::super::mc_uplink::build_description(
+            &cap,
+            super::super::mc_uplink::RenderTarget::Window { fullscreen: true },
+        )
+        .expect("构造管道描述失败");
+        // 只替换数据源与解码器，其余（尤其是 sink 那串属性）保持生产形态，
+        // 否则测到的就不是实际会跑的那条管道。
+        let test_desc = desc
+            .replacen(
+                "appsrc name=upstream_src is-live=true format=time do-timestamp=true",
+                "videotestsrc num-buffers=900",
+                1,
+            )
+            .replacen("h264parse", "video/x-raw,width=320,height=240", 1)
+            // 测试源是原始画面，H.264 解码器要剥掉，否则协商不过、没有帧、没有窗口
+            .replacen("nvh264dec !", "", 1)
+            .replacen("qsvh264dec !", "", 1)
+            .replacen("avdec_h264 !", "", 1);
+        println!("测试管道: {}", test_desc);
+        assert!(
+            !test_desc.contains("h264dec"),
+            "测试管道里不该再有 H.264 解码器：{}",
+            test_desc
+        );
+
+        let video = gst::parse::launch(&test_desc).expect("视频管道起不来");
+        video.set_state(gst::State::Playing).unwrap();
+
+        let mut h = None;
+        for _ in 0..40 {
+            if let Some(x) = super::super::mc_uplink::find_gst_window() {
+                h = Some(x);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let h = h.expect("没找到 GSTD3D11 窗口");
+
+        let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        std::thread::sleep(std::time::Duration::from_millis(900));
+
+        unsafe {
+            let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            GetWindowRect(h, &mut r).ok();
+            let (w, hh) = (r.right - r.left, r.bottom - r.top);
+            let vis: bool = IsWindowVisible(h).as_bool();
+            println!("窗口: {}x{} 可见={}（屏幕 {}x{}）", w, hh, vis, sw, sh);
+            assert_eq!((w, hh), (sw, sh), "窗口应铺满屏幕");
+            assert!(vis, "窗口应可见");
+        }
+
+        video.set_state(gst::State::Null).ok();
+    }
     /// P5 关键风险验证：透明批注层能不能**压在 GStreamer 全屏视频窗口之上**。
     ///
     /// 这是整个批注方案成立的前提。批注窗口是 WS_EX_LAYERED 分层置顶，
-    /// 视频窗口是 DXGI 交换链全屏——两者的合成顺序由 DWM 决定，
+    /// 视频窗口在屏幕最前——两者的合成顺序由 DWM 决定，
     /// 不实测就只能赌。赌输了整个 P5 路线要重做。
     ///
     /// 验证方法：截屏（BitBlt + CAPTUREBLT 才能抓到分层窗口），

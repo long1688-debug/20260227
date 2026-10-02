@@ -521,9 +521,20 @@ fn handle_frame(
                 x if x == stream::UP_AUDIO => {
                     if st.audio.is_none() {
                         match McAudioPlayer::start() {
-                            Ok(p) => st.audio = Some(p),
+                            Ok(p) => {
+                                st.audio_frames = 0;
+                                println!("[移动操控][上行] 音频播放管道已启动");
+                                st.audio = Some(p);
+                            }
                             Err(e) => {
-                                eprintln!("[移动操控][上行] 音频播放启动失败: {}", e);
+                                // 连着记 5 次，别刷屏
+                                if st.audio_frames < 5 {
+                                    eprintln!(
+                                        "[移动操控][上行] 音频播放启动失败: {}",
+                                        e
+                                    );
+                                }
+                                st.audio_frames += 1;
                                 return;
                             }
                         }
@@ -531,6 +542,13 @@ fn handle_frame(
                     if let Some(p) = st.audio.as_ref() {
                         if matches!(p.feed(&f.payload), crate::mc_uplink::FeedResult::Accepted) {
                             st.audio_frames += 1;
+                            // 每收到 50 块（约 5 秒）报一次，便于确认音频在持续流动
+                            if st.audio_frames % 50 == 1 {
+                                println!(
+                                    "[移动操控][上行] 音频已收 {} 块（AAC，96kbps）",
+                                    st.audio_frames
+                                );
+                            }
                         }
                     }
                 }
@@ -618,17 +636,18 @@ fn handle_frame(
             if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&f.payload) {
                 // 缺字段显示 -1，便于一眼看出「手机没报这个数」而不是「报了个 0」
                 let g = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(-1);
-                let (got_vid, got_ann) = match uplink.lock() {
-                    Ok(st) => (st.video_frames as i64, st.ann_ops as i64),
-                    Err(_) => (-1, -1),
+                let (got_vid, got_audio, got_ann) = match uplink.lock() {
+                    Ok(st) => (st.video_frames as i64, st.audio_frames as i64, st.ann_ops as i64),
+                    Err(_) => (-1, -1, -1),
                 };
                 println!(
                     "[移动操控][上行] 心跳：手机 投递{} 已写{} 拒收{} 丢旧{} 积压{} \
-                     | 手机计数 桌面{} 摄像{} 音频{} \
-                     | 教师端已收 视频{} 批注{}",
+                     | 手机计数 桌面{} 摄像{} 音频块{} 音频状态={} \
+                     | 教师端已收 视频{} 音频{} 批注{}",
                     g("qOffered"), g("qSent"), g("qRejected"), g("qDroppedOld"), g("qBacklog"),
                     g("vidFrames"), g("camFrames"), g("audioChunks"),
-                    got_vid, got_ann
+                    v.get("audioNote").and_then(|x| x.as_str()).unwrap_or("-"),
+                    got_vid, got_audio, got_ann
                 );
             }
         }

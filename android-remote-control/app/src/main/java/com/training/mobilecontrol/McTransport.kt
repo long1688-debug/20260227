@@ -312,6 +312,7 @@ class McTransport(
                     .put("vidFrames", Session.screenFrames)
                     .put("camFrames", Session.cameraFrames)
                     .put("audioChunks", Session.audioChunks)
+                    .put("audioNote", Session.audioNote)
                 // 每 10 个心跳（30s）打一行 Android 日志，方便用户口头反馈
                 if (tick++ % 10 == 0) {
                     Log.i(TAG, "上行统计 ${s}")

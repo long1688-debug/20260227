@@ -415,19 +415,36 @@ class ProjectionService : Service() {
      * 不走麦克风）。帧格式：0x03 + 4 字节小端采样率 + PCM16 单声道数据。
      */
     private fun startAudioCapture(projection: MediaProjection) {
+        // 逐步日志：教师端看不到安卓 logcat，只能靠心跳把这些计数带上去。
+        // 「没有声音」要定位到具体哪一环断掉，只能这么干。
+        Log.i(TAG, "[音频] 开始采集：SDK=${Build.VERSION.SDK_INT}")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            Log.w(TAG, "Android 10 以下不支持系统音频回传")
+            Log.w(TAG, "[音频] Android 10 以下不支持系统音频回传")
+            Session.audioNote = "sdk<29"
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            Log.w(TAG, "缺少录音权限，桌面投屏将没有声音")
+            Log.w(TAG, "[音频] 缺少 RECORD_AUDIO 权限，桌面投屏没有声音")
+            Session.audioNote = "no-RECORD_AUDIO"
             return
+        }
+        // Android 14+ 回放采集需要 CAPTURE_AUDIO_OUTPUT。
+        // 缺失时**不报错也不崩**，而是静默录到一路静音——这是最难查的一种。
+        if (Build.VERSION.SDK_INT >= 34 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAPTURE_AUDIO_OUTPUT)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "[音频] 缺少 CAPTURE_AUDIO_OUTPUT（Android 14+ 必需，缺失=静默静音）")
+            Session.audioNote = "no-CAPTURE_AUDIO_OUTPUT"
+        } else {
+            Log.i(TAG, "[音频] 权限检查通过（CAPTURE_AUDIO_OUTPUT 已授予或不需要）")
         }
         val record = createPlaybackRecord(projection)
         if (record == null) {
-            Log.w(TAG, "音频录制初始化失败，桌面投屏将没有声音")
+            Log.w(TAG, "[音频] 音频录制初始化失败，桌面投屏没有声音")
+            Session.audioNote = "AudioRecord-init-failed"
             return
         }
         val rate = record.sampleRate
@@ -443,18 +460,30 @@ class ProjectionService : Service() {
                     if (t != null && t.connected) {
                         t.sendMediaAudio(data)
                     } else {
+                        // 新链路没连上：退到旧 WS。
+                        // 注意旧 WS 那一路要靠 WebView 的 mobileCastAudio 播放，
+                        // 而原生显示开启时 WebView 已退位，那条路等于哑的——
+                        // 所以「没声音」往往就是掉进了这里。
+                        Session.audioNote = "旧WS通道(WebView已退位)"
                         Session.client?.sendMedia(Session.FRAME_AUDIO, data)
                     }
                     Session.audioChunks += 1
                 }
 
                 override fun onError(error: Exception) {
-                    Log.w(TAG, "AAC 编码异常，本次退回 PCM 直传: ${error.message}")
+                    Log.w(TAG, "[音频] AAC 编码异常，退回 PCM 直传: ${error.message}")
+                    Session.audioNote = "AAC-err:${error.message}"
                 }
             })
             startExternal()
         }
         aacEncoder = aac
+        Log.i(
+            TAG,
+            "[音频] 采集就绪 ${rate}Hz 单声道；重传通道=${
+                if (Session.mcTransport?.connected == true) "新协议 UP_AUDIO" else "旧 WS(可能无声)"
+            }"
+        )
 
         audioThread = Thread({
             val chunk = ByteArray(rate * 2 / 10) // 100ms
@@ -471,6 +500,10 @@ class ProjectionService : Service() {
                     if (enc != null) {
                         enc.feedPcm(chunk, n, ptsUs)
                     } else {
+                        // AAC 编码器起不来：退回 PCM。
+                        // 这条路只在旧 WS 还能播时有效——原生显示开启后
+                        // WebView 已退位，旧 WS 的音频播放不出来。
+                        Session.audioNote = "PCM兜底(新链路无声)"
                         // AAC 编码器不可用：退回旧链路的 PCM 帧格式
                         val payload = ByteArray(4 + n)
                         System.arraycopy(header, 0, payload, 0, 4)

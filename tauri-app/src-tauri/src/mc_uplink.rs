@@ -24,6 +24,10 @@ use std::time::Duration;
 
 #[cfg(feature = "gstreamer-decoder")]
 use gstreamer as gst;
+#[cfg(feature = "gstreamer-decoder")]
+use windows::Win32::UI::WindowsAndMessaging::{
+    SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+};
 
 /// 渲染目标
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,10 +88,32 @@ pub fn build_description(cap: &UplinkCapability, target: RenderTarget) -> Result
     let sink = match target {
         RenderTarget::Window { fullscreen } => {
             // 给 sink 命名，便于后续切换全屏时直接 by_name 取到
+            //
+            // 三个关键属性，都是实测踩出来的：
+            //
+            // 1. `sync=false`：**延时问题的头号原因**。GstVideoSink 的 sync
+            //    默认 true，会按 pipeline clock 等「该显示的时刻」再上屏。
+            //    直播是「到达即用」，开着 sync 会攒出明显延时。
+            //
+            // 2. `fullscreen-toggle-mode=property`：**不加这个 fullscreen 会被
+            //    完全忽略**。gst-inspect 的属性说明原话：
+            //      "fullscreen : Ignored when \"fullscreen-toggle-mode\"
+            //                   does not include \"property\""
+            //    默认值是 none，所以光写 fullscreen=true 一点用没有——
+            //    真机表现就是「窗口只有视频大小、没有铺满」。
+            //    PROPERTY 标志值 = 0x4。
+            //
+            // 3. `force-aspect-ratio=true`：按原始宽高比缩放，避免拉伸变形。
+            //
+            // 已实测有效：320x240 视频 → 窗口 1920x1080 可见。
+            // 该 sink 的全部属性只有：adapter/async/blocksize/fov/fullscreen/
+            // msaa/name/ortho/parent/qos/stats/sync。
+            // **注意它没有 show 属性**——想「隐藏窗口」只能改 pipeline 状态。
             if fullscreen {
-                "d3d11videosink name=sink fullscreen=true force-aspect-ratio=true"
+                "d3d11videosink name=sink fullscreen-toggle-mode=property fullscreen=true \
+                 force-aspect-ratio=true sync=false"
             } else {
-                "d3d11videosink name=sink force-aspect-ratio=true"
+                "d3d11videosink name=sink force-aspect-ratio=true sync=false"
             }
         }
         RenderTarget::Fake => "fakesink sync=false",
@@ -173,13 +199,7 @@ mod gst_impl {
                 .set_state(gst::State::Playing)
                 .map_err(|e| format!("上行管道启动失败: {}", e))?;
 
-            println!(
-                "[移动操控][上行] 解码管道已启动（{}）: {}",
-                cap.describe(),
-                desc
-            );
-
-            Ok(Self {
+            let out = Self {
                 pipeline: bin,
                 src,
                 stop: Arc::new(AtomicBool::new(false)),
@@ -189,7 +209,18 @@ mod gst_impl {
                 frames_accepted: AtomicU64::new(0),
                 frames_dropped: AtomicU64::new(0),
                 last_feed_ms: AtomicU64::new(0),
-            })
+            };
+
+            println!(
+                "[移动操控][上行] 解码管道已启动（{}）: {}",
+                out.capability.describe(),
+                out.description
+            );
+            // 管道描述里的 fullscreen=true 实测不生效，必须自己摆窗口
+            if matches!(target, RenderTarget::Window { .. }) {
+                out.raise_window();
+            }
+            Ok(out)
         }
 
         /// 投喂一个 Annex-B 访问单元（非阻塞）
@@ -219,27 +250,70 @@ mod gst_impl {
             }
         }
 
-        /// 切换全屏
+        /// 切换全屏。`d3d11videosink` 确实有 `fullscreen` 属性（已 gst-inspect 核实）
         pub fn set_fullscreen(&self, on: bool) {
             if let Some(sink) = self.pipeline.by_name("sink") {
                 sink.set_property("fullscreen", on);
             }
         }
 
-        /// 显示/隐藏原生窗口，**管道保持运行**。
+        /// 显示/隐藏原生窗口，**管道对象保持不变**。
         ///
-        /// 断流时只隐藏、不拆管道：真机联调发现手机帧率不稳时，
-        /// 拆了重建会让窗口反复闪，而且新管道必须等下一个 IDR 才能出画面。
+        /// 真机联调踩过的坑，记录在此避免重犯：
+        /// 1. `d3d11videosink` **没有 `show` 属性**。曾经按「GstVideoSink 都有」
+        ///    的想当然写了 `sink.set_property("show", false)`，
+        ///    结果 panic 打死一个 tokio worker 线程。
+        ///    gst-inspect 确认它的属性只有：adapter/async/blocksize/fov/fullscreen/
+        ///    msaa/name/ortho/parent/qos/stats/sync。
+        /// 2. 所以隐藏只能靠**管道状态**（Ready 态下 GStreamer 会收起窗口），
+        ///    而不是 sink 属性。
+        ///
+        /// 同时不再拆建管道：手机帧率不稳时每 3s 拆建一次会让窗口反复闪，
+        /// 而且新管道起来后必须等下一个 IDR 才能出画面。
         pub fn set_visible(&self, visible: bool) {
-            if !visible {
-                if let Some(sink) = self.pipeline.by_name("sink") {
-                    sink.set_property("show", false);
-                }
+            let want = if visible {
+                gst::State::Playing
             } else {
-                if let Some(sink) = self.pipeline.by_name("sink") {
-                    sink.set_property("show", true);
-                }
+                // Ready 而非 Paused：Paused 下部分 sink 仍会保留窗口
+                gst::State::Ready
+            };
+            if let Err(e) = self.pipeline.set_state(want) {
+                eprintln!("[移动操控][上行] 切换到 {:?} 失败: {}", want, e);
             }
+            if visible {
+                // 从 Ready 回到 Playing 后窗口要重新抬到最前，否则会被
+                // 教师端主窗口压住（表现为「有画面但不在最上层」）
+                self.raise_window();
+            }
+        }
+
+        /// 把视频窗口提到最前（只动 z-order，**不动尺寸**）。
+        ///
+        /// 尺寸交给 sink 的 `fullscreen-toggle-mode=property` + `fullscreen`，
+        /// 实测那条路才有效；用 Win32 改尺寸会被 sink 每帧重设回视频大小。
+        /// 这里只用 `SWP_NOMOVE | SWP_NOSIZE` 抬 z-order。
+        fn raise_window(&self) {
+            for _ in 0..20 {
+                if let Some(h) = find_gst_window() {
+                    unsafe {
+                        let _ = SetWindowPos(
+                            h,
+                            HWND_TOPMOST,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        );
+                    }
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            eprintln!(
+                "[移动操控][上行] 找不到 GStreamer 视频窗口（类名 {}）",
+                GST_SINK_WINDOW_CLASS
+            );
         }
 
         /// 看门狗：这么久没喂帧即判定上行断了
@@ -284,6 +358,49 @@ pub fn settle_after_fullscreen() {
 
 /// 看门狗阈值：手机端编码器固定 12fps，超过这个时间没帧就认为上行断了
 pub const UPLINK_STALL_TIMEOUT_MS: u64 = 3000;
+
+/// GStreamer 视频 sink 在 Windows 上的窗口类名。
+///
+/// 真机实测（gst-launch + 枚举窗口）：d3d11videosink 的窗口类名是
+/// `GSTD3D11`，尺寸等于视频尺寸、且 `fullscreen=true` 不生效。
+/// 所以「铺满屏幕」这件事只能自己做——找到这个 HWND 再用 Win32 摆。
+pub const GST_SINK_WINDOW_CLASS: &str = "GSTD3D11";
+
+/// 找到 GStreamer 视频 sink 的窗口句柄。没有就返回 None（**不 panic**）。
+#[cfg(feature = "role-teacher")]
+pub fn find_gst_window() -> Option<windows::Win32::Foundation::HWND> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    let cls = w!("GSTD3D11");
+    let h = unsafe { FindWindowW(PCWSTR(cls.as_ptr()), None) };
+    if h.0 == 0 {
+        None
+    } else {
+        Some(h)
+    }
+}
+
+/// 把 GStreamer 视频窗口摆成全屏置顶。返回是否成功。
+#[cfg(feature = "role-teacher")]
+pub fn make_gst_window_fullscreen() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SetWindowPos, ShowWindow, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN,
+        SWP_SHOWWINDOW, SW_SHOW,
+    };
+    let h = match find_gst_window() {
+        Some(h) => h,
+        None => return false,
+    };
+    unsafe {
+        let sw = GetSystemMetrics(SM_CXSCREEN);
+        let sh = GetSystemMetrics(SM_CYSCREEN);
+        if sw <= 0 || sh <= 0 {
+            return false;
+        }
+        let _ = ShowWindow(h, SW_SHOW);
+        SetWindowPos(h, HWND_TOPMOST, 0, 0, sw, sh, SWP_SHOWWINDOW).is_ok()
+    }
+}
 
 /// 上行音频播放器（AAC → 解码 → 扬声器）
 ///

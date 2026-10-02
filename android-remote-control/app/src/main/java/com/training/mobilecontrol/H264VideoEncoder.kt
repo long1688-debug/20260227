@@ -155,21 +155,25 @@ class H264VideoEncoder(
                 setInteger(MediaFormat.KEY_QUALITY, 1)      // 最低质量 (最快)
 
                 // ── 色彩空间声明（决定教师端会不会偏色）──────────────────────
-                // 硬件编码器做 RGB→YUV 时用的是哪套矩阵，若不显式声明，
-                // SPS 的 VUI 里就不会带色彩描述信息，接收端只能靠猜：
-                // Chrome 对 >720p 默认按 BT.709 解码，而多数手机编码器实际按
-                // BT.601 转换 —— 于是整幅画面偏蓝偏绿（实测现象）。
-                // 这里显式声明，让 SPS VUI 带上正确矩阵，接收端就不用猜。
+                // **必须与 YuvUtil.imageToNv21 实际用的矩阵一致。**
+                //
+                // 那个函数用软件做 RGB→NV21，系数是
+                //   Y = (66R + 129G + 25B + 128)>>8 + 16
+                // 即 BT.601（Kr=0.299 / Kb=0.114）。所以这里**一律声明 BT.601**。
+                //
+                // 真机联调实测：原先按「分辨率 >720p 就声明 BT.709」的写法
+                // 导致教师端整幅偏色——数据是 601、标签写 709，
+                // 解码端按 709 换算就偏了。（旧 WebCodecs 链路靠
+                // localStorage.h264.forceMatrix 强制 smpte170m 兜住，
+                // 换成 GStreamer 后没有这层兜底，偏色就暴露了。）
+                //
+                // BT.601 与 BT.709 在低分辨率下差异很小，
+                // 视觉损失远小于「标错矩阵」带来的整体偏色。
                 // 注意：MediaFormat 没有 KEY_COLOR_PRIMARY（primaries 不可配），
                 // 也没有 COLOR_TRANSFER_BT709，普通 SDR 视频用 SDR_VIDEO 即可。
-                val isHd = cw * ch > 1280 * 720
                 setInteger(
                     MediaFormat.KEY_COLOR_STANDARD,
-                    if (isHd) {
-                        MediaFormat.COLOR_STANDARD_BT709
-                    } else {
-                        MediaFormat.COLOR_STANDARD_BT601_NTSC
-                    }
+                    MediaFormat.COLOR_STANDARD_BT601_NTSC
                 )
                 setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 // 视频流用 limited range（16-235），与接收端默认一致
