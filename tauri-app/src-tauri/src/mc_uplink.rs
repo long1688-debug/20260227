@@ -226,6 +226,22 @@ mod gst_impl {
             }
         }
 
+        /// 显示/隐藏原生窗口，**管道保持运行**。
+        ///
+        /// 断流时只隐藏、不拆管道：真机联调发现手机帧率不稳时，
+        /// 拆了重建会让窗口反复闪，而且新管道必须等下一个 IDR 才能出画面。
+        pub fn set_visible(&self, visible: bool) {
+            if !visible {
+                if let Some(sink) = self.pipeline.by_name("sink") {
+                    sink.set_property("show", false);
+                }
+            } else {
+                if let Some(sink) = self.pipeline.by_name("sink") {
+                    sink.set_property("show", true);
+                }
+            }
+        }
+
         /// 看门狗：这么久没喂帧即判定上行断了
         pub fn is_stalled(&self, timeout_ms: u64) -> bool {
             let last = self.last_feed_ms.load(Ordering::Relaxed);
@@ -251,7 +267,7 @@ mod gst_impl {
             &self.capability
         }
 
-        /// 停止
+        /// 停止并销毁管道。只在服务停止时调用——断流用 `set_visible(false)`。
         pub fn stop(self) {
             self.stop.store(true, Ordering::Relaxed);
             let _ = self.src.end_of_stream();
@@ -368,11 +384,17 @@ mod audio_impl {
             )
         }
 
-        pub fn stop(self) {
+        /// 停止（不消费自身）。断流时反复调用，所以不能拿走所有权。
+        pub fn shutdown(&self) {
             self.stop.store(true, Ordering::Relaxed);
             let _ = self.src.end_of_stream();
             let _ = self.pipeline.set_state(gst::State::Null);
             println!("[移动操控][上行] 音频播放已停止");
+        }
+
+        /// 停止并释放
+        pub fn stop(self) {
+            self.shutdown();
         }
     }
 }

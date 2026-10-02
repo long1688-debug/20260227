@@ -158,6 +158,13 @@ const SILENCE_COOLDOWN_MS = 15000
 let lastFrameAt = 0
 /** 静默退出的冷却截止时间戳 */
 let silenceBlockedUntil = 0
+/**
+ * 本次会话是否进过「原生显示」模式（Rust 侧接管渲染）。
+ *
+ * 进过之后，下面那套基于 lastFrameAt 的自愈逻辑就永久失效——
+ * 原生显示时帧不再经过 WebView，lastFrameAt 恒不更新，那套逻辑恒判「已停」。
+ */
+let nativeDisplaySeen = false
 
 async function poll() {
   if (!enabled || polling) {return}
@@ -172,6 +179,19 @@ async function poll() {
         console.log(`[MobileCastOverlay] 原生显示已开启（${uplink.capability}），WebView 退位`)
       }
       deactivate()
+      nativeDisplaySeen = true
+      return
+    }
+
+    // **原生显示模式下必须停掉下面那套「没画面就退出」的自愈逻辑。**
+    // 那套逻辑靠 lastFrameAt 判断，而 lastFrameAt 只由 WebCodecs 播放器更新。
+    // 手机现在走新 TCP 协议，WebView 一个帧都收不到（收到事件=0），
+    // 于是它永远认为「流已死」——真机联调实测与后端 3s 看门狗互相打，
+    // 表现为窗口开→关→开 反复闪烁。
+    if (nativeDisplaySeen) {
+      // 后端已经把原生窗口收了（display_on=false）。这时如果状态还说在投屏，
+      // 说明手机确实停了、只是状态消息还没同步，属正常回落；
+      // 但绝不能因为「WebView 没画面」而退出——那个判断在这里恒为真。
       return
     }
 

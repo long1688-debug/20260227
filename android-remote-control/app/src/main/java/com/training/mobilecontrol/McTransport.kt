@@ -293,11 +293,33 @@ class McTransport(
     private fun startHeartbeat() {
         heartbeatThread?.interrupt()
         heartbeatThread = Thread({
+            var tick = 0
             while (running.get() && handshakeDone) {
                 val body = org.json.JSONObject()
                     .put("ts", System.currentTimeMillis())
-                    .toString().toByteArray()
-                enqueue(McProtocol.Msg.HEARTBEAT, 0, McProtocol.Stream.CONTROL, body, false)
+                // 把手机自己的发送计数带上去。
+                //
+                // 为什么需要：教师端只知道自己收到几帧，分不清
+                // 「手机根本没编码出来」和「帧发出去了但路上丢了」。
+                // 手机连不上 adb、安卓日志看不到，心跳是唯一能把
+                // 手机侧数字送到教师端控制台的通道。
+                val s = queue.stats()
+                body.put("qOffered", s["offered"] ?: 0L)
+                    .put("qSent", s["sent"] ?: 0L)
+                    .put("qRejected", s["rejected"] ?: 0L)
+                    .put("qDroppedOld", s["droppedOld"] ?: 0L)
+                    .put("qBacklog", s["backlog"] ?: 0L)
+                    .put("vidFrames", Session.screenFrames)
+                    .put("camFrames", Session.cameraFrames)
+                    .put("audioChunks", Session.audioChunks)
+                // 每 10 个心跳（30s）打一行 Android 日志，方便用户口头反馈
+                if (tick++ % 10 == 0) {
+                    Log.i(TAG, "上行统计 ${s}")
+                }
+                enqueue(
+                    McProtocol.Msg.HEARTBEAT, 0, McProtocol.Stream.CONTROL,
+                    body.toString().toByteArray(), false
+                )
                 try {
                     Thread.sleep(HEARTBEAT_INTERVAL_MS)
                 } catch (_: InterruptedException) {

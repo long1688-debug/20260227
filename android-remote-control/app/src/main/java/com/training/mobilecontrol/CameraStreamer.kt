@@ -79,8 +79,19 @@ class CameraStreamer(
                 ).apply {
                     setCallback(object : H264VideoEncoder.Callback {
                         override fun onEncodedNalu(data: ByteArray, isKeyFrame: Boolean, timestampUs: Long) {
-                            // 通过 TCP 发送 H.264 NALU
-                            Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
+                            // 优先走重写协议的单连接（与下行共用 UP_VIDEO 通道），
+                            // 未建连时退回旧 19282 TCP 链路。
+                            //
+                            // 这里曾经漏了——只改了 ProjectionService，摄像还在走旧路，
+                            // 真机联调时表现为「摄像和桌面同时开」（camera=true screen=true），
+                            // 两条路各发各的，教师端只收到桌面那一路。
+                            val t = Session.mcTransport
+                            if (t != null && t.connected) {
+                                val ps = McAnnexB.parse(data).paramSets
+                                t.sendMediaVideo(data, isKeyFrame, ps != null)
+                            } else {
+                                Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
+                            }
                         }
                         override fun onError(error: Exception) {
                             Log.e(TAG, "H.264 编码错误", error)

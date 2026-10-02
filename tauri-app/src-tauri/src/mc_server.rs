@@ -75,6 +75,8 @@ struct UplinkState {
     /// 批注图元增量解析器（TCP 可能把一条操作切成两半）
     ann_reader: crate::mc_annotation::AnnotationReader,
     ann_ops: u64,
+    /// 断流后已隐藏窗口，等下一帧再显示（管道不拆，见 check_uplink_stall）
+    display_hidden: bool,
 }
 
 /// 上行状态快照（给前端看，决定是否要退出 WebView 全屏）
@@ -198,6 +200,7 @@ impl McDownlinkService {
                 audio_frames: 0,
                 ann_reader: crate::mc_annotation::AnnotationReader::default(),
                 ann_ops: 0,
+                display_hidden: false,
             })),
         };
 
@@ -493,12 +496,20 @@ fn handle_frame(
                             Ok(dec) => {
                                 println!("[移动操控][上行] 原生显示已开启（手机画面）");
                                 st.video = Some(dec);
+                                st.display_hidden = false;
                             }
                             Err(e) => {
                                 eprintln!("[移动操控][上行] 解码器启动失败: {}", e);
                                 return;
                             }
                         }
+                    } else if st.display_hidden {
+                        // 之前断流隐藏了窗口，现在有帧了：直接唤醒，不用重建管道
+                        if let Some(dec) = st.video.as_ref() {
+                            dec.set_visible(true);
+                        }
+                        st.display_hidden = false;
+                        println!("[移动操控][上行] 媒体恢复，原生显示已重新显示");
                     }
                     if let Some(dec) = st.video.as_ref() {
                         let r = dec.feed(&f.payload);
@@ -596,6 +607,31 @@ fn handle_frame(
             send_json(id, msg::CLIENT_ACK, stream::CONTROL, &ack, clients, stats);
         }
         msg::HEARTBEAT_ACK => {}
+        // 手机把**自己**的发送计数放进心跳里。
+        //
+        // 为什么必须这样：手机连不上 adb，安卓日志在教师端看不到，
+        // 教师端只能数自己收到几帧——分不清「手机没编码出来」和
+        // 「帧发出来了但路上丢了」。把手机侧数字带上来是唯一的区分手段：
+        //   手机 sent 也在涨、这边没收到 → 传输/解码问题
+        //   手机 offered 就没涨         → 手机端编码器停了
+        msg::HEARTBEAT => {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&f.payload) {
+                // 缺字段显示 -1，便于一眼看出「手机没报这个数」而不是「报了个 0」
+                let g = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(-1);
+                let (got_vid, got_ann) = match uplink.lock() {
+                    Ok(st) => (st.video_frames as i64, st.ann_ops as i64),
+                    Err(_) => (-1, -1),
+                };
+                println!(
+                    "[移动操控][上行] 心跳：手机 投递{} 已写{} 拒收{} 丢旧{} 积压{} \
+                     | 手机计数 桌面{} 摄像{} 音频{} \
+                     | 教师端已收 视频{} 批注{}",
+                    g("qOffered"), g("qSent"), g("qRejected"), g("qDroppedOld"), g("qBacklog"),
+                    g("vidFrames"), g("camFrames"), g("audioChunks"),
+                    got_vid, got_ann
+                );
+            }
+        }
         msg::INPUT_EVENT => {
             // P3 接入输入注入：这里只记账，避免空转
         }
@@ -668,6 +704,12 @@ fn primary_screen_size() -> (i32, i32) {
 /// 这条是「三态互斥」在教师端的落地：手机停投 → 手机端不再发帧 →
 /// 服务端判定回传已停 → 关原生窗口 → 教师端回主界面。
 /// 不依赖手机那条「我停了」的消息，所以那条消息丢了也不会僵死。
+///
+/// **只隐藏窗口，不拆解码管道**。曾经这里是 `dec.stop()` + 下次重新 `start()`，
+/// 真机联调发现手机帧率不稳时会每 3s 拆建一次（实测一分钟 12 次），
+/// 表现为原生窗口反复闪烁，而且新管道起来后必须等下一个 IDR 才能出画面。
+/// 改成保留管道、只隐藏之后：恢复时立刻能显示，也不再抖动。
+/// 真正的销毁只发生在服务停止时。
 fn check_uplink_stall(uplink: &Arc<Mutex<UplinkState>>) {
     let mut st = match uplink.lock() {
         Ok(g) => g,
@@ -680,25 +722,26 @@ fn check_uplink_stall(uplink: &Arc<Mutex<UplinkState>>) {
     if last.elapsed() < Duration::from_millis(UPLINK_STALL_TIMEOUT_MS) {
         return;
     }
-    if let Some(dec) = st.video.take() {
+    if let Some(dec) = st.video.as_ref() {
         let (i, a, d) = dec.stats();
-        dec.stop();
         println!(
-            "[移动操控][上行] 媒体断流 {:.1}s，关闭原生显示（视频 收{}/接{}/丢{}）",
+            "[移动操控][上行] 媒体断流 {:.1}s，隐藏原生显示（视频 收{}/接{}/丢{}，管道保留）",
             UPLINK_STALL_TIMEOUT_MS as f64 / 1000.0,
             i,
             a,
             d
         );
+        dec.set_visible(false);
     }
-    if let Some(p) = st.audio.take() {
+    if let Some(p) = st.audio.as_ref() {
         let (a, d) = p.stats();
-        p.stop();
+        p.shutdown();
         if a > 0 {
             println!("[移动操控][上行] 音频播放停止（收{} / 丢{}）", a, d);
         }
     }
     st.last_media_at = None;
+    st.display_hidden = true;
 }
 
 /// 从编码器取帧并广播

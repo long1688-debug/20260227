@@ -36,6 +36,21 @@ class H264VideoEncoder(
     companion object {
         private const val TAG = "H264VideoEncoder"
         private const val I_FRAME_INTERVAL = 2  // 每 2 秒一个 I 帧
+
+        /**
+         * 上行编码长边上限。
+         *
+         * 手机竖屏原生 1440×3200 = 463 万像素，超出多数硬编的边长上限，
+         * 且 NV21 转换每帧要搬 6.9MB。教师端看的是桌面内容，
+         * 1080p 封顶视觉上几乎无差别。
+         */
+        private const val MAX_LONG_EDGE = 1920
+
+        /** configure 失败时最多降级重试几次（每次长边减半） */
+        private const val MAX_CONFIG_ATTEMPTS = 4
+
+        /** 降级下限，再小就没意义了 */
+        private const val MIN_EDGE = 320
         private const val TIMEOUT_US = 10_000L  // 10ms 超时
     }
 
@@ -65,20 +80,47 @@ class H264VideoEncoder(
         callback = cb
     }
 
-    /** 启动编码器 */
+    /** 启动编码器。会按需封顶分辨率，并在 configure 失败时逐级降半重试。 */
     fun start() {
         if (isRunning.get()) {
             Log.w(TAG, "编码器已在运行")
             return
         }
 
+        // 先封顶长边。手机竖屏原生分辨率远超硬编上限，必须先压
+        var (cw, ch) = clampSize(width, height)
+        // 某些机型的硬编对分辨率有非标准限制，configure 会抛异常。
+        // 逐级降半重试，比直接失败体验好得多——真机联调见过 1440×3200
+        // 跑 20 几帧就停的机型，很可能就是撞上这种限制。
+        var attempts = 0
+        while (attempts < MAX_CONFIG_ATTEMPTS) {
+            try {
+                if (tryStartOnce(cw, ch)) {
+                    width = cw
+                    height = ch
+                    return
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "编码器 configure 失败 ${cw}x$ch：${e.message}")
+            }
+            cw = (cw / 2 / 2) * 2
+            ch = (ch / 2 / 2) * 2
+            attempts++
+            if (cw < MIN_EDGE || ch < MIN_EDGE) break
+        }
+        Log.e(TAG, "编码器启动失败：分辨率降到 ${cw}x$ch 仍不可用")
+        callback?.onError(IllegalStateException("H.264 编码器在 ${cw}x$ch 下仍无法启动"))
+    }
+
+    /** 单次启动尝试。成功返回 true。 */
+    private fun tryStartOnce(cw: Int, ch: Int): Boolean {
         try {
             // 创建 H.264 编码器
             codec = MediaCodec.createByCodecName(selectCodecName())
             val format = MediaFormat.createVideoFormat(
                 MediaFormat.MIMETYPE_VIDEO_AVC,
-                width,
-                height
+                cw,
+                ch
             ).apply {
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
@@ -102,8 +144,8 @@ class H264VideoEncoder(
                 setInteger(
                     MediaFormat.KEY_LEVEL,
                     when {
-                        width * height > 1920 * 1080 -> MediaCodecInfo.CodecProfileLevel.AVCLevel4
-                        width * height > 1280 * 720 -> MediaCodecInfo.CodecProfileLevel.AVCLevel31
+                        cw * ch > 1920 * 1080 -> MediaCodecInfo.CodecProfileLevel.AVCLevel4
+                        cw * ch > 1280 * 720 -> MediaCodecInfo.CodecProfileLevel.AVCLevel31
                         else -> MediaCodecInfo.CodecProfileLevel.AVCLevel3
                     }
                 )
@@ -120,7 +162,7 @@ class H264VideoEncoder(
                 // 这里显式声明，让 SPS VUI 带上正确矩阵，接收端就不用猜。
                 // 注意：MediaFormat 没有 KEY_COLOR_PRIMARY（primaries 不可配），
                 // 也没有 COLOR_TRANSFER_BT709，普通 SDR 视频用 SDR_VIDEO 即可。
-                val isHd = width * height > 1280 * 720
+                val isHd = cw * ch > 1280 * 720
                 setInteger(
                     MediaFormat.KEY_COLOR_STANDARD,
                     if (isHd) {
@@ -149,18 +191,48 @@ class H264VideoEncoder(
 
             isRunning.set(true)
             frameIndex = 0
-            Log.i(TAG, "H.264 编码器启动: ${width}x${height}@${fps}fps, ${bitrate/1000}kbps, mode=${if (useSurface) "Surface" else "YUV"}")
+            Log.i(TAG, "H.264 编码器启动: ${cw}x${ch}@${fps}fps, ${bitrate / 1000}kbps, mode=${if (useSurface) "Surface" else "YUV"}")
 
             // 启动编码线程
             Thread(::encodeLoop, "H264Encode").apply {
                 isDaemon = true
                 start()
             }
+            return true
 
         } catch (e: Exception) {
-            Log.e(TAG, "启动编码器失败", e)
-            callback?.onError(e)
+            // 留给调用方降级重试；这里不吞异常也不回调 onError，
+            // 否则重试成功后还会收到一次「启动失败」回调
+            try {
+                codec?.release()
+            } catch (_: Exception) {
+            }
+            codec = null
+            throw e
         }
+    }
+
+    /**
+     * 把长边封顶到 [MAX_LONG_EDGE]，等比缩小。
+     *
+     * 为什么必须有：手机竖屏原生分辨率很高（本机 1440×3200，463 万像素）。
+     * 直接按原生分辨率编码有两个问题：
+     * 1. 很多硬编的**最大边长就是 1920**，超了 `configure` 直接失败
+     * 2. 即使能编，NV21 转换每帧要搬 4.6M×1.5 = 6.9MB，12fps 就是 83MB/s，
+     *    光色彩转换就吃满 CPU，其它全干不了
+     *
+     * 教师端看的是桌面内容，按 1080p 封顶完全够用。
+     * 注意这跟**下行**协商是两回事：下行是「教师桌面推给手机」，
+     * 这里封顶的是「手机屏幕/摄像头回传教师端」。
+     */
+    private fun clampSize(w: Int, h: Int): Pair<Int, Int> {
+        val longEdge = maxOf(w, h)
+        if (longEdge <= MAX_LONG_EDGE) return w to h
+        val scale = MAX_LONG_EDGE.toFloat() / longEdge
+        val nw = ((w * scale).toInt() / 2) * 2 // H.264 要求偶数
+        val nh = ((h * scale).toInt() / 2) * 2
+        Log.i(TAG, "分辨率封顶: ${w}x$h → ${nw}x$nh（长边上限 $MAX_LONG_EDGE）")
+        return nw to nh
     }
 
     /** 停止编码器 */
@@ -234,9 +306,30 @@ class H264VideoEncoder(
         }
     }
 
-    /** 编码 YUV 帧 (NV21 格式) */
-    fun encodeFrame(nv21Data: ByteArray, width: Int, height: Int) {
+    /**
+     * 编码 YUV 帧 (NV21 格式)。
+     *
+     * [encodeFrame] 收到的宽高是**原始帧**的（可能是 1440×3200），
+     * 而编码器是按 [start] 里封顶后的尺寸配置的。两者不等时把原始 NV21
+     * 直接喂进去会喂坏数据，表现是「能 configure 但跑几帧就没输出」。
+     * 所以这里必须缩放到编码尺寸。
+     */
+    fun encodeFrame(nv21Data: ByteArray, srcWidth: Int, srcHeight: Int) {
         if (!isRunning.get()) return
+
+        // 尺寸不一致：先把 NV21 缩到编码尺寸
+        val data: ByteArray
+        if (srcWidth == width && srcHeight == height) {
+            data = nv21Data
+        } else {
+            data = scaleNv21(nv21Data, srcWidth, srcHeight, width, height) ?: return
+        }
+        val expect = width * height * 3 / 2
+        if (data.size < expect) {
+            // 尺寸对不上就别硬喂：喂坏一次可能让整个编码器僵住
+            Log.w(TAG, "NV21 数据不足: ${data.size} < 期望 $expect（${srcWidth}x$srcHeight → ${width}x$height）")
+            return
+        }
 
         try {
             val inputBufferIndex = codec?.dequeueInputBuffer(TIMEOUT_US) ?: return
@@ -244,13 +337,13 @@ class H264VideoEncoder(
                 val inputBuffer = codec?.getInputBuffer(inputBufferIndex)
                 if (inputBuffer != null) {
                     inputBuffer.clear()
-                    inputBuffer.put(nv21Data)
+                    inputBuffer.put(data, 0, expect)
 
                     val timestampUs = frameIndex * 1_000_000L / fps
                     codec?.queueInputBuffer(
                         inputBufferIndex,
                         0,
-                        nv21Data.size,
+                        expect,
                         timestampUs,
                         0
                     )
@@ -260,6 +353,64 @@ class H264VideoEncoder(
         } catch (e: Exception) {
             Log.w(TAG, "编码帧失败", e)
         }
+    }
+
+    /**
+     * NV21 双线性缩放（Y 平面 + 交错 UV 平面）。
+     *
+     * 只在这条路径上跑：原始分辨率超过封顶时才需要。
+     * 不追求画质，够用即可——目的是别把编码器喂崩。
+     */
+    private fun scaleNv21(
+        src: ByteArray, sw: Int, sh: Int, dw: Int, dh: Int
+    ): ByteArray? {
+        if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return null
+        if (src.size < sw * sh * 3 / 2) return null
+        val dst = ByteArray(dw * dh * 3 / 2)
+        val ySize = sw * sh
+        // Y 平面：逐点双线性
+        val fx = sw.toFloat() / dw
+        val fy = sh.toFloat() / dh
+        for (y in 0 until dh) {
+            val sy = ((y + 0.5f) * fy - 0.5f).toInt().coerceIn(0, sh - 1)
+            val sy1 = (sy + 1).coerceAtMost(sh - 1)
+            val wy = (y + 0.5f) * fy - 0.5f - sy
+            val rowOut = y * dw
+            val row0 = sy * sw
+            val row1 = sy1 * sw
+            for (x in 0 until dw) {
+                val sx = ((x + 0.5f) * fx - 0.5f).toInt().coerceIn(0, sw - 1)
+                val sx1 = (sx + 1).coerceAtMost(sw - 1)
+                val wx = (x + 0.5f) * fx - 0.5f - sx
+                val p00 = src[row0 + sx].toInt() and 0xFF
+                val p01 = src[row0 + sx1].toInt() and 0xFF
+                val p10 = src[row1 + sx].toInt() and 0xFF
+                val p11 = src[row1 + sx1].toInt() and 0xFF
+                val top = p00 + (p01 - p00) * wx
+                val bot = p10 + (p11 - p10) * wx
+                dst[rowOut + x] = (top + (bot - top) * wy).toInt().coerceIn(0, 255).toByte()
+            }
+        }
+        // UV 平面：按 2x2 块处理，取块内均值即可（色度不需要插值精度）
+        val cw = dw / 2
+        val chh = dh / 2
+        val scw = sw / 2
+        val sch = sh / 2
+        val dstY = dw * dh
+        for (y in 0 until chh) {
+            val sy = (y * sch / chh).coerceIn(0, sch - 1)
+            for (x in 0 until cw) {
+                val sx = (x * scw / cw).coerceIn(0, scw - 1)
+                // NV21: Y 后紧跟 VU 交错，索引 = ySize + (row*sw + col)*2
+                val p = ySize + (sy * sw + sx) * 2
+                val u = src[p].toInt() and 0xFF
+                val v = src[p + 1].toInt() and 0xFF
+                val o = dstY + (y * cw + x) * 2
+                dst[o] = u.toByte()
+                dst[o + 1] = v.toByte()
+            }
+        }
+        return dst
     }
 
     /** 从编码器 output format 读取 csd-0/csd-1 并转成 Annex-B 缓存 */
