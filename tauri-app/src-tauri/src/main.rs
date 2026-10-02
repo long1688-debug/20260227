@@ -172,6 +172,9 @@ mod mc_wire;
 // ===== 移动操控重写：下行 TCP 服务（教师端 → 安卓端） =====
 #[cfg(feature = "role-teacher")]
 mod mc_server;
+// ===== 移动操控重写：上行解码（手机 → 教师端原生窗口） =====
+#[cfg(feature = "role-teacher")]
+mod mc_uplink;
 
 // ===== AirPlay（教师端） =====
 #[cfg(feature = "airplay")]
