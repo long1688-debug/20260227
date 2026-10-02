@@ -41,7 +41,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { getMobileControlStatus, subscribeMobileFrames } from '@/services/mobileControlService'
+import { getMcUplinkStatus, getMobileControlStatus, subscribeMobileFrames } from '@/services/mobileControlService'
 import { pushMobileAudio, stopMobileAudio } from '@/services/mobileCastAudio'
 import { H264WebCodecsPlayer } from '@/utils/h264WebCodecsPlayer'
 
@@ -163,6 +163,18 @@ async function poll() {
   if (!enabled || polling) {return}
   polling = true
   try {
+    // 三态互斥的前端一半：原生窗口已开就退位。
+    // 判定权在 Rust（收到手机第一帧开、断流 3s 关），这里只跟随，
+    // 不自己推断——否则两边各判一次会在切换瞬间叠两层画面。
+    const uplink = await getMcUplinkStatus()
+    if (uplink?.display_on) {
+      if (activeKind.value !== null) {
+        console.log(`[MobileCastOverlay] 原生显示已开启（${uplink.capability}），WebView 退位`)
+      }
+      deactivate()
+      return
+    }
+
     const status = await getMobileControlStatus()
     const controllers = (status && status.controllers) || []
     if (!status?.running || controllers.length === 0) {

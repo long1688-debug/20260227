@@ -22,6 +22,14 @@ object Session {
     @Volatile
     var streamSender: TcpStreamSender? = null
 
+    /**
+     * 重写协议的下行链路（教师端桌面 → 手机）。
+     * 同时承载**上行媒体**（手机摄像头/桌面/音频）——控制与媒体同一条连接，
+     * 这是重写方案的核心：一条连接、互不干扰的 UP/DOWN 通道。
+     */
+    @Volatile
+    var mcTransport: McTransport? = null
+
     /** 安卓摄像头是否正在回传 */
     @Volatile
     var cameraOn: Boolean = false

@@ -307,6 +307,20 @@ pub fn set_mobile_control_watching(watching: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// 查询上行（手机画面/音频）播放状态
+///
+/// 前端 `MobileCastOverlay` 用它判断要不要退出 WebView 全屏：
+/// 教师端原生窗口一旦打开（`display_on`），WebView 就不再叠第二层画面。
+/// 这样「三态互斥」在教师端是单一裁决源——Rust 说了算，前端只跟随。
+#[tauri::command]
+pub fn get_mc_uplink_status() -> Result<crate::mc_server::UplinkSnapshot, String> {
+    let dl = DOWNLINK.lock().map_err(|_| "下行服务锁已损坏")?;
+    match dl.as_ref() {
+        Some(svc) => Ok(svc.uplink_snapshot()),
+        None => Ok(crate::mc_server::UplinkSnapshot::default()),
+    }
+}
+
 /// 更新采集参数（帧率 / 质量 / 最大宽度）
 #[tauri::command]
 pub fn set_mobile_control_config(

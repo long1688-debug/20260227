@@ -19,6 +19,7 @@
 use crate::mc_downlink::{CaptureRegion, DownlinkEncoder};
 use crate::mc_protocol::{msg, stream, ClientHello, DownlinkParams, HEADER_SIZE};
 use crate::mc_session::{Action, SessionMachine, StreamKind};
+use crate::mc_uplink::{McAudioPlayer, McUplinkDecoder, RenderTarget, UPLINK_STALL_TIMEOUT_MS};
 use crate::mc_wire::{DecodedFrame, FrameDecoder};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -62,6 +63,28 @@ struct ClientHandle {
     tx: mpsc::Sender<Vec<u8>>,
 }
 
+/// 上行播放状态：服务端裁决，手机屏幕/摄像头画面直接上原生窗口
+struct UplinkState {
+    video: Option<McUplinkDecoder>,
+    audio: Option<McAudioPlayer>,
+    last_media_at: Option<Instant>,
+    video_frames: u64,
+    audio_frames: u64,
+}
+
+/// 上行状态快照（给前端看，决定是否要退出 WebView 全屏）
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct UplinkSnapshot {
+    /// 原生显示窗口已开 → WebView 必须让位，不能再叠一层画面
+    pub display_on: bool,
+    /// 音频正在播放
+    pub audio_on: bool,
+    pub video_frames: u64,
+    pub audio_frames: u64,
+    /// 本机解码能力描述（诊断浮层用）
+    pub capability: String,
+}
+
 /// 下行服务
 pub struct McDownlinkService {
     port: u16,
@@ -71,9 +94,38 @@ pub struct McDownlinkService {
     encoder: Arc<Mutex<Option<DownlinkEncoder>>>,
     next_client_id: Arc<AtomicU64>,
     params: Arc<Mutex<Option<DownlinkParams>>>,
+    /// 上行播放状态（原生窗口 + 音频）
+    uplink: Arc<Mutex<UplinkState>>,
 }
 
 impl McDownlinkService {
+    /// 上行状态快照：前端据此决定是否退出 WebView 全屏
+    ///
+    /// 这是「三态互斥」的前端那一半。教师端原生窗口是服务端裁决的：
+    /// 收到手机第一帧就开、断流 3s 就关。前端不自己判断，只跟随这里。
+    pub fn uplink_snapshot(&self) -> UplinkSnapshot {
+        let (display_on, audio_on, video_frames, audio_frames, capability) = match self.uplink.lock() {
+            Ok(st) => (
+                st.video.is_some(),
+                st.audio.is_some(),
+                st.video_frames,
+                st.audio_frames,
+                st.video
+                    .as_ref()
+                    .map(|d| d.capability().describe())
+                    .unwrap_or_else(|| McUplinkDecoder::probe().describe()),
+            ),
+            Err(_) => (false, false, 0, 0, String::new()),
+        };
+        UplinkSnapshot {
+            display_on,
+            audio_on,
+            video_frames,
+            audio_frames,
+            capability,
+        }
+    }
+
     /// 启动：同步完成绑定与编码管道创建，监听循环交给后台任务。
     ///
     /// 刻意做成**同步**：GStreamer 的 pipeline 对象不是 Send，若把创建过程放进
@@ -114,6 +166,13 @@ impl McDownlinkService {
             encoder: Arc::new(Mutex::new(Some(encoder))),
             next_client_id: Arc::new(AtomicU64::new(1)),
             params: Arc::new(Mutex::new(Some(boot_params))),
+            uplink: Arc::new(Mutex::new(UplinkState {
+                video: None,
+                audio: None,
+                last_media_at: None,
+                video_frames: 0,
+                audio_frames: 0,
+            })),
         };
 
         // accept 循环
@@ -124,6 +183,7 @@ impl McDownlinkService {
             let encoder = svc.encoder.clone();
             let params = svc.params.clone();
             let next_id = svc.next_client_id.clone();
+            let uplink = svc.uplink.clone();
             tauri::async_runtime::spawn(async move {
                 // std listener 转 tokio listener（已在同步阶段 set_nonblocking）
                 let listener = match TcpListener::from_std(std_listener) {
@@ -153,6 +213,7 @@ impl McDownlinkService {
                                 encoder.clone(),
                                 params.clone(),
                                 stop.clone(),
+                                uplink.clone(),
                             );
                         }
                         Err(e) => {
@@ -194,7 +255,7 @@ impl McDownlinkService {
         }).unwrap_or_default()
     }
 
-    /// 停止：断开所有客户端 + 关掉采集编码管道
+    /// 停止：断开所有客户端 + 关掉采集编码管道 + 关掉上行显示
     pub fn stop(self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Ok(mut c) = self.clients.lock() {
@@ -204,6 +265,16 @@ impl McDownlinkService {
             if let Some(enc) = e.take() {
                 enc.stop();
             }
+        }
+        // 关闭手机画面的原生显示与音频，避免停止服务后窗口还留在屏幕上
+        if let Ok(mut u) = self.uplink.lock() {
+            if let Some(dec) = u.video.take() {
+                dec.stop();
+            }
+            if let Some(p) = u.audio.take() {
+                p.stop();
+            }
+            u.last_media_at = None;
         }
         println!("[移动操控][下行] 服务已停止");
     }
@@ -280,6 +351,7 @@ fn spawn_client(
     encoder: Arc<Mutex<Option<DownlinkEncoder>>>,
     params: Arc<Mutex<Option<DownlinkParams>>>,
     stop: Arc<AtomicBool>,
+    uplink: Arc<Mutex<UplinkState>>,
 ) {
     tauri::async_runtime::spawn(async move {
         let _ = stream.set_nodelay(true);
@@ -312,12 +384,13 @@ fn spawn_client(
             let read = tokio::select! {
                 r = rd.read(&mut buf) => r,
                 _ = tokio::time::sleep(Duration::from_millis(200)) => {
-                    // 定时醒来：发心跳 + 驱动编码器出帧
+                    // 定时醒来：发心跳 + 驱动编码器出帧 + 上行断流检查
                     if last_heartbeat.elapsed() >= HEARTBEAT_INTERVAL {
                         send_heartbeat(id, &clients, &stats);
                         last_heartbeat = Instant::now();
                     }
                     pump_encoder(&encoder, &clients, &stats);
+                    check_uplink_stall(&uplink);
                     continue;
                 }
             };
@@ -329,7 +402,7 @@ fn spawn_client(
                     loop {
                         match decoder.next_frame() {
                             Ok(Some(f)) => {
-                                handle_frame(id, &f, &clients, &stats, &encoder, &params);
+                                handle_frame(id, &f, &clients, &stats, &encoder, &params, &uplink);
                             }
                             Ok(None) => break,
                             Err(e) => {
@@ -371,8 +444,58 @@ fn handle_frame(
     stats: &Arc<Mutex<DownlinkStats>>,
     encoder: &Arc<Mutex<Option<DownlinkEncoder>>>,
     params: &Arc<Mutex<Option<DownlinkParams>>>,
+    uplink: &Arc<Mutex<UplinkState>>,
 ) {
     match f.msg_type {
+        // ── 上行媒体：手机摄像头 / 桌面画面 / 音频 ──
+        // 收到第一帧就开原生窗口；断流由 check_uplink_stall 关闭。
+        // 这就是「服务端裁决」：显示与否由教师端决定，手机只负责发。
+        msg::MEDIA_FRAME => {
+            let mut st = match uplink.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            st.last_media_at = Some(Instant::now());
+            match f.stream {
+                x if x == stream::UP_VIDEO => {
+                    if st.video.is_none() {
+                        match McUplinkDecoder::start(RenderTarget::Window { fullscreen: true }) {
+                            Ok(dec) => {
+                                println!("[移动操控][上行] 原生显示已开启（手机画面）");
+                                st.video = Some(dec);
+                            }
+                            Err(e) => {
+                                eprintln!("[移动操控][上行] 解码器启动失败: {}", e);
+                                return;
+                            }
+                        }
+                    }
+                    if let Some(dec) = st.video.as_ref() {
+                        let r = dec.feed(&f.payload);
+                        if matches!(r, crate::mc_uplink::FeedResult::Accepted) {
+                            st.video_frames += 1;
+                        }
+                    }
+                }
+                x if x == stream::UP_AUDIO => {
+                    if st.audio.is_none() {
+                        match McAudioPlayer::start() {
+                            Ok(p) => st.audio = Some(p),
+                            Err(e) => {
+                                eprintln!("[移动操控][上行] 音频播放启动失败: {}", e);
+                                return;
+                            }
+                        }
+                    }
+                    if let Some(p) = st.audio.as_ref() {
+                        if matches!(p.feed(&f.payload), crate::mc_uplink::FeedResult::Accepted) {
+                            st.audio_frames += 1;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         msg::CLIENT_HELLO => {
             let hello: ClientHello = match serde_json::from_slice(&f.payload) {
                 Ok(v) => v,
@@ -448,6 +571,44 @@ fn restart_encoder_with(
     );
     *guard = Some(enc);
     Ok(())
+}
+
+/// 上行断流检查：连续 `UPLINK_STALL_TIMEOUT_MS` 没有媒体帧，就关掉原生窗口与音频。
+///
+/// 这条是「三态互斥」在教师端的落地：手机停投 → 手机端不再发帧 →
+/// 服务端判定回传已停 → 关原生窗口 → 教师端回主界面。
+/// 不依赖手机那条「我停了」的消息，所以那条消息丢了也不会僵死。
+fn check_uplink_stall(uplink: &Arc<Mutex<UplinkState>>) {
+    let mut st = match uplink.lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    let last = match st.last_media_at {
+        Some(t) => t,
+        None => return,
+    };
+    if last.elapsed() < Duration::from_millis(UPLINK_STALL_TIMEOUT_MS) {
+        return;
+    }
+    if let Some(dec) = st.video.take() {
+        let (i, a, d) = dec.stats();
+        dec.stop();
+        println!(
+            "[移动操控][上行] 媒体断流 {:.1}s，关闭原生显示（视频 收{}/接{}/丢{}）",
+            UPLINK_STALL_TIMEOUT_MS as f64 / 1000.0,
+            i,
+            a,
+            d
+        );
+    }
+    if let Some(p) = st.audio.take() {
+        let (a, d) = p.stats();
+        p.stop();
+        if a > 0 {
+            println!("[移动操控][上行] 音频播放停止（收{} / 丢{}）", a, d);
+        }
+    }
+    st.last_media_at = None;
 }
 
 /// 从编码器取帧并广播

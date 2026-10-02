@@ -37,6 +37,14 @@ class McDownlinkController(
     private var negotiated: McTransport.DownlinkParams? = null
     private var running = false
 
+    /**
+     * 底层连接，供**上行媒体**（摄像头/桌面/音频）复用。
+     *
+     * 重写协议的核心是「控制与媒体同一条连接、互不干扰的 UP/DOWN 通道」，
+     * 所以上行不再单独开端口——它与下行共用这个 transport。
+     */
+    val uplinkTransport: McTransport? get() = transport
+
     /** 启动（幂等）。surfaceView 可后到（布局重建时再调 [onSurfaceReady]） */
     fun start(ip: String, port: Int, surface: SurfaceView?) {
         if (running) return

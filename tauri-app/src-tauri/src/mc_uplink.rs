@@ -269,6 +269,114 @@ pub fn settle_after_fullscreen() {
 /// 看门狗阈值：手机端编码器固定 12fps，超过这个时间没帧就认为上行断了
 pub const UPLINK_STALL_TIMEOUT_MS: u64 = 3000;
 
+/// 上行音频播放器（AAC → 解码 → 扬声器）
+///
+/// 与视频一样走 GStreamer，但单独一条管道——视频和音频是两个 appsrc，
+/// 混在一个 pipeline 里需要额外的分流器，收益不大、复杂度明显上升。
+#[cfg(feature = "gstreamer-decoder")]
+pub struct McAudioPlayer {
+    pipeline: gst::Bin,
+    src: gstreamer_app::AppSrc,
+    stop: Arc<AtomicBool>,
+    frames_accepted: AtomicU64,
+    frames_dropped: AtomicU64,
+}
+
+#[cfg(feature = "gstreamer-decoder")]
+mod audio_impl {
+    use super::*;
+    use gstreamer as gst;
+    use gstreamer::prelude::*;
+
+    /// AAC 解码播放管道描述
+    pub fn build_audio_description() -> String {
+        format!(
+            "appsrc name=audio_src is-live=true format=time do-timestamp=true ! \
+             mpegaudioparse ! \
+             avdec_aac ! \
+             audioconvert ! \
+             autoaudiosink sync=false"
+        )
+    }
+
+    impl McAudioPlayer {
+        /// 探测 AAC 解码与播放能力
+        pub fn probe() -> bool {
+            let _ = gst::init();
+            gst::ElementFactory::find("avdec_aac").is_some()
+                && gst::ElementFactory::find("autoaudiosink").is_some()
+                && gst::ElementFactory::find("mpegaudioparse").is_some()
+        }
+
+        /// 启动音频播放
+        pub fn start() -> Result<Self, String> {
+            if !Self::probe() {
+                return Err("本机缺少 AAC 解码/播放组件（avdec_aac / autoaudiosink）".to_string());
+            }
+            gst::init().map_err(|e| format!("GStreamer 初始化失败: {}", e))?;
+            let desc = build_audio_description();
+            let el = gst::parse::launch(&desc)
+                .map_err(|e| format!("音频管道构建失败: {}\n管道: {}", e, desc))?;
+            let bin = el
+                .clone()
+                .downcast::<gst::Bin>()
+                .map_err(|_| "音频管道不是 Bin")?;
+            let src = bin
+                .by_name("audio_src")
+                .ok_or("音频管道里找不到 appsrc")?
+                .downcast::<gstreamer_app::AppSrc>()
+                .map_err(|_| "audio_src 不是 AppSrc")?;
+            src.set_max_bytes(2 * 1024 * 1024);
+            src.set_format(gst::Format::Time);
+            el.set_state(gst::State::Playing)
+                .map_err(|e| format!("音频管道启动失败: {}", e))?;
+            println!("[移动操控][上行] 音频播放管道已启动");
+            Ok(Self {
+                pipeline: bin,
+                src,
+                stop: Arc::new(AtomicBool::new(false)),
+                frames_accepted: AtomicU64::new(0),
+                frames_dropped: AtomicU64::new(0),
+            })
+        }
+
+        /// 投喂一个 AAC 访问单元（ADTS 或裸 AAC 均可，交给 mpegaudioparse 识别）
+        pub fn feed(&self, aac: &[u8]) -> FeedResult {
+            if self.stop.load(Ordering::Relaxed) {
+                return FeedResult::NotReady;
+            }
+            if aac.is_empty() {
+                return FeedResult::Dropped;
+            }
+            let buf = gst::Buffer::from_slice(aac.to_vec());
+            match self.src.push_buffer(buf) {
+                Ok(_) => {
+                    self.frames_accepted.fetch_add(1, Ordering::Relaxed);
+                    FeedResult::Accepted
+                }
+                Err(_) => {
+                    self.frames_dropped.fetch_add(1, Ordering::Relaxed);
+                    FeedResult::Dropped
+                }
+            }
+        }
+
+        pub fn stats(&self) -> (u64, u64) {
+            (
+                self.frames_accepted.load(Ordering::Relaxed),
+                self.frames_dropped.load(Ordering::Relaxed),
+            )
+        }
+
+        pub fn stop(self) {
+            self.stop.store(true, Ordering::Relaxed);
+            let _ = self.src.end_of_stream();
+            let _ = self.pipeline.set_state(gst::State::Null);
+            println!("[移动操控][上行] 音频播放已停止");
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod tests {

@@ -1048,6 +1048,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         mobile_control::get_mobile_control_status,
         mobile_control::refresh_mobile_control_token,
         mobile_control::set_mobile_control_watching,
+        mobile_control::get_mc_uplink_status,
         mobile_control::set_mobile_control_config,
         // H.264 流媒体接收服务（替代 JPEG 推流方案）
         h264_stream_service::start_stream_service,

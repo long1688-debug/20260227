@@ -303,17 +303,17 @@ AnnotationOp:
 
 ## 8. 安卓端改造清单
 
-| 现状 | 目标 |
-|---|---|
-| `StreamProtocol.kt`（8 字节头雏形） | 扩展为 §4.2 完整消息集，双向 Ack |
-| `TcpStreamSender` | 补心跳线程、背压丢弃策略、指数退避重连 |
-| `H264VideoEncoder.kt` | 保留（SPS/PPS、色彩声明已修）；按服务端下发参数重配 |
-| `AacAudioEncoder.kt` | **启用**，替换当前 PCM16 直传 |
-| `ProjectionService.startAudioCapture` | 保留；清单需补 `android.permission.CAPTURE_AUDIO_OUTPUT`（Android 14+ 必需，否则**静默静音**） |
-| `ControlActivity.updateButtons` | 显示逻辑改为**跟随服务端状态**，本地不再自行判定 |
-| `CameraStreamer`（CameraX） | 保留；如需对齐参考方案可后置换 Camera2 |
-| **新增** 批注画笔面板 | 自由笔/直线/箭头/矩形/文字/橡皮/撤销/清空；30Hz 上报 |
-| 诊断浮层 / `stopReason` / `BUILD_STAMP` | 联调完成后删除 |
+| 现状 | 目标 | 状态 |
+|---|---|---|
+| `StreamProtocol.kt`（8 字节头雏形） | 扩展为 §4.2 完整消息集，双向 Ack | ✅ `McProtocol.kt` + `McFrameReader.kt` |
+| `TcpStreamSender` | 补心跳线程、背压丢弃策略、指数退避重连 | ✅ `McSendQueue.kt` + `McTransport.kt` |
+| `H264VideoEncoder.kt` | 保留（SPS/PPS、色彩声明已修）；按服务端下发参数重配 | ✅ 保留，视频改走 `UP_VIDEO` 通道 |
+| `AacAudioEncoder.kt` | **启用**，替换当前 PCM16 直传 | ✅ 新增 `startExternal()`/`feedPcm()`：投屏 PCM 外部喂入再编 AAC（编不出来自动退回 PCM） |
+| `ProjectionService.startAudioCapture` | 保留；清单需补 `android.permission.CAPTURE_AUDIO_OUTPUT`（Android 14+ 必需，否则**静默静音**） | ✅ 权限已补；音频走 `UP_AUDIO` 通道 |
+| `ControlActivity.updateButtons` | 显示逻辑改为**跟随服务端状态**，本地不再自行判定 | 🟡 `McSessionState.kt` 已写完，按钮接线留待 P6 |
+| `CameraStreamer`（CameraX） | 保留；如需对齐参考方案可后置换 Camera2 | ✅ 保留，视频走 `UP_VIDEO` 通道 |
+| **新增** 批注画笔面板 | 自由笔/直线/箭头/矩形/文字/橡皮/撤销/清空；30Hz 上报 | ⬜ P5 |
+| 诊断浮层 / `stopReason` / `BUILD_STAMP` | 联调完成后删除 | ⬜ P6 |
 
 ---
 
@@ -376,8 +376,8 @@ AnnotationOp:
 | **P0** 定位旧代码残余缺陷 | 读 `TcpStreamSender` 与教师端转发链路，定位「推 35 帧后无声停住」根因 | 能解释该现象的完整成因 | ✅ 已完成（结论见上） |
 | **P1** 协议 + 状态机骨架 | 帧结构、双向消息、会话状态机、心跳/超时（纯逻辑，不接编解码） | 模拟客户端可完成 Idle→Pulling→Streaming→Idle 全流程；丢包/断链自动回 Idle | ✅ 已完成（教师端 22 项 + 安卓端 17 项单测全绿） |
 | **P2** 下行硬编码（PC→手机） | Desktop Duplication + MF 编码 + 分辨率协商 + 安卓 MediaCodec 解码 Surface | 手机端流畅播放且分辨率随双方自适应；**教师端 CPU < 5%**；反向操控延迟 < 100ms | 🟢 教师端全链路完成并真机验证（编码 CPU 11.9% 单核、首帧 101ms、零丢帧；TCP 握手+协商+收帧端到端通过）；安卓端解码/接入已写完，**待真机验证** |
-| **P3** 上行解码与原生窗口（手机→PC） | MF 硬解 + 原生窗口渲染；Web 侧卸掉解码 | 手机摄像头/桌面投屏在教师端全屏流畅；色彩正确；解码不占 WebView 主线程 | 🟡 解码器组件完成并真机验证（`nvh264dec` 硬解，20 帧零丢弃）；**未接入实时流**（需与 P4 状态机一起接，否则会与 WebView 全屏重复渲染） |
-| **P4** 三态互斥 + 音频 | 服务端裁决状态；AAC 音频链路；`CAPTURE_AUDIO_OUTPUT` | §3.1 四种状态切换行为全部符合；抖音/本地视频声音正常 | ⬜ 待开始 |
+| **P3** 上行解码与原生窗口（手机→PC） | 原生解码 + 原生窗口渲染；Web 侧卸掉解码 | 手机摄像头/桌面投屏在教师端全屏流畅；色彩正确；解码不占 WebView 主线程 | ✅ 解码器（`nvh264dec` 硬解，真机 20 帧零丢弃）+ 原生窗口渲染；P4 已把实时流接入 |
+| **P4** 三态互斥 + 音频 | 服务端裁决状态；AAC 音频链路；`CAPTURE_AUDIO_OUTPUT` | §3.1 四种状态切换行为全部符合；抖音/本地视频声音正常 | 🟢 代码完成（上行接入单连接、AAC 音频、原生窗口开关、断流自愈、WebView 退位）；**待真机验证** |
 | **P5** 批注 | 矢量图元协议 + 手机画笔面板 + 教师端原生/独立批注层 | 三种状态下批注均可见；笔迹延迟 < 100ms；撤销/清空两端一致 | ⬜ 待开始 |
 | **P6** 收尾 | 删除诊断代码、重写文档、清理废弃模块 | 联调清单全部通过 | ⬜ 待开始 |
 

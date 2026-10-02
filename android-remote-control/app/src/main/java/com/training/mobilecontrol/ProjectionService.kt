@@ -95,6 +95,10 @@ class ProjectionService : Service() {
     private var lastSentAt = 0L
     private val minIntervalMs = 1000L / FPS
 
+    /** 投屏音频编码器（AAC）。为空表示退回 PCM 直传 */
+    private var aacEncoder: AacAudioEncoder? = null
+    private var audioPtsUs = 0L
+
     /** 授权为空时是否已重读过一次（防止迟到的重复 onStartCommand 误报） */
     private var nullAuthRetried = false
 
@@ -429,6 +433,29 @@ class ProjectionService : Service() {
         val rate = record.sampleRate
         audioRecord = record
         audioRunning = true
+
+        // 新协议下走 AAC：48kHz 单声道 PCM 100ms 一块就是 96KB/s，
+        // AAC 同等音质约 16KB/s。编不出来（个别机型 MediaCodec 异常）就退回 PCM。
+        val aac = AacAudioEncoder(sampleRate = rate, channelCount = 1, bitrate = 96_000).apply {
+            setCallback(object : AacAudioEncoder.Callback {
+                override fun onAacFrame(data: ByteArray, timestampUs: Long) {
+                    val t = Session.mcTransport
+                    if (t != null && t.connected) {
+                        t.sendMediaAudio(data)
+                    } else {
+                        Session.client?.sendMedia(Session.FRAME_AUDIO, data)
+                    }
+                    Session.audioChunks += 1
+                }
+
+                override fun onError(error: Exception) {
+                    Log.w(TAG, "AAC 编码异常，本次退回 PCM 直传: ${error.message}")
+                }
+            })
+            startExternal()
+        }
+        aacEncoder = aac
+
         audioThread = Thread({
             val chunk = ByteArray(rate * 2 / 10) // 100ms
             val header = ByteArray(4)
@@ -436,21 +463,30 @@ class ProjectionService : Service() {
             header[1] = ((rate shr 8) and 0xFF).toByte()
             header[2] = ((rate shr 16) and 0xFF).toByte()
             header[3] = ((rate shr 24) and 0xFF).toByte()
+            var ptsUs = 0L
             while (audioRunning) {
                 val n = record.read(chunk, 0, chunk.size)
                 if (n > 0) {
-                    val payload = ByteArray(4 + n)
-                    System.arraycopy(header, 0, payload, 0, 4)
-                    System.arraycopy(chunk, 0, payload, 4, n)
-                    Session.client?.sendMedia(Session.FRAME_AUDIO, payload)
-                    Session.audioChunks += 1
+                    val enc = aacEncoder
+                    if (enc != null) {
+                        enc.feedPcm(chunk, n, ptsUs)
+                    } else {
+                        // AAC 编码器不可用：退回旧链路的 PCM 帧格式
+                        val payload = ByteArray(4 + n)
+                        System.arraycopy(header, 0, payload, 0, 4)
+                        System.arraycopy(chunk, 0, payload, 4, n)
+                        Session.client?.sendMedia(Session.FRAME_AUDIO, payload)
+                        Session.audioChunks += 1
+                    }
+                    ptsUs += n / 2L * 1_000_000L / rate
                 } else if (n < 0) {
                     Log.w(TAG, "音频读取失败: $n")
                     break
                 }
             }
         }, "mctrl-audio").also { it.start() }
-        Log.i(TAG, "开始回传安卓系统音频 ${rate}Hz")
+        audioPtsUs = 0L
+        Log.i(TAG, "开始回传安卓系统音频 ${rate}Hz（AAC=${aacEncoder != null}）")
     }
 
     private fun createPlaybackRecord(projection: MediaProjection): AudioRecord? {
@@ -482,6 +518,11 @@ class ProjectionService : Service() {
 
     private fun stopAudioCapture() {
         audioRunning = false
+        try {
+            aacEncoder?.stop()
+        } catch (_: Exception) {
+        }
+        aacEncoder = null
         try {
             audioRecord?.stop()
         } catch (_: Exception) {
@@ -536,8 +577,15 @@ class ProjectionService : Service() {
                     ).apply {
                         setCallback(object : H264VideoEncoder.Callback {
                             override fun onEncodedNalu(data: ByteArray, isKeyFrame: Boolean, timestampUs: Long) {
-                                // 通过 TCP 发送 H.264 NALU
-                                Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
+                                // 优先走重写协议的单连接；未建连时退回旧 TCP 通道，
+                                // 保证迁移期间功能不中断
+                                val t = Session.mcTransport
+                                if (t != null && t.connected) {
+                                    val ps = McAnnexB.parse(data).paramSets
+                                    t.sendMediaVideo(data, isKeyFrame, ps != null)
+                                } else {
+                                    Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
+                                }
                             }
                             override fun onError(error: Exception) {
                                 Log.e(TAG, "H.264 编码错误", error)

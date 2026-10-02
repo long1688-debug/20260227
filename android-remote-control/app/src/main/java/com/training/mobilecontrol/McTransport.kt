@@ -259,6 +259,31 @@ class McTransport(
         McProtocol.Msg.ANNOTATION_OP, 0, McProtocol.Stream.ANNOTATION, json.toByteArray(), false
     )
 
+    /**
+     * 上行媒体：摄像头 / 桌面 H.264（Annex-B）。
+     *
+     * 走同一条连接、但用独立的 UP_VIDEO 通道，因此与下行教师桌面互不影响。
+     * 关键帧标记由调用方给出（教师端据此知道该帧可作为解码起点）。
+     */
+    fun sendMediaVideo(annexb: ByteArray, isKey: Boolean, hasParamSet: Boolean): McSendQueue.OfferResult {
+        var flags = 0
+        if (isKey) flags = flags or McProtocol.Flags.KEY_FRAME
+        if (hasParamSet) flags = flags or McProtocol.Flags.CONFIG
+        return enqueue(
+            McProtocol.Msg.MEDIA_FRAME, flags, McProtocol.Stream.UP_VIDEO, annexb, isKey
+        )
+    }
+
+    /**
+     * 上行音频（AAC）。
+     *
+     * 用 AAC 而不是 PCM：48kHz 单声道 PCM 100ms 一块就是 96KB/s，
+     * 白白占带宽；AAC 同等音质约 16KB/s。教师端 mpegaudioparse 两种都认。
+     */
+    fun sendMediaAudio(aac: ByteArray): McSendQueue.OfferResult = enqueue(
+        McProtocol.Msg.MEDIA_FRAME, 0, McProtocol.Stream.UP_AUDIO, aac, false
+    )
+
     // -----------------------------------------------------------------------
     // 心跳与写线程
     // -----------------------------------------------------------------------

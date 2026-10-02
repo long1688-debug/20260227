@@ -1146,7 +1146,9 @@ class ControlActivity : AppCompatActivity(),
             ctl.onSurfaceReady(desktopVideoView)
             ctl.start(ip, port, desktopVideoView)
             downlink = ctl
-            Log.i(TAG, "下行链路已启动 $ip:$port")
+            // 上行媒体复用同一条连接（UP_VIDEO / UP_AUDIO 通道）
+            Session.mcTransport = ctl.uplinkTransport
+            Log.i(TAG, "下行链路已启动 $ip:$port（上行媒体共用此连接）")
         } catch (e: Exception) {
             // 下行是新增能力，任何异常都不能影响原有功能
             Log.w(TAG, "下行链路启动失败，回退旧链路", e)
@@ -1162,6 +1164,8 @@ class ControlActivity : AppCompatActivity(),
         } catch (_: Exception) {
         }
         downlink = null
+        // 连接已随控制器一起关闭，上行不能再往这个句柄写
+        Session.mcTransport = null
     }
 
     private fun updateButtons() {
