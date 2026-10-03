@@ -1650,6 +1650,32 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                 cache.set(gpu_info_for_setup.clone());
             }
 
+            // 教师端自动拉起移动操控服务。
+            //
+            // 必须放在这里而不是前端面板的 onMounted：面板是
+            // `<MobileControlPanel v-if="activeTab === 'mobileControl'" />`
+            // 按需挂载的，不切到那个标签页就不会挂载 → 写在面板里等于没写。
+            // 联调实测栽过：进程起来了但端口一个都没监听，手机报 Host unreachable。
+            //
+            // 只在教师端角色启动；start_mobile_control 自带「已在运行」守卫，
+            // 重复调用无副作用。
+            #[cfg(feature = "role-teacher")]
+            if !start_as_receiver && !start_as_student && !start_as_server {
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    // 等前端 WebView 就绪，避免和前端首屏抢端口探测
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    match mobile_control::start_mobile_control(app_handle.clone(), None).await {
+                        Ok(s) => println!(
+                            "[移动操控] 已自动启动，控制端口 {}，下行端口 {}",
+                            s.port,
+                            mc_server::REWRITE_DOWNLINK_PORT
+                        ),
+                        Err(e) => eprintln!("[移动操控] 自动启动失败: {}", e),
+                    }
+                });
+            }
+
             // 初始化服务注册表
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

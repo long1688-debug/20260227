@@ -433,32 +433,14 @@ onMounted(async () => {
   await loadIpCandidates()
   await loadStatus(false)
   await applyQuality()
-
-  // 自动启动服务。
-  //
-  // 以前每次重启教师端都要手动点一次「启动服务」，漏了就变成
-  // 「手机连不上」——端口没监听，手机报 Host unreachable，
-  // 而这个失败现象完全看不出是没启动服务。本机联调因此浪费一轮。
-  // 新协议的下行(19287)、上行裁决、批注全挂在这个服务上，
-  // 所以这里默认拉起来；用户手动停过之后不再自动重启。
-  if (!status.value?.running && !autoStartSuppressed.value) {
-    try {
-      status.value = await startMobileControl()
-      startPolling()
-      await regenerateQr()
-      console.log('[移动操控] 服务已自动启动')
-    } catch (e) {
-      console.warn('[移动操控] 自动启动服务失败，可在面板里手动启动:', e)
-    }
-  }
   if (status.value?.running) {startPolling()}
 })
 
-// 用户手动停过服务就不再自动拉起（本会话内有效）
-const autoStartSuppressed = ref(false)
-watch(() => status.value?.running, (v) => {
-  if (v === false) {autoStartSuppressed.value = true}
-})
+// 注意：这里**不做**自动启动。
+// 服务由 Rust 侧 setup() 启动——本组件是
+// `<MobileControlPanel v-if="activeTab === 'mobileControl'" />` 按需挂载的，
+// 不切到「移动操控」标签页就永远不会挂载，在这里写自动启动等于没写。
+// （联调实测踩过：进程在跑但端口一个都没监听，手机报 Host unreachable。）
 
 onUnmounted(async () => {
   stopPolling()
