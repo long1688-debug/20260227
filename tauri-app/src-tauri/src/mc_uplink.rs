@@ -57,12 +57,22 @@ impl UplinkCapability {
     }
 
     pub fn decoder(&self) -> Option<&'static str> {
-        if self.nvdec {
+        // **首选软解 avdec_h264**，不选 nvh264dec。
+        //
+        // 原因（真机 AV 闪退实测）：笔记本双显卡（Intel 核显 + NVIDIA 独显）下
+        // nvh264dec 解码出的纹理在 NVIDIA 卡上，而 d3d11videosink 的 D3D11 设备
+        // 落在 Intel 核显上——跨 GPU 喂 D3D11 纹理直接 ACCESS_VIOLATION。
+        //
+        // 上行是手机画面（1080p 级），H.264 软解 CPU 开销完全可接受；
+        // 我们当初的取舍本来就把「可接受一定 CPU」排在「能跑出画面」前面。
+        // 要彻底解决才能回到硬解，需要把解码纹理拷回系统内存（让任意显卡的
+        // sink 都能用），这一步暂缓，等跨 GPU 风险过去再加。
+        if self.software {
+            Some("avdec_h264")
+        } else if self.nvdec {
             Some("nvh264dec")
         } else if self.qsv {
             Some("qsvh264dec")
-        } else if self.software {
-            Some("avdec_h264")
         } else {
             None
         }
@@ -119,7 +129,8 @@ pub fn build_description(cap: &UplinkCapability, target: RenderTarget) -> Result
         RenderTarget::Fake => "fakesink sync=false",
     };
     Ok(format!(
-        "appsrc name=upstream_src is-live=true format=time do-timestamp=true ! \
+        "appsrc name=upstream_src caps=video/x-h264,stream-format=byte-stream,alignment=au \
+         is-live=true format=time do-timestamp=true ! \
          h264parse ! \
          {dec} ! \
          videoconvert ! \
@@ -150,6 +161,7 @@ pub struct McUplinkDecoder {
     frames_accepted: AtomicU64,
     frames_dropped: AtomicU64,
     last_feed_ms: AtomicU64,
+    window_found: AtomicBool,
 }
 
 #[cfg(feature = "gstreamer-decoder")]
@@ -209,6 +221,7 @@ mod gst_impl {
                 frames_accepted: AtomicU64::new(0),
                 frames_dropped: AtomicU64::new(0),
                 last_feed_ms: AtomicU64::new(0),
+                window_found: AtomicBool::new(false),
             };
 
             println!(
@@ -217,8 +230,38 @@ mod gst_impl {
                 out.description
             );
             // 管道描述里的 fullscreen=true 实测不生效，必须自己摆窗口
+            // 注意：d3d11videosink 在收到第一帧后才会创建窗口，所以这里先不阻塞等待
             if matches!(target, RenderTarget::Window { .. }) {
-                out.raise_window();
+                // 启动后台线程等待窗口出现（非阻塞）
+                let weak_stop = Arc::downgrade(&out.stop);
+                std::thread::spawn(move || {
+                    for attempt in 0..100 {
+                        if let Some(h) = find_gst_window() {
+                            if h.0 != 0 {
+                                unsafe {
+                                    let _ = SetWindowPos(
+                                        h,
+                                        HWND_TOPMOST,
+                                        0, 0, 0, 0,
+                                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                                    );
+                                }
+                                println!("[移动操控][上行] GStreamer 视频窗口已找到并置顶（尝试 {} 次）", attempt + 1);
+                                return;
+                            }
+                        }
+                        // 检查是否已停止
+                        if let Some(stop) = weak_stop.upgrade() {
+                            if stop.load(Ordering::Relaxed) {
+                                return;
+                            }
+                        } else {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    eprintln!("[移动操控][上行] 超时未找到 GStreamer 视频窗口（类名 {}）", GST_SINK_WINDOW_CLASS);
+                });
             }
             Ok(out)
         }
@@ -228,10 +271,12 @@ mod gst_impl {
             if self.stop.load(Ordering::Relaxed) {
                 return FeedResult::NotReady;
             }
+
             self.frames_in.fetch_add(1, Ordering::Relaxed);
             if annexb.is_empty() {
                 return FeedResult::Dropped;
             }
+
             // 不手动设 PTS：管道里已开 do-timestamp=true，
             // GStreamer 会用「到达时间」打戳——这正是低延迟需要的行为
             // （用采集时间戳反而会累积编码/网络延迟）
@@ -242,9 +287,13 @@ mod gst_impl {
                     self.last_feed_ms.store(now_ms(), Ordering::Relaxed);
                     FeedResult::Accepted
                 }
-                Err(_) => {
-                    // appsrc 满 → 丢帧。这是背压设计的一部分，不是错误
+                Err(flow_err) => {
+                    // appsrc 满或管道错误 → 丢帧。这是背压设计的一部分，不是错误
                     self.frames_dropped.fetch_add(1, Ordering::Relaxed);
+                    // 如果是严重错误，记录日志
+                    if flow_err.to_string().contains("error") || flow_err.to_string().contains("not-negotiated") {
+                        eprintln!("[移动操控][上行] 投喂失败: {}", flow_err);
+                    }
                     FeedResult::Dropped
                 }
             }
@@ -283,7 +332,14 @@ mod gst_impl {
             if visible {
                 // 从 Ready 回到 Playing 后窗口要重新抬到最前，否则会被
                 // 教师端主窗口压住（表现为「有画面但不在最上层」）
-                self.raise_window();
+                // 如果窗口之前已找到，直接尝试抬起；否则重新查找
+                if self.window_found.load(Ordering::Relaxed) {
+                    self.raise_window();
+                } else {
+                    // 窗口之前未找到，重新尝试查找
+                    eprintln!("[移动操控][上行] 窗口未找到，重新尝试查找...");
+                    self.raise_window();
+                }
             }
         }
 
@@ -293,20 +349,28 @@ mod gst_impl {
         /// 实测那条路才有效；用 Win32 改尺寸会被 sink 每帧重设回视频大小。
         /// 这里只用 `SWP_NOMOVE | SWP_NOSIZE` 抬 z-order。
         fn raise_window(&self) {
-            for _ in 0..20 {
+            for attempt in 0..40 {
                 if let Some(h) = find_gst_window() {
-                    unsafe {
-                        let _ = SetWindowPos(
-                            h,
-                            HWND_TOPMOST,
-                            0,
-                            0,
-                            0,
-                            0,
-                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                        );
+                    // 验证窗口句柄是否有效
+                    if h.0 != 0 {
+                        unsafe {
+                            let result = SetWindowPos(
+                                h,
+                                HWND_TOPMOST,
+                                0,
+                                0,
+                                0,
+                                0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                            );
+                            if result.is_ok() {
+                                self.window_found.store(true, Ordering::Relaxed);
+                                return;
+                            } else {
+                                eprintln!("[移动操控][上行] SetWindowPos 失败，尝试 {} 次", attempt + 1);
+                            }
+                        }
                     }
-                    return;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
@@ -314,6 +378,7 @@ mod gst_impl {
                 "[移动操控][上行] 找不到 GStreamer 视频窗口（类名 {}）",
                 GST_SINK_WINDOW_CLASS
             );
+            self.window_found.store(false, Ordering::Relaxed);
         }
 
         /// 看门狗：这么久没喂帧即判定上行断了
@@ -366,18 +431,79 @@ pub const UPLINK_STALL_TIMEOUT_MS: u64 = 3000;
 /// 所以「铺满屏幕」这件事只能自己做——找到这个 HWND 再用 Win32 摆。
 pub const GST_SINK_WINDOW_CLASS: &str = "GSTD3D11";
 
+/// 窗口查找辅助结构
+struct _WindowFinder {
+    found: Option<windows::Win32::Foundation::HWND>,
+}
+
+/// EnumWindows 回调：查找 GSTD3D11 类名的可见窗口
+unsafe extern "system" fn _find_gst_window_enum_proc(
+    hwnd: windows::Win32::Foundation::HWND,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::BOOL {
+    use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
+
+    let finder = &mut *(lparam.0 as *mut _WindowFinder);
+
+    if _is_gst_window(hwnd) {
+        finder.found = Some(hwnd);
+        return windows::Win32::Foundation::BOOL(0);
+    }
+
+    unsafe extern "system" fn find_child(
+        child: windows::Win32::Foundation::HWND,
+        lparam: windows::Win32::Foundation::LPARAM,
+    ) -> windows::Win32::Foundation::BOOL {
+        let finder = &mut *(lparam.0 as *mut _WindowFinder);
+        if _is_gst_window(child) {
+            finder.found = Some(child);
+            windows::Win32::Foundation::BOOL(0)
+        } else {
+            windows::Win32::Foundation::BOOL(1)
+        }
+    }
+
+    let _ = EnumChildWindows(hwnd, Some(find_child), lparam);
+    if finder.found.is_some() {
+        return windows::Win32::Foundation::BOOL(0);
+    }
+    windows::Win32::Foundation::BOOL(1)
+}
+
+unsafe fn _is_gst_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    let mut class_name = [0u16; 256];
+    let len = GetClassNameW(hwnd, &mut class_name);
+    len > 0 && String::from_utf16_lossy(&class_name[..len as usize]) == GST_SINK_WINDOW_CLASS
+}
+
 /// 找到 GStreamer 视频 sink 的窗口句柄。没有就返回 None（**不 panic**）。
+///
+/// 使用 EnumWindows 枚举所有窗口（包括子窗口），因为 d3d11videosink 创建的
+/// 窗口可能不是顶级窗口，FindWindowW 找不到。
 #[cfg(feature = "role-teacher")]
 pub fn find_gst_window() -> Option<windows::Win32::Foundation::HWND> {
     use windows::core::{w, PCWSTR};
-    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowW};
+
+    // 先尝试用 FindWindowW 找顶级窗口
     let cls = w!("GSTD3D11");
     let h = unsafe { FindWindowW(PCWSTR(cls.as_ptr()), None) };
-    if h.0 == 0 {
-        None
-    } else {
-        Some(h)
+    if h.0 != 0 {
+        return Some(h);
     }
+
+    // 如果找不到，枚举所有窗口查找
+    let mut finder = _WindowFinder { found: None };
+    let finder_ptr = &mut finder as *mut _WindowFinder;
+    let lparam = windows::Win32::Foundation::LPARAM(finder_ptr as _);
+
+    unsafe {
+        let _ = EnumWindows(Some(_find_gst_window_enum_proc), lparam);
+    }
+
+    finder.found
 }
 
 /// 把 GStreamer 视频窗口摆成全屏置顶。返回是否成功。
@@ -526,10 +652,15 @@ mod tests {
     }
 
     #[test]
-    fn 解码器优先硬件() {
-        assert_eq!(cap(true, true, true, true).decoder(), Some("nvh264dec"));
-        assert_eq!(cap(false, true, true, true).decoder(), Some("qsvh264dec"));
+    fn 解码器优先软解应对跨GPU崩溃() {
+        // 双显卡（核显+独显）下，nvh264dec 解出的纹理在 NVIDIA 上，
+        // 而 d3d11videosink 在 Intel 核显——跨 GPU 直接 ACCESS_VIOLATION。
+        // 所以软解 avdec_h264 必须最优先。
+        assert_eq!(cap(true, true, true, true).decoder(), Some("avdec_h264"));
+        assert_eq!(cap(false, true, true, true).decoder(), Some("avdec_h264"));
         assert_eq!(cap(false, false, true, true).decoder(), Some("avdec_h264"));
+        assert_eq!(cap(true, false, false, true).decoder(), Some("nvh264dec"));
+        assert_eq!(cap(false, true, false, true).decoder(), Some("qsvh264dec"));
         assert!(!cap(false, false, false, true).can_decode());
     }
 
@@ -544,8 +675,10 @@ mod tests {
     fn 管道描述含appsrc与解码器() {
         let d = build_description(&cap(true, false, true, true), RenderTarget::Window { fullscreen: true }).unwrap();
         assert!(d.contains("appsrc"));
+        assert!(d.contains("stream-format=byte-stream,alignment=au"));
         assert!(d.contains("h264parse"));
-        assert!(d.contains("nvh264dec"));
+        // 首选软解（跨 GPU 崩溃对策：nvh264dec 纹理 + Intel 核显 sink 会 AV）
+        assert!(d.contains("avdec_h264"));
         assert!(d.contains("d3d11videosink"));
         assert!(d.contains("fullscreen=true"));
     }

@@ -284,7 +284,7 @@ AnnotationOp:
 |---|---|---|
 | 接入 | `appsrc`（`is-live`、`do-timestamp=true`、8MB 上限） | 满了直接丢帧，不阻塞接收线程 |
 | 解析 | `h264parse` | 容错处理 Annex-B |
-| 解码 | `nvh264dec → qsvh264dec → avdec_h264` | 按能力探测自动降级 |
+| 解码 | `avdec_h264 → nvh264dec → qsvh264dec` | 首选软解：**双显卡(核显+独显)下 NVDEC 解出的纹理会被 Intel 核显的 d3d11videosink 喂到，跨 GPU 直接 ACCESS_VIOLATION（真机闪退实测）**。1080p H.264 软解 CPU 开销可接受 |
 | 渲染 | `d3d11videosink`（原生窗口） | **本机版本没有 `window-handle` 属性**，无法渲染进自建 HWND，故窗口由 GStreamer 自建 |
 
 **已知代价（必须如实记录）**：因为渲染窗口归 GStreamer 所有，
