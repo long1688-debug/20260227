@@ -229,6 +229,34 @@ mod gst_impl {
                 out.capability.describe(),
                 out.description
             );
+            // 诊断：延时 1.5s 再探每个元素的当前 caps —— 确认 videoconvert 输出
+            // 给 d3d11videosink 的到底是什么格式（绿花屏通常=格式不匹配/
+            // D3D11 背经间在 NV12 上出错）。等 1.5s 是为了确保 SPS 被解析、
+            // 格式已协商。
+        if let Some(bin) = out.pipeline.clone().downcast::<gst::Bin>().ok() {
+            let weak_stop2 = Arc::downgrade(&out.stop);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1500));
+                if let Some(stop) = weak_stop2.upgrade() {
+                    if stop.load(Ordering::Relaxed) { return; }
+                }
+                crate::mc_out!("[移动操控][上行] == 格式探测 ==");
+                for el in bin.children() {
+                    let name = el.name();
+                    for pad in el.pads() {
+                        if let Some(caps) = pad.current_caps() {
+                            crate::mc_out!(
+                                "[移动操控][上行] 格式探测 {}:{} = {}",
+                                name,
+                                pad.name(),
+                                caps
+                            );
+                        }
+                    }
+                }
+                crate::mc_out!("[移动操控][上行] == /格式探测 ==");
+            });
+        }
             // 管道描述里的 fullscreen=true 实测不生效，必须自己摆窗口
             // 注意：d3d11videosink 在收到第一帧后才会创建窗口，所以这里先不阻塞等待
             if matches!(target, RenderTarget::Window { .. }) {
@@ -246,7 +274,7 @@ mod gst_impl {
                                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
                                     );
                                 }
-                                println!("[移动操控][上行] GStreamer 视频窗口已找到并置顶（尝试 {} 次）", attempt + 1);
+                                crate::mc_out!("[移动操控][上行] GStreamer 视频窗口已找到并置顶（尝试 {} 次）", attempt + 1);
                                 return;
                             }
                         }
@@ -260,7 +288,7 @@ mod gst_impl {
                         }
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
-                    eprintln!("[移动操控][上行] 超时未找到 GStreamer 视频窗口（类名 {}）", GST_SINK_WINDOW_CLASS);
+                    crate::mc_out!("[移动操控][上行] 超时未找到 GStreamer 视频窗口（类名 {}）", GST_SINK_WINDOW_CLASS);
                 });
             }
             Ok(out)
@@ -292,7 +320,7 @@ mod gst_impl {
                     self.frames_dropped.fetch_add(1, Ordering::Relaxed);
                     // 如果是严重错误，记录日志
                     if flow_err.to_string().contains("error") || flow_err.to_string().contains("not-negotiated") {
-                        eprintln!("[移动操控][上行] 投喂失败: {}", flow_err);
+                        crate::mc_out!("[移动操控][上行] 投喂失败: {}", flow_err);
                     }
                     FeedResult::Dropped
                 }
@@ -327,7 +355,7 @@ mod gst_impl {
                 gst::State::Ready
             };
             if let Err(e) = self.pipeline.set_state(want) {
-                eprintln!("[移动操控][上行] 切换到 {:?} 失败: {}", want, e);
+                crate::mc_out!("[移动操控][上行] 切换到 {:?} 失败: {}", want, e);
             }
             if visible {
                 // 从 Ready 回到 Playing 后窗口要重新抬到最前，否则会被
@@ -337,7 +365,7 @@ mod gst_impl {
                     self.raise_window();
                 } else {
                     // 窗口之前未找到，重新尝试查找
-                    eprintln!("[移动操控][上行] 窗口未找到，重新尝试查找...");
+                    crate::mc_out!("[移动操控][上行] 窗口未找到，重新尝试查找...");
                     self.raise_window();
                 }
             }
@@ -367,7 +395,7 @@ mod gst_impl {
                                 self.window_found.store(true, Ordering::Relaxed);
                                 return;
                             } else {
-                                eprintln!("[移动操控][上行] SetWindowPos 失败，尝试 {} 次", attempt + 1);
+                                crate::mc_out!("[移动操控][上行] SetWindowPos 失败，尝试 {} 次", attempt + 1);
                             }
                         }
                     }
@@ -411,7 +439,7 @@ mod gst_impl {
             self.stop.store(true, Ordering::Relaxed);
             let _ = self.src.end_of_stream();
             let _ = self.pipeline.set_state(gst::State::Null);
-            println!("[移动操控][上行] 解码管道已停止");
+            crate::mc_out!("[移动操控][上行] 解码管道已停止");
         }
     }
 }
@@ -589,7 +617,7 @@ mod audio_impl {
             src.set_format(gst::Format::Time);
             el.set_state(gst::State::Playing)
                 .map_err(|e| format!("音频管道启动失败: {}", e))?;
-            println!("[移动操控][上行] 音频播放管道已启动");
+            crate::mc_out!("[移动操控][上行] 音频播放管道已启动");
             Ok(Self {
                 pipeline: bin,
                 src,
@@ -632,7 +660,7 @@ mod audio_impl {
             self.stop.store(true, Ordering::Relaxed);
             let _ = self.src.end_of_stream();
             let _ = self.pipeline.set_state(gst::State::Null);
-            println!("[移动操控][上行] 音频播放已停止");
+            crate::mc_out!("[移动操控][上行] 音频播放已停止");
         }
 
         /// 停止并释放
@@ -752,3 +780,4 @@ mod tests {
         assert_eq!(fed as u64, a, "所有投喂的帧都应被接受");
     }
 }
+

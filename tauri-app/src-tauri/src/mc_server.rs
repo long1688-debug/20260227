@@ -261,7 +261,7 @@ impl McDownlinkService {
                 let listener = match TcpListener::from_std(std_listener) {
                     Ok(l) => l,
                     Err(e) => {
-                        eprintln!("[移动操控][下行] listener 转换失败: {}", e);
+                        crate::mc_out!("[移动操控][下行] listener 转换失败: {}", e);
                         return;
                     }
                 };
@@ -276,7 +276,7 @@ impl McDownlinkService {
                     match accepted {
                         Ok((stream, addr)) => {
                             let id = next_id.fetch_add(1, Ordering::SeqCst);
-                            println!("[移动操控][下行] 客户端接入 {} (id={})", addr, id);
+                            crate::mc_out!("[移动操控][下行] 客户端接入 {} (id={})", addr, id);
                             spawn_client(
                                 id,
                                 stream,
@@ -289,16 +289,16 @@ impl McDownlinkService {
                             );
                         }
                         Err(e) => {
-                            eprintln!("[移动操控][下行] accept 失败: {}", e);
+                            crate::mc_out!("[移动操控][下行] accept 失败: {}", e);
                             tokio::time::sleep(Duration::from_millis(300)).await;
                         }
                     }
                 }
-                println!("[移动操控][下行] accept 循环已退出");
+                crate::mc_out!("[移动操控][下行] accept 循环已退出");
             });
         }
 
-        println!("[移动操控][下行] 服务已启动，端口 {}", bound);
+        crate::mc_out!("[移动操控][下行] 服务已启动，端口 {}", bound);
         Ok(svc)
     }
 
@@ -352,7 +352,7 @@ impl McDownlinkService {
             }
             u.last_media_at = None;
         }
-        println!("[移动操控][下行] 服务已停止");
+        crate::mc_out!("[移动操控][下行] 服务已停止");
     }
 
     /// 把一帧广播给所有客户端（有客户端满载时丢帧，绝不阻塞采集侧）
@@ -403,14 +403,14 @@ fn bind_with_probe(port: u16) -> Result<(std::net::TcpListener, u16), String> {
         match std::net::TcpListener::bind(("0.0.0.0", p)) {
             Ok(l) => {
                 if i > 0 {
-                    println!("[移动操控][下行] 端口 {} 被占用，改用 {}", port, p);
+                    crate::mc_out!("[移动操控][下行] 端口 {} 被占用，改用 {}", port, p);
                 }
                 l.set_nonblocking(true).ok();
                 return Ok((l, p));
             }
             Err(e) => {
                 if i == 0 {
-                    eprintln!("[移动操控][下行] 绑定 {} 失败: {}", p, e);
+                    crate::mc_out!("[移动操控][下行] 绑定 {} 失败: {}", p, e);
                 }
             }
         }
@@ -485,20 +485,20 @@ fn spawn_client(
                                 if let Ok(mut s) = stats.lock() {
                                     s.protocol_errors += 1;
                                 }
-                                eprintln!("[移动操控][下行] 协议错误，断开连接 {}: {}", id, e);
+                                crate::mc_out!("[移动操控][下行] 协议错误，断开连接 {}: {}", id, e);
                                 break;
                             }
                         }
                     }
                     if decoder.reset_if_oversized() {
-                        eprintln!("[移动操控][下行] 连接 {} 字节流错位，已复位", id);
+                        crate::mc_out!("[移动操控][下行] 连接 {} 字节流错位，已复位", id);
                     }
                 }
                 Err(e) => {
                     if let Ok(mut s) = stats.lock() {
                         s.disconnects += 1;
                     }
-                    eprintln!("[移动操控][下行] 连接 {} 读取失败: {}", id, e);
+                    crate::mc_out!("[移动操控][下行] 连接 {} 读取失败: {}", id, e);
                     break;
                 }
             }
@@ -508,7 +508,7 @@ fn spawn_client(
             c.remove(&id);
         }
         writer.abort();
-        println!("[移动操控][下行] 客户端断开 id={}", id);
+        crate::mc_out!("[移动操控][下行] 客户端断开 id={}", id);
     });
 }
 
@@ -534,15 +534,30 @@ fn handle_frame(
             st.last_media_at = Some(Instant::now());
             match f.stream {
                 x if x == stream::UP_VIDEO => {
+                    // 桥接到 WS 帧通道：让 WebView 前端的 H264WebCodecsPlayer 也能收到画面。
+                    // 安卓走 McTransport 新链路时，视频帧只到这里（原生显示管道），
+                    // 不会经过 h264_stream_service 的 TCP 19282，所以必须手动广播。
+                    let ws_clients = crate::h264_stream_service::broadcast_frame(
+                        crate::h264_stream_service::FRAME_KIND_VIDEO_H264,
+                        f.flags,
+                        &f.payload,
+                    );
+                    if ws_clients == 0 {
+                        // 诊断日志：前端没连上 WS 帧通道
+                        if st.video_frames % 60 == 0 {
+                            crate::mc_out!("[移动操控][上行] 视频帧未广播到 WS 通道（前端未连接 19283 端口）");
+                        }
+                    }
+
                     if st.video.is_none() {
                         match McUplinkDecoder::start(RenderTarget::Window { fullscreen: true }) {
                             Ok(dec) => {
-                                println!("[移动操控][上行] 原生显示已开启（手机画面）");
+                                crate::mc_out!("[移动操控][上行] 原生显示已开启（手机画面）");
                                 st.video = Some(dec);
                                 st.display_hidden = false;
                             }
                             Err(e) => {
-                                eprintln!("[移动操控][上行] 解码器启动失败: {}", e);
+                                crate::mc_out!("[移动操控][上行] 解码器启动失败: {}", e);
                                 return;
                             }
                         }
@@ -552,7 +567,7 @@ fn handle_frame(
                             dec.set_visible(true);
                         }
                         st.display_hidden = false;
-                        println!("[移动操控][上行] 媒体恢复，原生显示已重新显示");
+                        crate::mc_out!("[移动操控][上行] 媒体恢复，原生显示已重新显示");
                     }
                     if let Some(dec) = st.video.as_ref() {
                         let r = dec.feed(&f.payload);
@@ -566,7 +581,7 @@ fn handle_frame(
                         match McAudioPlayer::start() {
                             Ok(p) => {
                                 st.audio_frames = 0;
-                                println!("[移动操控][上行] 音频播放管道已启动");
+                                crate::mc_out!("[移动操控][上行] 音频播放管道已启动");
                                 st.audio = Some(p);
                             }
                             Err(e) => {
@@ -614,7 +629,7 @@ fn handle_frame(
                         if st.annotation.is_none() {
                             // 收到第一笔就开批注层，铺满主屏
                             if let Err(e) = start_annotation(&mut st) {
-                                eprintln!("[移动操控][批注] 批注层启动失败: {}", e);
+                                crate::mc_out!("[移动操控][批注] 批注层启动失败: {}", e);
                                 return;
                             }
                         }
@@ -624,7 +639,7 @@ fn handle_frame(
                     }
                     Ok(None) => break,
                     Err(e) => {
-                        eprintln!("[移动操控][批注] 协议错误，断链: {}", e);
+                        crate::mc_out!("[移动操控][批注] 协议错误，断链: {}", e);
                         return;
                     }
                 }
@@ -634,7 +649,7 @@ fn handle_frame(
             let hello: ClientHello = match serde_json::from_slice(&f.payload) {
                 Ok(v) => v,
                 Err(e) => {
-                    eprintln!("[移动操控][下行] ClientHello 解析失败: {}", e);
+                    crate::mc_out!("[移动操控][下行] ClientHello 解析失败: {}", e);
                     return;
                 }
             };
@@ -740,7 +755,7 @@ fn restart_encoder_with(
 fn start_annotation(st: &mut UplinkState) -> Result<(), String> {
     let (sw, sh) = primary_screen_size();
     let ov = crate::mc_annotation_win::AnnotationOverlay::start(0, 0, sw, sh)?;
-    println!("[移动操控][批注] 批注层已开启 {}x{}", sw, sh);
+    crate::mc_out!("[移动操控][批注] 批注层已开启 {}x{}", sw, sh);
     st.annotation = Some(ov);
     Ok(())
 }
@@ -799,7 +814,7 @@ fn check_uplink_stall(uplink: &Arc<Mutex<UplinkState>>) {
         let (a, d) = p.stats();
         p.shutdown();
         if a > 0 {
-            println!("[移动操控][上行] 音频播放停止（收{} / 丢{}）", a, d);
+            crate::mc_out!("[移动操控][上行] 音频播放停止（收{} / 丢{}）", a, d);
         }
     }
     st.last_media_at = None;

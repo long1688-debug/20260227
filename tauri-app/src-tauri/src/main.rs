@@ -175,6 +175,16 @@ mod mc_server;
 // ===== 移动操控重写：上行解码（手机 → 教师端原生窗口） =====
 #[cfg(feature = "role-teacher")]
 mod mc_uplink;
+// 移动操控统一日志宏：输出到 stdout + 同步落盘到 %TEMP%\mc_debug.log，
+// 让我能一次拿到完整排障上下文（真机联调用）。
+#[macro_export]
+macro_rules! mc_out {
+    ($($t:tt)*) => {{
+        let s = format!($($t)*);
+        crate::mobile_control::dev_log_append(&s);
+    }};
+}
+
 // ===== 移动操控重写：批注（手机 → 教师端矢量图元） =====
 #[cfg(feature = "role-teacher")]
 mod mc_annotation;
@@ -500,7 +510,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
              d3d12h264dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
              d3d11h265dec:NONE,d3d11h265device1dec:NONE,d3d11h265device2dec:NONE,\
              d3d12h265dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
-             mf_h264dec:NONE,mfh264dec:NONE,mfh265dec:NONE",
+             mf_h264dec:NONE,mfh264dec:NONE,mfh265dec:NONE,\
+             python:NONE",
         );
         gstreamer::init().map_err(|e| format!("GStreamer初始化失败: {}", e))?;
         eprintln!("[Main] GStreamer 全局初始化完成");

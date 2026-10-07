@@ -172,46 +172,44 @@ pub async fn start_mobile_control(
     let listener =
         listener.ok_or_else(|| format!("端口 {}~{} 均被占用", base_port, base_port + PORT_PROBE_RANGE - 1))?;
 
-    let mut state = STATE.lock().map_err(|_| "状态锁已损坏")?;
     let token = generate_token();
     let (tx, _) = broadcast::channel::<Vec<u8>>(8);
 
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     STOP.store(false, Ordering::SeqCst);
-    // 服务启动即允许转发安卓回传帧（面板挂载时也会再置 true）
-    HOST_WATCHING.store(true, Ordering::SeqCst);
-    *FRAME_TX.lock().map_err(|_| "状态锁已损坏")? = Some(tx.clone());
-    *APP_HANDLE.lock().map_err(|_| "状态锁已损坏")? = Some(app.clone());
+    {
+        let mut state = STATE.lock().map_err(|_| "状态锁已损坏")?;
+        // 服务启动即允许转发安卓回传帧（面板挂载时也会再置 true）
+        HOST_WATCHING.store(true, Ordering::SeqCst);
+        *FRAME_TX.lock().map_err(|_| "状态锁已损坏")? = Some(tx.clone());
+        *APP_HANDLE.lock().map_err(|_| "状态锁已损坏")? = Some(app.clone());
 
-    state.running = true;
-    state.port = bound_port;
-    state.token = token;
-    state.next_id = 0;
-    state.controllers.clear();
-    state.desktop_width = 0;
-    state.desktop_height = 0;
-    state.frames_sent = 0;
-    state.media_frames = 0;
-    state.stream_port = 0;
-    drop(state);
+        state.running = true;
+        state.port = bound_port;
+        state.token = token;
+        state.next_id = 0;
+        state.controllers.clear();
+        state.desktop_width = 0;
+        state.desktop_height = 0;
+        state.frames_sent = 0;
+        state.media_frames = 0;
+        state.stream_port = 0;
+    }
 
-    // 联动启动 H.264 流媒体接收服务（安卓摄像直播 / 桌面投屏走该端口）。
-    // 优先绑定 控制端口+1，失败则向后探测。启动失败不阻断控制服务，仅置 0。
-    let stream_app = app.clone();
+    // 必须先确定媒体端口，再开放控制连接；否则手机可能在 welcome 中收到 0，
+    // 并按控制端口 +1 猜端口，遇到端口占用时视频会持续发往错误端口。
     let stream_port = bound_port + 1;
-    tauri::async_runtime::spawn(async move {
-        match crate::h264_stream_service::start_stream_listener(stream_app, stream_port).await {
-            Ok(sp) => {
-                if let Ok(mut state) = STATE.lock() {
-                    state.stream_port = sp;
-                }
-                log("[移动操控]", &format!("H.264 流媒体服务已联动启动，端口 {}", sp));
+    match crate::h264_stream_service::start_stream_listener(app.clone(), stream_port).await {
+        Ok(sp) => {
+            if let Ok(mut state) = STATE.lock() {
+                state.stream_port = sp;
             }
-            Err(e) => {
-                log("[移动操控]", &format!("H.264 流媒体服务启动失败: {}", e));
-            }
+            log("[移动操控]", &format!("H.264 流媒体服务已联动启动，端口 {}", sp));
         }
-    });
+        Err(e) => {
+            log("[移动操控]", &format!("H.264 流媒体服务启动失败: {}", e));
+        }
+    }
 
     // 接受连接（记录 AbortHandle，停止时可立即释放监听端口）
     let accept_tx = tx.clone();
@@ -365,9 +363,53 @@ pub fn set_mobile_control_config(
 // 内部工具
 // ============================================================================
 
-fn log(tag: &str, msg: &str) {
-    println!("[移动操控][{}] {}", tag, msg);
+/// 把一条已格式化好的行同时写 stdout 和排障文件。`pub` 给其它模块用。
+pub fn dev_log_append(line: &str) {
+    println!("{}", line);
+    append_to_file(line);
 }
+
+fn append_to_file(line: &str) {
+    if let Some(mutex) = DEBUG_LOG.get_or_init(|| {
+        let p = std::env::temp_dir().join("mc_debug.log");
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&p)
+            .ok()
+            .map(std::sync::Mutex::new)
+    }) {
+        let mut f = match mutex.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        use std::io::Write;
+        let _ = f.write_all((line.to_string() + "\n").as_bytes());
+    }
+}
+
+/// 把一行写进排障日志文件 + stdout。`pub` 给其它文件用。
+///
+/// 动因：真机联调用时我只拿到用户手挑的几行 console 片段，
+/// 关键前后文常缺失；落盘后你直接给我整份就行。
+pub fn mc_log_line(tag: &str, msg: &str) -> String {
+    let line = format!(
+        "{} [{}] {}",
+        chrono::Local::now().format("%H:%M:%S%.3f"),
+        tag,
+        msg
+    );
+    println!("[移动操控][{}] {}", tag, msg);
+    append_to_file(&line);
+    line
+}
+
+fn log(tag: &str, msg: &str) {
+    let _ = mc_log_line(tag, msg);
+}
+
+static DEBUG_LOG: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> =
+    std::sync::OnceLock::new();
 
 fn generate_token() -> String {
     let uuid = uuid::Uuid::new_v4().simple().to_string();
@@ -647,17 +689,27 @@ fn handle_text(text: &str, id: u64, app: &AppHandle) -> bool {
             false
         }
         "media" => {
-            let mut camera = value.get("camera").and_then(|v| v.as_bool()).unwrap_or(false);
+            let camera = value.get("camera").and_then(|v| v.as_bool()).unwrap_or(false);
             let screen = value.get("screen").and_then(|v| v.as_bool()).unwrap_or(false);
             if let Ok(mut state) = STATE.lock() {
                 if let Some(c) = state.controllers.get_mut(&id) {
                     // 三态互斥：任一回传开启时，另一个必须同时关掉，
                     // 否则迟到的旧状态会把刚停掉的那个又置回开启
-                    camera = camera || screen;
-                    c.camera = camera;
-                    c.screen = screen;
+                    if camera {
+                        c.camera = true;
+                        c.screen = false;
+                    } else if screen {
+                        c.screen = true;
+                        c.camera = false;
+                    } else {
+                        // 两者都关
+                        c.camera = false;
+                        c.screen = false;
+                    }
                 }
-                log("状态", &format!("媒体状态: camera={} screen={}", camera, screen));
+                if let Some(c) = state.controllers.get(&id) {
+                    log("状态", &format!("媒体状态: camera={} screen={}", c.camera, c.screen));
+                }
             }
             let _ = app;
             false
