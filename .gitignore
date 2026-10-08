@@ -50,3 +50,14 @@ del_nul.py
 # Ed25519 私钥（不提交版本库，公钥可提交供编译引用）
 server/license_data/keys/license_private_key_*.pem
 server/license_data/keys/license_private_key_*.bin
+
+# 被误跟踪的构建产物/依赖体（即使历史上 add 过也从此不再跟踪）
+**/build/
+**/dist/
+**/target/
+**/.gradle/
+**/intermediates/
+**/*.dex
+**/*.class
+**/*.pyc
+.trae/documents
