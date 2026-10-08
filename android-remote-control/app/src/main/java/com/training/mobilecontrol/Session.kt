@@ -51,6 +51,10 @@ object Session {
     @Volatile
     var cameraFrames: Long = 0
 
+    /** CameraX 成功转换并提交给 MediaCodec 的输入帧数 */
+    @Volatile
+    var cameraInputFrames: Long = 0
+
     @Volatile
     var screenFrames: Long = 0
 
@@ -79,6 +83,7 @@ object Session {
         streamSender?.disconnect()
         streamSender = null
         cameraFrames = 0
+        cameraInputFrames = 0
         screenFrames = 0
         audioChunks = 0
         streamPort = 0

@@ -1,8 +1,6 @@
 package com.training.mobilecontrol
 
 import android.content.Context
-import android.graphics.ImageFormat
-import android.media.Image
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -79,6 +77,8 @@ class CameraStreamer(
                 ).apply {
                     setCallback(object : H264VideoEncoder.Callback {
                         override fun onEncodedNalu(data: ByteArray, isKeyFrame: Boolean, timestampUs: Long) {
+                            // 这里统计 H.264 编码器实际输出，供启动校验和心跳诊断使用。
+                            Session.cameraFrames += 1
                             // 优先走重写协议的单连接（与下行共用 UP_VIDEO 通道），
                             // 未建连时退回旧 19282 TCP 链路。
                             //
@@ -86,7 +86,7 @@ class CameraStreamer(
                             // 真机联调时表现为「摄像和桌面同时开」（camera=true screen=true），
                             // 两条路各发各的，教师端只收到桌面那一路。
                             val t = Session.mcTransport
-                            if (t != null && t.connected) {
+                            if (t != null && t.isSocketConnected) {
                                 val ps = McAnnexB.parse(data).paramSets
                                 t.sendMediaVideo(data, isKeyFrame, ps != null)
                             } else {
@@ -179,13 +179,11 @@ class CameraStreamer(
             }
 
             // 获取 YUV 数据并喂给 H.264 编码器
-            val image = proxy.image
-            if (image != null) {
-                val nv21 = imageToNv21(image)
-                if (nv21 != null) {
-                    encoder.encodeFrame(nv21, w, h)
-                    lastSentAt = now
-                }
+            val nv21 = YuvUtil.toNv21(proxy)
+            if (nv21 != null) {
+                Session.cameraInputFrames += 1
+                encoder.encodeFrame(nv21, w, h)
+                lastSentAt = now
             }
         } catch (e: Exception) {
             Log.w(TAG, "分析帧失败: ${e.message}")
@@ -194,43 +192,4 @@ class CameraStreamer(
         }
     }
 
-    /** 将 ImageProxy 转换为 NV21 格式 */
-    private fun imageToNv21(image: Image): ByteArray? {
-        val yBuffer = image.planes[0].buffer
-        val uBuffer = image.planes[1].buffer
-        val vBuffer = image.planes[2].buffer
-
-        val ySize = yBuffer.remaining()
-        val uSize = uBuffer.remaining()
-        val vSize = vBuffer.remaining()
-
-        val nv21 = ByteArray(ySize + uSize + vSize)
-
-        // Y 平面
-        yBuffer.get(nv21, 0, ySize)
-
-        // UV 平面（NV21 格式：VU 交错）
-        val uvOffset = ySize
-        // 注意：某些设备的 U/V 平面可能有不同的行间距
-        val vRowStride = image.planes[2].rowStride
-        val vPixelStride = image.planes[2].pixelStride
-
-        if (vPixelStride == 2) {
-            // UV 已经交错
-            vBuffer.get(nv21, uvOffset, vSize)
-        } else {
-            // 需要手动交错
-            val uData = ByteArray(uSize)
-            val vData = ByteArray(vSize)
-            uBuffer.get(uData)
-            vBuffer.get(vData)
-
-            for (i in 0 until uSize) {
-                nv21[uvOffset + i * 2] = vData[i]
-                nv21[uvOffset + i * 2 + 1] = uData[i]
-            }
-        }
-
-        return nv21
-    }
 }

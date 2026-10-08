@@ -700,10 +700,10 @@ fn handle_frame(
                 };
                 println!(
                     "[移动操控][上行] 心跳：手机 投递{} 已写{} 拒收{} 丢旧{} 积压{} \
-                     | 手机计数 桌面{} 摄像{} 音频块{} 音频状态={} \
+                     | 手机计数 桌面{} 摄像输入{} 输出{} 音频块{} 音频状态={} \
                      | 教师端已收 视频{} 音频{} 批注{}",
                     g("qOffered"), g("qSent"), g("qRejected"), g("qDroppedOld"), g("qBacklog"),
-                    g("vidFrames"), g("camFrames"), g("audioChunks"),
+                    g("vidFrames"), g("camInputFrames"), g("camFrames"), g("audioChunks"),
                     v.get("audioNote").and_then(|x| x.as_str()).unwrap_or("-"),
                     got_vid, got_audio, got_ann
                 );

@@ -543,7 +543,8 @@ class ControlActivity : AppCompatActivity(),
             "winXY=${decorLoc[0]},${decorLoc[1]}  bars=$lastBars\n" +
             "col r=${btnColumn.right}  raw=$lastRawCol  colScr=$colScr" +
             "  pad=${btnColumn.paddingRight}  tx=${btnColumn.translationX.toInt()}" +
-            "\nsf=${Session.screenFrames} cf=${Session.cameraFrames} au=${Session.audioChunks}" +
+            "\nsf=${Session.screenFrames} ci=${Session.cameraInputFrames}" +
+            " cf=${Session.cameraFrames} au=${Session.audioChunks}" +
             "  scrOn=${Session.screenOn} run=${ProjectionService.running}" +
             "  camOn=${Session.cameraOn} sock=${client?.isOpen}" +
             "\nwhy=${ProjectionService.stopReason}  err=${ProjectionService.lastError}"

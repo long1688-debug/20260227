@@ -293,6 +293,9 @@ class ProjectionService : Service() {
             return START_NOT_STICKY
         }
 
+        // 确保 H.264 流媒体连接已建立（ControlActivity 可能没有调用 ensureStreamSender）
+        ensureStreamSenderForProjection()
+
         val extraCode = intent?.getIntExtra(EXTRA_RESULT_CODE, NO_RESULT_CODE) ?: NO_RESULT_CODE
         val extraData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -457,7 +460,7 @@ class ProjectionService : Service() {
             setCallback(object : AacAudioEncoder.Callback {
                 override fun onAacFrame(data: ByteArray, timestampUs: Long) {
                     val t = Session.mcTransport
-                    if (t != null && t.connected) {
+                    if (t != null && t.isSocketConnected) {
                         t.sendMediaAudio(data)
                     } else {
                         // 新链路没连上：退到旧 WS。
@@ -568,6 +571,27 @@ class ProjectionService : Service() {
         audioThread = null
     }
 
+    /**
+     * 确保 H.264 流媒体 TCP 连接已建立。
+     * 由 ProjectionService 自己调用，不依赖 ControlActivity 的 ensureStreamSender。
+     */
+    private fun ensureStreamSenderForProjection() {
+        if (Session.streamSender != null) {
+            Log.i(TAG, "[诊断] streamSender 已存在，端口=${Session.streamSender?.getServerPort()}")
+            return
+        }
+        // 从 Session 获取 IP 和端口
+        val ip = Session.ip
+        val port = if (Session.streamPort > 0) Session.streamPort else Session.port + 1
+        if (ip.isBlank() || port <= 1) {
+            Log.w(TAG, "[诊断] 无法初始化 streamSender: ip='$ip', port=$port")
+            return
+        }
+        Log.i(TAG, "[诊断] 初始化 streamSender: $ip:$port")
+        Session.streamSender = TcpStreamSender(ip, port, deviceId = Build.MODEL ?: "Android")
+        Session.streamSender?.connect()
+    }
+
     /** YUV→H.264 编码放到后台线程，避免卡住主线程；编码中则丢帧 */
     private val encodeExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "mctrl-encode") }
     private val encodeBusy = AtomicBoolean(false)
@@ -579,19 +603,31 @@ class ProjectionService : Service() {
     @Volatile
     private var statusAsserted = false
 
+    /** 诊断计数 */
+    private var imageCount = 0
+    private var encodeCount = 0
+
     private fun onImage(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()
         } catch (e: Exception) {
+            Log.w(TAG, "[诊断] acquireLatestImage 异常: ${e.message}")
             null
         } ?: return
+        imageCount++
         val now = System.currentTimeMillis()
         if (now - lastSentAt < minIntervalMs) {
             image.close()
+            if (imageCount % 30 == 0) {
+                Log.i(TAG, "[诊断] 帧率限制跳过: imageCount=$imageCount, interval=${now - lastSentAt}ms < ${minIntervalMs}ms")
+            }
             return
         }
         if (encodeBusy.get()) {
             image.close()
+            if (imageCount % 30 == 0) {
+                Log.i(TAG, "[诊断] 编码忙跳过: imageCount=$imageCount")
+            }
             return
         }
         encodeBusy.set(true)
@@ -601,6 +637,7 @@ class ProjectionService : Service() {
                 if (h264Encoder == null) {
                     val w = image.width
                     val h = image.height
+                    Log.i(TAG, "[诊断] 首次收到画面，初始化 H.264 编码器: ${w}x${h}@${FPS}fps")
                     h264Encoder = H264VideoEncoder(
                         width = w,
                         height = h,
@@ -613,11 +650,20 @@ class ProjectionService : Service() {
                                 // 优先走重写协议的单连接；未建连时退回旧 TCP 通道，
                                 // 保证迁移期间功能不中断
                                 val t = Session.mcTransport
-                                if (t != null && t.connected) {
+                                if (t != null && t.isSocketConnected) {
                                     val ps = McAnnexB.parse(data).paramSets
                                     t.sendMediaVideo(data, isKeyFrame, ps != null)
                                 } else {
-                                    Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
+                                    val sender = Session.streamSender
+                                    if (sender != null) {
+                                        sender.sendVideoNalu(data, isKeyFrame, timestampUs)
+                                        encodeCount++
+                                        if (encodeCount == 1 || encodeCount % 30 == 0) {
+                                            Log.i(TAG, "[诊断] 已发送 H.264 帧: count=$encodeCount, key=$isKeyFrame, size=${data.size}")
+                                        }
+                                    } else {
+                                        Log.w(TAG, "[诊断] streamSender 为 null，无法发送视频帧！")
+                                    }
                                 }
                             }
                             override fun onError(error: Exception) {
@@ -642,6 +688,8 @@ class ProjectionService : Service() {
                         statusAsserted = true
                         Session.client?.sendMediaStatus(Session.cameraOn, true)
                     }
+                } else {
+                    Log.w(TAG, "[诊断] YuvUtil.imageToNv21 返回 null")
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "回传帧失败: ${e.message}")

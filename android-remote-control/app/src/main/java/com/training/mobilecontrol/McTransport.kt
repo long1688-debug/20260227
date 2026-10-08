@@ -66,7 +66,15 @@ class McTransport(
     @Volatile
     private var handshakeDone = false
 
+    /** Socket 已连接（不一定完成握手） */
+    @Volatile
+    private var socketConnected = false
+
+    /** 完全就绪：Socket 连接 + 握手完成 */
     val connected: Boolean get() = handshakeDone
+
+    /** Socket 层已连接（可用于发送上行媒体帧） */
+    val isSocketConnected: Boolean get() = socketConnected
 
     /** 启动（幂等） */
     fun start() {
@@ -101,6 +109,7 @@ class McTransport(
                 sock.connect(InetSocketAddress(serverIp, serverPort), CONNECT_TIMEOUT_MS)
                 s = sock
                 socket = sock
+                socketConnected = true
                 delayMs = 1000L
 
                 val input = DataInputStream(BufferedInputStream(sock.getInputStream(), 128 * 1024))
@@ -111,7 +120,6 @@ class McTransport(
                 // 写线程必须在握手之前起来，否则 ClientHello 根本发不出去
                 startWriterLoop(output)
                 sendClientHello()
-                startHeartbeat()
                 listener.onConnected()
 
                 readLoop(sock, input, reader)
@@ -126,6 +134,7 @@ class McTransport(
                 }
             } finally {
                 handshakeDone = false
+                socketConnected = false
                 downlinkParams = null
                 closeSocketQuietly()
             }
@@ -178,6 +187,7 @@ class McTransport(
                 downlinkParams = dl
                 handshakeDone = accepted
                 Log.i(TAG, "ClientAck: accepted=$accepted 下行=$dl reason=$reason")
+                if (accepted) startHeartbeat()
                 listener.onClientAck(accepted, dl, reason)
             }
 
@@ -311,6 +321,7 @@ class McTransport(
                     .put("qBacklog", s["backlog"] ?: 0L)
                     .put("vidFrames", Session.screenFrames)
                     .put("camFrames", Session.cameraFrames)
+                    .put("camInputFrames", Session.cameraInputFrames)
                     .put("audioChunks", Session.audioChunks)
                     .put("audioNote", Session.audioNote)
                 // 每 10 个心跳（30s）打一行 Android 日志，方便用户口头反馈
