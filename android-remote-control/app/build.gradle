@@ -14,11 +14,20 @@ android {
         versionCode 1
         versionName "1.0.0"
 
+        // 构建时间戳。以前是 ControlActivity 里写死的 "0929-1540"，结果
+        // 每个包的诊断浮层都报同一个号——真机联调时根本分不清手机上装的
+        // 是新包还是旧包，误判过「改了没生效」。改成编译期生成的真时间。
+        buildConfigField "String", "BUILD_STAMP", "\"${new Date().format('MMdd-HHmm')}\""
+
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
         }
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     signingConfigs {

@@ -56,6 +56,20 @@ object Session {
     var cameraInputFrames: Long = 0
 
     /**
+     * 当前帧转正用的旋转角度（0/90/180/270）。
+     *
+     * 和 [cameraSrcSize] 一起随心跳上行。手机连不上 adb，「到底转没转、
+     * 按几度转的」只有这两个数能从教师端控制台看到——真机上出过
+     * 「手机竖屏、教师端横着」，靠它们一眼区分是没转正还是转错了方向。
+     */
+    @Volatile
+    var cameraRotation: Int = 0
+
+    /** CameraX 原始缓冲尺寸，如 "1280x720"（传感器朝向，不是正立后的） */
+    @Volatile
+    var cameraSrcSize: String = ""
+
+    /**
      * 编码器内部状态快照（配置是否成功、喂了几次、进队几次、卡在输入还是输出）。
      *
      * 手机连不上 adb、logcat 拿不到，这是唯一能知道「编码器到底卡在哪一步」
@@ -94,6 +108,8 @@ object Session {
         streamSender = null
         cameraFrames = 0
         cameraInputFrames = 0
+        cameraRotation = 0
+        cameraSrcSize = ""
         encoderDiag = ""
         screenFrames = 0
         audioChunks = 0

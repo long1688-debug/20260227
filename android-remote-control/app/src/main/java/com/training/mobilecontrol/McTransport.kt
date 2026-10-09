@@ -324,6 +324,13 @@ class McTransport(
                     .put("camInputFrames", Session.cameraInputFrames)
                     .put("audioChunks", Session.audioChunks)
                     .put("audioNote", Session.audioNote)
+                    // 装的是哪个包 + 摄像头按几度转正。
+                    // 手机连不上 adb，「改了没生效」和「转没转」全靠这两行从
+                    // 教师端控制台上判断——写死的构建号和没落盘的日志害我们
+                    // 白跑过好几轮。
+                    .put("build", BuildInfo.stamp)
+                    .put("camRot", Session.cameraRotation)
+                    .put("camSrc", Session.cameraSrcSize)
                     // 编码器内部快照：手机连不上 adb，logcat 拿不到，
                 // 「进帧 1505、出帧 0」这类问题只能靠它在教师端控制台上定位
                 .put("encDiag", Session.encoderDiag)

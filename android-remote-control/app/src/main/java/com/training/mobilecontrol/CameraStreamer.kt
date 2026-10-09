@@ -1,7 +1,9 @@
 package com.training.mobilecontrol
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -63,6 +65,9 @@ class CameraStreamer(
      */
     private var encReqW = 0
     private var encReqH = 0
+
+    /** 上一帧用的朝向，只用来在变化时打一行日志（避免刷屏） */
+    private var lastRot = -1
 
     fun isRunning(): Boolean = running
 
@@ -177,6 +182,41 @@ class CameraStreamer(
         }
     }
 
+    /**
+     * 补算 `rotationDegrees` 恒为 0 的机型。
+     *
+     * 有些 HAL 会把缓冲**直接转到显示方向**、然后上报 rotationDegrees=0。
+     * 这种情况下缓冲是横的、手机是竖的，两边自相矛盾——不补转，教师端
+     * 就永远是横的画面（真机上就是「手机竖屏、教师端横着」）。
+     *
+     * 只在「缓冲朝向 ≠ 设备朝向」时才动手。上报正常的机型两边一致，
+     * 走不到这里，所以不会二次旋转。
+     */
+    private fun fixRotation(rawRot: Int, w: Int, h: Int): Int {
+        if (rawRot != 0) return rawRot
+        if ((h > w) == isDevicePortrait()) return rawRot
+        // 缓冲横、设备竖 → 顺时针补 90°；反过来补 270°
+        return if (isDevicePortrait()) 90 else 270
+    }
+
+    /** 设备显示是否竖向（ROTATION_0 / ROTATION_180） */
+    private fun isDevicePortrait(): Boolean {
+        val r = try {
+            val ctx = lifecycleOwner as? Context ?: return true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ctx.display?.rotation ?: Surface.ROTATION_0
+            } else {
+                @Suppress("DEPRECATION")
+                val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager
+                @Suppress("DEPRECATION")
+                wm?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+            }
+        } catch (e: Exception) {
+            Surface.ROTATION_0
+        }
+        return r == Surface.ROTATION_0 || r == Surface.ROTATION_180
+    }
+
     private fun analyze(proxy: ImageProxy) {
         try {
             if (!running) return
@@ -197,7 +237,16 @@ class CameraStreamer(
             // ImageAnalysis 给的是**传感器朝向**，不随手机转。
             // 以前根本没读 rotationDegrees，所以教师端永远一个方向，
             // 转手机画面不动——那不是教师端的问题，是这里没转正。
-            val rot = (proxy.imageInfo.rotationDegrees + 360) % 360
+            val rawRot = (proxy.imageInfo.rotationDegrees + 360) % 360
+            val rot = fixRotation(rawRot, w, h)
+            if (rot != lastRot) {
+                lastRot = rot
+                Log.i(TAG, "朝向: 缓冲 ${w}x$h rotationDegrees=$rawRot → 采用 ${rot}°")
+            }
+            // 上行心跳会带这两个值，教师端控制台直接可见——手机连不上 adb，
+            // 「到底转没转、按几度转的」只能这么送过去
+            Session.cameraRotation = rot
+            Session.cameraSrcSize = "${w}x$h"
             val turn90 = rot == 90 || rot == 270
             val uprightW = if (turn90) h else w
             val uprightH = if (turn90) w else h

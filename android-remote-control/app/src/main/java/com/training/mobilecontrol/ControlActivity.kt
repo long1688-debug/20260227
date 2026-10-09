@@ -56,8 +56,15 @@ class ControlActivity : AppCompatActivity(),
         /** 通知栏「停止投屏」按钮：进入后停掉投屏服务并回到控制界面 */
         const val EXTRA_STOP_SCREEN = "stopScreen"
         private const val TAG = "MctrlControl"
-        /** 构建标识：报错时会带上，用于确认手机上跑的是哪个包 */
-        private const val BUILD_STAMP = "0929-1540"
+        /**
+         * 构建标识：报错时会带上，用于确认手机上跑的是哪个包。
+         *
+         * 以前是写死的 "0929-1540"，于是每个包都报同一个号——真机联调时
+         * 分不清手机装的是新包还是旧包，为此白跑过好几轮。
+         * 现在是 build.gradle 里 `buildConfigField` 编译期生成的真时间，
+         * 并且会随心跳上报到教师端控制台，不用拍照也能看到。
+         */
+        private val BUILD_STAMP: String = BuildInfo.stamp
         private const val PING_INTERVAL_MS = 20_000L
         private const val LONG_PRESS_MS = 550L
         private const val MOVE_THROTTLE_MS = 16L
