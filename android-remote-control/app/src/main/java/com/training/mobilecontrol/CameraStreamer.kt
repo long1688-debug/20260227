@@ -54,6 +54,16 @@ class CameraStreamer(
     // H.264 编码器
     private var h264Encoder: H264VideoEncoder? = null
 
+    /**
+     * 编码器当前请求的尺寸 = **正立后**的帧尺寸（旋转后）。
+     *
+     * 不是常量：手机竖屏时正立帧是 720x1280、横屏是 1280x720，
+     * 转一下就变，所以编码器要按这个重建。教师端管道 caps 里没有写死
+     * 分辨率（`force-aspect-ratio=true`），中途改分辨率能重新协商。
+     */
+    private var encReqW = 0
+    private var encReqH = 0
+
     fun isRunning(): Boolean = running
 
     fun start(context: Context, onResult: (Boolean, String?) -> Unit) {
@@ -67,39 +77,9 @@ class CameraStreamer(
                 val provider = future.get()
                 cameraProvider = provider
 
-                // 初始化 H.264 编码器
-                h264Encoder = H264VideoEncoder(
-                    width = TARGET_WIDTH,
-                    height = TARGET_HEIGHT,
-                    fps = maxFps,
-                    bitrate = bitrate,
-                    useSurface = false
-                ).apply {
-                    setCallback(object : H264VideoEncoder.Callback {
-                        override fun onEncodedNalu(data: ByteArray, isKeyFrame: Boolean, timestampUs: Long) {
-                            // 这里统计 H.264 编码器实际输出，供启动校验和心跳诊断使用。
-                            Session.cameraFrames += 1
-                            // 优先走重写协议的单连接（与下行共用 UP_VIDEO 通道），
-                            // 未建连时退回旧 19282 TCP 链路。
-                            //
-                            // 这里曾经漏了——只改了 ProjectionService，摄像还在走旧路，
-                            // 真机联调时表现为「摄像和桌面同时开」（camera=true screen=true），
-                            // 两条路各发各的，教师端只收到桌面那一路。
-                            val t = Session.mcTransport
-                            if (t != null && t.isSocketConnected) {
-                                val ps = McAnnexB.parse(data).paramSets
-                                t.sendMediaVideo(data, isKeyFrame, ps != null)
-                            } else {
-                                Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
-                            }
-                        }
-                        override fun onError(error: Exception) {
-                            Log.e(TAG, "H.264 编码错误", error)
-                        }
-                    })
-                    start()
-                }
-
+                // 编码器不在这里建：尺寸取决于摄像头朝向（竖屏转过来是 720x1280），
+                // 而朝向要等第一帧的 imageInfo.rotationDegrees 才知道。
+                // 由 analyze() 按实际正立尺寸首建，之后只在朝向变化时重建。
                 val analysis = ImageAnalysis.Builder()
                     .setTargetResolution(android.util.Size(TARGET_WIDTH, TARGET_HEIGHT))
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -161,10 +141,45 @@ class CameraStreamer(
         executor.shutdownNow()
     }
 
+    /** 按给定尺寸建编码器。回调里负责把编码结果送出去（与下行共用 UP_VIDEO 通道）。 */
+    private fun newEncoder(w: Int, h: Int): H264VideoEncoder {
+        return H264VideoEncoder(
+            width = w,
+            height = h,
+            fps = maxFps,
+            bitrate = bitrate,
+            useSurface = false
+        ).apply {
+            setCallback(object : H264VideoEncoder.Callback {
+                override fun onEncodedNalu(data: ByteArray, isKeyFrame: Boolean, timestampUs: Long) {
+                    // 这里统计 H.264 编码器实际输出，供启动校验和心跳诊断使用。
+                    Session.cameraFrames += 1
+                    // 优先走重写协议的单连接（与下行共用 UP_VIDEO 通道），
+                    // 未建连时退回旧 19282 TCP 链路。
+                    //
+                    // 这里曾经漏了——只改了 ProjectionService，摄像还在走旧路，
+                    // 真机联调时表现为「摄像和桌面同时开」（camera=true screen=true），
+                    // 两条路各发各的，教师端只收到桌面那一路。
+                    val t = Session.mcTransport
+                    if (t != null && t.isSocketConnected) {
+                        val ps = McAnnexB.parse(data).paramSets
+                        t.sendMediaVideo(data, isKeyFrame, ps != null)
+                    } else {
+                        Session.streamSender?.sendVideoNalu(data, isKeyFrame, timestampUs)
+                    }
+                }
+
+                override fun onError(error: Exception) {
+                    Log.e(TAG, "H.264 编码错误", error)
+                }
+            })
+            start()
+        }
+    }
+
     private fun analyze(proxy: ImageProxy) {
         try {
             if (!running) return
-            val encoder = h264Encoder ?: return
             val now = System.currentTimeMillis()
             if (now - lastSentAt < minIntervalMs) {
                 proxy.close()
@@ -178,7 +193,26 @@ class CameraStreamer(
                 return
             }
 
-            // 获取 YUV 数据并喂给 H.264 编码器
+            // ── 朝向 ────────────────────────────────────────────────
+            // ImageAnalysis 给的是**传感器朝向**，不随手机转。
+            // 以前根本没读 rotationDegrees，所以教师端永远一个方向，
+            // 转手机画面不动——那不是教师端的问题，是这里没转正。
+            val rot = (proxy.imageInfo.rotationDegrees + 360) % 360
+            val turn90 = rot == 90 || rot == 270
+            val uprightW = if (turn90) h else w
+            val uprightH = if (turn90) w else h
+
+            // 尺寸变了（手机转了 90°）就按正立尺寸重建编码器，
+            // 否则缩放会把竖屏画面压成横屏、比例全歪
+            if (h264Encoder == null || encReqW != uprightW || encReqH != uprightH) {
+                h264Encoder?.stop()
+                encReqW = uprightW
+                encReqH = uprightH
+                h264Encoder = newEncoder(uprightW, uprightH)
+                Log.i(TAG, "编码器按朝向重建: ${uprightW}x$uprightH (旋转${rot}°)")
+            }
+            val encoder = h264Encoder ?: return
+
             val nv21 = YuvUtil.toNv21(proxy)
             if (nv21 != null) {
                 Session.cameraInputFrames += 1
@@ -186,9 +220,11 @@ class CameraStreamer(
                 // 而「喂帧为什么抛」恰恰是最需要从心跳里看到的信息。
                 // （真机联调就踩过：缩放越界 → 快照恒空 → 教师端只能看到 0 帧）
                 if (Session.cameraInputFrames % 15 == 0L) {
-                    Session.encoderDiag = encoder.diagSnapshot()
+                    Session.encoderDiag = encoder.diagSnapshot() + " 旋${rot}°"
                 }
-                encoder.encodeFrame(nv21, w, h)
+                // 转正后再喂：编码器按正立尺寸配，缩放再封顶
+                val upright = YuvUtil.rotateNv21(nv21, w, h, rot)
+                encoder.encodeFrame(upright, uprightW, uprightH)
                 lastSentAt = now
             }
         } catch (e: Exception) {

@@ -104,11 +104,17 @@ object YuvUtil {
         val ySize = w * h
         val uvW = w / 2
         val uvH = h / 2
+        // 旋转后宽高互换：新宽 = uvH、新高 = uvW
         val dstUvW = uvH
         for (y in 0 until uvH) {
             for (x in 0 until uvW) {
                 val s = ySize + (y * uvW + x) * 2
-                val d = ySize + (x * dstUvW + (uvW - 1 - y)) * 2
+                // 列必须用**新宽** dstUvW 来算，不是源宽 uvW。
+                // 写成 uvW 的话，非方形图（如 1280x720 → uvW640/uvH360）
+                // 算出的列会落到 (280,639]，而列宽只有 360 → 越界崩，
+                // 表现是「开了旋转就没帧」。方形图上两者相等，所以
+                // 这个错以前一直测不出来。
+                val d = ySize + (x * dstUvW + (dstUvW - 1 - y)) * 2
                 dst[d] = src[s]
                 dst[d + 1] = src[s + 1]
             }
