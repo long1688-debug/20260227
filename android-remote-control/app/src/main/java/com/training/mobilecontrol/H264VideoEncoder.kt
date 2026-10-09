@@ -61,6 +61,17 @@ class H264VideoEncoder(
     /** SPS/PPS 的 Annex-B 形式，用于拼在每个 IDR 前面（没缓存到就不拼） */
     private var spsAnnexB: ByteArray? = null
     private var ppsAnnexB: ByteArray? = null
+    // —— 联调诊断计数：喂帧次数 / 真正进编码器输入队列的次数 ——
+    // 两个数字差得多 = dequeueInputBuffer 拿不到 buffer，编码器没在消费输入
+    private var feedDiag = 0
+    private var inputQueued = 0
+    private var noInputBuf = 0
+    /** configure 是否真的成功过（false = 一帧都没喂进去过） */
+    @Volatile private var configuredOk = false
+    /** 降级重试走了几档 */
+    @Volatile private var configAttempts = 0
+    /** 真正出过的编码帧数（= 回调出去的条数） */
+    @Volatile private var outputCount = 0
 
     /** 编码器回调接口 */
     interface Callback {
@@ -88,7 +99,17 @@ class H264VideoEncoder(
         }
 
         // 先封顶长边。手机竖屏原生分辨率远超硬编上限，必须先压
+        val origW = width
+        val origH = height
         var (cw, ch) = clampSize(width, height)
+        // 诊断计数归零
+        feedDiag = 0
+        inputQueued = 0
+        noInputBuf = 0
+        frameIndex = 0
+        configuredOk = false
+        configAttempts = 0
+        outputCount = 0
         // 某些机型的硬编对分辨率有非标准限制，configure 会抛异常。
         // 逐级降半重试，比直接失败体验好得多——真机联调见过 1440×3200
         // 跑 20 几帧就停的机型，很可能就是撞上这种限制。
@@ -98,11 +119,14 @@ class H264VideoEncoder(
                 if (tryStartOnce(cw, ch)) {
                     width = cw
                     height = ch
+                    configuredOk = true
+                    Log.i(TAG, "编码器配置 OK: ${cw}x${ch} (请求 ${origW}x${origH} 封顶降配而来，第${configAttempts}次尝试)")
                     return
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "编码器 configure 失败 ${cw}x$ch：${e.message}")
             }
+            configAttempts++
             cw = (cw / 2 / 2) * 2
             ch = (ch / 2 / 2) * 2
             attempts++
@@ -311,6 +335,29 @@ class H264VideoEncoder(
     }
 
     /**
+     * 把编码器内部状态拍成一行快照，塞进 [Session.encoderDiag] 随心跳上行。
+     *
+     * 手机连不上 adb、logcat 拿不到，教师端控制台是唯一能看手机状态的地方。
+     * 「进帧多、出帧 0」必须靠这行分清三种原因：
+     *   cfg=FAIL  → configure 从没成功（尺寸/编码器不支持）
+     *   进队=0     → 输入没被消费（dequeueInputBuffer 拿不到，编码器僵住）
+     *   出=0 但 进队>0 → 输入进了但不出帧（格式/驱动问题）
+     */
+    fun diagSnapshot(): String {
+        val sb = StringBuilder(96)
+        sb.append("cfg=").append(if (configuredOk) "OK" else "FAIL")
+        sb.append(' ').append(width).append('x').append(height)
+        sb.append(" 档").append(configAttempts)
+        sb.append(" run=").append(isRunning.get())
+        sb.append(" codec=").append(if (codec == null) "null" else "ok")
+        sb.append(" 喂").append(feedDiag)
+        sb.append(" 进队").append(inputQueued)
+        sb.append(" 无入缓冲").append(noInputBuf)
+        sb.append(" 出").append(outputCount)
+        return sb.toString()
+    }
+
+    /**
      * 编码 YUV 帧 (NV21 格式)。
      *
      * [encodeFrame] 收到的宽高是**原始帧**的（可能是 1440×3200），
@@ -319,6 +366,17 @@ class H264VideoEncoder(
      * 所以这里必须缩放到编码尺寸。
      */
     fun encodeFrame(nv21Data: ByteArray, srcWidth: Int, srcHeight: Int) {
+        // 联调诊断：心跳里「摄像输入」在涨、输出恒 0 时，必须先分清是
+        //   ① 这里直接 return（isRunning=false / codec 没起来）
+        //   ② 喂进去了但编码器不出帧
+        if (feedDiag < 5 || feedDiag % 200 == 0) {
+            Log.i(
+                TAG,
+                "喂帧#$feedDiag running=${isRunning.get()} codec=${if (codec == null) "null" else "ok"} " +
+                    "入${srcWidth}x$srcHeight → 编码${width}x$height 输入缓冲=${inputQueued}"
+            )
+        }
+        feedDiag++
         if (!isRunning.get()) return
 
         // 尺寸不一致：先把 NV21 缩到编码尺寸
@@ -326,7 +384,10 @@ class H264VideoEncoder(
         if (srcWidth == width && srcHeight == height) {
             data = nv21Data
         } else {
-            data = scaleNv21(nv21Data, srcWidth, srcHeight, width, height) ?: return
+            data = scaleNv21(nv21Data, srcWidth, srcHeight, width, height) ?: run {
+                Log.w(TAG, "缩放失败：${srcWidth}x$srcHeight → ${width}x$height")
+                return
+            }
         }
         val expect = width * height * 3 / 2
         if (data.size < expect) {
@@ -351,8 +412,15 @@ class H264VideoEncoder(
                         timestampUs,
                         0
                     )
+                    inputQueued++
                     frameIndex++
                 }
+            } else {
+                // 拿不到输入缓冲 = 编码器没在消费输入（跑几帧就僵住的典型表现）
+                if (noInputBuf < 5 || noInputBuf % 200 == 0) {
+                    Log.w(TAG, "拿不到输入缓冲（第 $noInputBuf 次）：编码器可能已停止消费")
+                }
+                noInputBuf++
             }
         } catch (e: Exception) {
             Log.w(TAG, "编码帧失败", e)
@@ -362,60 +430,12 @@ class H264VideoEncoder(
     /**
      * NV21 双线性缩放（Y 平面 + 交错 UV 平面）。
      *
-     * 只在这条路径上跑：原始分辨率超过封顶时才需要。
-     * 不追求画质，够用即可——目的是别把编码器喂崩。
+     * 实现搬到了 [Nv21Scaler]，因为这函数的色度步长写错只在真机上暴露
+     * （每帧越界 → 出帧恒 0），必须用 JVM 单测钉住。这里只做转发。
      */
     private fun scaleNv21(
         src: ByteArray, sw: Int, sh: Int, dw: Int, dh: Int
-    ): ByteArray? {
-        if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return null
-        if (src.size < sw * sh * 3 / 2) return null
-        val dst = ByteArray(dw * dh * 3 / 2)
-        val ySize = sw * sh
-        // Y 平面：逐点双线性
-        val fx = sw.toFloat() / dw
-        val fy = sh.toFloat() / dh
-        for (y in 0 until dh) {
-            val sy = ((y + 0.5f) * fy - 0.5f).toInt().coerceIn(0, sh - 1)
-            val sy1 = (sy + 1).coerceAtMost(sh - 1)
-            val wy = (y + 0.5f) * fy - 0.5f - sy
-            val rowOut = y * dw
-            val row0 = sy * sw
-            val row1 = sy1 * sw
-            for (x in 0 until dw) {
-                val sx = ((x + 0.5f) * fx - 0.5f).toInt().coerceIn(0, sw - 1)
-                val sx1 = (sx + 1).coerceAtMost(sw - 1)
-                val wx = (x + 0.5f) * fx - 0.5f - sx
-                val p00 = src[row0 + sx].toInt() and 0xFF
-                val p01 = src[row0 + sx1].toInt() and 0xFF
-                val p10 = src[row1 + sx].toInt() and 0xFF
-                val p11 = src[row1 + sx1].toInt() and 0xFF
-                val top = p00 + (p01 - p00) * wx
-                val bot = p10 + (p11 - p10) * wx
-                dst[rowOut + x] = (top + (bot - top) * wy).toInt().coerceIn(0, 255).toByte()
-            }
-        }
-        // UV 平面：按 2x2 块处理，取块内均值即可（色度不需要插值精度）
-        val cw = dw / 2
-        val chh = dh / 2
-        val scw = sw / 2
-        val sch = sh / 2
-        val dstY = dw * dh
-        for (y in 0 until chh) {
-            val sy = (y * sch / chh).coerceIn(0, sch - 1)
-            for (x in 0 until cw) {
-                val sx = (x * scw / cw).coerceIn(0, scw - 1)
-                // NV21: Y 后紧跟 VU 交错，索引 = ySize + (row*sw + col)*2
-                val p = ySize + (sy * sw + sx) * 2
-                val u = src[p].toInt() and 0xFF
-                val v = src[p + 1].toInt() and 0xFF
-                val o = dstY + (y * cw + x) * 2
-                dst[o] = u.toByte()
-                dst[o + 1] = v.toByte()
-            }
-        }
-        return dst
-    }
+    ): ByteArray? = Nv21Scaler.scale(src, sw, sh, dw, dh)
 
     /** 从编码器 output format 读取 csd-0/csd-1 并转成 Annex-B 缓存 */
     private fun cacheCodecConfig() {
@@ -514,13 +534,30 @@ class H264VideoEncoder(
     /** 编码主循环 */
     private fun encodeLoop() {
         val bufferInfo = MediaCodec.BufferInfo()
+        // 联调诊断：编码器「进帧多、出帧 0」时，必须分清是
+        //   ① dequeueOutputBuffer 一直拿不到帧（编码器内部卡住 / 输入没被真正消费）
+        //   ② 拿到了但 bufferInfo.size==0（格式没协商好）
+        // 所以前 N 次和之后每 200 次都把 dequeue 返回值打出来。
+        var loopIter = 0
+        var gotAny = 0
+        var gotZeroSize = 0
 
         while (isRunning.get()) {
             try {
                 val outputBufferIndex = codec?.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
                     ?: continue
+                loopIter++
+
+                val verbose = gotAny == 0 || loopIter <= 5 || loopIter % 200 == 0
+                if (verbose) {
+                    Log.i(TAG, "dequeueOutput: idx=$outputBufferIndex size=${bufferInfo.size} flags=${bufferInfo.flags} (迭代$loopIter 出帧$gotAny 空帧$gotZeroSize)")
+                }
 
                 if (outputBufferIndex >= 0) {
+                    if (bufferInfo.size > 0) {
+                        gotAny++
+                        outputCount++
+                    } else gotZeroSize++
                     val outputBuffer = codec?.getOutputBuffer(outputBufferIndex)
                     if (outputBuffer != null && bufferInfo.size > 0) {
                         // 读取编码数据

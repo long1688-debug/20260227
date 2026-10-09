@@ -707,6 +707,18 @@ fn handle_frame(
                     v.get("audioNote").and_then(|x| x.as_str()).unwrap_or("-"),
                     got_vid, got_audio, got_ann
                 );
+                // 编码器内部快照单独一行：心跳数字只说了「输入涨、输出 0」，
+                // 卡在哪一步（configure 没成 / 输入没被消费 / 不出帧）只有这里能看。
+                // 手机连不上 adb，这行是唯一证据。
+                if let Some(d) = v.get("encDiag").and_then(|x| x.as_str()) {
+                    if !d.is_empty() {
+                        println!("[移动操控][上行] 编码器: {}", d);
+                    } else {
+                        println!("[移动操控][上行] 编码器: (空=手机还没喂过任何帧)");
+                    }
+                } else {
+                    println!("[移动操控][上行] 编码器: (旧版 APK，未上报 encDiag)");
+                }
             }
         }
         msg::INPUT_EVENT => {

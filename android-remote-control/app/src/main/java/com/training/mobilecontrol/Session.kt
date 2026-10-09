@@ -55,6 +55,16 @@ object Session {
     @Volatile
     var cameraInputFrames: Long = 0
 
+    /**
+     * 编码器内部状态快照（配置是否成功、喂了几次、进队几次、卡在输入还是输出）。
+     *
+     * 手机连不上 adb、logcat 拿不到，这是唯一能知道「编码器到底卡在哪一步」
+     * 的通道——进帧涨、出帧恒 0 时，靠它区分「configure 没成功 / 输入没被消费 /
+     * 输出没出来」三种完全不同的原因。
+     */
+    @Volatile
+    var encoderDiag: String = ""
+
     @Volatile
     var screenFrames: Long = 0
 
@@ -84,6 +94,7 @@ object Session {
         streamSender = null
         cameraFrames = 0
         cameraInputFrames = 0
+        encoderDiag = ""
         screenFrames = 0
         audioChunks = 0
         streamPort = 0

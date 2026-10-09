@@ -182,6 +182,12 @@ class CameraStreamer(
             val nv21 = YuvUtil.toNv21(proxy)
             if (nv21 != null) {
                 Session.cameraInputFrames += 1
+                // 先取快照再喂帧：喂帧一旦抛异常，放在它后面的赋值就永远执行不到，
+                // 而「喂帧为什么抛」恰恰是最需要从心跳里看到的信息。
+                // （真机联调就踩过：缩放越界 → 快照恒空 → 教师端只能看到 0 帧）
+                if (Session.cameraInputFrames % 15 == 0L) {
+                    Session.encoderDiag = encoder.diagSnapshot()
+                }
                 encoder.encodeFrame(nv21, w, h)
                 lastSentAt = now
             }

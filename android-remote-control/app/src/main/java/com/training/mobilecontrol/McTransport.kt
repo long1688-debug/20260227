@@ -324,6 +324,9 @@ class McTransport(
                     .put("camInputFrames", Session.cameraInputFrames)
                     .put("audioChunks", Session.audioChunks)
                     .put("audioNote", Session.audioNote)
+                    // 编码器内部快照：手机连不上 adb，logcat 拿不到，
+                // 「进帧 1505、出帧 0」这类问题只能靠它在教师端控制台上定位
+                .put("encDiag", Session.encoderDiag)
                 // 每 10 个心跳（30s）打一行 Android 日志，方便用户口头反馈
                 if (tick++ % 10 == 0) {
                     Log.i(TAG, "上行统计 ${s}")
