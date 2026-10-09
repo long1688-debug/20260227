@@ -161,8 +161,13 @@ impl McDownlinkService {
         let (display_on, audio_on, ann_on, ann_strokes, video_frames, audio_frames, capability) =
             match self.uplink.lock() {
                 Ok(st) => (
-                    st.video.is_some(),
-                    st.audio.is_some(),
+                    // 必须是「有管道 **且** 当前可见」。
+                    // 只判 `video.is_some()` 的话，第一帧之后它恒为 true——
+                    // 管道按设计是断流只隐藏不拆，所以 `video` 永远在，
+                    // 前端于是再也收不到「已收起」，`MobileCastOverlay`
+                    // 永远停在投屏画面，表现为「投屏结束了教师端不退出」。
+                    st.video.is_some() && !st.display_hidden,
+                    st.audio.is_some() && !st.display_hidden,
                     st.annotation.is_some(),
                     st.annotation.as_ref().map(|o| o.stroke_count()).unwrap_or(0),
                     st.video_frames,
@@ -183,6 +188,19 @@ impl McDownlinkService {
             audio_frames,
             capability,
         }
+    }
+
+    /// 手机明确上报「回传已全部停止」时，**立刻**收掉原生窗口，不等断流看门狗。
+    ///
+    /// 看门狗要等 `UPLINK_STALL_TIMEOUT_MS`（3s）才动手；而手机停投时最明确
+    /// 的信号——`{"type":"media","camera":false,"screen":false}`——走的是**旧 WS
+    /// 控制通道**（端口 19281），不在新协议的消息类型里，以前 `mc_server` 这边
+    /// 完全没接，白白丢掉。
+    ///
+    /// 这里只是「提前 3s」，不是唯一保障：那条 JSON 可能随断线丢失，
+    /// 丢了仍然由断流看门狗兜底。
+    pub fn hide_display_now(&self) {
+        hide_uplink_display(&self.uplink);
     }
 
     /// 教师端主动清空批注（与手机端 Clear 对称）
@@ -295,6 +313,30 @@ impl McDownlinkService {
                     }
                 }
                 crate::mc_out!("[移动操控][下行] accept 循环已退出");
+            });
+        }
+
+        // 断流看门狗：**必须独立于客户端连接**。
+        //
+        // 以前 check_uplink_stall 只写在每个客户端的读循环里（那个
+        // tokio::select! 的 200ms 分支）。手机一断线，读循环 break，就再没
+        // 人查断流——真机联调实测：18:50:51 客户端断开，原生窗口一直挂到
+        // 18:55:45 下一个客户端连上、又等 3s 才补上隐藏，中间 5 分钟教师端
+        // 停在手机桌面上，期间怎么按都退不出来。
+        //
+        // 放到这里跑，断线后照样每 200ms 查一次，3s 后准时收窗口。
+        {
+            let stop = svc.stop.clone();
+            let uplink = svc.uplink.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    check_uplink_stall(&uplink);
+                }
+                crate::mc_out!("[移动操控][上行] 断流看门狗已退出");
             });
         }
 
@@ -509,6 +551,15 @@ fn spawn_client(
         }
         writer.abort();
         crate::mc_out!("[移动操控][下行] 客户端断开 id={}", id);
+
+        // 最后一个客户端走了 → 手机侧彻底离线，不会再有帧进来。
+        // 立刻收原生窗口。**不能只等断流看门狗**：以前看门狗就写在这个读
+        // 循环里，循环一 break 就没人查了，窗口一直挂在屏幕上（实测挂了
+        // 5 分钟，直到下一个客户端连上才补收）。
+        let empty = clients.lock().map(|c| c.is_empty()).unwrap_or(true);
+        if empty {
+            hide_uplink_display(&uplink);
+        }
     });
 }
 
@@ -786,6 +837,29 @@ fn primary_screen_size() -> (i32, i32) {
         }
     }
     (1920, 1080)
+}
+
+/// 立刻收掉原生显示（隐藏窗口 + 停音频 + 标记 `display_hidden`），管道保留。
+///
+/// 和 `check_uplink_stall` 的区别只是**不等 3s**：用于「有明确停止信号」的场合
+/// ——手机上报回传全停、最后一个客户端断开。幂等：已经隐藏了就直接返回。
+fn hide_uplink_display(uplink: &Arc<Mutex<UplinkState>>) {
+    let mut st = match uplink.lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    if st.video.is_none() || st.display_hidden {
+        return;
+    }
+    if let Some(dec) = st.video.as_ref() {
+        dec.set_visible(false);
+    }
+    if let Some(p) = st.audio.as_ref() {
+        p.shutdown();
+    }
+    st.last_media_at = None;
+    st.display_hidden = true;
+    crate::mc_out!("[移动操控][上行] 收到明确停止信号，立即收起原生显示");
 }
 
 /// 上行断流检查：连续 `UPLINK_STALL_TIMEOUT_MS` 没有媒体帧，就关掉原生窗口与音频。

@@ -711,6 +711,15 @@ fn handle_text(text: &str, id: u64, app: &AppHandle) -> bool {
                     log("状态", &format!("媒体状态: camera={} screen={}", c.camera, c.screen));
                 }
             }
+            // 两边都关 = 手机明确说回传结束了。立刻收原生窗口，别等 3s 看门狗。
+            // 锁顺序：STATE 块已在上面结束，这里再拿 DOWNLINK，不会反向嵌套。
+            if !camera && !screen {
+                if let Ok(dl) = DOWNLINK.lock() {
+                    if let Some(svc) = dl.as_ref() {
+                        svc.hide_display_now();
+                    }
+                }
+            }
             let _ = app;
             false
         }
