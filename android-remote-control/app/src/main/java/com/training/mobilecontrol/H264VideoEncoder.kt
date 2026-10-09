@@ -367,6 +367,9 @@ class H264VideoEncoder(
         sb.append(" 进队").append(inputQueued)
         sb.append(" 无入缓冲").append(noInputBuf)
         sb.append(" 出").append(outputCount)
+        // 码率是写死的、全工程没有任何动态调整，清晰度问题必须先能从
+        // 心跳里看到「到底按多少码率在编」，否则「改了没生效」无从判断
+        sb.append(" 码率").append(bitrate / 1000).append("k")
         sb.append(" 色度").append(if (chromaNeedsSwap) "NV21→NV12" else "原样")
         if (colorFormatsDiag.isNotEmpty()) {
             sb.append(" 格式[").append(colorFormatsDiag).append(']')

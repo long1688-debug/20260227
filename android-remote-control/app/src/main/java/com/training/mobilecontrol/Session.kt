@@ -70,6 +70,23 @@ object Session {
     var cameraSrcSize: String = ""
 
     /**
+     * CameraX 自己上报的 `imageInfo.rotationDegrees`（原始值，未做任何修正）。
+     *
+     * 用来和 [cameraRotation] 对照：两者不一样说明走了兜底，一眼分清
+     * 「公式算的」还是「CameraX 报的」在起作用。
+     */
+    @Volatile
+    var cameraXRotaDeg: Int = -1
+
+    /** 手机显示方向（0/90/180/270），物理转到哪一档就是多少 */
+    @Volatile
+    var cameraDisplayDeg: Int = -1
+
+    /** 最终采用的旋转来自哪里：disp=按显示方向算 / camx=退回 CameraX 上报值 */
+    @Volatile
+    var cameraRotSrc: String = ""
+
+    /**
      * 编码器内部状态快照（配置是否成功、喂了几次、进队几次、卡在输入还是输出）。
      *
      * 手机连不上 adb、logcat 拿不到，这是唯一能知道「编码器到底卡在哪一步」
@@ -110,6 +127,9 @@ object Session {
         cameraInputFrames = 0
         cameraRotation = 0
         cameraSrcSize = ""
+        cameraXRotaDeg = -1
+        cameraDisplayDeg = -1
+        cameraRotSrc = ""
         encoderDiag = ""
         screenFrames = 0
         audioChunks = 0

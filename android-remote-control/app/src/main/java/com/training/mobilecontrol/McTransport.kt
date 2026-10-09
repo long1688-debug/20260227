@@ -331,6 +331,18 @@ class McTransport(
                     .put("build", BuildInfo.stamp)
                     .put("camRot", Session.cameraRotation)
                     .put("camSrc", Session.cameraSrcSize)
+                    // 旋转的三个输入/输出：缓冲尺寸、CameraX 原始上报、显示物理转角、
+                    // 最终采用值 + 来源。横屏不跟随时，靠这四个数一眼看出是
+                    // 「显示没转」还是「公式算错」还是「退回了 camerax」。
+                    .put("camXRot", Session.cameraXRotaDeg)
+                    .put("camDisp", Session.cameraDisplayDeg)
+                    .put("camRotSrc", Session.cameraRotSrc)
+                    // 手机自己认为摄像/桌面投屏各是什么状态。
+                    // 「退出桌面投屏后教师端还挂着画面」到底是手机没停、
+                    // 还是停了教师端没收，靠这两个布尔值分界——
+                    // 旧 WS 的 媒体状态 那条消息一旦没连上就永远看不到。
+                    .put("cam", Session.cameraOn)
+                    .put("scr", Session.screenOn)
                     // 编码器内部快照：手机连不上 adb，logcat 拿不到，
                 // 「进帧 1505、出帧 0」这类问题只能靠它在教师端控制台上定位
                 .put("encDiag", Session.encoderDiag)

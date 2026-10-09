@@ -753,18 +753,38 @@ fn handle_frame(
                 // 以前这行只进控制台，联调时想翻「手机装的是哪个包 / 转了几度」
                 // 根本没有记录可看，只能让用户再复现一次。
                 crate::mc_out!(
-                    "[移动操控][上行] 心跳：包 {} 摄像缓冲 {} 旋转{}° \
-                     | 手机 投递{} 已写{} 拒收{} 丢旧{} 积压{} \
+                    "[移动操控][上行] 心跳：包 {} 摄像缓冲 {} 采用{}°({}) 上报{}° 显示{}° \
+                     | 手机投递{} 已写{} 拒收{} 丢旧{} 积压{} \
                      | 手机计数 桌面{} 摄像输入{} 输出{} 音频块{} 音频状态={} \
+                     | 手机自认 摄像={} 投屏={} \
                      | 教师端已收 视频{} 音频{} 批注{}",
                     v.get("build").and_then(|x| x.as_str()).unwrap_or("旧版未上报"),
                     v.get("camSrc").and_then(|x| x.as_str()).unwrap_or("-"),
                     g("camRot"),
+                    v.get("camRotSrc").and_then(|x| x.as_str()).unwrap_or("?"),
+                    g("camXRot"),
+                    g("camDisp"),
                     g("qOffered"), g("qSent"), g("qRejected"), g("qDroppedOld"), g("qBacklog"),
                     g("vidFrames"), g("camInputFrames"), g("camFrames"), g("audioChunks"),
                     v.get("audioNote").and_then(|x| x.as_str()).unwrap_or("-"),
+                    v.get("cam").and_then(|x| x.as_bool()).unwrap_or(false),
+                    v.get("scr").and_then(|x| x.as_bool()).unwrap_or(false),
                     got_vid, got_audio, got_ann
                 );
+                // 手机在心跳里自认的摄像/投屏状态：两个都停 = 明确停止信号。
+                //
+                // 以前只有旧 WS 19281 那条「媒体状态」会立刻收窗口；那条链路
+                // 一旦没连上就只剩 3s 断流兜底，「退出桌面投屏」要拖满 3 秒才退，
+                // 旧包上更是直接僵住。心跳走新协议、必然送达，用它把停止做成
+                // 立即生效，且不依赖旧链路在不在。
+                //
+                // 只在字段存在时生效（老包缺字段 → None → 不动）。
+                // 幂等：已经隐藏就直接返回，不会每 3s 刷日志。
+                if v.get("cam").and_then(|x| x.as_bool()) == Some(false)
+                    && v.get("scr").and_then(|x| x.as_bool()) == Some(false)
+                {
+                    hide_uplink_display(uplink);
+                }
                 // 编码器内部快照单独一行：心跳数字只说了「输入涨、输出 0」，
                 // 卡在哪一步（configure 没成 / 输入没被消费 / 不出帧）只有这里能看。
                 // 手机连不上 adb，这行是唯一证据。
