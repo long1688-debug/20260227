@@ -813,7 +813,10 @@ fn check_uplink_stall(uplink: &Arc<Mutex<UplinkState>>) {
     }
     if let Some(dec) = st.video.as_ref() {
         let (i, a, d) = dec.stats();
-        println!(
+        // 必须走 mc_out!（落盘 + 控制台），不能只 println!。
+        // 联调时这行只进了控制台、没进 mc_debug.log，导致「窗口没关」
+        // 到底是「没走到隐藏」还是「隐藏了但没生效」根本分不清。
+        crate::mc_out!(
             "[移动操控][上行] 媒体断流 {:.1}s，隐藏原生显示（视频 收{}/接{}/丢{}，管道保留）",
             UPLINK_STALL_TIMEOUT_MS as f64 / 1000.0,
             i,

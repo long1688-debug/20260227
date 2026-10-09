@@ -348,15 +348,47 @@ mod gst_impl {
         /// 同时不再拆建管道：手机帧率不稳时每 3s 拆建一次会让窗口反复闪，
         /// 而且新管道起来后必须等下一个 IDR 才能出画面。
         pub fn set_visible(&self, visible: bool) {
+            use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOW};
             let want = if visible {
                 gst::State::Playing
             } else {
                 // Ready 而非 Paused：Paused 下部分 sink 仍会保留窗口
                 gst::State::Ready
             };
-            if let Err(e) = self.pipeline.set_state(want) {
-                crate::mc_out!("[移动操控][上行] 切换到 {:?} 失败: {}", want, e);
+            match self.pipeline.set_state(want) {
+                Ok(_) => {}
+                Err(e) => {
+                    crate::mc_out!("[移动操控][上行] 切换到 {:?} 失败: {}", want, e);
+                }
             }
+
+            // 切完状态后补一发显式 ShowWindow，别赌 sink 的行为。
+            //
+            // 教师端只靠 `pipeline → Ready` 关窗时真机上没关掉：手机停投后
+            // 原生窗口一直挂着。d3d11videosink 的窗口是自己在下面创建的，
+            // 走到 Ready 未必销毁——所以无论销毁与否都要自己处理一遍：
+            //   找得到窗口 → SW_HIDE 确保藏住
+            //   找不到     → GStreamer 已随状态销毁，等于已经关掉
+            // 显示方向则反过来：窗口可能刚被 Ready 干掉，得等 Playing 后重新找。
+            if let Some(h) = find_gst_window() {
+                if h.0 != 0 {
+                    let shown = unsafe { ShowWindow(h, if visible { SW_SHOW } else { SW_HIDE }) };
+                    crate::mc_out!(
+                        "[移动操控][上行] ShowWindow({}) → {:?}（窗口 {}）",
+                        if visible { "SW_SHOW" } else { "SW_HIDE" },
+                        want,
+                        h.0
+                    );
+                    // ShowWindow 返回值是「调用前是否可见」，语义反直觉，只记不判
+                    let _ = shown;
+                }
+            } else {
+                crate::mc_out!(
+                    "[移动操控][上行] {:?} 后未找到 GSTD3D11 窗口（Ready 态下会被 sink 销毁）",
+                    want
+                );
+            }
+
             if visible {
                 // 从 Ready 回到 Playing 后窗口要重新抬到最前，否则会被
                 // 教师端主窗口压住（表现为「有画面但不在最上层」）
