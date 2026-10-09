@@ -749,10 +749,17 @@ fn handle_frame(
                     Ok(st) => (st.video_frames as i64, st.audio_frames as i64, st.ann_ops as i64),
                     Err(_) => (-1, -1, -1),
                 };
-                println!(
-                    "[移动操控][上行] 心跳：手机 投递{} 已写{} 拒收{} 丢旧{} 积压{} \
+                // 心跳必须走 mc_out!（落盘 + 控制台），不能只 println!。
+                // 以前这行只进控制台，联调时想翻「手机装的是哪个包 / 转了几度」
+                // 根本没有记录可看，只能让用户再复现一次。
+                crate::mc_out!(
+                    "[移动操控][上行] 心跳：包 {} 摄像缓冲 {} 旋转{}° \
+                     | 手机 投递{} 已写{} 拒收{} 丢旧{} 积压{} \
                      | 手机计数 桌面{} 摄像输入{} 输出{} 音频块{} 音频状态={} \
                      | 教师端已收 视频{} 音频{} 批注{}",
+                    v.get("build").and_then(|x| x.as_str()).unwrap_or("旧版未上报"),
+                    v.get("camSrc").and_then(|x| x.as_str()).unwrap_or("-"),
+                    g("camRot"),
                     g("qOffered"), g("qSent"), g("qRejected"), g("qDroppedOld"), g("qBacklog"),
                     g("vidFrames"), g("camInputFrames"), g("camFrames"), g("audioChunks"),
                     v.get("audioNote").and_then(|x| x.as_str()).unwrap_or("-"),
@@ -763,12 +770,12 @@ fn handle_frame(
                 // 手机连不上 adb，这行是唯一证据。
                 if let Some(d) = v.get("encDiag").and_then(|x| x.as_str()) {
                     if !d.is_empty() {
-                        println!("[移动操控][上行] 编码器: {}", d);
+                        crate::mc_out!("[移动操控][上行] 编码器: {}", d);
                     } else {
-                        println!("[移动操控][上行] 编码器: (空=手机还没喂过任何帧)");
+                        crate::mc_out!("[移动操控][上行] 编码器: (空=手机还没喂过任何帧)");
                     }
                 } else {
-                    println!("[移动操控][上行] 编码器: (旧版 APK，未上报 encDiag)");
+                    crate::mc_out!("[移动操控][上行] 编码器: (旧版 APK，未上报 encDiag)");
                 }
             }
         }
