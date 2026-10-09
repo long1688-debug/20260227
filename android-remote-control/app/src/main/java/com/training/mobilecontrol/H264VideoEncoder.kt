@@ -72,6 +72,15 @@ class H264VideoEncoder(
     @Volatile private var configAttempts = 0
     /** 真正出过的编码帧数（= 回调出去的条数） */
     @Volatile private var outputCount = 0
+    /**
+     * 喂帧前是否要把 NV21 换成 NV12。
+     *
+     * YUV 字节路径恒为 true（编码器 flexible 格式在真机上按 NV12 消费）；
+     * Surface 路径不经过这个函数，恒为 false。
+     */
+    @Volatile private var chromaNeedsSwap = false
+    /** 编码器声明支持的颜色格式（诊断用，写进 encoderDiag 心跳） */
+    @Volatile private var colorFormatsDiag: String = ""
 
     /** 编码器回调接口 */
     interface Callback {
@@ -141,6 +150,10 @@ class H264VideoEncoder(
         try {
             // 创建 H.264 编码器
             codec = MediaCodec.createByCodecName(selectCodecName())
+            // 色度布局：YUV 字节路径喂 NV21，但编码器按 NV12 消费 → 必须对调。
+            // Surface 路径色度由 GPU 决定，不经过字节喂帧，无需处理。
+            chromaNeedsSwap = !useSurface
+            colorFormatsDiag = describeColorFormats()
             val format = MediaFormat.createVideoFormat(
                 MediaFormat.MIMETYPE_VIDEO_AVC,
                 cw,
@@ -354,6 +367,10 @@ class H264VideoEncoder(
         sb.append(" 进队").append(inputQueued)
         sb.append(" 无入缓冲").append(noInputBuf)
         sb.append(" 出").append(outputCount)
+        sb.append(" 色度").append(if (chromaNeedsSwap) "NV21→NV12" else "原样")
+        if (colorFormatsDiag.isNotEmpty()) {
+            sb.append(" 格式[").append(colorFormatsDiag).append(']')
+        }
         return sb.toString()
     }
 
@@ -394,6 +411,13 @@ class H264VideoEncoder(
             // 尺寸对不上就别硬喂：喂坏一次可能让整个编码器僵住
             Log.w(TAG, "NV21 数据不足: ${data.size} < 期望 $expect（${srcWidth}x$srcHeight → ${width}x$height）")
             return
+        }
+
+        // NV21(V在前) → NV12(U在前)：编码器 flexible 格式在真机上按 NV12 消费。
+        // 不换的话色度整体对调，教师端红蓝互换（绿/橙却正常）。
+        // 放在缩放之后：只动封顶后的那块，面积小得多。
+        if (chromaNeedsSwap) {
+            Nv21Scaler.swapChromaToNv12(data)
         }
 
         try {
@@ -605,6 +629,36 @@ class H264VideoEncoder(
                     callback?.onError(e)
                 }
             }
+        }
+    }
+
+    /**
+     * 把所选编码器声明支持的 YUV 颜色格式打成一行，随 [diagSnapshot] 上行。
+     *
+     * 只为定位色度布局用：红蓝互换到底是"编码器要 NV12 我们给了 NV21"，
+     * 还是别的环节——把编码器自己支持什么列出来，就能一眼排除或确认。
+     * 21=NV12(SemiPlanar) 19=I420(Planar) 39=NV12(Packed) 2116602168=Flexible。
+     */
+    private fun describeColorFormats(): String {
+        return try {
+            val list = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+            val info = list.codecInfos.firstOrNull { it.name == selectCodecName() }
+                ?: return "未找到编码器"
+            val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val names = caps.colorFormats.map { f ->
+                when (f) {
+                    android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar -> "I420"
+                    android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420PackedPlanar -> "I420packed"
+                    android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar -> "NV12"
+                    android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420PackedSemiPlanar -> "NV12packed"
+                    android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible -> "flex"
+                    android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface -> "surface"
+                    else -> f.toString()
+                }
+            }
+            names.joinToString(",")
+        } catch (e: Exception) {
+            "查询失败:${e.message}"
         }
     }
 

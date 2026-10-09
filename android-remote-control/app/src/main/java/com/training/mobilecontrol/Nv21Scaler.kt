@@ -13,6 +13,36 @@ package com.training.mobilecontrol
 object Nv21Scaler {
 
     /**
+     * NV21 → NV12：把色度区的 (V,U) 两两对调成 (U,V)。**原地修改。**
+     *
+     * 为什么必须做：MediaCodec 用 `COLOR_FormatYUV420Flexible` 声明时，
+     * 真机（高通/联发科）实际按 NV12 消费输入缓冲——U 在前。我们从
+     * `YuvUtil.toNv21` 拿到的是 V 在前，直接喂进去就是把 V 当成 Cb、
+     * U 当成 Cr，编码进码流的色度整体对调，教师端表现为**红蓝互换**
+     * （真实是蓝的卡片显示成红的，绿/橙却正常）。
+     *
+     * 这类"干净的红蓝互换"和"标错矩阵导致的整体偏色"是两回事：
+     * 后者靠声明 BT.601 解决，前者只能靠这里对调色度对。
+     *
+     * 调用方必须**独占**这份数据（本帧专用、不会被别处复用），
+     * 否则会把上游还没用完的数据改坏。
+     */
+    fun swapChromaToNv12(buf: ByteArray) {
+        // Y 占 buf 的 2/3（w*h*3/2 里 Y = w*h）
+        val ySize = buf.size * 2 / 3
+        if (ySize <= 0) return
+        // 色度区取成偶数长度，避免读到半个色度对
+        val uvEnd = ySize + (buf.size - ySize) / 2 * 2
+        var i = ySize
+        while (i + 1 < uvEnd) {
+            val t = buf[i]
+            buf[i] = buf[i + 1]
+            buf[i + 1] = t
+            i += 2
+        }
+    }
+
+    /**
      * 把 [sw]x[sh] 的 NV21 缩放到 [dw]x[dh]。尺寸非法或源数据不足时返回 null。
      *
      * NV21 布局：Y 平面 `sw*sh` 字节，随后是交错的 V,U 色度对，

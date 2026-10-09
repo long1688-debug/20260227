@@ -82,4 +82,65 @@ class Nv21ScalerTest {
         val out = Nv21Scaler.scale(src, 64, 64, 64, 64)
         assertArrayEquals(src, out)
     }
+
+    // ── 色度对调（NV21 → NV12）────────────────────────────────────────
+
+    /** Y 填 [y]，色度区按 index 填（便于验证只动了色度区） */
+    private fun makeMarked(w: Int, h: Int, y: Int): ByteArray {
+        val a = ByteArray(w * h * 3 / 2)
+        java.util.Arrays.fill(a, 0, w * h, y.toByte())
+        for (i in w * h until a.size) a[i] = (i % 251).toByte()
+        return a
+    }
+
+    @Test
+    fun `对调只改色度区 Y 平面原封不动`() {
+        val a = makeMarked(64, 64, 77)
+        val yClone = a.copyOfRange(0, 64 * 64)
+        Nv21Scaler.swapChromaToNv12(a)
+        for (i in yClone.indices) {
+            assertEquals("Y[$i] 被改了", yClone[i], a[i])
+        }
+        // 色度区首对必须被对调
+        val p = 64 * 64
+        assertEquals((p % 251).toByte(), a[p + 1])
+        assertEquals(((p + 1) % 251).toByte(), a[p])
+    }
+
+    @Test
+    fun `对调两次回到原样`() {
+        val orig = makeMarked(64, 64, 5)
+        val copy = orig.copyOf()
+        Nv21Scaler.swapChromaToNv12(copy)
+        Nv21Scaler.swapChromaToNv12(copy)
+        assertArrayEquals(orig, copy)
+    }
+
+    @Test
+    fun `对调后的色度顺序是 NV12 的 U 在前`() {
+        // 造一张纯红图：NV21 下色度对是 (V=255, U=128)
+        // 对调后必须变成 NV12 的 (U=128, V=255)，编码器才不会再把红当蓝
+        val w = 32
+        val h = 32
+        val nv21 = ByteArray(w * h * 3 / 2)
+        java.util.Arrays.fill(nv21, 0, w * h, 0x51)
+        var i = w * h
+        while (i < nv21.size) {
+            nv21[i] = 0xFF.toByte()     // V
+            nv21[i + 1] = 0x80.toByte() // U
+            i += 2
+        }
+        Nv21Scaler.swapChromaToNv12(nv21)
+        val p = w * h
+        assertEquals("NV12 的第一个色度字节应是 U=128", 0x80, nv21[p].toInt() and 0xFF)
+        assertEquals("NV12 的第二个色度字节应是 V=255", 0xFF, nv21[p + 1].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `奇数长度色度区不越界`() {
+        // 构造一个长度不是 3/2 倍数的数组，验证不会抛异常
+        val odd = ByteArray(101)
+        Nv21Scaler.swapChromaToNv12(odd)
+        assertEquals(101, odd.size)
+    }
 }
