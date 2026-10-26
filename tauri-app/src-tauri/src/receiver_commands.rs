@@ -893,10 +893,85 @@ pub fn create_desktop_overlay<R: Runtime>(app_handle: AppHandle<R>) -> Result<()
     enter_annotation_mode(app_handle, None)
 }
 
-/// 发送系统按键（预留功能，可用于快捷键操作）
+/// 将键名解析为 Windows 虚拟键码
+#[cfg(target_os = "windows")]
+fn key_name_to_vk(name: &str) -> Option<u8> {
+    use winapi::um::winuser::*;
+    let lower = name.to_lowercase();
+    // F1-F12
+    if lower.len() >= 2 && lower.as_bytes()[0] == b'f' {
+        if let Ok(n) = lower[1..].parse::<u32>() {
+            if (1..=12).contains(&n) {
+                return Some(0x6f + n as u8); // VK_F1 = 0x70
+            }
+        }
+    }
+    Some(match lower.as_str() {
+        "enter" | "return" => VK_RETURN as u8,
+        "escape" | "esc" => VK_ESCAPE as u8,
+        "space" => VK_SPACE as u8,
+        "tab" => VK_TAB as u8,
+        "backspace" | "back" | "bs" => VK_BACK as u8,
+        "delete" | "del" => VK_DELETE as u8,
+        "insert" | "ins" => VK_INSERT as u8,
+        "home" => VK_HOME as u8,
+        "end" => VK_END as u8,
+        "pageup" | "pgup" => VK_PRIOR as u8,
+        "pagedown" | "pgdn" => VK_NEXT as u8,
+        "up" => VK_UP as u8,
+        "down" => VK_DOWN as u8,
+        "left" => VK_LEFT as u8,
+        "right" => VK_RIGHT as u8,
+        "ctrl" | "control" => VK_CONTROL as u8,
+        "alt" | "menu" => VK_MENU as u8,
+        "shift" => VK_SHIFT as u8,
+        "win" | "meta" | "super" => VK_LWIN as u8,
+        s if s.chars().count() == 1 => {
+            let c = s.chars().next().unwrap();
+            let vk = unsafe { VkKeyScanW(c as u16) };
+            (vk & 0xff) as u8
+        }
+        _ => return None,
+    })
+}
+
+/// 发送系统按键（系统级按键模拟，支持单键与 ctrl/alt/shift 组合，如 "ctrl+c"、"alt+f4"）
 #[tauri::command]
 pub fn send_key(key: String) -> Result<(), String> {
     println!("[桌面工具栏] 按键: {}", key);
-    // 预留：可通过 enigo 或 winapi 实现系统级按键模拟
-    Ok(())
+    #[cfg(target_os = "windows")]
+    {
+        use winapi::um::winuser::{keybd_event, KEYEVENTF_KEYUP};
+        let lower = key.to_lowercase();
+        let parts: Vec<&str> = lower.split('+').map(|s| s.trim()).collect();
+        if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
+            return Err("无效的按键表达式".into());
+        }
+        let main_key = parts.last().unwrap();
+        let mods = &parts[..parts.len() - 1];
+        let vk = key_name_to_vk(main_key).ok_or_else(|| format!("未知按键: {}", main_key))?;
+        let mod_vks: Vec<u8> = mods.iter().filter_map(|m| key_name_to_vk(m)).collect();
+        if mod_vks.len() != mods.len() {
+            return Err(format!("包含未知修饰键: {}", key));
+        }
+        // 按下修饰键
+        for mvk in &mod_vks {
+            unsafe { keybd_event(*mvk, 0, 0, 0); }
+        }
+        // 按下并释放主键
+        unsafe {
+            keybd_event(vk, 0, 0, 0);
+            keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
+        }
+        // 逆序释放修饰键
+        for mvk in mod_vks.iter().rev() {
+            unsafe { keybd_event(*mvk, 0, KEYEVENTF_KEYUP, 0); }
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = key;
+        Err("send_key 仅支持 Windows 平台".into())
+    }
 }

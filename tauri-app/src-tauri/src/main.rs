@@ -118,9 +118,8 @@ mod video_subtitle;
 #[cfg(feature = "tts")]
 mod tts_service;
 
-// ===== WebRTC（教师端，已废弃，使用 Node.js ws://8080/webrtc 替代） =====
+// ===== WebRTC（教师端信令与媒体协商） =====
 #[cfg(feature = "webrtc")]
-#[allow(dead_code)]
 mod webrtc_service;
 
 // ===== 虚拟摄像头（教师端） =====
@@ -130,8 +129,6 @@ mod virtual_camera;
 // ===== 视觉分析 + AI 推理（教师端/服务端） =====
 #[cfg(feature = "ai-vision")]
 mod vision_service;
-#[cfg(feature = "ai-vision")]
-mod python_inference_manager;
 #[cfg(feature = "ai-vision")]
 mod pose_estimator;
 #[cfg(feature = "ai-vision")]
@@ -307,8 +304,6 @@ use webrtc_service::*;
 #[cfg(feature = "ai-vision")]
 use vision_service::*;
 #[cfg(feature = "ai-vision")]
-use python_inference_manager::*;
-#[cfg(feature = "ai-vision")]
 use pose_estimator::*;
 #[cfg(feature = "ai-vision")]
 use background_segmentation::*;
@@ -355,10 +350,11 @@ use platform_detector::*;
 use video_layout::*;
 use utils::video_naming::generate_video_filename_cmd;
 use utils::video_policy::VideoPolicyState;
-#[cfg(any(feature = "role-teacher", feature = "role-server"))]
+#[cfg(any(feature = "role-teacher", feature = "role-server", feature = "role-student"))]
 use utils::video_policy::{
-    append_video_blob_chunk, begin_video_blob_file, delete_recorded_video, finish_video_blob_file,
-    get_cleanup_policy, list_recorded_videos, save_preview_video_blob, set_cleanup_policy,
+    append_video_blob_chunk, begin_video_blob_file, compute_file_sha256, create_redundant_copy,
+    delete_recorded_video, finalize_video, finish_video_blob_file, get_cleanup_policy,
+    get_video_dir, list_recorded_videos, save_preview_video_blob, set_cleanup_policy,
 };
 use utils::file_share_server::{
     get_file_share_server_info, start_file_share_server, stop_file_share_server, FileShareServerState,
@@ -376,6 +372,10 @@ fn get_local_ip_address() -> Option<String> {
 #[cfg(all(target_os = "windows", feature = "gstreamer-decoder"))]
 fn setup_bundled_gstreamer() {
     use std::path::PathBuf;
+
+    // 在设置插件路径之前，先设置黑名单，避免加载有问题的插件
+    // 注意：插件名称是去掉 'gst' 前缀的名称，所以是 'python' 而不是 'gstpython'
+    std::env::set_var("GST_PLUGIN_BLACKLIST", "python");
 
     let exe_dir = std::env::current_exe()
         .ok()
@@ -499,22 +499,13 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     let gpu_info = detect_gpu();
     let gpu_info_for_setup = gpu_info.clone();
 
-    // 初始化 GStreamer 运行时（全局只需一次）
+    // ⚠️ GStreamer 延迟加载：不再在启动时初始化
+    // 改为录制时才初始化（见 recording_manager.rs）
+    // 这样可以减少首次启动时间，避免不必要的 DLL 加载
     #[cfg(feature = "gstreamer-decoder")]
     {
         setup_bundled_gstreamer();
-
-        std::env::set_var(
-            "GST_PLUGIN_FEATURE_RANK",
-            "d3d11h264dec:NONE,d3d11h264device1dec:NONE,d3d11h264device2dec:NONE,\
-             d3d12h264dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
-             d3d11h265dec:NONE,d3d11h265device1dec:NONE,d3d11h265device2dec:NONE,\
-             d3d12h265dec:NONE,d3d12h264device1dec:NONE,d3d12h264device2dec:NONE,\
-             mf_h264dec:NONE,mfh264dec:NONE,mfh265dec:NONE,\
-             python:NONE",
-        );
-        gstreamer::init().map_err(|e| format!("GStreamer初始化失败: {}", e))?;
-        eprintln!("[Main] GStreamer 全局初始化完成");
+        eprintln!("[Main] GStreamer 运行时配置完成（延迟加载，录制时才初始化）");
     }
 
     // 初始化日志系统
@@ -674,7 +665,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         println!("[Main] GPU 并发推理数: {} (type={:?})", gpu_concurrency, gpu_info.gpu_type);
         builder = builder
             .manage(VisionServiceState::new())
-            .manage(PythonInferenceState::new())
             .manage(SegmentationState::new())
             .manage(GpuSemaphoreState::new(gpu_concurrency));
     }
@@ -739,14 +729,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         builder = builder.invoke_handler(tauri::generate_handler![
         get_gpu_info,
         network_config::get_network_config,
-        network_config::refresh_network_config,
         start_auto_discovery,
         stop_auto_discovery,
-        get_discovered_servers,
-        get_best_server_address,
-        minimize_window,
-        maximize_window,
-        close_window,
         exit_application,
         get_settings,
         save_settings,
@@ -756,7 +740,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_registration_status,
         activate_registration,
         deactivate_registration,
-        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -778,27 +761,21 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_reid_model,
         start_audio_capture,
         stop_audio_capture,
-        get_audio_capture_status,
         get_audio_devices,
-        get_input_devices,
         get_platform_info,
         is_touch_device,
         get_linux_distro,
         get_device_model,
         check_gpu_acceleration,
-        convert_document_to_pdf,
         detect_hardware_acceleration,
         save_layout,
         load_layout,
-        list_saved_layouts,
-        delete_layout,
-        export_layout,
-        import_layout,
         generate_video_filename_cmd,
         begin_video_blob_file,
         append_video_blob_chunk,
         finish_video_blob_file,
         save_preview_video_blob,
+        compute_file_sha256,
         start_file_share_server,
         stop_file_share_server,
         get_file_share_server_info,
@@ -809,8 +786,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         start_zlmediakit,
         stop_zlmediakit,
         check_zlmediakit_status,
-        add_rtsp_proxy,
-        remove_rtsp_proxy,
         proxy_local_video,
         proxy_network_stream,
         stop_stream_proxy,
@@ -819,17 +794,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_stream_status,
         start_canvas_live_streaming,
         stop_canvas_live_streaming,
-        get_live_stream_info,
-        get_all_live_streams,
         validate_rtsp_address,
         try_multiple_rtsp_templates_cmd,
-        start_tcp_live_streaming,
-        stop_tcp_live_streaming,
-        get_tcp_live_stream_info,
-        get_all_tcp_live_streams,
-        get_tcp_live_viewers,
-        connect_to_tcp_live,
-        test_tcp_live_connection,
         start_h264_tcp_client,
         stop_h264_tcp_client,
         init_camera_database,
@@ -852,13 +818,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         delete_recorded_video,
         get_cleanup_policy,
         set_cleanup_policy,
-        proxy_mobile_screen,
-        register_mobile_connection,
-        mobile_heartbeat,
-        disconnect_mobile,
-        get_mobile_connections,
         ptz_move_absolute,
-        ptz_move_click,
         ptz_zoom_to_region,
         ptz_absolute_zoom,
         ptz_relative_move,
@@ -867,22 +827,14 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         ptz_goto_preset,
         ptz_register_device,
         register_onvif_device_with_rtsp,
-        ptz_get_presets,
         ptz_set_preset,
         ptz_remove_preset,
-        ptz_set_speed,
-        ptz_set_invert_tilt,
-        ptz_set_invert_pan,
         ptz_list_devices,
         check_ptz_capability,
         get_camera_details,
         update_camera_config,
         remove_camera_device,
         get_onvif_stream_uri,
-        get_device_rtsp_url,
-        set_device_rtsp_url,
-        try_common_rtsp_templates,
-        probe_rtsp_connection,
         detect_onvif_services,
         test_onvif_connection,
         diagnose_onvif_flow,
@@ -897,7 +849,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         ptz_set_device_fov,
         ptz_detect_device_fov,
         ptz_calibrate_fov,
-        ptz_system_diagnostic,
         ptz_start_focus,
         ptz_stop_focus,
         ptz_set_auto_focus,
@@ -908,10 +859,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         scan_specific_subnets,
         discover_all_cameras,
         get_local_ip,
-        get_lan_ip_candidates,
         get_network_interfaces_info,
-        resolve_rtsp,
-        probe_rtsp_candidates,
         ptz_start_ai_tracking,
         ptz_stop_ai_tracking,
         ptz_set_ai_tracking_region,
@@ -924,19 +872,15 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         ai_lock_target,
         ai_unlock_target,
         detect_fire_smoke,
-        quick_color_check,
         start_speech_recognition,
         stop_speech_recognition,
-        get_speech_recognition_status,
         process_audio_data,
         update_recognition_settings,
         init_whisper,
         recognize_audio,
         cleanup_whisper,
         get_whisper_status,
-        download_whisper_model,
         delete_whisper_model,
-        check_whisper_model_exists,
         stop_recording,
         pause_recording,
         resume_recording,
@@ -981,13 +925,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         local_shutdown,
         local_restart,
         local_sleep,
-        get_power_action_history,
-        batch_power_action,
         start_video_audio_capture,
         stop_video_audio_capture,
-        start_rtsp_stream,
-        stop_rtsp_stream,
-        get_active_rtsp_sessions,
         set_coco_dataset_path,
         get_coco_dataset_path,
         validate_coco_dataset,
@@ -996,18 +935,12 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         coco_load_images,
         coco_get_annotations,
         coco_get_categories,
-        analyze_image,
         get_analysis_history,
         clear_analysis_history,
         set_exam_config,
         get_exam_config,
-        start_batch_test,
         analyze_exam_results,
         get_vision_service_status,
-        start_python_inference,
-        stop_python_inference,
-        check_python_inference_status,
-        restart_python_inference,
         init_segmentation_model,
         is_segmentation_ready,
         release_segmentation_model,
@@ -1024,28 +957,18 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         pose_estimator::load_pose_models,
         pose_estimator::detect_pose,
         pose_estimator::is_pose_model_loaded,
-        pose_estimator::detect_objects_command,
-        pose_estimator::detect_faces_command,
-        pose_estimator::analyze_image_command,
-        pose_estimator::batch_test_command,
-        pose_estimator::analyze_emotions_command,
         qa_load_model,
         qa_query_stream,
         qa_set_system_prompt,
         qa_clear_history,
         qa_get_history,
-        qa_get_status,
         // 桌面批注模式
         receiver_commands::enter_annotation_mode,
         receiver_commands::exit_annotation_mode,
         receiver_commands::toggle_annotation,
         receiver_commands::toggle_annotation_capture,
-        receiver_commands::collapse_toolbar,
         receiver_commands::resize_toolbar,
-        receiver_commands::raise_toolbar,
-        receiver_commands::save_toolbar_position,
-        receiver_commands::show_annotation,
-        receiver_commands::hide_annotation,
+        receiver_commands::send_key,
         // 服务注册表
         service_registry::init_service_registry,
         service_registry::get_service_status,
@@ -1059,18 +982,11 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         stream_router::stop_stream,
         stream_router::get_stream_status,
         // 移动操控（安卓端远程控制教师端）
-        mobile_control::start_mobile_control,
-        mobile_control::stop_mobile_control,
-        mobile_control::get_mobile_control_status,
-        mobile_control::refresh_mobile_control_token,
         mobile_control::set_mobile_control_watching,
-        mobile_control::get_mc_uplink_status,
-        mobile_control::clear_mc_annotation,
         mobile_control::set_mobile_control_config,
         // H.264 流媒体接收服务（替代 JPEG 推流方案）
         h264_stream_service::start_stream_service,
         h264_stream_service::stop_stream_service,
-        h264_stream_service::get_stream_service_status,
         h264_stream_service::request_iframe,
         // 🎯 低延迟播放器（GStreamer 解码 → JPEG → MJPEG）：教师端摄像预览
         //    同时也是 AI 自动跟踪的帧来源（发往 main 里的帧数据广播通道）
@@ -1080,6 +996,38 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         llp_resume_playback,
         llp_get_session_info,
         llp_get_active_sessions,
+        // WebRTC 命令（role-teacher 隐含启用 webrtc feature）
+        webrtc_service::webrtc_join_room,
+        webrtc_service::webrtc_leave_room,
+        webrtc_service::webrtc_send_offer,
+        webrtc_service::webrtc_send_ice_candidate,
+        // 补充注册：PTZ/ONVIF/设备/流媒体/虚拟摄像头/录制/编解码等命令
+        onvif_discover_devices,
+        onvif_discovery::test_rtsp_connection,
+        ptz_set_ptz_ranges,
+        set_device_onvif_config,
+        set_audio_device,
+        restart_zlmediakit,
+        clear_server_cache,
+        start_virtual_camera,
+        stop_virtual_camera,
+        push_virtual_camera_frame,
+        generate_cast_qrcode,
+        get_gpu_semaphore_status,
+        get_video_dir,
+        finalize_video,
+        start_canvas_recording,
+        start_preview_recording,
+        start_desktop_recording,
+        stop_desktop_recording,
+        get_active_codec_sessions,
+        get_codec_session_info,
+        get_codec_performance,
+        pause_codec_session,
+        resume_codec_session,
+        start_mix_recording,
+        start_multi_record,
+        stop_codec_session,
     ]);
     }
 
@@ -1090,11 +1038,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
-        get_discovered_servers,
-        get_best_server_address,
-        minimize_window,
-        maximize_window,
-        close_window,
         exit_application,
         get_settings,
         save_settings,
@@ -1104,7 +1047,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_registration_status,
         activate_registration,
         deactivate_registration,
-        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -1126,42 +1068,24 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_reid_model,
         start_audio_capture,
         stop_audio_capture,
-        get_audio_capture_status,
         get_audio_devices,
-        get_input_devices,
         get_platform_info,
         is_touch_device,
         get_linux_distro,
         get_device_model,
         check_gpu_acceleration,
-        convert_document_to_pdf,
         detect_hardware_acceleration,
         save_layout,
         load_layout,
-        list_saved_layouts,
-        delete_layout,
-        export_layout,
-        import_layout,
         generate_video_filename_cmd,
+        begin_video_blob_file,
+        append_video_blob_chunk,
+        finish_video_blob_file,
+        compute_file_sha256,
         start_file_share_server,
         stop_file_share_server,
         get_file_share_server_info,
         get_app_version,
-        start_speech_recognition,
-        stop_speech_recognition,
-        get_speech_recognition_status,
-        process_audio_data,
-        update_recognition_settings,
-        init_whisper,
-        recognize_audio,
-        cleanup_whisper,
-        get_whisper_status,
-        download_whisper_model,
-        delete_whisper_model,
-        check_whisper_model_exists,
-        start_rtsp_stream,
-        stop_rtsp_stream,
-        get_active_rtsp_sessions,
         llp_start_playback,
         llp_stop_playback,
         llp_pause_playback,
@@ -1171,6 +1095,14 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         local_shutdown,
         local_restart,
         local_sleep,
+        get_video_dir,
+        finalize_video,
+        network_config::get_network_config,
+        save_preview_video_blob,
+        list_recorded_videos,
+        delete_recorded_video,
+        get_cleanup_policy,
+        set_cleanup_policy,
     ]);
     }
 
@@ -1181,11 +1113,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
-        get_discovered_servers,
-        get_best_server_address,
-        minimize_window,
-        maximize_window,
-        close_window,
         exit_application,
         get_settings,
         save_settings,
@@ -1195,7 +1122,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_registration_status,
         activate_registration,
         deactivate_registration,
-        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -1217,27 +1143,21 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_reid_model,
         start_audio_capture,
         stop_audio_capture,
-        get_audio_capture_status,
         get_audio_devices,
-        get_input_devices,
         get_platform_info,
         is_touch_device,
         get_linux_distro,
         get_device_model,
         check_gpu_acceleration,
-        convert_document_to_pdf,
         detect_hardware_acceleration,
         save_layout,
         load_layout,
-        list_saved_layouts,
-        delete_layout,
-        export_layout,
-        import_layout,
         generate_video_filename_cmd,
         begin_video_blob_file,
         append_video_blob_chunk,
         finish_video_blob_file,
         save_preview_video_blob,
+        compute_file_sha256,
         start_file_share_server,
         stop_file_share_server,
         get_file_share_server_info,
@@ -1248,8 +1168,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         start_zlmediakit,
         stop_zlmediakit,
         check_zlmediakit_status,
-        add_rtsp_proxy,
-        remove_rtsp_proxy,
         proxy_local_video,
         proxy_network_stream,
         stop_stream_proxy,
@@ -1258,17 +1176,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_stream_status,
         start_canvas_live_streaming,
         stop_canvas_live_streaming,
-        get_live_stream_info,
-        get_all_live_streams,
         validate_rtsp_address,
         try_multiple_rtsp_templates_cmd,
-        start_tcp_live_streaming,
-        stop_tcp_live_streaming,
-        get_tcp_live_stream_info,
-        get_all_tcp_live_streams,
-        get_tcp_live_viewers,
-        connect_to_tcp_live,
-        test_tcp_live_connection,
         start_h264_tcp_client,
         stop_h264_tcp_client,
         init_camera_database,
@@ -1291,7 +1200,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_cleanup_policy,
         set_cleanup_policy,
         ptz_move_absolute,
-        ptz_move_click,
         ptz_zoom_to_region,
         ptz_absolute_zoom,
         ptz_relative_move,
@@ -1300,22 +1208,14 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         ptz_goto_preset,
         ptz_register_device,
         register_onvif_device_with_rtsp,
-        ptz_get_presets,
         ptz_set_preset,
         ptz_remove_preset,
-        ptz_set_speed,
-        ptz_set_invert_tilt,
-        ptz_set_invert_pan,
         ptz_list_devices,
         check_ptz_capability,
         get_camera_details,
         update_camera_config,
         remove_camera_device,
         get_onvif_stream_uri,
-        get_device_rtsp_url,
-        set_device_rtsp_url,
-        try_common_rtsp_templates,
-        probe_rtsp_connection,
         detect_onvif_services,
         test_onvif_connection,
         diagnose_onvif_flow,
@@ -1330,7 +1230,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         ptz_set_device_fov,
         ptz_detect_device_fov,
         ptz_calibrate_fov,
-        ptz_system_diagnostic,
         ptz_start_focus,
         ptz_stop_focus,
         ptz_set_auto_focus,
@@ -1341,13 +1240,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         scan_specific_subnets,
         discover_all_cameras,
         get_local_ip,
-        get_lan_ip_candidates,
         get_network_interfaces_info,
-        resolve_rtsp,
-        probe_rtsp_candidates,
-        start_rtsp_stream,
-        stop_rtsp_stream,
-        get_active_rtsp_sessions,
         set_coco_dataset_path,
         get_coco_dataset_path,
         validate_coco_dataset,
@@ -1356,18 +1249,12 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         coco_load_images,
         coco_get_annotations,
         coco_get_categories,
-        analyze_image,
         get_analysis_history,
         clear_analysis_history,
         set_exam_config,
         get_exam_config,
-        start_batch_test,
         analyze_exam_results,
         get_vision_service_status,
-        start_python_inference,
-        stop_python_inference,
-        check_python_inference_status,
-        restart_python_inference,
         init_segmentation_model,
         is_segmentation_ready,
         release_segmentation_model,
@@ -1384,11 +1271,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         pose_estimator::load_pose_models,
         pose_estimator::detect_pose,
         pose_estimator::is_pose_model_loaded,
-        pose_estimator::detect_objects_command,
-        pose_estimator::detect_faces_command,
-        pose_estimator::analyze_image_command,
-        pose_estimator::batch_test_command,
-        pose_estimator::analyze_emotions_command,
         // 服务注册表
         service_registry::init_service_registry,
         service_registry::get_service_status,
@@ -1411,11 +1293,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
-        get_discovered_servers,
-        get_best_server_address,
-        minimize_window,
-        maximize_window,
-        close_window,
         exit_application,
         get_settings,
         save_settings,
@@ -1425,7 +1302,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_registration_status,
         activate_registration,
         deactivate_registration,
-        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -1447,22 +1323,15 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_reid_model,
         start_audio_capture,
         stop_audio_capture,
-        get_audio_capture_status,
         get_audio_devices,
-        get_input_devices,
         get_platform_info,
         is_touch_device,
         get_linux_distro,
         get_device_model,
         check_gpu_acceleration,
-        convert_document_to_pdf,
         detect_hardware_acceleration,
         save_layout,
         load_layout,
-        list_saved_layouts,
-        delete_layout,
-        export_layout,
-        import_layout,
         generate_video_filename_cmd,
         start_file_share_server,
         stop_file_share_server,
@@ -1470,26 +1339,18 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_app_version,
         get_receiver_config,
         save_receiver_config,
-        receiver_connected,
-        receiver_disconnected,
         receiver_exit,
         show_receiver,
         hide_receiver,
         start_speech_recognition,
         stop_speech_recognition,
-        get_speech_recognition_status,
         process_audio_data,
         update_recognition_settings,
         init_whisper,
         recognize_audio,
         cleanup_whisper,
         get_whisper_status,
-        download_whisper_model,
         delete_whisper_model,
-        check_whisper_model_exists,
-        start_rtsp_stream,
-        stop_rtsp_stream,
-        get_active_rtsp_sessions,
         llp_start_playback,
         llp_stop_playback,
         llp_pause_playback,
@@ -1517,6 +1378,9 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         stop_frame_recording,
         push_canvas_frame,
         get_active_frame_sessions,
+        send_key,
+        start_h264_tcp_client,
+        stop_h264_tcp_client,
     ]);
     }
 
@@ -1527,11 +1391,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
-        get_discovered_servers,
-        get_best_server_address,
-        minimize_window,
-        maximize_window,
-        close_window,
         exit_application,
         get_settings,
         save_settings,
@@ -1541,7 +1400,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_registration_status,
         activate_registration,
         deactivate_registration,
-        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -1563,27 +1421,21 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_reid_model,
         start_audio_capture,
         stop_audio_capture,
-        get_audio_capture_status,
         get_audio_devices,
-        get_input_devices,
         get_platform_info,
         is_touch_device,
         get_linux_distro,
         get_device_model,
         check_gpu_acceleration,
-        convert_document_to_pdf,
         detect_hardware_acceleration,
         save_layout,
         load_layout,
-        list_saved_layouts,
-        delete_layout,
-        export_layout,
-        import_layout,
         generate_video_filename_cmd,
         start_file_share_server,
         stop_file_share_server,
         get_file_share_server_info,
         get_app_version,
+        network_config::get_network_config,
     ]);
     }
 
@@ -1594,11 +1446,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_gpu_info,
         start_auto_discovery,
         stop_auto_discovery,
-        get_discovered_servers,
-        get_best_server_address,
-        minimize_window,
-        maximize_window,
-        close_window,
         exit_application,
         get_settings,
         save_settings,
@@ -1608,7 +1455,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_registration_status,
         activate_registration,
         deactivate_registration,
-        verify_license_offline,
         generate_registration_codes,
         list_registration_codes,
         revoke_registration_code,
@@ -1630,22 +1476,15 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         check_reid_model,
         start_audio_capture,
         stop_audio_capture,
-        get_audio_capture_status,
         get_audio_devices,
-        get_input_devices,
         get_platform_info,
         is_touch_device,
         get_linux_distro,
         get_device_model,
         check_gpu_acceleration,
-        convert_document_to_pdf,
         detect_hardware_acceleration,
         save_layout,
         load_layout,
-        list_saved_layouts,
-        delete_layout,
-        export_layout,
-        import_layout,
         generate_video_filename_cmd,
         start_file_share_server,
         stop_file_share_server,
@@ -1760,7 +1599,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                         });
                     }
 
-                    // 教师端自动启动 H.264 流媒体接收服务（用于接收安卓端摄像直播/桌面投屏）
+// 教师端自动启动 H.264 流媒体接收服务（用于接收安卓端摄像直播/桌面投屏）
+                    #[cfg(feature = "role-teacher")]
                     {
                         let app_handle = app.handle().clone();
                         tauri::async_runtime::spawn(async move {
@@ -1783,20 +1623,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                 })?;
                 app.manage(db);
                 println!("[Main] ✅ 网络摄像机数据库初始化成功");
-            }
-
-            // 自动启动 Python 推理服务
-            #[cfg(feature = "ai-vision")]
-            {
-                println!("[Main] 启动 Python 推理服务...");
-                let app_handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    match start_python_inference(app_handle).await {
-                        Ok(pid) if pid.starts_with("skipped") => println!("[Main] ⏭️ Python 推理服务已跳过: {} (功能由 Rust 原生实现)", pid),
-                        Ok(pid) => println!("[Main] ✅ Python 推理服务已启动, PID={}", pid),
-                        Err(e) => println!("[Main] ⚠️ Python 推理服务启动失败: {} (将使用降级模式)", e),
-                    }
-                });
             }
 
             // ===== AI 自动跟踪：PTZ 注入 + 帧数据通道 + 帧消费者 =====
@@ -1887,6 +1713,9 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                         }
 
                         // ===== 锁定模式 vs 自由模式 =====
+                        // 收到新帧，重置看门狗
+                        tracker.inner().watchdog_tick();
+
                         if tracker.inner().is_target_locked() {
                             // 锁定模式：取全部检测结果，匹配锁定目标后跟随
                             let all_detections = tracker.inner().process_jpeg_frame_all(&jpeg_data);
@@ -1949,9 +1778,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                     loop {
                         ticker.tick().await;
                         let tracker = watchdog_handle.state::<AiTracker>();
-                        if tracker.inner().is_tracking_enabled() {
-                            tracker.inner().watchdog_tick().await;
-                        }
+                        // 定期检查是否超时，如果超时则自动停止云台
+                        tracker.inner().watchdog_check().await;
                     }
                 });
                 println!(
@@ -1965,13 +1793,10 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         .on_window_event(|_window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 println!("[Main] 窗口关闭，清理资源...");
-                // app_handle 仅在 ai-vision / receiver-ui 组合下使用
-                #[cfg(any(feature = "ai-vision", feature = "receiver-ui"))]
+                // app_handle 仅在 receiver-ui 组合下使用
+                #[cfg(feature = "receiver-ui")]
                 {
                     let app_handle = _window.app_handle();
-                    #[cfg(feature = "ai-vision")]
-                    python_inference_manager::cleanup_on_exit(app_handle);
-                    #[cfg(feature = "receiver-ui")]
                     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
                         let _ = toolbar.hide();
                     }
@@ -2070,9 +1895,9 @@ fn run_environment_check() -> Result<(), Box<dyn std::error::Error>> {
         warnings.push("FFmpeg 未找到（手机投屏功能可能受限）".to_string());
     }
 
-    // 5. 检查模型文件
+    // 5. 检查模型文件（已移除 person_reid_youtu_2021nov.onnx，改用传统算法）
     let models_dir = exe_dir.join("models");
-    let model_files = ["yolox_s.onnx", "isnet_rmbg.onnx", "ggml-small.bin", "person_reid_youtu_2021nov.onnx"];
+    let model_files = ["yolox_s.onnx", "isnet_rmbg.onnx", "ggml-small.bin"];
     for model in &model_files {
         let model_path = models_dir.join(model);
         if model_path.exists() {

@@ -21,7 +21,6 @@
             :is-annotation-enabled="isAnnotationEnabled"
             @enable-annotation="enableAnnotationForAll"
             @disable-annotation="disableAnnotation"
-            @show-recording-dialog="showRecordingDialog = true"
           />
         </template>
       </TitleBar>
@@ -292,6 +291,50 @@
         @export-recording="exportRecording"
         @delete-recording="deleteRecordingFromComposable"
       />
+      <el-dialog
+        v-model="showExamManagementDialog"
+        :fullscreen="isExamManagementMaximized"
+        :width="isExamManagementMaximized ? '100vw' : 'min(92vw, 1480px)'"
+        :top="isExamManagementMaximized ? '0' : '4vh'"
+        :show-close="false"
+        :close-on-click-modal="false"
+        class="exam-management-dialog"
+        append-to-body
+        destroy-on-close
+      >
+        <template #header>
+          <div class="exam-dialog-header">
+            <span class="exam-dialog-title">考试管理</span>
+            <div class="exam-dialog-actions">
+              <el-button
+                text
+                circle
+                :aria-label="isExamManagementMaximized ? '还原窗口' : '最大化窗口'"
+                @click="isExamManagementMaximized = !isExamManagementMaximized"
+              >
+                <el-icon>
+                  <ScaleToOriginal v-if="isExamManagementMaximized" />
+                  <FullScreen v-else />
+                </el-icon>
+              </el-button>
+              <el-button
+                text
+                circle
+                aria-label="关闭考试管理"
+                @click="showExamManagementDialog = false"
+              >
+                <el-icon><Close /></el-icon>
+              </el-button>
+            </div>
+          </div>
+        </template>
+        <div
+          class="exam-dialog-content"
+          :class="{ maximized: isExamManagementMaximized }"
+        >
+          <ExamManagementPanel />
+        </div>
+      </el-dialog>
       <SettingsDialog
         v-model="showSettingsDialog"
         :settings="settings"
@@ -377,9 +420,6 @@
         @rename="handleRenameSource"
       />
 
-      <!-- 信号源属性对话框（右键菜单触发） -->
-      <SourcePropertiesDialog ref="sourcePropertiesDialogRef" />
-
       <!-- 🆕 使用独立的字幕编辑对话框组件 -->
       <SubtitleEditDialog
         v-model="showSubtitleEditDialog"
@@ -426,6 +466,8 @@
         <WhisperModelManager />
       </el-dialog>
 
+      <!-- 🆕 远程教师互动组件已集成到视频会议中 -->
+
       <!-- 📥 模型管理浮动按钮（已隐藏） -->
       <!-- <el-button
         @click="showModelManager = true"
@@ -444,7 +486,8 @@ import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch, onErr
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ElMessage } from 'element-plus'
-import { Loading } from '@element-plus/icons-vue'
+import { Close, FullScreen, Loading, ScaleToOriginal } from '@element-plus/icons-vue'
+import { useTrainingStore } from '@/stores/trainingStore'
 import TitleBar from './TitleBar.vue'
 import { audioMixer } from '@/utils/audioMixer'
 // 🎯 RTSP 地址解析器（新增）
@@ -467,6 +510,7 @@ import SpotlightOverlay from './teacher-window/overlays/SpotlightOverlay.vue'
 import CastQrcodeOverlay from './teacher-window/overlays/CastQrcodeOverlay.vue'
 import SidePanel from './teacher-window/SidePanel.vue'
 import RecordingManagerDialog from './teacher-window/dialogs/RecordingManagerDialog.vue'
+import ExamManagementPanel from './ExamManagementPanel.vue'
 import SettingsDialog from './teacher-window/dialogs/SettingsDialog.vue'
 import SubtitleManagerDialog from './teacher-window/dialogs/SubtitleManagerDialog.vue'
 import AddSourceDialog from './teacher-window/dialogs/AddSourceDialog.vue'
@@ -482,8 +526,9 @@ import ScreenShareDialog from './teacher-window/dialogs/ScreenShareDialog.vue'
 import PlaybackDialog from './teacher-window/dialogs/PlaybackDialog.vue'
 import NetworkDetailDialog from './teacher-window/dialogs/NetworkDetailDialog.vue'
 import RenameSourceDialog from './teacher-window/dialogs/RenameSourceDialog.vue'
+// 🆕 远程教师互动组件
+// 远程互动已集成到视频会议模块中
 import MediaCodecDialog from './teacher-window/dialogs/MediaCodecDialog.vue'
-import SourcePropertiesDialog from './teacher-window/canvas/SourcePropertiesDialog.vue'
 import VideoMeetingWindow from './VideoMeetingWindow.vue'
 // 🆕 渲染引擎组件
 import RenderEngineWrapper from './render/RenderEngineWrapper.vue'
@@ -541,6 +586,7 @@ import { initModelManager } from '@/utils/whisperModelManager'
 // 🎯 提前初始化 stores（用于 window.__sourceStore 和 window.__canvasStore）
 const studentStore = useStudentStore()
 const taskStore = useTaskStore()
+const trainingStore = useTrainingStore()
 const visionStore = useVisionStore()
 const sourceStore = useSourceStore()
 const canvasStore = useCanvasStore()
@@ -824,7 +870,8 @@ const {
   // 音频监控相关
   audioLevels,
   startAudioMonitor,
-  stopAudioMonitor
+  stopAudioMonitor,
+  toggleMicrophone: toggleAudioMicrophone
 } = useAudioMonitor()
 
 const {
@@ -866,6 +913,7 @@ const {
   handleMouseUp,
   handleDrop,
   onTouchStart,
+  cloneSourceForCanvas,
   setCurrentSelectedSource,
   setVideoPreviews
 } = useSourceDrag({
@@ -1024,10 +1072,24 @@ const handleClearCell = (index) => {
 }
 
 // 🎯 处理右键菜单显示属性
-const handleShowSourceProperties = (source) => {
-  if (source && sourcePropertiesDialogRef.value) {
-    sourcePropertiesDialogRef.value.open(source.id)
+const handleShowSourceProperties = async (source) => {
+  console.log('[TeacherWindow] 显示信号源属性:', source?.id)
+  if (!source) return
+  const { ElMessageBox } = await import('element-plus')
+  const fields = []
+  for (const [key, value] of Object.entries(source)) {
+    if (typeof value === 'function') continue
+    let display
+    if (value == null) display = '无'
+    else if (typeof value === 'object') display = JSON.stringify(value).slice(0, 200)
+    else display = String(value)
+    fields.push(`${key}：${display}`)
   }
+  const info = fields.length > 0 ? fields.join('\n') : '无属性'
+  ElMessageBox.alert(info, `信号源属性 - ${source.name || source.id || ''}`, {
+    confirmButtonText: '关闭',
+    customClass: 'source-properties-dialog'
+  }).catch(() => {})
 }
 
 // 🎯 处理 VideoGrid 的 HTML5 拖拽放置事件
@@ -1291,7 +1353,8 @@ const openWebFeature = async (feature) => {
     vision: `${WEB_FEATURES_BASE_URL}/vision-analysis.html`,
     api: `${WEB_FEATURES_BASE_URL}/api-test.html`,
     home: `${WEB_FEATURES_BASE_URL}/index.html`,
-    status: `${WEB_FEATURES_BASE_URL}/service-status.html`
+    status: `${WEB_FEATURES_BASE_URL}/service-status.html`,
+    subtitle: `${WEB_FEATURES_BASE_URL}/subtitle-generator.html`
   }
 
   const url = featureUrls[feature]
@@ -1389,20 +1452,50 @@ const basicLayouts = [
 // showSettingsDialog 已从 useSettings 导入
 // showPlaybackDialog 已从 useRecording 导入
 const showSubtitleDialog = ref(false)
+const showExamManagementDialog = ref(false)
+const isExamManagementMaximized = ref(false)
 const showAddSourceDialog = ref(false)
 const showRenameSourceDialog = ref(false)
 const renameSourceTarget = ref(null)
 const showSubtitleEditDialog = ref(false)
 const showSubtitleImportDialog = ref(false)
+const importedSubtitles = ref([])
 const showVideoToSubtitleDialog = ref(false)
 const showScreenShareDialog = ref(false)
-const sourcePropertiesDialogRef = ref(null)
+
+const handleOpenExamManagement = () => {
+  isExamManagementMaximized.value = false
+  showExamManagementDialog.value = true
+}
 
 // 多路音视频编解码对话框
 const showMediaCodecDialog = ref(false)
 
 // 📥 Whisper 模型管理对话框
 const showModelManager = ref(false)
+
+// 🆕 远程教师互动相关
+const remoteTeacherRef = ref(null)
+const showRemoteInteraction = ref(false)
+const isRemoteTeacherConnected = computed(() => remoteTeacherRef.value?.isConnected || false)
+
+// 处理远程教师连接成功
+const handleRemoteTeacherConnected = (data) => {
+  console.log('[TeacherWindow] 远程教师已连接:', data)
+  ElMessage.success('远程教师连接成功')
+}
+
+// 处理远程教师断开连接
+const handleRemoteTeacherDisconnected = () => {
+  console.log('[TeacherWindow] 远程教师已断开连接')
+  ElMessage.info('远程教师已断开连接')
+}
+
+// 处理远程教师视频流
+const handleRemoteTeacherStream = (data) => {
+  console.log('[TeacherWindow] 收到远程教师视频流:', data)
+  ElMessage.success('远程教师视频流已接入')
+}
 
 // 其他功能对话框
 const scannerDevicesList = ref([])
@@ -3131,7 +3224,7 @@ const handleLayoutChange = async (newLayout) => {
   if (targetScene) {
     handleSceneChange(targetScene.id)
   } else {
-    const name = getTemplateName(newLayout)
+    const name = basicLayouts.find(layout => layout.value === newLayout)?.label || `布局${newLayout}`
     const id = addScene(newLayout, name)
     handleSceneChange(id)
   }
@@ -3159,18 +3252,10 @@ const syncCanvasSourceToAllSources = (canvasIndex) => {
 // 切换麦克风
 const onMicrophoneToggle = async (mic) => {
   try {
-    if (typeof toggleMicrophone === 'function') {
-      await toggleMicrophone(mic)
-    }
+    await toggleAudioMicrophone()
     if (mic.enabled) {
-      if (typeof startMicrophoneLevelMonitoring === 'function') {
-        await startMicrophoneLevelMonitoring()
-      }
       ElMessage.success(`已启用: ${mic.label || '麦克风'}`)
     } else {
-      if (typeof stopMicrophoneMonitoring === 'function') {
-        stopMicrophoneMonitoring()
-      }
       ElMessage.info(`已禁用: ${mic.label || '麦克风'}`)
     }
   } catch (error) {
@@ -3183,9 +3268,6 @@ const onMicrophoneToggle = async (mic) => {
 // 麦克风音量调节
 const onMicrophoneVolumeChange = (mic) => {
   try {
-    if (typeof originalOnMicrophoneVolumeChange === 'function') {
-      originalOnMicrophoneVolumeChange(mic)
-    }
     if (window.microphoneAudioOutput) {
       window.microphoneAudioOutput.volume = mic.volume / 100
     }
@@ -3198,9 +3280,6 @@ const onMicrophoneVolumeChange = (mic) => {
 // 视频音频开关切换
 const onVideoAudioToggle = (source) => {
   try {
-    if (typeof toggleVideoAudio === 'function') {
-      toggleVideoAudio(source)
-    }
     if (source.audioEnabled) {
       ElMessage.success(`已启用音频: ${source.name}`)
     } else {
@@ -3216,9 +3295,6 @@ const onVideoAudioToggle = (source) => {
 // 视频音频音量调节
 const onVideoAudioVolumeChange = (source) => {
   try {
-    if (typeof originalOnVideoAudioVolumeChange === 'function') {
-      originalOnVideoAudioVolumeChange(source)
-    }
     console.log(`[音频] 视频音量: ${source.name} - ${source.volume}%`)
   } catch (error) {
     console.error('[音频] 调节视频音量失败:', error)
@@ -5896,11 +5972,6 @@ function handleCloseVideoMeeting() {
   showVideoMeetingWindow.value = false
 }
 
-function handleOpenYoloWindow() {
-  console.log('[TeacherWindow] 打开 YOLO 全屏窗口')
-  showYoloWindow.value = true
-}
-
 function handleOpenAnalysisWindow() {
   console.log('[TeacherWindow] 打开 Analysis 全屏窗口')
   showAnalysisWindow.value = true
@@ -6138,6 +6209,12 @@ onMounted(() => {
   // 🎯 监听添加信号源事件
   window.addEventListener('show-add-source-dialog', handleShowAddSourceDialog)
 
+  // 🎯 监听打开录制管理对话框事件（从SidePanel触发）
+  window.addEventListener('open-recording-manager', () => {
+    showRecordingDialog.value = true
+  })
+  window.addEventListener('open-exam-management', handleOpenExamManagement)
+
   // 🎯 监听切换面板事件
   window.addEventListener('switch-panel', handleSwitchPanel)
 
@@ -6148,8 +6225,6 @@ onMounted(() => {
   window.addEventListener('close-video-meeting', handleCloseVideoMeeting)
 
   // 🎯 监听打开 YOLO 全屏窗口事件
-  window.addEventListener('open-yolo-window', handleOpenYoloWindow)
-
   // 🎯 监听打开 Analysis 全屏窗口事件
   window.addEventListener('open-analysis-window', handleOpenAnalysisWindow)
 
@@ -6299,6 +6374,10 @@ onUnmounted(() => {
 
   // 🎯 清理事件监听器
   window.removeEventListener('show-add-source-dialog', handleShowAddSourceDialog)
+  window.removeEventListener('open-recording-manager', () => {
+    showRecordingDialog.value = true
+  })
+  window.removeEventListener('open-exam-management', handleOpenExamManagement)
   window.removeEventListener('switch-panel', handleSwitchPanel)
   window.removeEventListener('voice-start-stream', handleVoiceStartStream)
   window.removeEventListener('voice-stop-stream', handleVoiceStopStream)
@@ -6314,7 +6393,6 @@ onUnmounted(() => {
   window.removeEventListener('voice-add-annotation-marker', handleVoiceAddAnnotationMarker)
   window.removeEventListener('open-video-meeting-window', handleOpenVideoMeetingWindow)
   window.removeEventListener('close-video-meeting', handleCloseVideoMeeting)
-  window.removeEventListener('open-yolo-window', handleOpenYoloWindow)
   window.removeEventListener('open-analysis-window', handleOpenAnalysisWindow)
   window.removeEventListener('open-web-window', handleOpenWebWindow)
   window.removeEventListener('video-meeting-audio-state', handleVideoMeetingAudioState)
@@ -6382,6 +6460,16 @@ async function handleVoiceRecognized(data) {
 /**
  * 执行语音命令
  */
+async function toggleFullscreen() {
+  try {
+    const appWindow = getCurrentWindow()
+    await appWindow.setFullscreen(!(await appWindow.isFullscreen()))
+  } catch (error) {
+    console.error('[TeacherWindow] 切换全屏失败:', error)
+    ElMessage.error('切换全屏失败')
+  }
+}
+
 function executeVoiceCommand(text) {
   const lowerText = text.toLowerCase()
 
@@ -6572,6 +6660,81 @@ onUnmounted(() => {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+.exam-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  height: 24px;
+}
+
+.exam-dialog-title {
+  color: #e0e1dd;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.exam-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+
+  :deep(.el-button) {
+    color: #9baec2;
+    padding: 2px;
+    width: 24px;
+    height: 24px;
+
+    &:hover {
+      color: #4cc9f0;
+      background: #1b263b;
+    }
+  }
+}
+
+.exam-dialog-content {
+  display: flex;
+  height: min(74vh, 850px);
+  min-height: 360px;
+  overflow: hidden;
+
+  &.maximized {
+    height: calc(100vh - 82px);
+    min-height: 0;
+  }
+}
+
+:global(.exam-management-dialog .el-dialog),
+:global(.el-dialog.exam-management-dialog) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #e0e1dd;
+  background: #1b263b;
+  border: 1px solid #2d3a4f;
+  border-radius: 8px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+:global(.exam-management-dialog .el-dialog__header),
+:global(.el-dialog.exam-management-dialog .el-dialog__header) {
+  margin: 0 !important;
+  padding: 4px 12px !important;
+  background: #0a1525;
+  border-bottom: 1px solid #2d3a4f;
+  min-height: 28px !important;
+  height: 28px !important;
+}
+
+:global(.exam-management-dialog .el-dialog__body),
+:global(.el-dialog.exam-management-dialog .el-dialog__body) {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 20px 20px;
+  overflow: hidden;
+  background: #1b263b;
 }
 
 // 主内容区包装器（水平布局：左侧内容区 + 右侧边栏）

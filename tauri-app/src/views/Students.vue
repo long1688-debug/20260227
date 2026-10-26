@@ -1658,16 +1658,47 @@ const createTask = () => {
   ElMessage.success('任务创建成功');
 };
 
-const editTask = (task) => {
-  ElMessage.info(`编辑任务：${task.title}`);
+const editTask = async (task) => {
+  try {
+    const { value } = await ElMessageBox.prompt('请输入任务标题', '编辑任务', {
+      inputValue: task.title,
+      confirmButtonText: '保存',
+      cancelButtonText: '取消'
+    });
+    if (!value || !value.trim()) { ElMessage.warning('任务标题不能为空'); return; }
+    const res = await apiService.put(`/api/tasks/${task.id}`, { title: value.trim() });
+    const data = res?.data || res || {};
+    Object.assign(task, data);
+    ElMessage.success('任务已更新');
+  } catch (e) {
+    if (e === 'cancel' || e?.action === 'cancel') return;
+    console.error('[Students] 编辑任务失败:', e);
+    ElMessage.error('编辑任务失败');
+  }
 };
 
 const viewTaskDetail = (task) => {
-  ElMessage.info(`查看任务详情：${task.title}`);
+  const info = [
+    `标题：${task.title}`,
+    `描述：${task.description || '无'}`,
+    `截止日期：${task.deadline || '无'}`,
+    `状态：${task.status || '未知'}`,
+    `已分配：${task.assignedCount ?? 0}/${task.totalStudents ?? 0}`,
+    `完成率：${task.completionRate ?? 0}%`
+  ].join('\n');
+  ElMessageBox.alert(info, '任务详情', { confirmButtonText: '关闭' });
 };
 
 const viewReport = (report) => {
-  ElMessage.info(`查看 ${report.studentName} 的实验报告`);
+  const info = [
+    `学生：${report.studentName || '未知'}`,
+    `任务：${report.taskName || '未知'}`,
+    `状态：${report.status || '未知'}`,
+    report.score != null ? `得分：${report.score}` : '得分：未评分',
+    report.createdAt ? `提交时间：${report.createdAt}` : '',
+    report.feedback ? `反馈：${report.feedback}` : ''
+  ].filter(Boolean).join('\n');
+  ElMessageBox.alert(info, '实验报告', { confirmButtonText: '关闭' });
 };
 
 const gradeReport = async (report) => {

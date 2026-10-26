@@ -1,12 +1,11 @@
-/**
+﻿/**
  * 教师端 - 智能视觉分析窗口
  *
  * 功能整合：
  * 1. 🔬 检测模式：YOLO物体检测、人脸检测、专注度分析
  * 2. 🔥 火焰检测：火焰/烟雾实时检测报警
  * 3. 🎯 考试管理：考试任务、学生管理、视频上传、智能评判
- * 4. 📋 任务管理：创建和管理考试任务
- * 5. 🔧 实训管理：管理实训项目
+ * 4. 🎯 考试管理：考试任务、学生管理、视频上传、智能评判、任务管理、实训管理
  */
 
 <template>
@@ -55,7 +54,6 @@
         <h1 class="main-title">
           🤖 智能视觉分析
         </h1>
-        <span class="subtitle">YOLO检测 + 专家比对 + 考试评判 + 实训管理</span>
       </div>
 
       <div class="mode-tabs">
@@ -224,19 +222,6 @@
             />
           </div>
 
-          <!-- 🎯 专家骨骼对比叠加层 -->
-          <div
-            v-if="currentMode === 'expertComparison' && expertComparison.isComparing"
-            class="skeleton-comparison-container"
-          >
-            <SkeletonComparisonOverlay
-              :current-keypoints="expertComparison.currentKeypoints"
-              :standard-keypoints="expertComparison.standardKeypoints"
-              :deviation-details="expertComparison.currentDeviation?.deviationDetails || []"
-              :width="videoDimensions.width"
-              :height="videoDimensions.height"
-            />
-          </div>
         </div>
 
         <!-- 视频控制栏 -->
@@ -583,106 +568,6 @@
           </div>
         </div>
 
-        <!-- 🎯 专家动作比对模式 -->
-        <div
-          v-if="currentMode === 'expertComparison'"
-          class="panel-section"
-        >
-          <div class="section-header">
-            <h3>🎯 专家动作比对</h3>
-            <el-button
-              size="small"
-              :type="showExpertLibrary ? 'primary' : 'default'"
-              @click="showExpertLibrary = !showExpertLibrary"
-            >
-              {{ showExpertLibrary ? '返回比对' : '专家库管理' }}
-            </el-button>
-          </div>
-
-          <!-- 专家库管理 -->
-          <ExpertLibraryPanel v-if="showExpertLibrary" />
-
-          <!-- 实时比对面板 -->
-          <template v-else>
-            <!-- 当前场景信息 -->
-            <div
-              v-if="expertComparison.activeScenario"
-              class="config-group"
-            >
-              <div class="expert-scenario-info">
-                <h4>📚 {{ expertComparison.activeScenario.name }}</h4>
-                <p>{{ expertComparison.activeScenario.description }}</p>
-                <div class="scenario-steps">
-                  <span
-                    v-for="(step, idx) in expertComparison.activeScenario.steps"
-                    :key="step.id"
-                    :class="['step-indicator', { active: idx === expertComparison.currentStepIndex }]"
-                    @click="expertComparison.goToStep(idx)"
-                  >
-                    {{ idx + 1 }}. {{ step.name }}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 控制按钮 -->
-            <div class="config-group">
-              <div class="expert-control-buttons">
-                <el-button
-                  :type="expertComparison.isComparing ? 'danger' : 'primary'"
-                  @click="expertComparison.toggleComparison"
-                >
-                  {{ expertComparison.isComparing ? '⏹ 停止比对' : '▶ 开始比对' }}
-                </el-button>
-                <el-button
-                  :disabled="!expertComparison.isComparing || expertComparison.currentStepIndex === 0"
-                  @click="expertComparison.goToPreviousStep"
-                >
-                  ⏮ 上一步
-                </el-button>
-                <el-button
-                  :disabled="!expertComparison.isComparing"
-                  @click="expertComparison.advanceToNextStep"
-                >
-                  下一步 ⏭
-                </el-button>
-              </div>
-            </div>
-
-            <!-- 偏差显示 -->
-            <DeviationDisplay
-              :current-deviation="expertComparison.currentDeviation"
-              :current-step-index="expertComparison.currentStepIndex"
-            />
-
-            <!-- 比对统计 -->
-            <div
-              v-if="expertComparison.isComparing"
-              class="config-group"
-            >
-              <div class="comparison-stats">
-                <span>⏱ 已运行: {{ getComparisonElapsed() }}s</span>
-                <span>📊 比对次数: {{ expertComparison.comparisonHistory.length }}</span>
-                <span>📈 平均得分: {{ getAverageScore() }}%</span>
-              </div>
-            </div>
-
-            <!-- 无场景提示 -->
-            <div
-              v-if="!expertComparison.activeScenario"
-              class="empty-state"
-            >
-              <p>请先在专家库中创建或选择一个场景</p>
-              <el-button
-                type="primary"
-                @click="showExpertLibrary = true"
-              >
-                打开专家库
-              </el-button>
-            </div>
-          </template>
-        </div>
-
         <!-- 🔥 火焰/烟雾检测模式 -->
         <div
           v-if="currentMode === 'fireDetection'"
@@ -1002,6 +887,89 @@
               </div>
             </el-tab-pane>
 
+            <!-- SOP数字化 -->
+            <el-tab-pane
+              label="📋 SOP数字化"
+              name="sop"
+            >
+              <div class="sop-panel">
+                <el-alert
+                  title="SOP标准操作程序数字化"
+                  type="info"
+                  :closable="false"
+                  show-icon
+                  style="margin-bottom: 15px"
+                >
+                  <template #default>
+                    <p>通过专家访谈+视频分析挖掘隐性经验，拆分为原子步骤，定义可观测信号、约束条件和评分规则</p>
+                  </template>
+                </el-alert>
+
+                <!-- SOP子标签页 -->
+                <el-tabs v-model="sopSubTab">
+                  <el-tab-pane label="📋 SOP管理" name="management">
+                    <SOPManagement @use-sop="handleUseSOP" />
+                  </el-tab-pane>
+
+                  <el-tab-pane label="▶️ SOP执行" name="execution">
+                    <div v-if="!selectedSOPForExam" class="empty-sop-state">
+                      <p>请先在SOP管理中选择一个SOP</p>
+                    </div>
+                    <SOPExecutionPanel
+                      v-else
+                      :sop="selectedSOPForExam"
+                      :detection-service="detectionService"
+                      @complete="handleSOPComplete"
+                      @violation="handleSOPViolation"
+                    />
+                  </el-tab-pane>
+
+                  <el-tab-pane label="📊 评分结果" name="sop-results">
+                    <div class="sop-results-panel">
+                      <div v-if="sopResults.length === 0" class="empty-results">
+                        <p>暂无SOP评分结果</p>
+                      </div>
+                      <el-table v-else :data="sopResults" size="small">
+                        <el-table-column prop="sopName" label="SOP名称" width="200" />
+                        <el-table-column prop="timestamp" label="时间" width="180" />
+                        <el-table-column prop="totalScore" label="总分" width="100">
+                          <template #default="{ row }">
+                            <span :class="['score-value', { high: row.totalScore >= 90, mid: row.totalScore >= 60 && row.totalScore < 90, low: row.totalScore < 60 }]">
+                              {{ row.totalScore.toFixed(1) }}分
+                            </span>
+                          </template>
+                        </el-table-column>
+                        <el-table-column prop="vetoTriggered" label="否决" width="80">
+                          <template #default="{ row }">
+                            <el-tag :type="row.vetoTriggered ? 'danger' : 'success'" size="small">
+                              {{ row.vetoTriggered ? '是' : '否' }}
+                            </el-tag>
+                          </template>
+                        </el-table-column>
+                        <el-table-column prop="needsReview" label="需复核" width="80">
+                          <template #default="{ row }">
+                            <el-tag :type="row.needsReview ? 'warning' : 'success'" size="small">
+                              {{ row.needsReview ? '是' : '否' }}
+                            </el-tag>
+                          </template>
+                        </el-table-column>
+                        <el-table-column label="操作" width="150">
+                          <template #default="{ row }">
+                            <button class="small-btn" @click="viewSOPResultDetail(row)">
+                              详情
+                            </button>
+                            <button class="small-btn" @click="exportSOPResult(row)">
+                              导出
+                            </button>
+                          </template>
+                        </el-table-column>
+                      </el-table>
+                    </div>
+                  </el-tab-pane>
+                </el-tabs>
+              </div>
+            </el-tab-pane>
+
             <!-- 评分结果 -->
             <el-tab-pane
               label="📊 评分结果"
@@ -1075,191 +1043,116 @@
                 </el-table>
               </div>
             </el-tab-pane>
+
+            <!-- 任务管理 -->
+            <el-tab-pane
+              label="📋 任务管理"
+              name="tasks"
+            >
+              <div class="task-list">
+                <div
+                  v-for="task in taskList"
+                  :key="task.id"
+                  class="task-card"
+                >
+                  <div class="task-header">
+                    <h4>{{ task.name }}</h4>
+                    <el-tag
+                      size="small"
+                      :type="getTaskStatusType(task.status)"
+                    >
+                      {{ task.status }}
+                    </el-tag>
+                  </div>
+                  <p class="task-desc">
+                    {{ task.description }}
+                  </p>
+                  <div class="task-meta">
+                    <span>类型: {{ task.type }}</span>
+                    <span>截止: {{ task.deadline }}</span>
+                  </div>
+                  <div class="task-actions">
+                    <button
+                      class="small-btn"
+                      @click="editTask(task)"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      class="small-btn primary"
+                      @click="publishTask(task)"
+                    >
+                      发布
+                    </button>
+                    <button
+                      class="small-btn danger"
+                      @click="deleteTask(task)"
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
+                <button
+                  class="add-exam-btn"
+                  @click="showCreateTaskDialog = true"
+                >
+                  ➕ 新建任务
+                </button>
+              </div>
+            </el-tab-pane>
+
+            <!-- 实训管理 -->
+            <el-tab-pane
+              label="🔧 实训管理"
+              name="training"
+            >
+              <div class="training-list">
+                <div
+                  v-for="training in trainingList"
+                  :key="training.id"
+                  class="training-card"
+                >
+                  <div class="training-header">
+                    <h4>{{ training.name }}</h4>
+                    <el-tag
+                      size="small"
+                      :type="getTrainingStatusType(training.status)"
+                    >
+                      {{ training.status }}
+                    </el-tag>
+                  </div>
+                  <div class="training-stats">
+                    <span>参与学生: {{ training.studentCount }}</span>
+                    <span>进度: {{ training.progress }}%</span>
+                  </div>
+                  <el-progress
+                    :percentage="training.progress"
+                    :status="getProgressStatus(training.progress)"
+                  />
+                  <div class="training-actions">
+                    <button
+                      class="small-btn"
+                      @click="viewTraining(training)"
+                    >
+                      查看
+                    </button>
+                    <button
+                      class="small-btn primary"
+                      @click="startTraining(training)"
+                    >
+                      开始
+                    </button>
+                  </div>
+                </div>
+                <button
+                  class="add-exam-btn"
+                  @click="showCreateTrainingDialog = true"
+                >
+                  ➕ 新建实训
+                </button>
+              </div>
+            </el-tab-pane>
           </el-tabs>
-        </div>
-
-        <!-- 👥 学生模式 -->
-        <div
-          v-if="currentMode === 'students'"
-          class="panel-section"
-        >
-          <div class="section-header">
-            <h3>👥 学生管理</h3>
-            <el-button
-              type="primary"
-              size="small"
-              @click="showAddStudentDialog = true"
-            >
-              添加学生
-            </el-button>
-          </div>
-
-          <div class="student-search">
-            <el-input
-              v-model="studentSearch"
-              placeholder="搜索学生..."
-              prefix-icon="Search"
-              clearable
-            />
-          </div>
-
-          <div class="student-list">
-            <div
-              v-for="student in filteredStudents"
-              :key="student.id"
-              class="student-card"
-            >
-              <div class="student-avatar">
-                {{ student.name.charAt(0) }}
-              </div>
-              <div class="student-info">
-                <h4>{{ student.name }}</h4>
-                <p>学号: {{ student.id }}</p>
-                <p>
-                  状态:
-                  <el-tag
-                    size="small"
-                    :type="student.status === 'online' ? 'success' : 'info'"
-                  >
-                    {{ student.status === 'online' ? '在线' : '离线' }}
-                  </el-tag>
-                </p>
-              </div>
-              <div class="student-actions">
-                <button
-                  class="small-btn"
-                  @click="viewStudentExam(student)"
-                >
-                  考试
-                </button>
-                <button
-                  class="small-btn"
-                  @click="viewStudentDetail(student)"
-                >
-                  详情
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 📋 任务模式 -->
-        <div
-          v-if="currentMode === 'tasks'"
-          class="panel-section"
-        >
-          <div class="section-header">
-            <h3>📋 任务管理</h3>
-            <el-button
-              type="primary"
-              size="small"
-              @click="showCreateTaskDialog = true"
-            >
-              新建任务
-            </el-button>
-          </div>
-
-          <div class="task-list">
-            <div
-              v-for="task in taskList"
-              :key="task.id"
-              class="task-card"
-            >
-              <div class="task-header">
-                <h4>{{ task.name }}</h4>
-                <el-tag
-                  size="small"
-                  :type="getTaskStatusType(task.status)"
-                >
-                  {{ task.status }}
-                </el-tag>
-              </div>
-              <p class="task-desc">
-                {{ task.description }}
-              </p>
-              <div class="task-meta">
-                <span>类型: {{ task.type }}</span>
-                <span>截止: {{ task.deadline }}</span>
-              </div>
-              <div class="task-actions">
-                <button
-                  class="small-btn"
-                  @click="editTask(task)"
-                >
-                  编辑
-                </button>
-                <button
-                  class="small-btn primary"
-                  @click="publishTask(task)"
-                >
-                  发布
-                </button>
-                <button
-                  class="small-btn danger"
-                  @click="deleteTask(task)"
-                >
-                  删除
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 🔧 实训模式 -->
-        <div
-          v-if="currentMode === 'training'"
-          class="panel-section"
-        >
-          <div class="section-header">
-            <h3>🔧 实训管理</h3>
-            <el-button
-              type="primary"
-              size="small"
-              @click="showCreateTrainingDialog = true"
-            >
-              新建实训
-            </el-button>
-          </div>
-
-          <div class="training-list">
-            <div
-              v-for="training in trainingList"
-              :key="training.id"
-              class="training-card"
-            >
-              <div class="training-header">
-                <h4>{{ training.name }}</h4>
-                <el-tag
-                  size="small"
-                  :type="getTrainingStatusType(training.status)"
-                >
-                  {{ training.status }}
-                </el-tag>
-              </div>
-              <div class="training-stats">
-                <span>参与学生: {{ training.studentCount }}</span>
-                <span>进度: {{ training.progress }}%</span>
-              </div>
-              <el-progress
-                :percentage="training.progress"
-                :status="getProgressStatus(training.progress)"
-              />
-              <div class="training-actions">
-                <button
-                  class="small-btn"
-                  @click="viewTraining(training)"
-                >
-                  查看
-                </button>
-                <button
-                  class="small-btn primary"
-                  @click="startTraining(training)"
-                >
-                  开始
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -1472,10 +1365,10 @@ import { useTTS } from '@/composables/useTTS'
 import apiService from '@/services/apiService'
 import PoseSkeletonOverlay from '@/components/PoseSkeletonOverlay.vue'
 import PoseRuleEditor from '@/components/PoseRuleEditor.vue'
-import ExpertLibraryPanel from '@/components/ExpertLibraryPanel.vue'
-import DeviationDisplay from '@/components/DeviationDisplay.vue'
-import SkeletonComparisonOverlay from '@/components/SkeletonComparisonOverlay.vue'
-import { useExpertComparison } from '@/composables/useExpertComparison'
+import SOPManagement from '@/components/SOPManagement.vue'
+import SOPExecutionPanel from '@/components/SOPExecutionPanel.vue'
+import { SOPStateMachine } from '@/services/sopStateMachine'
+import { SOPScoringEngine } from '@/services/sopScoringEngine'
 
 const props = defineProps({
   // 外部传入的摄像头流（来自主界面信号源）
@@ -1515,20 +1408,11 @@ const initCocoDataset = async () => {
 
 // 模式切换
 const modes = [
-  { key: 'detection', icon: '🔬', label: 'YOLO检测' },
-  { key: 'poseAnalysis', icon: '🧍', label: '姿态分析' },
-  { key: 'expertComparison', icon: '🎯', label: '专家比对' },
+  { key: 'detection', icon: '', label: 'YOLO检测' },
+  { key: 'poseAnalysis', icon: '', label: '姿态分析' },
   { key: 'fireDetection', icon: '🔥', label: '火焰检测' },
-  { key: 'exam', icon: '🎯', label: '考试管理' },
-  { key: 'students', icon: '👥', label: '学生' },
-  { key: 'tasks', icon: '📋', label: '任务' },
-  { key: 'training', icon: '🔧', label: '实训' }
 ]
 const currentMode = ref('detection')
-
-// 专家比对系统
-const expertComparison = useExpertComparison()
-const showExpertLibrary = ref(false)
 
 // 视频源
 const sourceType = ref('camera')
@@ -1620,22 +1504,6 @@ const onPoseRulesUpdate = (rules) => {
   visionStore.savePoseRules()
 }
 
-// 专家比对辅助方法
-const getComparisonElapsed = () => {
-  if (!expertComparison.comparisonStartTime.value) {
-    return 0
-  }
-  return Math.floor((Date.now() - expertComparison.comparisonStartTime.value) / 1000)
-}
-
-const getAverageScore = () => {
-  if (expertComparison.comparisonHistory.value.length === 0) {
-    return 0
-  }
-  const total = expertComparison.comparisonHistory.value.reduce((sum, h) => sum + h.deviation.overallScore, 0)
-  return (total / expertComparison.comparisonHistory.value.length).toFixed(1)
-}
-
 // 专注度
 const showFocusIndicator = ref(true)
 const focusScore = ref(null)
@@ -1647,12 +1515,75 @@ const averageFocus = computed(() => {
 
 // 考试相关
 const examTab = ref('list')
+const sopSubTab = ref('management')
 const examList = ref([])
 const currentExam = ref(null)
 const isExamRunning = ref(false)
 const examTime = ref(0)
 const currentExamStep = ref(null)
 let examTimer = null
+
+// SOP相关
+const selectedSOPForExam = ref(null)
+const sopResults = ref([])
+const sopStateMachine = ref(null)
+const sopScoringEngine = ref(null)
+const detectionService = reactive({
+  getRecentEvents: () => {
+    const events = []
+    if (visionStore.objects && visionStore.objects.length > 0) {
+      visionStore.objects.forEach(obj => {
+        events.push({
+          type: 'object_detection',
+          parameters: { objectClass: obj.label || obj.class },
+          confidence: obj.confidence || 0.8,
+          timestamp: Date.now()
+        })
+      })
+    }
+    if (visionStore.poses && visionStore.poses.length > 0) {
+      events.push({
+        type: 'pose_detection',
+        parameters: { poseName: 'detected' },
+        confidence: 0.85,
+        timestamp: Date.now()
+      })
+    }
+    return events
+  }
+})
+
+const handleUseSOP = (sop) => {
+  selectedSOPForExam.value = sop
+  sopSubTab.value = 'execution'
+  ElMessage.success(`已选择SOP: ${sop.name}，切换到执行面板`)
+}
+
+const handleSOPComplete = (result) => {
+  console.log('[VisionAnalysis] SOP执行完成:', result)
+  ElMessage.success(`SOP执行完成，得分: ${result.score.toFixed(1)}%`)
+}
+
+const handleSOPViolation = (violation) => {
+  console.warn('[VisionAnalysis] SOP违规:', violation)
+  ElMessage.warning(`SOP违规: ${violation.reason}`)
+}
+
+const viewSOPResultDetail = (result) => {
+  ElMessage.info('查看SOP评分详情: ' + result.sopName)
+}
+
+const exportSOPResult = (result) => {
+  const json = JSON.stringify(result, null, 2)
+  const blob = new Blob([json], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `sop_result_${result.sopName}_${Date.now()}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success('SOP评分结果已导出')
+}
 
 const examStartBtnText = computed(() => {
   if (!sourceUrl.value && !cameraStream.value) {return '选择视频源'}
@@ -3327,9 +3258,57 @@ const getTaskStatusType = (status) => {
   return map[status] || 'info'
 }
 
-const editTask = (task) => ElMessage.info('编辑任务: ' + task.name)
-const publishTask = (task) => ElMessage.success('任务已发布')
-const deleteTask = (task) => ElMessage.success('任务已删除')
+const editTask = async (task) => {
+  try {
+    const { value } = await ElMessageBox.prompt('请输入任务名称', '编辑任务', {
+      inputValue: task.name,
+      confirmButtonText: '保存',
+      cancelButtonText: '取消'
+    })
+    if (!value || !value.trim()) { ElMessage.warning('任务名称不能为空'); return }
+    const res = await apiService.put(`/api/tasks/${task.id}`, { name: value.trim() })
+    const data = res?.data || res || {}
+    Object.assign(task, data)
+    ElMessage.success('任务已更新')
+  } catch (e) {
+    if (e === 'cancel' || e?.action === 'cancel') return
+    console.error('[VisionAnalysis] 编辑任务失败:', e)
+    ElMessage.error('编辑任务失败')
+  }
+}
+
+const publishTask = async (task) => {
+  try {
+    const res = await apiService.put(`/api/tasks/${task.id}`, { status: 'published' })
+    const data = res?.data || res || {}
+    Object.assign(task, data)
+    ElMessage.success('任务已发布')
+  } catch (e) {
+    console.error('[VisionAnalysis] 发布任务失败:', e)
+    ElMessage.error('发布任务失败')
+  }
+}
+
+const deleteTask = async (task) => {
+  try {
+    await ElMessageBox.confirm(`确定删除任务 "${task.name}" 吗？`, '提示', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch (e) {
+    return
+  }
+  try {
+    await apiService.delete(`/api/tasks/${task.id}`)
+    const idx = taskList.value.findIndex(t => t.id === task.id)
+    if (idx >= 0) taskList.value.splice(idx, 1)
+    ElMessage.success('任务已删除')
+  } catch (e) {
+    console.error('[VisionAnalysis] 删除任务失败:', e)
+    ElMessage.error('删除任务失败')
+  }
+}
 
 // 实训管理方法
 const getTrainingStatusType = (status) => {
@@ -3343,8 +3322,28 @@ const getProgressStatus = (progress) => {
   return undefined
 }
 
-const viewTraining = (training) => ElMessage.info('查看实训: ' + training.name)
-const startTraining = (training) => ElMessage.success('实训已开始')
+const viewTraining = (training) => {
+  const info = [
+    `名称：${training.name}`,
+    `状态：${training.status}`,
+    `进度：${training.progress ?? 0}%`,
+    training.studentName ? `学生：${training.studentName}` : '',
+    training.createdAt ? `创建时间：${training.createdAt}` : ''
+  ].filter(Boolean).join('\n')
+  ElMessageBox.alert(info, '实训详情', { confirmButtonText: '关闭' })
+}
+
+const startTraining = async (training) => {
+  try {
+    const res = await apiService.put(`/api/trainings/${training.id}`, { status: 'ongoing' })
+    const data = res?.data || res || {}
+    Object.assign(training, data)
+    ElMessage.success('实训已开始')
+  } catch (e) {
+    console.error('[VisionAnalysis] 开始实训失败:', e)
+    ElMessage.error('开始实训失败')
+  }
+}
 
 // 视频上传方法
 const handleFileDrop = (e) => {
@@ -4147,6 +4146,28 @@ onUnmounted(() => {
 .exam-tabs {
   height: 100%;
 
+  :deep(.el-tabs__header) {
+    margin-bottom: 10px;
+  }
+
+  :deep(.el-tabs__nav-wrap) {
+    padding: 0 10px;
+  }
+
+  :deep(.el-tabs__nav) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  :deep(.el-tabs__item) {
+    padding: 0 8px !important;
+    font-size: 11px !important;
+    height: 28px !important;
+    line-height: 28px !important;
+    min-width: auto !important;
+  }
+
   :deep(.el-tabs__content) {
     overflow: auto;
     max-height: calc(100vh - 250px);
@@ -4905,98 +4926,46 @@ onUnmounted(() => {
   line-height: 1.5;
 }
 
-// 专家比对模式样式
-.skeleton-comparison-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 15;
-}
+// SOP面板样式
+.sop-panel {
+  padding: 10px;
 
-.expert-scenario-info {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
-  border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 12px;
-
-  h4 {
-    font-size: 14px;
-    font-weight: 600;
-    color: #FFFFFF;
-    margin: 0 0 6px 0;
+  .sop-sub-tabs {
+    margin-top: 15px;
   }
 
-  p {
-    font-size: 11px;
+  .empty-sop-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 60px 20px;
     color: #778DA9;
-    margin: 0 0 10px 0;
-    line-height: 1.4;
+    text-align: center;
+
+    p {
+      margin-bottom: 15px;
+      font-size: 14px;
+    }
+  }
+
+  .sop-results-panel {
+    padding: 10px;
+
+    .empty-results {
+      text-align: center;
+      padding: 40px;
+      color: #778DA9;
+    }
   }
 }
 
-.scenario-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+:deep(.sop-management) {
+  padding: 0;
 }
 
-.step-indicator {
-  padding: 4px 10px;
-  background: #1A2A3A;
-  border-radius: 4px;
-  font-size: 11px;
-  color: #778DA9;
-  cursor: pointer;
-  transition: all 0.2s;
-
-  &:hover {
-    background: #2A3A4A;
-    color: #E0E1DD;
-  }
-
-  &.active {
-    background: rgba(6, 182, 212, 0.2);
-    border: 1px solid #06B6D4;
-    color: #06B6D4;
-  }
-}
-
-.expert-control-buttons {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-
-  :deep(.el-button) {
-    flex: 1;
-    min-width: 100px;
-  }
-}
-
-.comparison-stats {
-  display: flex;
-  gap: 16px;
-  padding: 8px 12px;
-  background: #0F2035;
-  border-radius: 4px;
-  font-size: 11px;
-  color: #778DA9;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
-  color: #778DA9;
-  text-align: center;
-
-  p {
-    margin-bottom: 12px;
-  }
+:deep(.sop-execution-panel) {
+  box-shadow: none;
+  padding: 10px;
 }
 </style>

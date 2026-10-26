@@ -321,7 +321,10 @@ function formatBytes(bytes) {
 }
 
 function getDownloadSize() {
-  // TODO: 从 updateManifest 获取实际大小
+  const info = updateInfo.value
+  if (info && typeof info.length === 'number' && info.length > 0) {
+    return formatBytes(info.length)
+  }
   return '~未知大小'
 }
 

@@ -1,8 +1,8 @@
 <template>
   <div class="student-window">
-    <!-- 强制直播层 -->
+    <!-- 强制直播层（仅未开考/收卷后显示；考试中隐藏避免遮挡登录与考试界面） -->
     <forced-live-player
-      v-if="showForcedLive"
+      v-if="showForcedLive && examMode === 'normal'"
       :teacher-url="liveUrl"
       :flv-url="liveFlvUrl"
       :ws-flv-url="liveWsFlvUrl"
@@ -17,6 +17,269 @@
       @subtitle-changed="onSubtitleChanged"
       @recording-changed="onRecordingChanged"
     />
+
+    <!-- ==================== 考试登录界面（开考后未登录） ==================== -->
+    <div
+      v-if="examMode === 'login'"
+      class="exam-overlay exam-login-overlay"
+    >
+      <div class="exam-login-card">
+        <div class="exam-login-header">
+          <span class="exam-login-icon">📝</span>
+          <h2>{{ examCurrent?.title || '实训考试' }}</h2>
+          <p
+            v-if="examCurrent?.subject"
+            class="exam-login-subject"
+          >
+            {{ examCurrent.subject }} · 时长 {{ examCurrent.durationMinutes || '—' }} 分钟
+          </p>
+          <p class="exam-login-tip">
+            教师已开始考试，请输入学号和身份证号登录
+          </p>
+        </div>
+        <div class="exam-login-body">
+          <el-form
+            :model="examLoginForm"
+            class="exam-login-form"
+            @submit.prevent="handleExamLogin"
+          >
+            <el-form-item label="学号">
+              <el-input
+                v-model.trim="examLoginForm.studentNo"
+                placeholder="请输入学号，如 2024001"
+                size="large"
+                autocomplete="off"
+                @keyup.enter="handleExamLogin"
+              >
+                <template #prefix>
+                  🪪
+                </template>
+              </el-input>
+            </el-form-item>
+            <el-form-item label="身份证号">
+              <el-input
+                v-model.trim="examLoginForm.idCard"
+                placeholder="请输入身份证号"
+                size="large"
+                type="password"
+                show-password
+                autocomplete="off"
+                @keyup.enter="handleExamLogin"
+              >
+                <template #prefix>
+                  🔒
+                </template>
+              </el-input>
+            </el-form-item>
+            <el-button
+              type="primary"
+              size="large"
+              class="exam-login-btn"
+              :loading="examLoading"
+              @click="handleExamLogin"
+            >
+              登录并开始考试
+            </el-button>
+          </el-form>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 考试进行界面 ==================== -->
+    <div
+      v-else-if="examMode === 'exam'"
+      class="exam-overlay exam-run-overlay"
+    >
+      <div class="exam-run-header">
+        <div class="exam-run-title">
+          <span class="exam-run-icon">📝</span>
+          <span>{{ examCurrent?.title || '实训考试' }}</span>
+          <el-tag
+            v-if="examCurrent?.subject"
+            size="small"
+            class="exam-run-tag"
+          >
+            {{ examCurrent.subject }}
+          </el-tag>
+        </div>
+        <div class="exam-run-meta">
+          <span class="exam-run-meta-item">👨‍🎓 {{ myExamStudent?.name || '考生' }}</span>
+          <span class="exam-run-meta-item">⏱️ {{ formatTime(examElapsed) }}</span>
+          <span class="exam-run-meta-item">✅ {{ examCompletedCount }}/{{ examCurrent?.sop?.steps?.length || 0 }} 步</span>
+          <span class="exam-run-meta-item score">🏆 {{ examScore }} 分</span>
+        </div>
+      </div>
+
+      <div class="exam-run-body">
+        <!-- 左侧：摄像头画面 -->
+        <div class="exam-camera-panel">
+          <video
+            ref="examVideoRef"
+            class="exam-video"
+            autoplay
+            muted
+            playsinline
+          />
+          <div class="exam-camera-status">
+            <span
+              :class="['exam-dot', examDetectionMode === 'real' ? 'online' : 'mock']"
+            />
+            {{ examDetectionMode === 'real' ? '真实摄像头检测' : '模拟检测模式（摄像头不可用）' }}
+          </div>
+          <!-- 录制 + 上传进度指示 -->
+          <div
+            v-if="examRecording || examUploadProgress.status === 'uploading' || examUploadProgress.status === 'offline' || examUploadProgress.status === 'pending'"
+            class="exam-recording-status"
+          >
+            <div class="exam-recording-indicator">
+              <span
+                class="rec-dot"
+                :class="{ active: examRecording }"
+              />
+              <span v-if="examRecording">录制中 {{ formatTime(examRecordingTime) }}</span>
+              <span v-else>录制已停止</span>
+            </div>
+            <div class="exam-upload-progress">
+              <span class="upload-label">视频上传</span>
+              <el-progress
+                :percentage="examUploadProgress.totalChunks > 0 ? Math.round((examUploadProgress.uploadedChunks / examUploadProgress.totalChunks) * 100) : 0"
+                :status="examUploadProgress.status === 'offline' ? 'warning' : (examUploadProgress.status === 'completed' ? 'success' : '')"
+                :stroke-width="6"
+                style="flex: 1; min-width: 80px;"
+              />
+              <span class="upload-detail">
+                {{ examUploadProgress.uploadedChunks }}/{{ examUploadProgress.totalChunks }}片
+                <template v-if="examUploadProgress.status === 'offline'">（断网缓存中）</template>
+                <template v-else-if="examUploadProgress.status === 'pending'">（等待上传）</template>
+                <template v-else-if="examUploadProgress.status === 'uploading'">（上传中）</template>
+              </span>
+            </div>
+          </div>
+          <div
+            v-if="!examStarted"
+            class="exam-start-hint"
+          >
+            <el-button
+              type="primary"
+              size="large"
+              :loading="examSubmitting"
+              @click="startStudentExam"
+            >
+              ▶ 开始考试
+            </el-button>
+            <p>点击开始后，系统将通过摄像头实时检测你的操作步骤</p>
+          </div>
+        </div>
+
+        <!-- 右侧：步骤列表 -->
+        <div class="exam-steps-panel">
+          <div class="exam-steps-title">
+            📋 操作步骤
+          </div>
+          <div class="exam-steps-list">
+            <div
+              v-for="(step, idx) in (examCurrent?.sop?.steps || [])"
+              :key="step.id"
+              :class="['exam-step-item', {
+                active: examCurrentStep?.id === step.id,
+                done: getExamStepStatus(step) === 'completed',
+                failed: getExamStepStatus(step) === 'failed'
+              }]"
+            >
+              <div class="exam-step-index">
+                {{ getExamStepStatus(step) === 'completed' ? '✓' : (getExamStepStatus(step) === 'failed' ? '✗' : idx + 1) }}
+              </div>
+              <div class="exam-step-content">
+                <div class="exam-step-name">
+                  {{ step.name }}
+                </div>
+                <div
+                  v-if="step.description"
+                  class="exam-step-desc"
+                >
+                  {{ step.description }}
+                </div>
+              </div>
+              <el-tag
+                v-if="getExamStepStatus(step) === 'completed'"
+                type="success"
+                size="small"
+              >
+                完成
+              </el-tag>
+              <el-tag
+                v-else-if="getExamStepStatus(step) === 'failed'"
+                type="danger"
+                size="small"
+              >
+                未通过
+              </el-tag>
+              <el-tag
+                v-else-if="examCurrentStep?.id === step.id && examStarted"
+                type="primary"
+                size="small"
+                effect="dark"
+              >
+                进行中
+              </el-tag>
+            </div>
+          </div>
+
+          <div
+            v-if="examViolations.length"
+            class="exam-violations"
+          >
+            <div class="exam-violations-title">
+              ⚠️ 检测提示
+            </div>
+            <div
+              v-for="(v, i) in examViolations"
+              :key="i"
+              class="exam-violation-item"
+            >
+              {{ v.message || v.reason || '操作不符合规范' }}
+            </div>
+          </div>
+
+          <div class="exam-submit-area">
+            <el-button
+              type="success"
+              size="large"
+              :disabled="!examStarted || examSubmitting"
+              :loading="examSubmitting"
+              class="exam-submit-btn"
+              @click="submitStudentExam"
+            >
+              📤 完成并提交成绩
+            </el-button>
+            <p class="exam-submit-tip">
+              提交后成绩将实时上报给教师端
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 考试已提交界面 ==================== -->
+    <div
+      v-else-if="examMode === 'submitted'"
+      class="exam-overlay exam-submitted-overlay"
+    >
+      <div class="exam-submitted-card">
+        <div class="exam-submitted-icon">🎉</div>
+        <h2>成绩已提交</h2>
+        <p class="exam-submitted-name">
+          {{ myExamStudent?.name || '' }}（{{ myExamStudent?.studentNo || '' }}）
+        </p>
+        <div class="exam-submitted-score">
+          {{ examResult?.score ?? '—' }}
+          <span>分</span>
+        </div>
+        <p class="exam-submitted-tip">
+          {{ examCurrent?.title || '实训考试' }}已完成，请等待教师收卷
+        </p>
+      </div>
+    </div>
 
     <!-- 标题栏 -->
     <div class="title-bar">
@@ -544,15 +807,83 @@
         </div>
       </div>
     </div>
+
+    <!-- 摄像头预览弹窗 -->
+    <el-dialog
+      v-model="cameraDialogVisible"
+      title="📷 摄像头预览"
+      width="720px"
+      align-center
+      destroy-on-close
+      @close="stopCameraPreview"
+    >
+      <div class="camera-preview-body">
+        <video
+          ref="cameraPreviewRef"
+          class="camera-preview-video"
+          autoplay
+          muted
+          playsinline
+        />
+        <div
+          v-if="!cameraPreviewStream"
+          class="camera-preview-placeholder"
+        >
+          <span>🚫 摄像头未启动</span>
+        </div>
+      </div>
+      <div
+        v-if="cameraDevices.length"
+        class="camera-device-select"
+      >
+        <span class="camera-select-label">摄像头设备：</span>
+        <el-select
+          v-model="selectedCameraDevice"
+          size="default"
+          style="width: 320px"
+          @change="onCameraDeviceChange"
+        >
+          <el-option
+            v-for="dev in cameraDevices"
+            :key="dev.deviceId"
+            :label="dev.label || '未命名设备'"
+            :value="dev.deviceId"
+          />
+        </el-select>
+      </div>
+      <template #footer>
+        <el-button
+          type="primary"
+          @click="closeCameraDialog"
+        >
+          关闭
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, nextTick } from 'vue';
+import { ref, reactive, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import ForcedLivePlayer from '../components/ForcedLivePlayer.vue';
 import apiService from '../services/apiService';
+import examSessionService, { EXAM_EVENTS } from '../services/examSessionService';
+import { SOPStateMachine } from '../services/sopStateMachine';
+import { SOPScoringEngine } from '../services/sopScoringEngine';
+import { RealDetectionService } from '../services/realDetectionService';
+import { MockDetectionService } from '../services/mockDetectionService';
+import { ElMessage } from 'element-plus';
 
-import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js';
+import {
+  minimizeWindow,
+  maximizeWindow,
+  closeApp,
+  setFullscreen,
+  setAlwaysOnTop
+} from '../utils/tauri-api.js';
+import { createRecordingFileWriter, generateVideoFilename } from '../utils/video-management-api';
+import { UploadQueueManager } from '../services/uploadQueueManager';
+import { sha256 } from '../services/videoUploadService';
 
 const activeMenu = ref('connect');
 const videoRef = ref(null);
@@ -581,6 +912,609 @@ const exitCredentials = reactive({
   username: 'admin',
   password: 'admin123'
 });
+
+// ==================== 考试会话状态（与教师端共享） ====================
+// 通过 server.js 的 /api/exam/* 读取、通过 WS 广播事件同步
+const examCurrent = ref(null);      // 考试会话公共快照 { running, loginAllowed, title, subject, durationMinutes, maxParticipants, enrolledCount, participants, sop }
+const myExamStudent = ref(null);    // 当前学生登录信息 { studentNo, name, gender, className }
+const examMode = ref('normal');     // normal=未开考(直播) | login=开考待登录 | exam=考试中 | submitted=已提交
+const examLoading = ref(false);     // 登录请求中
+const examLoginForm = reactive({ studentNo: '', idCard: '' });
+
+// ==================== 学生端考试执行流程 ====================
+const examVideoRef = ref(null);       // 考试摄像头画面
+const examCurrentStep = ref(null);    // 当前步骤对象（SOP step）
+const examElapsed = ref(0);           // 已用秒数
+const examScore = ref(0);             // 实时得分
+const examCompletedCount = ref(0);    // 已完成步骤数
+const examViolations = ref([]);       // 违规记录
+const examStarted = ref(false);       // 本次考试是否已开始执行
+const examSubmitting = ref(false);    // 成绩提交中
+const examResult = ref(null);         // 提交结果 { score, report }
+const examDetectionMode = ref('real');// real=真实摄像头 | mock=摄像头不可用时回退模拟
+const examInitializing = ref(false);  // 考试初始化中（防止重复初始化/重复开摄像头）
+
+let examStream = null;                // 摄像头 MediaStream
+let examStateMachine = null;          // SOPStateMachine
+let examScoringEngine = null;         // SOPScoringEngine
+let examDetection = null;             // RealDetectionService / MockDetectionService
+let examTimer = null;                 // 秒级计时器
+
+// ==================== 考试视频录制 + 断网续传 ====================
+const examRecording = ref(false);           // 是否正在录制
+const examUploadProgress = ref({            // 上传进度
+  uploadedChunks: 0,
+  totalChunks: 0,
+  uploadedBytes: 0,
+  pendingChunks: 0,
+  status: 'idle'                            // idle | uploading | offline | pending | completed | destroyed
+});
+const examRecordingTime = ref(0);           // 录制时长（秒）
+let examMediaRecorder = null;               // MediaRecorder 实例
+let examRecordingWriter = null;             // 本地分片写入器
+let examUploadQueue = null;                 // 上传队列管理器
+let examChunkIndex = 0;                     // 当前分片序号
+let examRecordingStartTime = 0;             // 录制开始时间戳
+let examRecordingTimer = null;              // 录制计时器
+let examRecordingFilename = '';             // 当前录制文件名
+
+// ==================== 摄像头预览弹窗 ====================
+const cameraDialogVisible = ref(false);
+const cameraPreviewRef = ref(null);
+const cameraPreviewStream = ref(null);
+const cameraDevices = ref([]);
+const selectedCameraDevice = ref('');
+
+// 查询单个步骤的执行状态（pending/active/completed/failed/skipped）
+const getExamStepStatus = (step) => {
+  if (!examStateMachine || !examStateMachine.stepStates) { return 'pending'; }
+  const state = examStateMachine.stepStates.get(step.id);
+  return state ? state.status : 'pending';
+};
+
+// 未开考默认全屏置顶接收教师直播；进入登录/考试/提交后退出全屏置顶，便于学生操作
+const enterFullscreenPin = async () => {
+  try {
+    if (window.__TAURI__) {
+      await setFullscreen(true);
+      await setAlwaysOnTop(true);
+    }
+  } catch (e) {
+    console.debug('[学生端] 进入全屏置顶失败（非 Tauri 环境忽略）:', e?.message);
+  }
+};
+
+const exitFullscreenPin = async () => {
+  try {
+    if (window.__TAURI__) {
+      await setFullscreen(false);
+      await setAlwaysOnTop(false);
+    }
+  } catch (e) {
+    console.debug('[学生端] 退出全屏置顶失败（非 Tauri 环境忽略）:', e?.message);
+  }
+};
+
+// 根据考试模式自动切换全屏置顶状态（normal=未开考 → 全屏置顶看直播）
+watch(examMode, (mode) => {
+  if (mode === 'normal') {
+    enterFullscreenPin();
+  } else {
+    exitFullscreenPin();
+  }
+});
+
+// 应用考试会话快照：根据 running / 登录态推导学生端模式
+const applyExamSnapshot = (snap) => {
+  examCurrent.value = snap || null;
+  if (!snap || !snap.running) {
+    // 未开考或已收卷：回到正常直播模式（清空登录态并释放考试资源）
+    myExamStudent.value = null;
+    examMode.value = 'normal';
+    cleanupStudentExam();
+    return;
+  }
+  // 已开考：未登录则进入登录界面；已登录保持考试/提交状态
+  if (!myExamStudent.value && examMode.value !== 'exam' && examMode.value !== 'submitted') {
+    examMode.value = 'login';
+  }
+};
+
+// 释放本次考试占用的摄像头/检测/计时资源（收卷回到直播 / 组件卸载时使用）
+const cleanupStudentExam = () => {
+  stopExamTimer();
+  cleanupExamRecording();
+  closeExamCamera();
+  if (examDetectionMode.value === 'real' && examDetection) {
+    examDetection.destroy();
+  } else if (examDetection && examDetection.stopAutoDetection) {
+    examDetection.stopAutoDetection();
+  }
+  examDetection = null;
+  examStateMachine = null;
+  examScoringEngine = null;
+  examStarted.value = false;
+  examResult.value = null;
+  examInitializing.value = false;
+};
+
+// ==================== 学生端考试执行 ====================
+
+// 学号 + 身份证号登录考试（教师端放开登录权限后才能成功）
+const handleExamLogin = async () => {
+  const studentNo = examLoginForm.studentNo.trim();
+  const idCard = examLoginForm.idCard.trim();
+  if (!studentNo || !idCard) {
+    ElMessage.warning('请输入学号和身份证号');
+    return;
+  }
+  if (!examCurrent.value || !examCurrent.value.running) {
+    ElMessage.warning('当前没有进行中的考试');
+    return;
+  }
+  examLoading.value = true;
+  try {
+    const data = await examSessionService.login(studentNo, idCard);
+    myExamStudent.value = (data && data.student) || { studentNo, name: studentNo, gender: '', className: '' };
+    examMode.value = 'exam';
+    ElMessage.success(`登录成功，欢迎 ${myExamStudent.value.name || studentNo}`);
+    await initStudentExam();
+  } catch (e) {
+    const map = {
+      LOGIN_NOT_ALLOWED: '登录尚未开放，请等待教师开考',
+      STUDENT_NOT_FOUND: '学号不在本次考试名单中，请联系教师',
+      ID_CARD_MISMATCH: '身份证号与名单不符，请核对后重试',
+      LIMIT_REACHED: '参加人数已达上限'
+    };
+    ElMessage.error(map[e.code] || e.message || '登录失败');
+  } finally {
+    examLoading.value = false;
+  }
+};
+
+// 登录成功后初始化检测服务（摄像头 + SOP 状态机 + 评分引擎）
+const initStudentExam = async () => {
+  if (examInitializing.value) { return; }
+  const sop = examCurrent.value && examCurrent.value.sop;
+  if (!sop || !sop.steps || sop.steps.length === 0) {
+    ElMessage.error('教师尚未下发考试步骤（SOP），请联系教师');
+    return;
+  }
+
+  examInitializing.value = true;
+  try {
+    examStateMachine = new SOPStateMachine(sop);
+    examScoringEngine = new SOPScoringEngine(sop);
+    examViolations.value = [];
+    examElapsed.value = 0;
+    examScore.value = 0;
+    examCompletedCount.value = 0;
+    examCurrentStep.value = null;
+    examResult.value = null;
+
+    // 步骤切换时同步真实检测服务的当前步骤索引
+    if (examStateMachine) {
+      examStateMachine.on('step_completed', () => {
+        refreshExamProgress();
+      });
+      examStateMachine.on('step_failed', (data) => {
+        examViolations.value = examStateMachine.getViolations();
+        ElMessage.warning(`步骤未通过：${data.reason || '检测失败'}`);
+        refreshExamProgress();
+      });
+    }
+
+    // 摄像头（真实检测模式）
+    const streamOk = await openExamCamera();
+    if (streamOk) {
+      examDetectionMode.value = 'real';
+      examDetection = new RealDetectionService(examVideoRef.value, sop);
+      await examDetection.initialize();
+      examDetection.onEventDetected((event) => {
+        if (examStateMachine) {
+          examStateMachine.handleDetectedEvent(event);
+        }
+      });
+      examDetection.onStepChanged = null; // 由下方 watch 同步索引
+    } else {
+      // 摄像头不可用：回退到模拟检测模式，保证考试流程可走通
+      examDetectionMode.value = 'mock';
+      examDetection = new MockDetectionService();
+      examDetection.onEventDetected((event) => {
+        if (examStateMachine) {
+          examStateMachine.handleDetectedEvent(event);
+        }
+      });
+    }
+  } catch (e) {
+    console.error('[学生端] 初始化考试失败:', e);
+    ElMessage.error('考试初始化失败：' + (e?.message || '未知错误'));
+  } finally {
+    examInitializing.value = false;
+  }
+};
+
+// 打开本机摄像头（考试画面），失败返回 false
+const openExamCamera = async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        facingMode: 'user'
+      },
+      audio: false
+    });
+    examStream = stream;
+    if (examVideoRef.value) {
+      examVideoRef.value.srcObject = stream;
+      try {
+        await examVideoRef.value.play();
+      } catch (playErr) {
+        console.warn('[学生端] video.play() 被阻止:', playErr?.message);
+      }
+    }
+    return true;
+  } catch (e) {
+    console.warn('[学生端] 摄像头开启失败，回退模拟模式:', e?.message);
+    return false;
+  }
+};
+
+// 开始执行考试（按 SOP 步骤逐一检测）
+const startStudentExam = async () => {
+  if (examInitializing.value) {
+    ElMessage.info('考试正在初始化，请稍候…');
+    return;
+  }
+  if (!examStateMachine) {
+    await initStudentExam();
+  }
+  if (!examStateMachine) {
+    return;
+  }
+  try {
+    examStateMachine.start();
+    examStarted.value = true;
+    updateDetectorStep();
+    startExamTimer();
+
+    // 启动摄像头录制（边录边传 + 断网续传 + 本地双冗余）
+    await startExamRecording();
+
+    if (examDetectionMode.value === 'real' && examDetection) {
+      await examDetection.start();
+      ElMessage.success('考试已开始，请按屏幕右侧步骤依次完成操作');
+    } else if (examDetection) {
+      examDetection.startAutoDetection();
+      ElMessage.success('考试已开始（模拟检测模式），请按屏幕右侧步骤依次完成操作');
+    }
+  } catch (e) {
+    console.error('[学生端] 开始考试失败:', e);
+    ElMessage.error('开始考试失败：' + (e?.message || '未知错误'));
+  }
+};
+
+// 将 SOP 状态机当前步骤同步给真实检测服务
+const updateDetectorStep = () => {
+  if (!examStateMachine) { return; }
+  const step = examStateMachine.getCurrentStep();
+  examCurrentStep.value = step || null;
+  if (examDetection && examDetectionMode.value === 'real' && examStateMachine.sop) {
+    const idx = examStateMachine.sop.steps.findIndex((s) => s.id === step.id);
+    if (idx >= 0) {
+      examDetection.setCurrentStepIndex(idx);
+    }
+  }
+};
+
+// 刷新界面上的实时进度（得分/完成步骤/违规）
+const refreshExamProgress = () => {
+  if (!examStateMachine) { return; }
+  examScore.value = examStateMachine.calculateTotalScore();
+  examCompletedCount.value = examStateMachine.stepStates
+    ? [...examStateMachine.stepStates.values()].filter((s) => s.status === 'completed').length
+    : 0;
+  examViolations.value = examStateMachine.getViolations();
+  examCurrentStep.value = examStateMachine.getCurrentStep() || null;
+  updateDetectorStep();
+};
+
+const startExamTimer = () => {
+  stopExamTimer();
+  examTimer = setInterval(() => {
+    examElapsed.value++;
+    refreshExamProgress();
+  }, 1000);
+};
+
+const stopExamTimer = () => {
+  if (examTimer) {
+    clearInterval(examTimer);
+    examTimer = null;
+  }
+};
+
+// 生成评分报告（与教师端 SOPExecutionPanel 一致）
+const buildExamReport = () => {
+  if (!examStateMachine || !examScoringEngine) { return null; }
+  const executionData = {
+    stepResults: [...examStateMachine.stepStates.entries()].map(([stepId, state]) => ({
+      stepId,
+      status: state.status,
+      events: state.detectedEvents || [],
+      violations: state.violations || [],
+      confidence: (state.detectedEvents && state.detectedEvents.length)
+        ? state.detectedEvents.reduce((sum, e) => sum + (e.confidence || 1.0), 0) / state.detectedEvents.length
+        : 1.0,
+      completionRatio: state.status === 'completed' ? 1.0 : (state.status === 'partial' ? 0.5 : 0)
+    })),
+    violations: examStateMachine.getViolations(),
+    duration: examElapsed.value,
+    startTime: examStateMachine.startTime,
+    endTime: examStateMachine.endTime
+  };
+  return examScoringEngine.calculateScore(executionData);
+};
+
+// 停止检测与状态机（提交前收尾）
+const stopStudentExam = () => {
+  stopExamTimer();
+  if (examStateMachine) {
+    try { examStateMachine.stop(); } catch (e) { /* 未启动时忽略 */ }
+  }
+  if (examDetectionMode.value === 'real' && examDetection) {
+    examDetection.stop();
+  } else if (examDetection) {
+    examDetection.stopAutoDetection();
+  }
+};
+
+// 提交考试成绩（得分 + 完整评分报告 + 视频上传）
+const submitStudentExam = async () => {
+  if (examSubmitting.value) { return; }
+  if (!myExamStudent.value) {
+    ElMessage.warning('登录状态已失效，请重新登录');
+    return;
+  }
+  stopStudentExam();
+  const report = buildExamReport();
+  const score = Math.round(report ? report.totalScore : examStateMachine?.calculateTotalScore() || 0);
+  examSubmitting.value = true;
+
+  // 停止录制并等待视频上传完成（最长 30s）
+  let videoUploaded = false;
+  try {
+    const { uploadResult } = await stopExamRecording(30000);
+    videoUploaded = !!uploadResult;
+  } catch (e) {
+    console.error('[学生端] 视频上传未完成:', e.message);
+  }
+
+  try {
+    await examSessionService.submit(myExamStudent.value.studentNo, score, report);
+    examResult.value = { score, report, videoUploaded };
+    examMode.value = 'submitted';
+    if (videoUploaded) {
+      ElMessage.success(`成绩已提交（${score} 分），考试视频已上传`);
+    } else {
+      ElMessage.warning(`成绩已提交（${score} 分），视频未完全上传，本地已保存`);
+    }
+  } catch (e) {
+    examSubmitting.value = false;
+    ElMessage.error('提交失败：' + (e?.message || '请稍后重试'));
+  }
+};
+
+// 重置本次考试（重新开始 / 再次尝试）
+const resetStudentExam = () => {
+  stopExamTimer();
+  cleanupExamRecording();
+  if (examDetectionMode.value === 'real' && examDetection) {
+    examDetection.destroy();
+  } else if (examDetection) {
+    examDetection.stopAutoDetection();
+    if (examDetection.clearEvents) { examDetection.clearEvents(); }
+  }
+  examDetection = null;
+  examStarted.value = false;
+  examElapsed.value = 0;
+  examScore.value = 0;
+  examCompletedCount.value = 0;
+  examViolations.value = [];
+  examCurrentStep.value = null;
+  examResult.value = null;
+  examStateMachine = null;
+  examScoringEngine = null;
+  initStudentExam();
+};
+
+// 释放摄像头（组件卸载 / 考试结束）
+const closeExamCamera = () => {
+  if (examStream) {
+    examStream.getTracks().forEach((t) => t.stop());
+    examStream = null;
+  }
+};
+
+// ==================== 考试视频录制 + 边录边传 + 断网续传 ====================
+
+/**
+ * 开始录制考试摄像头画面
+ *
+ * 流程：
+ *   1. 生成文件名 → 创建本地分片写入器（双冗余兜底）
+ *   2. 创建 UploadQueueManager（断网续传队列）
+ *   3. 启动 MediaRecorder（5s timeslice → ondataavailable 分片到达）
+ *   4. 每个分片：写入本地 + 入队上传
+ */
+const startExamRecording = async () => {
+  if (!examStream) {
+    console.warn('[考试录制] 摄像头未开启，跳过录制');
+    return false;
+  }
+  try {
+    // 生成文件名
+    const studentNo = myExamStudent.value?.studentNo || 'unknown';
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    examRecordingFilename = `exam_${studentNo}_${timestamp}.webm`;
+
+    // 创建本地分片写入器（finish 时自动触发 create_redundant_copy 双冗余）
+    examRecordingWriter = await createRecordingFileWriter(examRecordingFilename);
+
+    // 创建上传队列
+    examUploadQueue = new UploadQueueManager({
+      studentNo,
+      filename: examRecordingFilename,
+      onProgress: (progress) => {
+        examUploadProgress.value = progress;
+      },
+    });
+
+    // 启动 MediaRecorder
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+      ? 'video/webm;codecs=vp9'
+      : 'video/webm;codecs=vp8';
+    examMediaRecorder = new MediaRecorder(examStream, { mimeType, videoBitsPerSecond: 500000 });
+    examChunkIndex = 0;
+
+    examMediaRecorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) {
+        const chunkBlob = event.data;
+        // 写入本地文件（双冗余兜底）
+        if (examRecordingWriter) {
+          examRecordingWriter.append(chunkBlob);
+        }
+        // 入队上传（断网时缓存，网络恢复后续传）
+        if (examUploadQueue) {
+          examUploadQueue.enqueueChunk(examChunkIndex, chunkBlob);
+        }
+        examChunkIndex++;
+      }
+    };
+
+    examMediaRecorder.onstop = () => {
+      console.log('[考试录制] MediaRecorder 已停止');
+    };
+
+    examMediaRecorder.onerror = (e) => {
+      console.error('[考试录制] MediaRecorder 错误:', e);
+    };
+
+    examMediaRecorder.start(5000); // 5s 分片
+    examRecording.value = true;
+    examRecordingStartTime = Date.now();
+    examRecordingTime.value = 0;
+
+    // 录制计时器
+    examRecordingTimer = setInterval(() => {
+      examRecordingTime.value = Math.floor((Date.now() - examRecordingStartTime) / 1000);
+    }, 1000);
+
+    console.log(`[考试录制] 开始录制: ${examRecordingFilename}`);
+    return true;
+  } catch (e) {
+    console.error('[考试录制] 启动录制失败:', e);
+    examRecording.value = false;
+    return false;
+  }
+};
+
+/**
+ * 停止录制并完成上传
+ *
+ * 流程：
+ *   1. 停止 MediaRecorder
+ *   2. 定稿本地文件（触发 create_redundant_copy 双冗余）
+ *   3. 计算整文件 SHA-256
+ *   4. 等待上传队列清空 → completeUpload 合并校验
+ *
+ * @param {number} timeoutMs - 等待上传完成的超时时间
+ * @returns {Promise<{localFile: Object, uploadResult: Object|null}>}
+ */
+const stopExamRecording = async (timeoutMs = 30000) => {
+  if (!examMediaRecorder) {
+    return { localFile: null, uploadResult: null };
+  }
+
+  // 停止计时器
+  if (examRecordingTimer) {
+    clearInterval(examRecordingTimer);
+    examRecordingTimer = null;
+  }
+
+  const durationSec = examRecordingTime.value;
+
+  // 停止 MediaRecorder（等待 onstop 触发）
+  const stopPromise = new Promise((resolve) => {
+    if (examMediaRecorder.state === 'inactive') {
+      resolve();
+    } else {
+      examMediaRecorder.onstop = () => resolve();
+      examMediaRecorder.stop();
+    }
+  });
+  await stopPromise;
+  examRecording.value = false;
+
+  let localFile = null;
+  let uploadResult = null;
+
+  // 定稿本地文件（触发双冗余）
+  if (examRecordingWriter) {
+    try {
+      localFile = await examRecordingWriter.finish('exam_camera', durationSec);
+      console.log('[考试录制] 本地文件定稿:', localFile);
+    } catch (e) {
+      console.error('[考试录制] 本地文件定稿失败:', e);
+    }
+  }
+
+  // 完成上传
+  if (examUploadQueue && examChunkIndex > 0) {
+    try {
+      examUploadQueue.markComplete(examChunkIndex);
+      // 计算整文件 SHA-256（从本地文件读取）
+      let fileHash = '';
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const filePath = localFile?.file_path || '';
+        if (filePath) {
+          fileHash = await invoke('compute_file_sha256', { filePath });
+        }
+      } catch (e) {
+        console.warn('[考试录制] 计算文件 SHA-256 失败，跳过整文件校验:', e.message);
+      }
+      uploadResult = await examUploadQueue.finalize(fileHash, durationSec, timeoutMs);
+      console.log('[考试录制] 上传完成:', uploadResult);
+    } catch (e) {
+      console.error('[考试录制] 上传完成失败:', e.message);
+      examUploadProgress.value = { ...examUploadProgress.value, status: 'failed' };
+    }
+  }
+
+  return { localFile, uploadResult };
+};
+
+/**
+ * 清理录制资源（不等待上传完成）
+ */
+const cleanupExamRecording = () => {
+  if (examRecordingTimer) {
+    clearInterval(examRecordingTimer);
+    examRecordingTimer = null;
+  }
+  if (examMediaRecorder && examMediaRecorder.state !== 'inactive') {
+    try { examMediaRecorder.stop(); } catch { /* ignore */ }
+  }
+  examMediaRecorder = null;
+  examRecordingWriter = null;
+  if (examUploadQueue) {
+    examUploadQueue.destroy();
+    examUploadQueue = null;
+  }
+  examRecording.value = false;
+};
 
 // 录制相关
 const isRecordingLive = ref(false);
@@ -638,6 +1572,76 @@ const records = ref([]);
 
 const toggleCamera = () => {
   cameraEnabled.value = !cameraEnabled.value;
+  openCameraDialog();
+};
+
+const openCameraDialog = async () => {
+  cameraDialogVisible.value = true;
+  await nextTick();
+  await refreshCameraDevices();
+  await startCameraPreview();
+};
+
+const closeCameraDialog = () => {
+  stopCameraPreview();
+  cameraDialogVisible.value = false;
+};
+
+const refreshCameraDevices = async () => {
+  try {
+    await navigator.mediaDevices.getUserMedia({ video: true });
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    cameraDevices.value = devices.filter(d => d.kind === 'videoinput');
+    if (cameraDevices.value.length && !selectedCameraDevice.value) {
+      selectedCameraDevice.value = cameraDevices.value[0].deviceId;
+    }
+  } catch (e) {
+    console.warn('[学生端] 枚举摄像头设备失败:', e?.message);
+    ElMessage.error('无法访问摄像头，请检查设备与权限');
+  }
+};
+
+const startCameraPreview = async () => {
+  try {
+    stopCameraPreview();
+    const constraints = {
+      video: {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        facingMode: 'user',
+        ...(selectedCameraDevice.value ? { deviceId: { exact: selectedCameraDevice.value } } : {})
+      },
+      audio: false
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    cameraPreviewStream.value = stream;
+    await nextTick();
+    const video = cameraPreviewRef.value;
+    if (video) {
+      video.srcObject = stream;
+      await video.play();
+    }
+  } catch (e) {
+    console.warn('[学生端] 摄像头预览失败:', e?.message);
+    ElMessage.error('摄像头预览失败：' + (e?.message || '未知错误'));
+  }
+};
+
+const stopCameraPreview = () => {
+  const stream = cameraPreviewStream.value;
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    cameraPreviewStream.value = null;
+  }
+  const video = cameraPreviewRef.value;
+  if (video) {
+    video.srcObject = null;
+  }
+};
+
+const onCameraDeviceChange = async (deviceId) => {
+  selectedCameraDevice.value = deviceId;
+  await startCameraPreview();
 };
 
 const toggleMic = () => {
@@ -897,8 +1901,10 @@ const handleConnect = async () => {
 // API 不可用时保持空状态（不注入任何模拟数据）
 const loadStudentData = async () => {
   // 学生基本信息
+  const meQuery = connection.studentId ? `?studentId=${encodeURIComponent(connection.studentId)}` : ''
   try {
-    const data = await apiService.get('/api/students/me')
+    const res = await apiService.get('/api/students/me' + meQuery)
+    const data = res?.data || res || {}
     if (data && typeof data === 'object') {
       Object.assign(studentInfo, data)
       if (data.studentId && !connection.studentId) {
@@ -910,10 +1916,12 @@ const loadStudentData = async () => {
   }
 
   // 任务 / 聊天记录 / 学习记录
+  const sidQuery = connection.studentId ? `?studentId=${encodeURIComponent(connection.studentId)}` : ''
   await Promise.all([
     (async () => {
       try {
-        const data = await apiService.get('/api/students/me/tasks')
+        const res = await apiService.get('/api/students/me/tasks' + sidQuery)
+        const data = res?.data || res
         if (Array.isArray(data)) {tasks.value = data}
       } catch (e) {
         console.debug('[Student] 加载任务失败，保持空状态')
@@ -921,7 +1929,8 @@ const loadStudentData = async () => {
     })(),
     (async () => {
       try {
-        const data = await apiService.get('/api/students/me/chat-messages')
+        const res = await apiService.get('/api/students/me/chat-messages' + sidQuery)
+        const data = res?.data || res
         if (Array.isArray(data)) {chatMessages.value = data}
       } catch (e) {
         console.debug('[Student] 加载聊天记录失败，保持空状态')
@@ -929,7 +1938,8 @@ const loadStudentData = async () => {
     })(),
     (async () => {
       try {
-        const data = await apiService.get('/api/students/me/records')
+        const res = await apiService.get('/api/students/me/records' + sidQuery)
+        const data = res?.data || res
         if (Array.isArray(data)) {records.value = data}
       } catch (e) {
         console.debug('[Student] 加载学习记录失败，保持空状态')
@@ -942,6 +1952,12 @@ onMounted(() => {
   // 从后端加载学生数据（失败时保持空状态）
   loadStudentData()
 
+  // 拉取当前考试会话状态（教师端可能已开考）
+  syncExamSession()
+
+  // 🎯 未开考默认：全屏置顶接收教师直播画面（开考后由 watch(examMode) 退出）
+  enterFullscreenPin();
+
   // 🎯 监听 WebSocket 广播的直播流状态变化
   connectToSignalingServer();
 
@@ -952,6 +1968,22 @@ onMounted(() => {
     disconnectFromSignalingServer();
   };
 });
+
+onUnmounted(() => {
+  // 清理考试执行资源（摄像头/检测/计时）
+  cleanupStudentExam();
+  disconnectFromSignalingServer();
+});
+
+// 从服务器拉取考试会话快照（启动时同步，未开考时 examMode 保持 normal）
+const syncExamSession = async () => {
+  try {
+    const snap = await examSessionService.getSession();
+    applyExamSnapshot(snap);
+  } catch (e) {
+    console.debug('[学生端] 拉取考试会话失败，保持默认状态:', e?.message);
+  }
+};
 
 // ============================================
 // 信令服务器连接（接收教师端直播流信息）
@@ -1018,6 +2050,22 @@ const connectToSignalingServer = () => {
             // 教师端停止直播
             console.log('[学生端] 教师端已停止直播');
             showForcedLive.value = false;
+          } else if (data.type === EXAM_EVENTS.SETTINGS_UPDATED) {
+            // 考试设置变化（登录开关/考试信息/人数上限），只同步快照不打断当前模式
+            if (data.session) { applyExamSnapshot(data.session); }
+          } else if (data.type === EXAM_EVENTS.STARTED) {
+            // 教师端开考：进入登录界面
+            console.log('[学生端] 考试已开始，等待学生登录');
+            if (data.session) { applyExamSnapshot(data.session); }
+          } else if (data.type === EXAM_EVENTS.STOPPED) {
+            // 教师端收卷：回到正常直播模式
+            console.log('[学生端] 考试已结束');
+            if (data.session) { applyExamSnapshot(data.session); }
+          } else if (data.type === EXAM_EVENTS.STUDENT_LOGGED_IN || data.type === EXAM_EVENTS.SUBMITTED) {
+            // 其他学生登录/提交：仅刷新参与列表计数（快照由 HTTP 接口为准）
+            if (examCurrent.value) {
+              examCurrent.value = { ...examCurrent.value };
+            }
           }
         } catch (e) {
           // 忽略非 JSON 消息
@@ -1057,10 +2105,18 @@ const disconnectFromSignalingServer = () => {
 </script>
 
 <style lang="scss" scoped>
+:global(html, body) {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
 .student-window {
   width: 100vw;
   height: 100vh;
-  background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+  background: #0A101A;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1068,14 +2124,14 @@ const disconnectFromSignalingServer = () => {
 
 .title-bar {
   height: 48px;
-  background: rgba(15, 23, 42, 0.95);
+  background: #0a1525;
   backdrop-filter: blur(20px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 24px;
   -webkit-app-region: drag;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid #2d3a4f;
 
   .title {
     color: #fff;
@@ -1126,16 +2182,16 @@ const disconnectFromSignalingServer = () => {
 
 .sidebar {
   width: 220px;
-  background: rgba(15, 23, 42, 0.95);
+  background: #0a1525;
   backdrop-filter: blur(20px);
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid #2d3a4f;
 
   .logo-section {
     padding: 30px 20px;
     text-align: center;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid #2d3a4f;
 
     .logo {
       font-size: 56px;
@@ -1177,7 +2233,7 @@ const disconnectFromSignalingServer = () => {
       }
 
       &.active {
-        background: linear-gradient(135deg, #e94560 0%, #ff6b6b 100%);
+        background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
         color: #fff;
         box-shadow: 0 4px 15px rgba(233, 69, 96, 0.4);
 
@@ -1204,7 +2260,7 @@ const disconnectFromSignalingServer = () => {
     display: flex;
     align-items: center;
     gap: 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 1px solid #2d3a4f;
 
     .avatar {
       font-size: 42px;
@@ -1348,7 +2404,7 @@ const disconnectFromSignalingServer = () => {
             border-radius: 50px;
             backdrop-filter: blur(20px);
             box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            border: 1px solid #2d3a4f;
 
             .control-btn-round {
               display: flex;
@@ -1382,7 +2438,7 @@ const disconnectFromSignalingServer = () => {
               }
 
               &.hand-btn.raised {
-                border-color: #e94560;
+                border-color: #4cc9f0;
                 background: rgba(233, 69, 96, 0.35);
                 box-shadow: 0 0 15px rgba(233, 69, 96, 0.3);
 
@@ -1418,7 +2474,7 @@ const disconnectFromSignalingServer = () => {
   min-height: 0;
   background: rgba(22, 33, 62, 0.95);
   backdrop-filter: blur(20px);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid #2d3a4f;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1433,7 +2489,7 @@ const disconnectFromSignalingServer = () => {
     .panel-header {
       flex-shrink: 0; // 防止头部被压缩
       padding: 12px 20px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid #2d3a4f;
       display: flex;
       align-items: center;
       gap: 12px;
@@ -1466,7 +2522,7 @@ const disconnectFromSignalingServer = () => {
       }
 
       &::-webkit-scrollbar-track {
-        background: rgba(255, 255, 255, 0.05);
+        background: #1b263b;
       }
     }
   }
@@ -1493,7 +2549,7 @@ const disconnectFromSignalingServer = () => {
         }
 
         :deep(.el-input__wrapper) {
-          background: rgba(255, 255, 255, 0.05);
+          background: #1b263b;
           border: 1px solid rgba(255, 255, 255, 0.2);
           border-radius: 8px;
           padding: 6px 10px;
@@ -1504,7 +2560,7 @@ const disconnectFromSignalingServer = () => {
           }
 
           &:focus-within {
-            border-color: #e94560;
+            border-color: #4cc9f0;
             box-shadow: 0 0 0 2px rgba(233, 69, 96, 0.2);
           }
         }
@@ -1519,7 +2575,7 @@ const disconnectFromSignalingServer = () => {
           height: 38px;
           font-size: 14px;
           font-weight: 600;
-          background: linear-gradient(135deg, #e94560 0%, #ff6b6b 100%);
+          background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
           border: none;
           border-radius: 10px;
           box-shadow: 0 6px 16px rgba(233, 69, 96, 0.4);
@@ -1545,8 +2601,8 @@ const disconnectFromSignalingServer = () => {
       gap: 12px;
 
       .task-card {
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: #1b263b;
+        border: 1px solid #2d3a4f;
         border-radius: 10px;
         padding: 14px;
         transition: all 0.3s;
@@ -1646,7 +2702,7 @@ const disconnectFromSignalingServer = () => {
           flex-direction: row-reverse;
 
           .message-body {
-            background: linear-gradient(135deg, #e94560 0%, #ff6b6b 100%);
+            background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
           }
 
           .message-header {
@@ -1711,12 +2767,12 @@ const disconnectFromSignalingServer = () => {
     .chat-input-area {
       margin-top: 10px;
       padding-top: 10px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      border-top: 1px solid #2d3a4f;
       flex-shrink: 0;
 
       .message-input {
         :deep(.el-input__wrapper) {
-          background: rgba(255, 255, 255, 0.05);
+          background: #1b263b;
           border: 1px solid rgba(255, 255, 255, 0.2);
           border-radius: 8px;
           padding: 6px 10px;
@@ -1727,7 +2783,7 @@ const disconnectFromSignalingServer = () => {
           }
 
           .el-input-group__append {
-            background: linear-gradient(135deg, #e94560 0%, #ff6b6b 100%);
+            background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
             border: none;
             color: #fff;
             font-weight: 600;
@@ -1735,7 +2791,7 @@ const disconnectFromSignalingServer = () => {
             padding: 8px 14px;
 
             &:hover {
-              background: linear-gradient(135deg, #ff6b6b 0%, #e94560 100%);
+              background: linear-gradient(135deg, #00b4d8 0%, #4cc9f0 100%);
             }
           }
         }
@@ -1754,7 +2810,7 @@ const disconnectFromSignalingServer = () => {
         --el-table-text-color: rgba(255, 255, 255, 0.8);
         --el-table-header-text-color: rgba(255, 255, 255, 0.6);
         --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.05);
-        --el-table-border-color: rgba(255, 255, 255, 0.1);
+        --el-table-border-color: #2d3a4f;
         font-size: 13px;
       }
 
@@ -1774,8 +2830,8 @@ const disconnectFromSignalingServer = () => {
       gap: 16px;
 
       .setting-card {
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: #1b263b;
+        border: 1px solid #2d3a4f;
         border-radius: 12px;
         overflow: hidden;
         transition: all 0.3s;
@@ -1942,5 +2998,545 @@ const disconnectFromSignalingServer = () => {
   75% {
     transform: rotate(25deg) scale(1.1);
   }
+}
+
+/* ==================== 考试覆盖层 ==================== */
+.exam-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.exam-login-overlay {
+  background: linear-gradient(135deg, rgba(15, 12, 41, 0.96) 0%, rgba(48, 43, 99, 0.96) 50%, rgba(36, 36, 62, 0.96) 100%);
+
+  .exam-login-card {
+    width: 460px;
+    max-width: calc(100vw - 48px);
+    background: #1b263b;
+    border: 1px solid #2d3a4f;
+    border-radius: 20px;
+    padding: 34px 36px 30px;
+    backdrop-filter: blur(24px);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+
+    .exam-login-header {
+      text-align: center;
+      margin-bottom: 24px;
+
+      .exam-login-icon {
+        font-size: 46px;
+        display: block;
+        margin-bottom: 10px;
+      }
+
+      h2 {
+        color: #fff;
+        font-size: 22px;
+        margin: 0 0 6px;
+      }
+
+      .exam-login-subject {
+        color: rgba(255, 255, 255, 0.65);
+        font-size: 14px;
+        margin: 0 0 8px;
+      }
+
+      .exam-login-tip {
+        color: rgba(255, 255, 255, 0.5);
+        font-size: 13px;
+        margin: 0;
+      }
+    }
+
+    .exam-login-body {
+      .exam-login-form {
+        .el-form-item {
+          margin-bottom: 18px;
+
+          .el-form-item__label {
+            color: rgba(255, 255, 255, 0.8);
+          }
+        }
+
+        .exam-login-btn {
+          width: 100%;
+          margin-top: 6px;
+          height: 44px;
+          font-size: 16px;
+          border-radius: 10px;
+          background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
+          border: none;
+
+          &:hover {
+            opacity: 0.9;
+          }
+        }
+      }
+    }
+  }
+}
+
+.exam-run-overlay {
+  background: #0A101A;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 18px 22px 22px;
+  gap: 14px;
+  overflow: hidden;
+
+  .exam-run-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 16px;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid #2d3a4f;
+    border-radius: 14px;
+
+    .exam-run-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #fff;
+      font-size: 18px;
+      font-weight: 600;
+
+      .exam-run-icon {
+        font-size: 22px;
+      }
+
+      .exam-run-tag {
+        margin-left: 4px;
+      }
+    }
+
+    .exam-run-meta {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      color: rgba(255, 255, 255, 0.75);
+      font-size: 14px;
+
+      .exam-run-meta-item {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+
+        &.score {
+          color: #ffd166;
+          font-weight: 600;
+          font-size: 16px;
+        }
+      }
+    }
+  }
+
+  .exam-run-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 14px;
+
+    .exam-camera-panel {
+      flex: 1.4;
+      min-width: 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid #2d3a4f;
+
+      .exam-video {
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        object-fit: cover;
+      }
+
+      .exam-camera-status {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 20px;
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        font-size: 13px;
+        backdrop-filter: blur(8px);
+
+        .exam-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #4ade80;
+          box-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
+
+          &.mock {
+            background: #fbbf24;
+            box-shadow: 0 0 8px rgba(251, 191, 36, 0.6);
+          }
+        }
+      }
+
+      .exam-start-hint {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(2px);
+
+        p {
+          color: rgba(255, 255, 255, 0.7);
+          font-size: 13px;
+          margin: 0;
+        }
+      }
+
+      .exam-recording-status {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: rgba(0, 0, 0, 0.65);
+        color: #fff;
+        font-size: 12px;
+        backdrop-filter: blur(8px);
+        min-width: 180px;
+
+        .exam-recording-indicator {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+
+          .rec-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #6b7280;
+
+            &.active {
+              background: #ef4444;
+              box-shadow: 0 0 8px rgba(239, 68, 68, 0.8);
+              animation: rec-pulse 1.5s ease-in-out infinite;
+            }
+          }
+        }
+
+        .exam-upload-progress {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+
+          .upload-label {
+            white-space: nowrap;
+          }
+
+          .upload-detail {
+            white-space: nowrap;
+            color: rgba(255, 255, 255, 0.8);
+          }
+        }
+      }
+
+      @keyframes rec-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+      }
+    }
+
+    .exam-steps-panel {
+      flex: 1;
+      min-width: 320px;
+      max-width: 460px;
+      display: flex;
+      flex-direction: column;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid #2d3a4f;
+      border-radius: 14px;
+      padding: 14px;
+      gap: 10px;
+      overflow: hidden;
+
+      .exam-steps-title {
+        color: #fff;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .exam-steps-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+
+        .exam-step-item {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 10px 12px;
+          border-radius: 10px;
+          background: #1b263b;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          transition: all 0.2s;
+
+          &.active {
+            background: rgba(76, 201, 240, 0.14);
+            border-color: rgba(76, 201, 240, 0.55);
+            box-shadow: 0 0 12px rgba(76, 201, 240, 0.15);
+          }
+
+          &.done {
+            border-color: rgba(74, 222, 128, 0.45);
+          }
+
+          &.failed {
+            border-color: rgba(233, 69, 96, 0.5);
+          }
+
+          .exam-step-index {
+            width: 26px;
+            height: 26px;
+            flex: 0 0 26px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.75);
+            background: rgba(255, 255, 255, 0.1);
+          }
+
+          &.done .exam-step-index {
+            background: #4ade80;
+            color: #06281a;
+          }
+
+          &.failed .exam-step-index {
+            background: #e94560;
+            color: #fff;
+          }
+
+          .exam-step-content {
+            flex: 1;
+            min-width: 0;
+
+            .exam-step-name {
+              color: #fff;
+              font-size: 14px;
+              font-weight: 500;
+            }
+
+            .exam-step-desc {
+              color: rgba(255, 255, 255, 0.55);
+              font-size: 12px;
+              margin-top: 2px;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              display: -webkit-box;
+              -webkit-line-clamp: 2;
+              -webkit-box-orient: vertical;
+            }
+          }
+        }
+      }
+
+      .exam-violations {
+        max-height: 120px;
+        overflow-y: auto;
+        border-radius: 10px;
+        padding: 10px;
+        background: rgba(233, 69, 96, 0.08);
+        border: 1px solid rgba(233, 69, 96, 0.25);
+
+        .exam-violations-title {
+          color: #ffb3b3;
+          font-size: 13px;
+          font-weight: 600;
+          margin-bottom: 6px;
+        }
+
+        .exam-violation-item {
+          color: rgba(255, 200, 200, 0.85);
+          font-size: 12px;
+          padding: 3px 0;
+        }
+      }
+
+      .exam-submit-area {
+        border-top: 1px solid #2d3a4f;
+        padding-top: 12px;
+
+        .exam-submit-btn {
+          width: 100%;
+          height: 42px;
+          font-size: 15px;
+          border-radius: 10px;
+        }
+
+        .exam-submit-tip {
+          color: rgba(255, 255, 255, 0.45);
+          font-size: 12px;
+          text-align: center;
+          margin: 8px 0 0;
+        }
+      }
+    }
+  }
+}
+
+.exam-submitted-overlay {
+  background: linear-gradient(135deg, rgba(15, 12, 41, 0.96) 0%, rgba(48, 43, 99, 0.96) 50%, rgba(36, 36, 62, 0.96) 100%);
+
+  .exam-submitted-card {
+    width: 460px;
+    max-width: calc(100vw - 48px);
+    text-align: center;
+    background: #1b263b;
+    border: 1px solid #2d3a4f;
+    border-radius: 20px;
+    padding: 40px 36px;
+    backdrop-filter: blur(24px);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+
+    .exam-submitted-icon {
+      font-size: 58px;
+      margin-bottom: 10px;
+    }
+
+    h2 {
+      color: #fff;
+      font-size: 24px;
+      margin: 0 0 8px;
+    }
+
+    .exam-submitted-name {
+      color: rgba(255, 255, 255, 0.65);
+      font-size: 14px;
+      margin: 0 0 20px;
+    }
+
+    .exam-submitted-score {
+      color: #ffd166;
+      font-size: 68px;
+      font-weight: 700;
+      line-height: 1;
+
+      span {
+        font-size: 18px;
+        font-weight: 500;
+        margin-left: 4px;
+      }
+    }
+
+    .exam-submitted-tip {
+      color: rgba(255, 255, 255, 0.55);
+      font-size: 13px;
+      margin: 22px 0 0;
+    }
+  }
+}
+
+/* ==================== 摄像头预览弹窗 ==================== */
+.camera-preview-body {
+  position: relative;
+  width: 100%;
+  height: 400px;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #2d3a4f;
+
+  .camera-preview-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .camera-preview-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #9baec2;
+    font-size: 15px;
+    background: #0a1525;
+  }
+}
+
+.camera-device-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+
+  .camera-select-label {
+    color: #e0e1dd;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+}
+
+/* ==================== 全局对话框深色主题（与教师端统一） ==================== */
+:global(.el-dialog) {
+  color: #e0e1dd;
+  background: #1b263b;
+  border: 1px solid #2d3a4f;
+  border-radius: 8px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+:global(.el-dialog__header) {
+  margin: 0 !important;
+  padding: 12px 16px !important;
+  background: #0a1525;
+  border-bottom: 1px solid #2d3a4f;
+}
+
+:global(.el-dialog__title) {
+  color: #e0e1dd !important;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:global(.el-dialog__body) {
+  padding: 16px 20px 20px !important;
+  color: #e0e1dd;
+}
+
+:global(.el-dialog__footer) {
+  padding: 10px 16px 16px !important;
+  border-top: 1px solid #2d3a4f;
+}
+
+:global(.el-dialog__headerbtn .el-dialog__close) {
+  color: #9baec2 !important;
+}
+
+:global(.el-dialog__headerbtn:hover .el-dialog__close) {
+  color: #4cc9f0 !important;
 }
 </style>

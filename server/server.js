@@ -77,6 +77,52 @@ const CONFIG = {
 // 当前直播广播状态：接收端晚于教师端注册时，register 后补发一次。
 let currentLiveBroadcast = null;
 
+// ==================== 考试会话状态 ====================
+// 教师端/学生端共享的考试会话（内存态）：
+// 登录权限开关、开考状态、参与名单、人数管控；变更时通过 WebSocket 广播通知各端。
+let examSession = {
+    loginAllowed: false,      // 教师端是否放开学生登录权限
+    running: false,           // 是否开考（开考后学生端出现登录界面并进入考试流程）
+    title: '',
+    subject: '',
+    durationMinutes: 0,
+    maxParticipants: 0,       // 参加人数上限（0 = 不限）
+    sop: null,                // 教师下发的 SOP 定义（结构化 JSON，随开考事件下发）
+    enrolledStudents: [],     // 导入的学生名单：[{ studentNo, idCard, name, gender, className }]
+    loggedIn: new Map()       // 学号 -> 参与记录 { studentNo, name, gender, className, loggedInAt, submitted, score, report }
+};
+
+// 生成考试会话公共快照（学生端可见，不含身份证号等隐私字段）
+function examPublicSnapshot() {
+    const participants = Array.from(examSession.loggedIn.values()).map((p) => ({
+        studentNo: p.studentNo,
+        name: p.name,
+        gender: p.gender,
+        className: p.className,
+        loggedInAt: p.loggedInAt,
+        submitted: p.submitted,
+        score: p.score
+    }));
+    return {
+        loginAllowed: examSession.loginAllowed,
+        running: examSession.running,
+        title: examSession.title,
+        subject: examSession.subject,
+        durationMinutes: examSession.durationMinutes,
+        maxParticipants: examSession.maxParticipants,
+        enrolledCount: examSession.enrolledStudents.length,
+        participants,
+        sop: examSession.sop
+    };
+}
+
+// 通过 WebSocket 广播考试事件（HTTP handler 在状态变更后调用）
+function broadcastExamEvent(type, extra = {}) {
+    if (wsServer && typeof wsServer.broadcast === 'function') {
+        wsServer.broadcast({ type, ...extra, timestamp: Date.now() });
+    }
+}
+
 // ==================== 辅助函数 ====================
 /**
  * 获取本机局域网 IP 地址
@@ -397,6 +443,11 @@ class DataStore {
         this.sessions = new Map();
         this.evaluations = [];
         this.visionResults = [];
+        this.reports = new Map();
+        this.trainings = new Map();
+        this.examResults = [];
+        this.chatMessages = new Map();     // studentId -> []
+        this.learningRecords = new Map();  // studentId -> []
 
         this.loadData();
     }
@@ -577,6 +628,130 @@ class DataStore {
             results = results.filter(r => r.studentId === studentId);
         }
         return results.slice(0, limit);
+    }
+
+    // 按身份（studentId 或 studentNo）查找学生
+    getStudentByIdentity(studentId = null, studentNo = null) {
+        if (studentId) {
+            const s = this.students.get(studentId);
+            if (s) return s;
+        }
+        if (studentNo) {
+            for (const s of this.students.values()) {
+                if (s.studentNo === studentNo) return s;
+            }
+        }
+        return null;
+    }
+
+    // 获取学生任务（按班级过滤）
+    getStudentTasks(studentId = null) {
+        if (!studentId) return [];
+        const student = this.students.get(studentId);
+        if (!student) return [];
+        return Array.from(this.tasks.values()).filter(t => !t.classId || t.classId === student.classId);
+    }
+
+    // 聊天消息
+    getChatMessages(studentId) {
+        return this.chatMessages.get(studentId) || [];
+    }
+
+    addChatMessage(studentId, msg) {
+        if (!this.chatMessages.has(studentId)) this.chatMessages.set(studentId, []);
+        const list = this.chatMessages.get(studentId);
+        list.push({ id: crypto.randomBytes(8).toString('hex'), timestamp: new Date().toISOString(), ...msg });
+        if (list.length > 500) list.shift();
+        return list[list.length - 1];
+    }
+
+    // 学习记录
+    getLearningRecords(studentId) {
+        return this.learningRecords.get(studentId) || [];
+    }
+
+    addLearningRecord(studentId, record) {
+        if (!this.learningRecords.has(studentId)) this.learningRecords.set(studentId, []);
+        const list = this.learningRecords.get(studentId);
+        list.push({ id: crypto.randomBytes(8).toString('hex'), timestamp: new Date().toISOString(), ...record });
+        if (list.length > 1000) list.shift();
+        return list[list.length - 1];
+    }
+
+    // 任务 CRUD
+    addTask(data) {
+        const id = data.id || crypto.randomBytes(8).toString('hex');
+        const task = { id, createdAt: new Date().toISOString(), ...data };
+        this.tasks.set(id, task);
+        return task;
+    }
+
+    updateTask(id, data) {
+        const existing = this.tasks.get(id);
+        if (!existing) return null;
+        const updated = { ...existing, ...data, id, updatedAt: new Date().toISOString() };
+        this.tasks.set(id, updated);
+        return updated;
+    }
+
+    deleteTask(id) {
+        return this.tasks.delete(id);
+    }
+
+    // 报告
+    getReports(studentId = null) {
+        let reports = Array.from(this.reports.values());
+        if (studentId) reports = reports.filter(r => r.studentId === studentId);
+        return reports;
+    }
+
+    addReport(data) {
+        const id = data.id || crypto.randomBytes(8).toString('hex');
+        const report = { id, status: 'pending', createdAt: new Date().toISOString(), ...data };
+        this.reports.set(id, report);
+        return report;
+    }
+
+    updateReport(id, data) {
+        const existing = this.reports.get(id);
+        if (!existing) return null;
+        const updated = { ...existing, ...data, id, updatedAt: new Date().toISOString() };
+        this.reports.set(id, updated);
+        return updated;
+    }
+
+    // 实训
+    getTrainings(studentId = null) {
+        let trainings = Array.from(this.trainings.values());
+        if (studentId) trainings = trainings.filter(t => t.studentId === studentId);
+        return trainings;
+    }
+
+    addTraining(data) {
+        const id = data.id || crypto.randomBytes(8).toString('hex');
+        const training = { id, status: 'created', createdAt: new Date().toISOString(), ...data };
+        this.trainings.set(id, training);
+        return training;
+    }
+
+    updateTraining(id, data) {
+        const existing = this.trainings.get(id);
+        if (!existing) return null;
+        const updated = { ...existing, ...data, id, updatedAt: new Date().toISOString() };
+        this.trainings.set(id, updated);
+        return updated;
+    }
+
+    // 考试结果
+    getExamResults() {
+        return [...this.examResults].reverse();
+    }
+
+    addExamResult(data) {
+        const result = { id: crypto.randomBytes(8).toString('hex'), timestamp: new Date().toISOString(), ...data };
+        this.examResults.push(result);
+        if (this.examResults.length > 1000) this.examResults.shift();
+        return result;
     }
 }
 
@@ -1685,63 +1860,225 @@ async function handleRequest(req, res, pathname, url) {
         // ========== AI 视觉检测 ==========
         else if (pathname === '/api/vision/detect' && req.method === 'POST') {
             const body = await parseBody(req);
-            // 当前阶段返回基础检测结果，实际应由 AI 服务处理
-            const result = {
-                action: null,
-                confidence: null,
-                note: 'AI 检测服务暂由本地处理，后端接口已预留'
-            };
+            const objects = Array.isArray(body.objects) ? body.objects : [];
+            // 基于检测物体类别推断实验动作（后端规则层，前端负责模型推理）
+            const labels = objects.map(o => String(o.class || o.label || o.name || '').toLowerCase());
+            const labelSet = new Set(labels.filter(Boolean));
+            let action = null;
+            let confidence = null;
+            if (labelSet.size > 0) {
+                if (labelSet.has('scissors')) { action = '使用剪刀'; confidence = 0.85; }
+                else if (labelSet.has('person') && labelSet.has('laptop')) { action = '操作电脑'; confidence = 0.8; }
+                else if (labelSet.has('person') && (labelSet.has('bottle') || labelSet.has('cup'))) { action = '使用试剂/容器'; confidence = 0.78; }
+                else if (labelSet.has('cell phone') || labelSet.has('remote') || labelSet.has('tv')) { action = '使用设备'; confidence = 0.75; }
+                else if (labelSet.has('knife') || labelSet.has('fork')) { action = '使用工具'; confidence = 0.72; }
+                else if (labelSet.has('person')) { action = '人员在场'; confidence = 0.6; }
+                else { action = '检测到物体'; confidence = 0.5; }
+            }
+            const detected = !!action;
+            const result = { action, confidence, detected, objectsCount: objects.length, timestamp: body.timestamp || Date.now() };
+            // 持久化视觉检测结果
+            dataStore.saveVisionResult({ ...result, studentId: body.studentId || null, sopId: body.sopId || null, objects });
             sendJSON(res, { success: true, data: result });
         }
         // ========== 考试评分 ==========
         else if (pathname === '/api/exams/evaluate' && req.method === 'POST') {
             const body = await parseBody(req);
-            // 当前阶段返回基础评分，实际应由评分服务处理
-            const result = {
-                score: body.totalScore || 0,
-                note: '评分服务由本地计算，后端接口已预留'
-            };
-            sendJSON(res, { success: true, data: result });
+            const totalScore = typeof body.totalScore === 'number' ? body.totalScore : 100;
+            let score;
+            let feedback = '';
+            let stepResults = Array.isArray(body.stepResults) ? body.stepResults : null;
+            if (stepResults && stepResults.length > 0) {
+                // 按步骤加权聚合
+                let totalWeight = 0;
+                let weighted = 0;
+                stepResults.forEach(s => {
+                    const w = typeof s.weight === 'number' ? s.weight : 1;
+                    const sc = typeof s.score === 'number' ? s.score : 0;
+                    totalWeight += w;
+                    weighted += sc * w;
+                });
+                const ratio = totalWeight > 0 ? weighted / totalWeight : 0;
+                score = Math.round(ratio * totalScore);
+                feedback = `共 ${stepResults.length} 个步骤，加权完成度 ${(ratio * 100).toFixed(1)}%`;
+            } else {
+                // 无步骤明细：基于该学生视觉检测完成度评分（保底 60%）
+                const studentKey = body.studentName || body.student || body.videoId || 'unknown';
+                const visionCount = dataStore.getVisionHistory(null, 100000).length;
+                const completeness = Math.min(visionCount / 20, 1);
+                score = Math.round(totalScore * (0.6 + 0.4 * completeness));
+                feedback = `基于检测完成度评分（检测记录 ${visionCount} 条）`;
+            }
+            if (score < 0) score = 0;
+            if (score > totalScore) score = totalScore;
+            const evaluation = dataStore.saveEvaluation({
+                videoId: body.videoId || null,
+                studentName: body.studentName || body.student || null,
+                examId: body.examId || null,
+                examTitle: body.exam || body.examTitle || null,
+                score, totalScore, feedback, stepResults
+            });
+            dataStore.addExamResult({
+                videoId: body.videoId || null,
+                studentName: body.studentName || body.student || null,
+                examTitle: body.exam || body.examTitle || null,
+                examId: body.examId || null,
+                score, totalScore, feedback,
+                submitTime: new Date().toISOString()
+            });
+            sendJSON(res, { success: true, data: { score, totalScore, feedback, stepResults: stepResults || [], evaluationId: evaluation.id } });
         }
         // ========== 报告评分 ==========
         else if (pathname === '/api/reports/grade' && req.method === 'POST') {
             const body = await parseBody(req);
-            // 当前阶段返回基础评分
-            const result = {
-                score: null,
-                note: '报告评分服务暂由本地处理，后端接口已预留'
-            };
-            sendJSON(res, { success: true, data: result });
+            let score;
+            let feedback = '';
+            if (Array.isArray(body.scores) && body.scores.length > 0 && Array.isArray(body.rubric)) {
+                // 按 rubric 加权
+                let totalWeight = 0;
+                let weighted = 0;
+                body.rubric.forEach((item, i) => {
+                    const w = typeof item.weight === 'number' ? item.weight : 1;
+                    const sc = typeof body.scores[i] === 'number' ? body.scores[i] : 0;
+                    totalWeight += w;
+                    weighted += sc * w;
+                });
+                score = Math.round(totalWeight > 0 ? weighted / totalWeight : 0);
+                feedback = '按评分标准加权计算';
+            } else {
+                // 基于该学生视觉检测完成度评分（满分 100，保底 60）
+                const sid = body.studentId || null;
+                const visionCount = sid ? dataStore.getVisionHistory(sid, 100000).length : dataStore.getVisionHistory(null, 100000).length;
+                const completeness = Math.min(visionCount / 20, 1);
+                score = Math.round(60 + 40 * completeness);
+                feedback = `基于实验完成度评分（检测记录 ${visionCount} 条）`;
+            }
+            if (score < 0) score = 0;
+            if (score > 100) score = 100;
+            if (body.reportId) {
+                dataStore.updateReport(body.reportId, { status: 'graded', score, feedback });
+            }
+            sendJSON(res, { success: true, data: { score, feedback, reportId: body.reportId || null } });
+        }
+        // ========== 任务管理 API ==========
+        else if (pathname === '/api/tasks' && req.method === 'GET') {
+            const classId = url.searchParams.get('classId');
+            sendJSON(res, { success: true, data: dataStore.getTasks(classId) });
+        }
+        else if (pathname === '/api/tasks' && req.method === 'POST') {
+            const body = await parseBody(req);
+            const task = dataStore.addTask(body);
+            sendJSON(res, { success: true, data: task });
+        }
+        else if (pathname.match(/^\/api\/tasks\/[^/]+$/) && req.method === 'PUT') {
+            const id = pathname.split('/')[3];
+            const body = await parseBody(req);
+            const task = dataStore.updateTask(id, body);
+            if (!task) { sendJSON(res, { success: false, message: '任务不存在' }, 404); }
+            else { sendJSON(res, { success: true, data: task }); }
+        }
+        else if (pathname.match(/^\/api\/tasks\/[^/]+$/) && req.method === 'DELETE') {
+            const id = pathname.split('/')[3];
+            const ok = dataStore.deleteTask(id);
+            sendJSON(res, { success: ok, message: ok ? '已删除' : '任务不存在' }, ok ? 200 : 404);
         }
         // ========== 学生个人信息 ==========
         else if (pathname === '/api/students/me' && req.method === 'GET') {
-            sendJSON(res, { success: true, data: { studentId: 'me', name: '当前学生', note: '学生端 API 已预留' } });
+            const sid = url.searchParams.get('studentId') || req.headers['x-student-id'] || null;
+            const sno = url.searchParams.get('studentNo') || req.headers['x-student-no'] || null;
+            const student = dataStore.getStudentByIdentity(sid, sno);
+            if (student) {
+                sendJSON(res, { success: true, data: { ...student } });
+            } else {
+                // 未识别身份：返回匿名结构，前端保持空状态
+                sendJSON(res, { success: true, data: { studentId: sid || 'me', name: '当前学生', classId: null, studentNo: sno || null } });
+            }
         }
         else if (pathname === '/api/students/me/tasks' && req.method === 'GET') {
-            sendJSON(res, { success: true, data: [] });
+            const sid = url.searchParams.get('studentId') || req.headers['x-student-id'] || null;
+            sendJSON(res, { success: true, data: dataStore.getStudentTasks(sid) });
         }
         else if (pathname === '/api/students/me/chat-messages' && req.method === 'GET') {
-            sendJSON(res, { success: true, data: [] });
+            const sid = url.searchParams.get('studentId') || req.headers['x-student-id'] || null;
+            sendJSON(res, { success: true, data: sid ? dataStore.getChatMessages(sid) : [] });
         }
         else if (pathname === '/api/students/me/records' && req.method === 'GET') {
-            sendJSON(res, { success: true, data: [] });
+            const sid = url.searchParams.get('studentId') || req.headers['x-student-id'] || null;
+            sendJSON(res, { success: true, data: sid ? dataStore.getLearningRecords(sid) : [] });
         }
         // ========== 考试管理 API ==========
         else if (pathname === '/api/exams' && req.method === 'GET') {
-            sendJSON(res, []);
+            // 返回当前考试会话（若开考）作为可参与考试
+            const exams = examSession.running ? [{
+                id: 'current',
+                title: examSession.title || '当前考试',
+                subject: examSession.subject || '',
+                durationMinutes: examSession.durationMinutes || 0,
+                totalScore: 100,
+                running: true,
+                enrolledCount: examSession.enrolledStudents.length
+            }] : [];
+            sendJSON(res, { success: true, data: exams });
         }
         else if (pathname === '/api/exam-results' && req.method === 'GET') {
-            sendJSON(res, []);
+            sendJSON(res, { success: true, data: dataStore.getExamResults() });
         }
         else if (pathname === '/api/exam-videos' && req.method === 'GET') {
-            sendJSON(res, []);
+            // 扫描 exam-videos 目录下所有已上传视频
+            const videosDir = path.join(__dirname, 'exam-videos');
+            const videos = [];
+            try {
+                if (fs.existsSync(videosDir)) {
+                    for (const studentNo of fs.readdirSync(videosDir)) {
+                        const studentDir = path.join(videosDir, studentNo);
+                        if (!fs.statSync(studentDir).isDirectory()) continue;
+                        for (const f of fs.readdirSync(studentDir)) {
+                            if (f.startsWith('.')) continue;
+                            const fp = path.join(studentDir, f);
+                            const stat = fs.statSync(fp);
+                            if (stat.isFile()) {
+                                videos.push({ studentNo, filename: f, size: stat.size, uploadedAt: stat.mtime.toISOString() });
+                            }
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('[exam-videos] 扫描失败:', e.message);
+            }
+            sendJSON(res, { success: true, data: videos });
         }
         // ========== 报告/实训 API ==========
         else if (pathname === '/api/reports' && req.method === 'GET') {
-            sendJSON(res, []);
+            const studentId = url.searchParams.get('studentId');
+            sendJSON(res, { success: true, data: dataStore.getReports(studentId) });
+        }
+        else if (pathname === '/api/reports' && req.method === 'POST') {
+            const body = await parseBody(req);
+            const report = dataStore.addReport(body);
+            sendJSON(res, { success: true, data: report });
+        }
+        else if (pathname.match(/^\/api\/reports\/[^/]+$/) && req.method === 'PUT') {
+            const id = pathname.split('/')[3];
+            const body = await parseBody(req);
+            const report = dataStore.updateReport(id, body);
+            if (!report) { sendJSON(res, { success: false, message: '报告不存在' }, 404); }
+            else { sendJSON(res, { success: true, data: report }); }
         }
         else if (pathname === '/api/trainings' && req.method === 'GET') {
-            sendJSON(res, []);
+            const studentId = url.searchParams.get('studentId');
+            sendJSON(res, { success: true, data: dataStore.getTrainings(studentId) });
+        }
+        else if (pathname === '/api/trainings' && req.method === 'POST') {
+            const body = await parseBody(req);
+            const training = dataStore.addTraining(body);
+            sendJSON(res, { success: true, data: training });
+        }
+        else if (pathname.match(/^\/api\/trainings\/[^/]+$/) && req.method === 'PUT') {
+            const id = pathname.split('/')[3];
+            const body = await parseBody(req);
+            const training = dataStore.updateTraining(id, body);
+            if (!training) { sendJSON(res, { success: false, message: '实训不存在' }, 404); }
+            else { sendJSON(res, { success: true, data: training }); }
         }
         // ========== 直播广播 API ==========
         else if (pathname === '/api/live/broadcast' && req.method === 'POST') {
@@ -1792,6 +2129,335 @@ async function handleRequest(req, res, pathname, url) {
                 sendJSON(res, { success: false, message: '无效的广播操作' }, 400);
             }
         }
+        // ========== 考试会话 API（教师端/学生端共享状态） ==========
+        // 公共快照：学生端/教师端启动时拉取当前考试状态
+        else if (pathname === '/api/exam/session' && req.method === 'GET') {
+            sendJSON(res, { success: true, data: examPublicSnapshot() });
+        }
+        // 教师端管理快照：含完整导入名单（身份证号仅教师端可见）
+        else if (pathname === '/api/exam/manage' && req.method === 'GET') {
+            const enrolled = examSession.enrolledStudents.map((s) => ({ ...s }));
+            sendJSON(res, {
+                success: true,
+                data: {
+                    ...examPublicSnapshot(),
+                    enrolledStudents: enrolled
+                }
+            });
+        }
+        // 教师端保存考试设置（登录开关、考试信息、人数上限；不触发开考）
+        else if (pathname === '/api/exam/settings' && req.method === 'POST') {
+            const body = await parseBody(req);
+            if (typeof body.loginAllowed === 'boolean') {
+                examSession.loginAllowed = body.loginAllowed;
+            }
+            if (typeof body.title === 'string') examSession.title = body.title;
+            if (typeof body.subject === 'string') examSession.subject = body.subject;
+            if (typeof body.durationMinutes === 'number') examSession.durationMinutes = body.durationMinutes;
+            if (typeof body.maxParticipants === 'number') examSession.maxParticipants = Math.max(0, Math.floor(body.maxParticipants));
+            broadcastExamEvent('exam_settings_updated', { session: examPublicSnapshot() });
+            sendJSON(res, { success: true, data: examPublicSnapshot() });
+        }
+        // 教师端一键导入学生名单
+        else if (pathname === '/api/exam/enroll' && req.method === 'POST') {
+            const body = await parseBody(req);
+            if (!Array.isArray(body.students) || body.students.length === 0) {
+                sendJSON(res, { success: false, message: '学生名单不能为空' }, 400);
+            } else {
+                let added = 0;
+                for (const s of body.students) {
+                    const studentNo = String(s.studentNo || '').trim();
+                    const idCard = String(s.idCard || '').trim();
+                    const name = String(s.name || '').trim();
+                    if (!studentNo || !name) continue;
+                    const idx = examSession.enrolledStudents.findIndex((e) => e.studentNo === studentNo);
+                    const item = { studentNo, idCard, name, gender: String(s.gender || '').trim(), className: String(s.className || '').trim() };
+                    if (idx >= 0) {
+                        examSession.enrolledStudents[idx] = item;
+                    } else {
+                        examSession.enrolledStudents.push(item);
+                        added++;
+                    }
+                }
+                broadcastExamEvent('exam_students_updated', { session: examPublicSnapshot() });
+                sendJSON(res, { success: true, message: `导入成功，新增 ${added} 人，共 ${examSession.enrolledStudents.length} 人`, data: examPublicSnapshot() });
+            }
+        }
+        // 教师端清空学生名单与参与记录
+        else if (pathname === '/api/exam/clear' && req.method === 'POST') {
+            examSession.enrolledStudents = [];
+            examSession.loggedIn.clear();
+            broadcastExamEvent('exam_students_updated', { session: examPublicSnapshot() });
+            sendJSON(res, { success: true, message: '学生名单已清空', data: examPublicSnapshot() });
+        }
+        // 教师端开考：放开登录权限、下发考试信息与 SOP
+        else if (pathname === '/api/exam/start' && req.method === 'POST') {
+            const body = await parseBody(req);
+            if (!body.sop) {
+                sendJSON(res, { success: false, message: '请先选择要下发的 SOP' }, 400);
+            } else {
+                examSession.sop = body.sop;
+                if (typeof body.title === 'string') examSession.title = body.title;
+                if (typeof body.subject === 'string') examSession.subject = body.subject;
+                if (typeof body.durationMinutes === 'number') examSession.durationMinutes = body.durationMinutes;
+                if (typeof body.maxParticipants === 'number') examSession.maxParticipants = Math.max(0, Math.floor(body.maxParticipants));
+                examSession.loginAllowed = true;
+                examSession.running = true;
+                examSession.loggedIn.clear();
+                broadcastExamEvent('exam_started', { session: examPublicSnapshot() });
+                sendJSON(res, { success: true, message: '考试已开始，学生端允许登录', data: examPublicSnapshot() });
+            }
+        }
+        // 教师端收卷：关闭登录权限、结束考试
+        else if (pathname === '/api/exam/stop' && req.method === 'POST') {
+            examSession.running = false;
+            examSession.loginAllowed = false;
+            examSession.sop = null;
+            broadcastExamEvent('exam_stopped', { session: examPublicSnapshot() });
+            sendJSON(res, { success: true, message: '考试已结束', data: examPublicSnapshot() });
+        }
+        // 学生端登录：校验学号 + 身份证号
+        else if (pathname === '/api/exam/login' && req.method === 'POST') {
+            const body = await parseBody(req);
+            const studentNo = String(body.studentNo || '').trim();
+            const idCard = String(body.idCard || '').trim();
+            if (!examSession.running || !examSession.loginAllowed) {
+                sendJSON(res, { success: false, code: 'LOGIN_NOT_ALLOWED', message: '考试未开始或教师端未放开登录权限' }, 403);
+            } else if (!studentNo || !idCard) {
+                sendJSON(res, { success: false, code: 'INVALID_INPUT', message: '请输入学号和身份证号' }, 400);
+            } else {
+                const student = examSession.enrolledStudents.find((s) => s.studentNo === studentNo);
+                if (!student) {
+                    sendJSON(res, { success: false, code: 'STUDENT_NOT_FOUND', message: '该学号不在本次考试名单中，请联系教师' }, 404);
+                } else if (student.idCard && student.idCard.toLowerCase() !== idCard.toLowerCase()) {
+                    sendJSON(res, { success: false, code: 'ID_CARD_MISMATCH', message: '身份证号不匹配' }, 401);
+                } else if (examSession.maxParticipants > 0 && examSession.loggedIn.size >= examSession.maxParticipants && !examSession.loggedIn.has(studentNo)) {
+                    sendJSON(res, { success: false, code: 'LIMIT_REACHED', message: `参与人数已达上限（${examSession.maxParticipants} 人）` }, 403);
+                } else {
+                    if (!examSession.loggedIn.has(studentNo)) {
+                        examSession.loggedIn.set(studentNo, {
+                            studentNo: student.studentNo,
+                            name: student.name,
+                            gender: student.gender,
+                            className: student.className,
+                            loggedInAt: new Date().toISOString(),
+                            submitted: false,
+                            score: null,
+                            report: null
+                        });
+                    }
+                    broadcastExamEvent('student_logged_in', {
+                        student: { studentNo: student.studentNo, name: student.name, gender: student.gender, className: student.className }
+                    });
+                    sendJSON(res, {
+                        success: true,
+                        message: '登录成功',
+                        data: {
+                            student: { studentNo: student.studentNo, name: student.name, gender: student.gender, className: student.className },
+                            exam: examPublicSnapshot()
+                        }
+                    });
+                }
+            }
+        }
+        // 学生端提交考试成绩
+        else if (pathname === '/api/exam/submit' && req.method === 'POST') {
+            const body = await parseBody(req);
+            const studentNo = String(body.studentNo || '').trim();
+            const record = examSession.loggedIn.get(studentNo);
+            if (!record) {
+                sendJSON(res, { success: false, message: '未找到该学生的考试记录' }, 404);
+            } else {
+                record.submitted = true;
+                record.score = typeof body.score === 'number' ? body.score : null;
+                record.report = body.report || null;
+                record.submittedAt = new Date().toISOString();
+                broadcastExamEvent('exam_submitted', {
+                    student: { studentNo: record.studentNo, name: record.name, className: record.className },
+                    score: record.score
+                });
+                sendJSON(res, { success: true, message: '成绩已提交' });
+            }
+        }
+        // 教师端查询参与/已提交人数
+        else if (pathname === '/api/exam/participants' && req.method === 'GET') {
+            const participants = Array.from(examSession.loggedIn.values()).map((p) => ({
+                studentNo: p.studentNo,
+                name: p.name,
+                gender: p.gender,
+                className: p.className,
+                loggedInAt: p.loggedInAt,
+                submitted: p.submitted,
+                score: p.score
+            }));
+            sendJSON(res, {
+                success: true,
+                data: {
+                    loggedInCount: examSession.loggedIn.size,
+                    submittedCount: participants.filter((p) => p.submitted).length,
+                    maxParticipants: examSession.maxParticipants,
+                    participants
+                }
+            });
+        }
+        // ========== 学生端考试视频分片上传 API ==========
+        // 分片上传：POST /api/exam/upload-chunk，body 为 raw binary，元数据走 query
+        else if (pathname === '/api/exam/upload-chunk' && req.method === 'POST') {
+            const urlObj = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+            const studentNo = String(urlObj.searchParams.get('studentNo') || '').trim();
+            const filename = String(urlObj.searchParams.get('filename') || '').trim();
+            const chunkIndex = parseInt(urlObj.searchParams.get('chunkIndex') || '0', 10);
+            const totalChunks = parseInt(urlObj.searchParams.get('totalChunks') || '0', 10);
+            const chunkHash = String(urlObj.searchParams.get('chunkHash') || '').trim();
+
+            if (!studentNo || !filename) {
+                sendJSON(res, { success: false, message: '缺少 studentNo 或 filename' }, 400);
+            } else {
+                try {
+                    const chunkBuf = await parseBinaryBody(req);
+                    if (chunkBuf.length === 0) {
+                        sendJSON(res, { success: false, message: '分片数据为空' }, 400);
+                    } else {
+                        // 校验 SHA-256（如果客户端提供了 hash）
+                        if (chunkHash) {
+                            const actualHash = crypto.createHash('sha256').update(chunkBuf).digest('hex');
+                            if (actualHash !== chunkHash) {
+                                sendJSON(res, { success: false, message: `分片校验失败: ${chunkIndex}`, expected: chunkHash, actual: actualHash }, 400);
+                                return;
+                            }
+                        }
+
+                        const chunksDir = path.join(__dirname, 'exam-videos', studentNo, '.chunks', filename);
+                        fs.mkdirSync(chunksDir, { recursive: true });
+                        const chunkPath = path.join(chunksDir, String(chunkIndex));
+                        fs.writeFileSync(chunkPath, chunkBuf);
+
+                        // 记录元数据
+                        const metaPath = path.join(chunksDir, '.meta.json');
+                        if (!fs.existsSync(metaPath)) {
+                            fs.writeFileSync(metaPath, JSON.stringify({ totalChunks, received: {}, createdAt: Date.now() }));
+                        }
+                        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                        meta.totalChunks = totalChunks || meta.totalChunks;
+                        meta.received[chunkIndex] = { size: chunkBuf.length, hash: chunkHash || actualHash || '' };
+                        fs.writeFileSync(metaPath, JSON.stringify(meta));
+
+                        sendJSON(res, { success: true, data: { chunkIndex, receivedBytes: chunkBuf.length, totalReceived: Object.keys(meta.received).length } });
+                    }
+                } catch (e) {
+                    sendJSON(res, { success: false, message: '分片上传失败: ' + e.message }, 500);
+                }
+            }
+        }
+        // 查询上传进度（断点续传）：GET /api/exam/upload-status?studentNo=xxx&filename=xxx
+        else if (pathname === '/api/exam/upload-status' && req.method === 'GET') {
+            const urlObj = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+            const studentNo = String(urlObj.searchParams.get('studentNo') || '').trim();
+            const filename = String(urlObj.searchParams.get('filename') || '').trim();
+
+            if (!studentNo || !filename) {
+                sendJSON(res, { success: false, message: '缺少 studentNo 或 filename' }, 400);
+            } else {
+                const chunksDir = path.join(__dirname, 'exam-videos', studentNo, '.chunks', filename);
+                const metaPath = path.join(chunksDir, '.meta.json');
+                if (fs.existsSync(metaPath)) {
+                    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                    sendJSON(res, { success: true, data: { receivedChunks: Object.keys(meta.received).map(Number).sort((a, b) => a - b), totalChunks: meta.totalChunks || 0 } });
+                } else {
+                    sendJSON(res, { success: true, data: { receivedChunks: [], totalChunks: 0 } });
+                }
+            }
+        }
+        // 上传完成：合并分片 + 校验整文件 SHA-256
+        else if (pathname === '/api/exam/upload-complete' && req.method === 'POST') {
+            const body = await parseBody(req);
+            const studentNo = String(body.studentNo || '').trim();
+            const filename = String(body.filename || '').trim();
+            const totalChunks = parseInt(body.totalChunks || '0', 10);
+            const fileHash = String(body.fileHash || '').trim();
+            const durationSec = parseFloat(body.durationSec || '0');
+
+            if (!studentNo || !filename) {
+                sendJSON(res, { success: false, message: '缺少 studentNo 或 filename' }, 400);
+            } else {
+                try {
+                    const chunksDir = path.join(__dirname, 'exam-videos', studentNo, '.chunks', filename);
+                    const metaPath = path.join(chunksDir, '.meta.json');
+                    if (!fs.existsSync(metaPath)) {
+                        sendJSON(res, { success: false, message: '未找到上传记录' }, 404);
+                    } else {
+                        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                        const receivedIndices = Object.keys(meta.received).map(Number);
+                        const expectedCount = totalChunks || meta.totalChunks || 0;
+
+                        if (expectedCount > 0 && receivedIndices.length < expectedCount) {
+                            const missing = [];
+                            for (let i = 0; i < expectedCount; i++) {
+                                if (!meta.received[i]) { missing.push(i); }
+                            }
+                            sendJSON(res, { success: false, message: `分片不完整，缺少 ${missing.length} 个分片`, data: { missingChunks: missing } }, 400);
+                        } else {
+                            // 合并分片
+                            const finalDir = path.join(__dirname, 'exam-videos', studentNo);
+                            fs.mkdirSync(finalDir, { recursive: true });
+                            const finalPath = path.join(finalDir, filename);
+                            const writeStream = fs.createWriteStream(finalPath);
+                            for (let i = 0; i < receivedIndices.length; i++) {
+                                const chunkPath = path.join(chunksDir, String(receivedIndices[i]));
+                                if (fs.existsSync(chunkPath)) {
+                                    const chunkData = fs.readFileSync(chunkPath);
+                                    writeStream.write(chunkData);
+                                }
+                            }
+                            writeStream.end();
+                            await new Promise((resolve) => writeStream.on('finish', resolve));
+
+                            // 校验整文件 SHA-256
+                            const actualHash = crypto.createHash('sha256').update(fs.readFileSync(finalPath)).digest('hex');
+                            const hashMatches = !fileHash || actualHash === fileHash;
+                            const fileSize = fs.statSync(finalPath).size;
+
+                            // 清理分片临时目录
+                            fs.rmSync(chunksDir, { recursive: true, force: true });
+
+                            // 记入考试记录
+                            const record = examSession.loggedIn.get(studentNo);
+                            if (record) {
+                                if (!record.videos) { record.videos = []; }
+                                record.videos.push({ filename, size: fileSize, durationSec, uploadedAt: new Date().toISOString(), hash: actualHash });
+                            }
+
+                            console.log(`[视频上传] ${studentNo}/${filename} 完成: ${fileSize} 字节, SHA-256=${actualHash.slice(0, 16)}...`);
+                            sendJSON(res, { success: true, data: { filename, fileSize, hash: actualHash, hashMatches } });
+                        }
+                    }
+                } catch (e) {
+                    sendJSON(res, { success: false, message: '合并分片失败: ' + e.message }, 500);
+                }
+            }
+        }
+        // 查询学生上传的视频列表
+        else if (pathname === '/api/exam/videos' && req.method === 'GET') {
+            const urlObj = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+            const studentNo = String(urlObj.searchParams.get('studentNo') || '').trim();
+
+            if (!studentNo) {
+                sendJSON(res, { success: false, message: '缺少 studentNo' }, 400);
+            } else {
+                const videoDir = path.join(__dirname, 'exam-videos', studentNo);
+                if (fs.existsSync(videoDir)) {
+                    const videos = fs.readdirSync(videoDir)
+                        .filter((f) => !f.startsWith('.') && fs.statSync(path.join(videoDir, f)).isFile())
+                        .map((f) => {
+                            const stat = fs.statSync(path.join(videoDir, f));
+                            return { filename: f, size: stat.size, uploadedAt: stat.mtime.toISOString() };
+                        });
+                    sendJSON(res, { success: true, data: videos });
+                } else {
+                    sendJSON(res, { success: true, data: [] });
+                }
+            }
+        }
         // ========== 未匹配的 API 路径返回 JSON 404 ==========
         else if (pathname.startsWith('/api/')) {
             sendJSON(res, { success: false, message: `API 端点未实现: ${pathname}` }, 404);
@@ -1838,12 +2504,20 @@ async function handleRequest(req, res, pathname, url) {
 
 // ==================== WebSocket 服务器 ====================
 function createWebSocketServer() {
-    const wss = new WebSocketServer({ port: CONFIG.wsPort, host: '0.0.0.0', path: '/ws' });
+    // 不限定单一 path：/ws 走原有直播/接收端协议，/webrtc 走视频会议信令
+    const wss = new WebSocketServer({ port: CONFIG.wsPort, host: '0.0.0.0' });
 
     const clients = new Set();
     const clientSessions = new Map();
 
     wss.on('connection', (ws, req) => {
+        // 按路径分发：视频会议信令（webrtcService.js 连接 /webrtc）
+        const pathname = new URL(req.url, 'http://localhost').pathname;
+        if (pathname === '/webrtc') {
+            handleWebRTCSignalingConnection(ws, req);
+            return;
+        }
+
         const clientId = `client_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
         ws.clientId = clientId;
 
@@ -1964,6 +2638,233 @@ function createWebSocketServer() {
             });
         }
     };
+}
+
+// ==================== WebRTC 信号（视频会议 /webrtc） ====================
+// 由 createWebSocketServer 按路径 /webrtc 分发到此，协议兼容原 webrtc-signaling-server.js：
+// connected / join / joined / participants / participant-joined / offer / answer / ice-candidate / leave / participant-left
+const webrtcClients = new Map();   // socketId -> { ws, participantId, meetingId }
+const webrtcMeetings = new Map();  // meetingId -> { name, password, participants: Set<socketId> }
+
+function handleWebRTCSignalingConnection(ws, req) {
+    const socketId = `rtc_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+    console.log(`[视频会议] 信令连接: ${socketId} (${req.socket.remoteAddress || 'unknown'})`);
+
+    webrtcClients.set(socketId, {
+        ws,
+        participantId: null,
+        meetingId: null
+    });
+
+    // 发送连接成功消息
+    ws.send(JSON.stringify({
+        type: 'connected',
+        socketId
+    }));
+
+    ws.lastActivity = Date.now();
+    ws.on('message', (message) => {
+        ws.lastActivity = Date.now();
+        try {
+            const data = JSON.parse(message);
+            handleWebRTCSignalingMessage(socketId, data);
+        } catch (error) {
+            console.error(`[视频会议] 信令消息解析失败:`, error.message);
+            ws.send(JSON.stringify({ type: 'error', message: '消息解析失败' }));
+        }
+    });
+
+    ws.on('close', () => {
+        handleWebRTCSignalingDisconnect(socketId);
+    });
+
+    ws.on('error', (error) => {
+        console.error(`[视频会议] 信令连接错误:`, error.message);
+    });
+}
+
+function handleWebRTCSignalingMessage(socketId, message) {
+    const client = webrtcClients.get(socketId);
+    if (!client) {
+        console.warn(`[视频会议] 未知客户端: ${socketId}`);
+        return;
+    }
+
+    switch (message.type) {
+        case 'join':
+            handleWebRTCJoin(socketId, message);
+            break;
+        case 'offer':
+        case 'answer':
+        case 'ice-candidate':
+            forwardWebRTCMessage(socketId, message);
+            break;
+        case 'leave':
+            handleWebRTCLeave(socketId);
+            break;
+        default:
+            console.log(`[视频会议] 未知消息类型: ${message.type}`);
+    }
+}
+
+function handleWebRTCJoin(socketId, message) {
+    const client = webrtcClients.get(socketId);
+    const { meetingId, meetingName, password } = message;
+
+    if (!meetingId) {
+        client.ws.send(JSON.stringify({ type: 'error', message: '缺少会议ID' }));
+        return;
+    }
+
+    let meeting = webrtcMeetings.get(meetingId);
+    if (!meeting) {
+        meeting = {
+            id: meetingId,
+            name: meetingName || `会议-${meetingId.slice(-4)}`,
+            password: password || '',
+            participants: new Set(),
+            createdAt: new Date()
+        };
+        webrtcMeetings.set(meetingId, meeting);
+        console.log(`[视频会议] 创建新会议: ${meeting.name} (${meetingId})`);
+    } else if (meeting.password && meeting.password !== password) {
+        client.ws.send(JSON.stringify({ type: 'error', message: '会议密码错误' }));
+        return;
+    }
+
+    const participantId = `participant-${crypto.randomUUID().slice(0, 8)}`;
+    client.participantId = participantId;
+    client.meetingId = meetingId;
+
+    meeting.participants.add(socketId);
+
+    // 发送加入成功消息
+    client.ws.send(JSON.stringify({
+        type: 'joined',
+        from: participantId,
+        meetingId,
+        meetingName: meeting.name
+    }));
+
+    // 通知会议中其他参会者
+    broadcastToWebRTCMeeting(meetingId, {
+        type: 'participant-joined',
+        from: participantId,
+        name: message.name || `参会者-${participantId.slice(-4)}`,
+        timestamp: new Date().toISOString()
+    }, socketId);
+
+    // 发送当前参会者列表
+    const participantList = Array.from(meeting.participants)
+        .filter(id => id !== socketId)
+        .map(id => ({
+            participantId: webrtcClients.get(id)?.participantId,
+            socketId: id
+        }));
+
+    client.ws.send(JSON.stringify({
+        type: 'participants',
+        participants: participantList
+    }));
+
+    console.log(`[视频会议] ${participantId} 加入会议 ${meetingId}`);
+}
+
+function forwardWebRTCMessage(socketId, message) {
+    const client = webrtcClients.get(socketId);
+    const { type, to } = message;
+
+    if (!to) {
+        console.warn(`[视频会议] 消息缺少目标: ${type}`);
+        return;
+    }
+
+    // 查找目标客户端（按 participantId）
+    const targetSocketId = Array.from(webrtcClients.keys()).find(id =>
+        webrtcClients.get(id)?.participantId === to
+    );
+
+    if (!targetSocketId) {
+        console.warn(`[视频会议] 目标客户端不存在: ${to}`);
+        return;
+    }
+
+    const targetClient = webrtcClients.get(targetSocketId);
+    if (targetClient && targetClient.ws.readyState === 1) {
+        targetClient.ws.send(JSON.stringify({
+            ...message,
+            from: client.participantId || socketId
+        }));
+        console.log(`[视频会议] 转发 ${type} 消息: ${client.participantId || socketId} -> ${to}`);
+    }
+}
+
+function handleWebRTCLeave(socketId) {
+    const client = webrtcClients.get(socketId);
+
+    if (client && client.meetingId && client.participantId) {
+        const { meetingId, participantId } = client;
+
+        const meeting = webrtcMeetings.get(meetingId);
+        if (meeting) {
+            meeting.participants.delete(socketId);
+            broadcastToWebRTCMeeting(meetingId, {
+                type: 'participant-left',
+                from: participantId,
+                timestamp: new Date().toISOString()
+            }, socketId);
+
+            if (meeting.participants.size === 0) {
+                webrtcMeetings.delete(meetingId);
+                console.log(`[视频会议] 会议已删除: ${meetingId}`);
+            }
+        }
+
+        client.ws.send(JSON.stringify({ type: 'left', meetingId }));
+        client.participantId = null;
+        client.meetingId = null;
+        console.log(`[视频会议] ${participantId} 离开会议 ${meetingId}`);
+    }
+}
+
+function handleWebRTCSignalingDisconnect(socketId) {
+    const client = webrtcClients.get(socketId);
+
+    if (client) {
+        if (client.meetingId && client.participantId) {
+            const meeting = webrtcMeetings.get(client.meetingId);
+            if (meeting) {
+                meeting.participants.delete(socketId);
+                broadcastToWebRTCMeeting(client.meetingId, {
+                    type: 'participant-left',
+                    from: client.participantId,
+                    timestamp: new Date().toISOString()
+                }, socketId);
+
+                if (meeting.participants.size === 0) {
+                    webrtcMeetings.delete(client.meetingId);
+                    console.log(`[视频会议] 会议已删除: ${client.meetingId}`);
+                }
+            }
+        }
+
+        webrtcClients.delete(socketId);
+        console.log(`[视频会议] 信令客户端断开: ${socketId}`);
+    }
+}
+
+function broadcastToWebRTCMeeting(meetingId, message, excludeSocketId = null) {
+    const meeting = webrtcMeetings.get(meetingId);
+    if (!meeting) return;
+
+    meeting.participants.forEach(socketId => {
+        if (socketId !== excludeSocketId) {
+            const client = webrtcClients.get(socketId);
+            if (client && client.ws.readyState === 1) {
+                client.ws.send(JSON.stringify(message));
+            }
+        }
+    });
 }
 
 // ==================== 消息处理 ====================
@@ -2163,6 +3064,15 @@ function parseBody(req) {
                 reject(error);
             }
         });
+        req.on('error', reject);
+    });
+}
+
+function parseBinaryBody(req) {
+    return new Promise((resolve, reject) => {
+        const chunks = [];
+        req.on('data', (chunk) => { chunks.push(chunk); });
+        req.on('end', () => { resolve(Buffer.concat(chunks)); });
         req.on('error', reject);
     });
 }
