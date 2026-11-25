@@ -1,5 +1,6 @@
 // WebRTC 推流和本地摄像头服务
 import { invoke } from '@tauri-apps/api/core'
+import { sanitizeSdp } from '@/services/sdp-utils'
 
 // ==================== 类型定义 ====================
 
@@ -151,8 +152,6 @@ export async function pushWebRTCStream(
 
     const answerSdp = await response.text()
     // 使用共享的 sdp-utils 规整 answer
-    // 这里使用 CommonJS require 因为工具模块以 CommonJS 导出
-    const { sanitizeSdp } = require('@/services/sdp-utils')
     const sanitized = sanitizeSdp(answerSdp)
     await pc.setRemoteDescription(new RTCSessionDescription({
       type: 'answer',

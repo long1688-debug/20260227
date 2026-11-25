@@ -54,7 +54,6 @@
       "../models/yolox_s.onnx": "./models/yolox_s.onnx",
       "../models/isnet_rmbg.onnx": "./models/isnet_rmbg.onnx",
       "../models/ggml-small.bin": "./models/ggml-small.bin",
-      "../models/person_reid_youtu_2021nov.onnx": "./models/person_reid_youtu_2021nov.onnx",
       "*.dll": "./",
       "gstreamer_dlls/bin/*": "./",
       "gstreamer_dlls/lib/gstreamer-1.0/*": "lib/gstreamer-1.0/"

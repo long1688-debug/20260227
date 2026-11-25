@@ -175,6 +175,15 @@
           />
         </div>
 
+        <!-- 锁定状态指示器 -->
+        <div
+          v-if="getVideoSource(index)?.locked"
+          class="lock-indicator"
+          title="已锁定"
+        >
+          <el-icon><Lock /></el-icon>
+        </div>
+
         <!-- 网络质量指示器 -->
         <div
           class="network-quality-indicator"
@@ -203,7 +212,7 @@
 
 <script setup>
 import { computed, reactive } from 'vue';
-import { Document, Picture } from '@element-plus/icons-vue';
+import { Document, Picture, Lock } from '@element-plus/icons-vue';
 import VideoPreview from '@/components/VideoPreview.vue';
 import FreeCanvas from '../canvas/FreeCanvas.vue';
 import ContextMenu from '../canvas/CanvasContextMenu.vue';
@@ -291,7 +300,8 @@ const emit = defineEmits([
   'toggle-maximize', // 双击切换最大化
   'show-network-detail', // 显示网络详情
   'clear-cell', // 清空格子中的信号源
-  'show-properties' // 显示信号源属性
+  'show-properties', // 显示信号源属性
+  'distribute' // 右键菜单发起视频分发
 ]);
 
 // 右键菜单状态
@@ -345,9 +355,15 @@ const handleContextMenuAction = ({ action, source }) => {
     case 'toggleVisibility':
       sourceStore.updateSource(source.id, { visible: source.visible === false });
       break;
+    case 'toggleLock':
+      sourceStore.updateSource(source.id, { locked: !source.locked });
+      break;
     case 'filter':
     case 'properties':
       emit('show-properties', source);
+      break;
+    case 'distribute':
+      emit('distribute', source);
       break;
   }
   closeContextMenu();
@@ -481,6 +497,8 @@ const handleDoubleClick = (index) => {
 };
 
 const onDragOver = (event, index) => {
+  const source = getVideoSource(index);
+  if (source?.locked) {return;}
   emit('drag-over', event, index);
 };
 
@@ -489,6 +507,8 @@ const onDragLeave = (event) => {
 };
 
 const onDrop = (event, index) => {
+  const source = getVideoSource(index);
+  if (source?.locked) {return;}
   emit('drop', event, index);
 };
 
@@ -544,9 +564,9 @@ const getNetworkQuality = (index) => {
     return 'good';
   } else if (quality.latency < 300 && quality.packetLoss < 5) {
     return 'fair';
-  } 
+  }
     return 'poor';
-  
+
 };
 </script>
 
@@ -870,6 +890,23 @@ const getNetworkQuality = (index) => {
   display: flex;
   gap: 3px;
   z-index: 5;
+}
+
+.lock-indicator {
+  position: absolute;
+  top: $spacing-sm;
+  left: $spacing-sm;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: rgba(245, 108, 108, 0.8);
+  color: #fff;
+  font-size: 14px;
+  pointer-events: none;
 }
 
 .quality-dot {

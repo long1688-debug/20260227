@@ -18,11 +18,24 @@ export default defineConfig({
           console.log('[rename] index.student.html -> index.html')
         }
       }
+    },
+    {
+      // dev 模式下把根路径重写到学生端入口（rollupOptions.input 只影响 build）
+      name: 'rewrite-root-to-student-entry',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url === '/' || req.url === '/index.html') {
+            req.url = '/index.student.html';
+          }
+          next();
+        });
+      }
     }
   ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@oem': path.resolve(__dirname, './src/oem', process.env.VITE_OEM || 'default'),
     },
     modules: [
       path.resolve(__dirname, '../node_modules'),

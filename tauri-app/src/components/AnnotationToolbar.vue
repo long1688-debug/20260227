@@ -129,8 +129,8 @@ defineEmits([
   top: 50px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--bg-secondary, #1B263B);
-  border: 1px solid var(--border-color, #415A77);
+  background: var(--bg-secondary, #0A0F18);
+  border: 1px solid var(--border-color, #16202E);
   border-radius: 8px;
   padding: 12px 16px;
   display: flex;
@@ -142,7 +142,7 @@ defineEmits([
   .annotation-toolbar-label {
     font-size: 14px;
     font-weight: 500;
-    color: var(--text-primary, #E0E1DD);
+    color: var(--text-primary, #D6DFE9);
     margin-right: 8px;
   }
 }

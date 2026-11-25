@@ -64,7 +64,7 @@
                 </el-select>
                 <div
                   class="form-tip"
-                  style="margin-top: 8px; color: #909399; font-size: 12px;"
+                  style="margin-top: 8px; color: var(--oem-text-dim, #7D8DA1); font-size: 12px;"
                 >
                   <div v-if="localSettings.recordingMode === 'canvas'">
                     📺 通过捕获屏幕画面进行录制，兼容性最好但延迟较高
@@ -526,6 +526,63 @@
           </div>
         </el-tab-pane>
 
+        <!-- 角色切换 -->
+        <el-tab-pane
+          label="角色切换"
+          name="role"
+        >
+          <div class="settings-section">
+            <el-form label-width="140px">
+              <el-form-item label="当前角色">
+                <el-tag
+                  :type="roleStore.isTeacher ? 'primary' : 'success'"
+                  size="large"
+                >
+                  {{ roleStore.roleLabel }}
+                </el-tag>
+              </el-form-item>
+
+              <el-form-item label="切换角色">
+                <el-radio-group v-model="pendingRole">
+                  <el-radio value="teacher">
+                    教师端
+                  </el-radio>
+                  <el-radio value="student">
+                    学生端
+                  </el-radio>
+                </el-radio-group>
+              </el-form-item>
+
+              <el-form-item
+                v-if="pendingRole === 'student'"
+                label="教师端IP"
+              >
+                <el-input
+                  v-model="pendingTeacherIp"
+                  placeholder="请输入教师端IP地址"
+                  style="width: 300px"
+                />
+                <div
+                  class="form-tip"
+                  style="margin-top: 8px; color: var(--oem-text-dim, #7D8DA1); font-size: 12px;"
+                >
+                  切换为学生端后，将连接到指定教师端进行互动学习
+                </div>
+              </el-form-item>
+
+              <el-form-item>
+                <el-button
+                  type="primary"
+                  :disabled="pendingRole === roleStore.currentRole"
+                  @click="handleRoleSwitch"
+                >
+                  确认切换
+                </el-button>
+              </el-form-item>
+            </el-form>
+          </div>
+        </el-tab-pane>
+
         <!-- 关于 -->
         <el-tab-pane
           label="关于"
@@ -548,6 +605,11 @@ import { RefreshLeft, Check, FolderOpened } from '@/components/icons';
 import { ElMessage } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import { useRoleStore } from '@/stores/roleStore';
+import { useRouter } from 'vue-router';
+
+const roleStore = useRoleStore();
+const router = useRouter();
 
 // ==================== Props & Emits ====================
 
@@ -591,6 +653,29 @@ const activeTab = computed({
   get: () => props.activeTab,
   set: (val) => emit('update:activeTab', val)
 });
+
+// 角色切换状态
+const pendingRole = ref(roleStore.currentRole);
+const pendingTeacherIp = ref(roleStore.targetTeacherIp);
+
+watch(() => roleStore.currentRole, (val) => {
+  pendingRole.value = val;
+});
+watch(() => roleStore.targetTeacherIp, (val) => {
+  pendingTeacherIp.value = val;
+});
+
+const handleRoleSwitch = async () => {
+  if (pendingRole.value === 'student') {
+    await roleStore.switchToStudent(pendingTeacherIp.value);
+    router.push('/student');
+    ElMessage.success('已切换为学生端模式');
+  } else {
+    await roleStore.switchToTeacher();
+    router.push('/teacher');
+    ElMessage.success('已切换为教师端模式');
+  }
+};
 
 // 自定义码率（内部状态）
 const customVideoBitrate = ref(4000);
@@ -848,9 +933,9 @@ async function handleToggleRtmpServer() {
 // 🎯 弹窗包装类样式
 .settings-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 0;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 5px 8px;
     @include custom-scrollbar;
   }
 }
@@ -863,9 +948,9 @@ async function handleToggleRtmpServer() {
   width: 100%;
 
   .dialog-title {
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 
   .header-actions {
@@ -896,7 +981,7 @@ async function handleToggleRtmpServer() {
 
 .form-tip {
   font-size: $font-size-sm;
-  color: $text-secondary;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .registration-in-settings,
@@ -906,8 +991,8 @@ async function handleToggleRtmpServer() {
 
 /* RTMP 推流服务器样式 */
 .rtmp-server-container {
-  background: #141f2e;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
   padding: 20px;
 
@@ -917,12 +1002,12 @@ async function handleToggleRtmpServer() {
     align-items: center;
     margin-bottom: 20px;
     padding-bottom: 10px;
-    border-bottom: 1px solid #1A2A3A;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
 
     h4 {
       margin: 0;
       font-size: $font-size-base;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-weight: 600;
     }
   }
@@ -930,13 +1015,13 @@ async function handleToggleRtmpServer() {
   .rtmp-urls {
     margin-top: 20px;
     padding: 15px;
-    background: #0D1B2A;
+    background: var(--oem-app-bg, #05070C);
     border-radius: 6px;
 
     h5 {
       margin: 0 0 10px 0;
       font-size: $font-size-sm;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
 
     .url-item {
@@ -944,7 +1029,7 @@ async function handleToggleRtmpServer() {
       align-items: center;
       gap: 10px;
       padding: 8px 0;
-      border-bottom: 1px solid #1A2A3A;
+      border-bottom: 1px solid var(--oem-border, #1B2432);
 
       &:last-child {
         border-bottom: none;
@@ -952,7 +1037,7 @@ async function handleToggleRtmpServer() {
 
       .url-label {
         font-size: $font-size-sm;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         min-width: 50px;
       }
 
@@ -960,8 +1045,8 @@ async function handleToggleRtmpServer() {
         flex: 1;
         font-family: 'Courier New', monospace;
         font-size: $font-size-sm;
-        color: #4CC9F0;
-        background: #0F2035;
+        color: var(--oem-primary, #3B82F6);
+        background: var(--oem-panel-bg-2, #0E1522);
         padding: 4px 8px;
         border-radius: 4px;
         word-break: break-all;

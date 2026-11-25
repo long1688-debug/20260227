@@ -134,7 +134,7 @@ let lowLevelCount = 0; // 连续低电平计数
 let speechResultListener = null;
 let subtitleResultListener = null;
 let audioDataListener = null;
-let audioActivityTimer = null;
+const audioActivityTimer = null;
 let whisperInitialized = false;
 const MAX_RECENT = 30;
 
@@ -160,13 +160,13 @@ async function speakFeedback(text) {
  * @returns {boolean}
  */
 function fuzzyMatch(text, pattern) {
-  if (!text || !pattern) return false;
+  if (!text || !pattern) {return false;}
   const t = text.replace(/[\s，。、！？,.!?]/g, '');
   const p = pattern.replace(/[\s，。、！？,.!?]/g, '');
-  if (!t || !p) return false;
+  if (!t || !p) {return false;}
 
   // 1. 精确包含
-  if (t.includes(p)) return true;
+  if (t.includes(p)) {return true;}
 
   const tLen = t.length;
   const pLen = p.length;
@@ -180,11 +180,11 @@ function fuzzyMatch(text, pattern) {
       const sub = t.substring(i, i + pLen);
       let diff = 0;
       for (let j = 0; j < pLen; j++) {
-        if (sub[j] !== p[j]) diff++;
-        if (diff > tolerance) break;
+        if (sub[j] !== p[j]) {diff++;}
+        if (diff > tolerance) {break;}
       }
       if (diff <= tolerance) {
-        if (diff > 0) console.log(`[语音助手] 模糊匹配: "${sub}" ≈ "${p}" (差异 ${diff} 字)`);
+        if (diff > 0) {console.log(`[语音助手] 模糊匹配: "${sub}" ≈ "${p}" (差异 ${diff} 字)`);}
         return true;
       }
     }
@@ -202,7 +202,7 @@ function fuzzyMatch(text, pattern) {
     const prefix = p.substring(0, tLen);
     let diff = 0;
     for (let j = 0; j < tLen; j++) {
-      if (t[j] !== prefix[j]) diff++;
+      if (t[j] !== prefix[j]) {diff++;}
     }
     if (diff <= 1) {
       console.log(`[语音助手] 前缀匹配: "${t}" ≈ "${prefix}" (差异 ${diff} 字)`);
@@ -230,7 +230,7 @@ function fuzzyMatch(text, pattern) {
   if (pLen >= 2) {
     let foundCount = 0;
     for (let j = 0; j < pLen; j++) {
-      if (t.includes(p[j])) foundCount++;
+      if (t.includes(p[j])) {foundCount++;}
     }
     const threshold = pLen <= 4 ? 0.75 : 0.9;
     if (foundCount >= Math.ceil(pLen * threshold)) {
@@ -260,16 +260,16 @@ function fuzzyMatch(text, pattern) {
  * @returns {object|null} 匹配到的命令对象
  */
 function matchCommand(text) {
-  if (!text) return null;
+  if (!text) {return null;}
 
   // 优先匹配 phrase
   for (const cmd of COMMAND_LIST) {
-    if (fuzzyMatch(text, cmd.phrase)) return cmd;
+    if (fuzzyMatch(text, cmd.phrase)) {return cmd;}
   }
   // 其次匹配别名
   for (const cmd of COMMAND_LIST) {
     for (const alias of cmd.aliases) {
-      if (fuzzyMatch(text, alias)) return cmd;
+      if (fuzzyMatch(text, alias)) {return cmd;}
     }
   }
   return null;
@@ -279,7 +279,7 @@ function matchCommand(text) {
  * 从识别文本中提取命令部分（去除唤醒词）
  */
 function extractCommandText(text, wake) {
-  if (!text) return '';
+  if (!text) {return '';}
   let result = text;
   // 去除唤醒词（可能出现在开头或任意位置）
   const wakePattern = new RegExp(wake, 'gi');
@@ -343,11 +343,11 @@ function executeCommand(cmd, recognizedText) {
 
 // ===== 处理识别结果 =====
 function handleRecognizedText(text) {
-  if (!text || !isListening.value) return;
+  if (!text || !isListening.value) {return;}
 
   // 去除标点和首尾空格
   const cleanText = text.replace(/[\s，。、！？,.!?]/g, '').trim();
-  if (!cleanText) return;
+  if (!cleanText) {return;}
 
   recognizeCount.value++;
   lastRecognizedText.value = text;
@@ -366,11 +366,11 @@ function handleRecognizedText(text) {
       awaitingCommand.value = false;
       executeCommand(cmd, text);
       return;
-    } else {
+    } 
       console.log(`[语音助手] ❓ 未匹配到命令: "${text}"`);
       // 不播报错误，继续等待命令
       return;
-    }
+    
   }
 
   // 模糊检测唤醒词（适应口音）
@@ -387,7 +387,7 @@ function handleRecognizedText(text) {
   wakeWordDetected.value = true;
 
   // 2秒后清除唤醒词检测状态（不影响命令等待模式）
-  if (wakeWordDetectTimer) clearTimeout(wakeWordDetectTimer);
+  if (wakeWordDetectTimer) {clearTimeout(wakeWordDetectTimer);}
   wakeWordDetectTimer = setTimeout(() => {
     wakeWordDetected.value = false;
   }, 2000);
@@ -401,7 +401,7 @@ function handleRecognizedText(text) {
   assistantStatus.value = '等待命令';
 
   // 设置10秒超时
-  if (commandModeTimer) clearTimeout(commandModeTimer);
+  if (commandModeTimer) {clearTimeout(commandModeTimer);}
   commandModeTimer = setTimeout(() => {
     if (awaitingCommand.value) {
       console.log('[语音助手] ⏰ 命令模式超时');
@@ -544,7 +544,7 @@ async function startListening() {
     });
 
     // 启动麦克风状态定期检查
-    if (micCheckTimer) clearInterval(micCheckTimer);
+    if (micCheckTimer) {clearInterval(micCheckTimer);}
     micCheckTimer = setInterval(() => {
       if (isListening.value && lastAudioLevel < 0.01) {
         console.warn('[语音助手] ⚠️ 麦克风可能未正常工作，请检查设备');
@@ -632,7 +632,7 @@ async function stopListening() {
 
 // ===== 更新唤醒词 =====
 function setWakeWord(word) {
-  if (!word || !word.trim()) return;
+  if (!word || !word.trim()) {return;}
   wakeWord.value = word.trim();
   localStorage.setItem('voiceWakeWord', wakeWord.value);
   window.dispatchEvent(new CustomEvent('voice-wake-word-changed', {
@@ -650,7 +650,7 @@ function clearHistory() {
 // ===== 手动执行命令（点击命令项时）=====
 function runCommandById(commandId) {
   const cmd = COMMAND_LIST.find(c => c.id === commandId);
-  if (!cmd) return;
+  if (!cmd) {return;}
   executeCommand(cmd, `手动执行：${cmd.phrase}`);
 }
 

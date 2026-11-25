@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DetectionResult {
     pub category: String,
     pub confidence: f32,
@@ -13,15 +13,40 @@ pub struct DetectionResult {
     pub height: u32,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct FireSmokeDetectionResult {
     pub detections: Vec<DetectionResult>,
     pub has_fire: bool,
     pub has_smoke: bool,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct FireParams {
+    pub r_min: f32,
+    pub r_over_g: f32,
+    pub r_over_b: f32,
+    pub r_high: f32,
+    pub smoke_brightness_min: f32,
+    pub smoke_brightness_max: f32,
+    pub smoke_saturation_max: f32,
+}
+
+impl Default for FireParams {
+    fn default() -> Self {
+        Self {
+            r_min: 150.0,
+            r_over_g: 1.5,
+            r_over_b: 2.0,
+            r_high: 200.0,
+            smoke_brightness_min: 150.0,
+            smoke_brightness_max: 240.0,
+            smoke_saturation_max: 50.0,
+        }
+    }
+}
+
 /// 检测图像中的火焰
-fn detect_fire_in_region(img: &RgbImage, x: u32, y: u32, width: u32, height: u32) -> (u32, f32) {
+fn detect_fire_in_region(img: &RgbImage, x: u32, y: u32, width: u32, height: u32, params: &FireParams) -> (u32, f32) {
     let mut fire_pixels = 0u32;
     let total_pixels = width * height;
 
@@ -32,8 +57,7 @@ fn detect_fire_in_region(img: &RgbImage, x: u32, y: u32, width: u32, height: u32
             let g = pixel[1] as f32;
             let b = pixel[2] as f32;
 
-            // 火焰特征：高红色，中等绿色，低蓝色
-            if r > 150.0 && r > g * 1.5 && r > b * 2.0 && r > 200.0 {
+            if r > params.r_min && r > g * params.r_over_g && r > b * params.r_over_b && r > params.r_high {
                 fire_pixels += 1;
             }
         }
@@ -49,7 +73,7 @@ fn detect_fire_in_region(img: &RgbImage, x: u32, y: u32, width: u32, height: u32
 }
 
 /// 检测图像中的烟雾
-fn detect_smoke_in_region(img: &RgbImage, x: u32, y: u32, width: u32, height: u32) -> (u32, f32) {
+fn detect_smoke_in_region(img: &RgbImage, x: u32, y: u32, width: u32, height: u32, params: &FireParams) -> (u32, f32) {
     let mut smoke_pixels = 0u32;
     let total_pixels = width * height;
 
@@ -65,8 +89,7 @@ fn detect_smoke_in_region(img: &RgbImage, x: u32, y: u32, width: u32, height: u3
             let min_c = r.min(g).min(b);
             let saturation = max_c - min_c;
 
-            // 烟雾特征：中高亮度，低饱和度
-            if brightness > 150.0 && brightness < 240.0 && saturation < 50.0 {
+            if brightness > params.smoke_brightness_min && brightness < params.smoke_brightness_max && saturation < params.smoke_saturation_max {
                 smoke_pixels += 1;
             }
         }
@@ -101,7 +124,8 @@ fn decode_image(base64_data: &str) -> Result<RgbImage, String> {
 
 /// 检测火焰和烟雾
 #[tauri::command]
-pub async fn detect_fire_smoke(base64_image: String) -> Result<FireSmokeDetectionResult, String> {
+pub async fn detect_fire_smoke(base64_image: String, params: Option<FireParams>) -> Result<FireSmokeDetectionResult, String> {
+    let fire_params = params.unwrap_or_default();
     // 在后台线程中执行CPU密集型操作
     let result = tokio::task::spawn_blocking(move || {
         let img = decode_image(&base64_image)?;
@@ -123,7 +147,7 @@ pub async fn detect_fire_smoke(base64_image: String) -> Result<FireSmokeDetectio
 
                 // 检测火焰
                 let (fire_pixels, fire_ratio) =
-                    detect_fire_in_region(&img, x, y, cell_width, cell_height);
+                    detect_fire_in_region(&img, x, y, cell_width, cell_height, &fire_params);
                 if fire_ratio > 0.1 && fire_pixels > 50 {
                     has_fire = true;
                     detections.push(DetectionResult {
@@ -138,7 +162,7 @@ pub async fn detect_fire_smoke(base64_image: String) -> Result<FireSmokeDetectio
 
                 // 检测烟雾
                 let (smoke_pixels, smoke_ratio) =
-                    detect_smoke_in_region(&img, x, y, cell_width, cell_height);
+                    detect_smoke_in_region(&img, x, y, cell_width, cell_height, &fire_params);
                 if smoke_ratio > 0.15 && smoke_pixels > 100 {
                     has_smoke = true;
                     detections.push(DetectionResult {

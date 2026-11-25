@@ -1582,32 +1582,54 @@ const getReportStatusLabel = (status) => {
   return labels[status] || status;
 };
 
-const addStudent = () => {
+const addStudent = async () => {
   if (!newStudent.name || !newStudent.id || !newStudent.class) {
     ElMessage.error('请填写完整信息');
     return;
   }
-  students.value.push({
-    id: newStudent.id,
-    name: newStudent.name,
-    class: newStudent.class,
-    status: '离线',
-    progress: 0,
-    score: 0,
-    completedTasks: []
-  });
-  showAddStudent.value = false;
-  newStudent.name = '';
-  newStudent.id = '';
-  newStudent.class = '';
-  ElMessage.success('学生添加成功');
+  try {
+    const res = await apiService.post('/api/students', {
+      id: newStudent.id,
+      name: newStudent.name,
+      classId: newStudent.class,
+      studentNo: newStudent.id
+    });
+    const saved = res?.data || res || {};
+    students.value.push({
+      ...saved,
+      id: saved.id || newStudent.id,
+      name: saved.name || newStudent.name,
+      class: saved.classId || newStudent.class,
+      status: '离线',
+      progress: 0,
+      score: 0,
+      completedTasks: []
+    });
+    showAddStudent.value = false;
+    newStudent.name = '';
+    newStudent.id = '';
+    newStudent.class = '';
+    ElMessage.success('学生添加成功');
+  } catch (e) {
+    console.error('[Students] 添加学生失败:', e);
+    ElMessage.error('添加学生失败');
+  }
 };
 
-const removeStudent = (student) => {
-  const index = students.value.findIndex(s => s.id === student.id);
-  if (index > -1) {
-    students.value.splice(index, 1);
+const removeStudent = async (student) => {
+  try {
+    await ElMessageBox.confirm(`确定删除学生 "${student.name}" 吗？`, '提示', { type: 'warning' });
+  } catch {
+    return;
+  }
+  try {
+    await apiService.delete(`/api/students/${encodeURIComponent(student.id)}`);
+    const index = students.value.findIndex(s => s.id === student.id);
+    if (index > -1) {students.value.splice(index, 1);}
     ElMessage.success('学生已删除');
+  } catch (e) {
+    console.error('[Students] 删除学生失败:', e);
+    ElMessage.error('删除学生失败');
   }
 };
 
@@ -1622,40 +1644,64 @@ const assignTask = (student) => {
   showAssignTask.value = true;
 };
 
-const confirmAssignTask = () => {
-  if (!selectedTaskId.value) {
+const confirmAssignTask = async () => {
+  if (!selectedTaskId.value || !assigningStudent.value) {
     ElMessage.error('请选择任务');
     return;
   }
   const task = tasks.value.find(t => t.id === selectedTaskId.value);
-  if (task) {
-    task.assignedCount++;
+  if (!task) { ElMessage.error('任务不存在'); return; }
+  try {
+    const res = await apiService.put(`/api/tasks/${task.id}`, {
+      assignedCount: (task.assignedCount || 0) + 1,
+      assignedStudents: [...(task.assignedStudents || []), assigningStudent.value.id]
+    });
+    Object.assign(task, res?.data || res || {});
+    const student = students.value.find(s => s.id === assigningStudent.value.id);
+    if (student && !student.completedTasks?.includes(task.id)) {
+      student.assignedTasks = [...(student.assignedTasks || []), task.id];
+    }
     ElMessage.success(`已为 ${assigningStudent.value.name} 分配任务：${task.title}`);
+    showAssignTask.value = false;
+  } catch (e) {
+    console.error('[Students] 分配任务失败:', e);
+    ElMessage.error('分配任务失败');
   }
-  showAssignTask.value = false;
 };
 
-const createTask = () => {
+const createTask = async () => {
   if (!newTask.title || !newTask.description || !newTask.deadline) {
     ElMessage.error('请填写完整信息');
     return;
   }
-  tasks.value.push({
-    id: 't' + Date.now(),
-    title: newTask.title,
-    description: newTask.description,
-    deadline: newTask.deadline,
-    status: 'pending',
-    totalStudents: students.value.filter(s => s.class === newTask.targetClass).length || students.value.length,
-    assignedCount: 0,
-    completionRate: 0
-  });
-  showAddTask.value = false;
-  newTask.title = '';
-  newTask.description = '';
-  newTask.deadline = '';
-  newTask.targetClass = '';
-  ElMessage.success('任务创建成功');
+  try {
+    const res = await apiService.post('/api/tasks', {
+      title: newTask.title,
+      name: newTask.title,
+      description: newTask.description,
+      deadline: newTask.deadline,
+      classId: newTask.targetClass || null,
+      status: 'pending',
+      totalStudents: students.value.filter(s => s.class === newTask.targetClass).length || students.value.length,
+      assignedCount: 0,
+      completionRate: 0
+    });
+    const created = res?.data || res || {};
+    tasks.value.push({
+      ...created,
+      id: created.id || 't' + Date.now(),
+      title: created.title || newTask.title
+    });
+    showAddTask.value = false;
+    newTask.title = '';
+    newTask.description = '';
+    newTask.deadline = '';
+    newTask.targetClass = '';
+    ElMessage.success('任务创建成功');
+  } catch (e) {
+    console.error('[Students] 创建任务失败:', e);
+    ElMessage.error('创建任务失败');
+  }
 };
 
 const editTask = async (task) => {
@@ -1671,7 +1717,7 @@ const editTask = async (task) => {
     Object.assign(task, data);
     ElMessage.success('任务已更新');
   } catch (e) {
-    if (e === 'cancel' || e?.action === 'cancel') return;
+    if (e === 'cancel' || e?.action === 'cancel') {return;}
     console.error('[Students] 编辑任务失败:', e);
     ElMessage.error('编辑任务失败');
   }

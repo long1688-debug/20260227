@@ -128,7 +128,7 @@
 
 <script setup>
 import { ref, onMounted, computed } from 'vue'
-import { check, install, onUpdaterEvent } from '@tauri-apps/plugin-updater'
+import { check, onUpdaterEvent } from '@tauri-apps/plugin-updater'
 
 // 状态管理
 const showUpdateDialog = ref(false)
@@ -142,6 +142,10 @@ const canCancel = ref(true)
 const downloadProgress = ref(0)
 const error = ref('')
 const downloadEvent = ref(null)
+/** 下载总字节数：来自 download 事件 Started.data.contentLength */
+const downloadSize = ref(0)
+let downloadedBytes = 0
+let unlisten = null
 
 // 计算属性
 const showSkipButton = computed(() => {
@@ -226,35 +230,34 @@ async function startUpdate() {
 
     console.log('[Updater] 开始下载更新...')
 
-    await install({
-      // 下载进度回调
-      onProgress: (progress) => {
-        const { event, data, length, chunkLength } = progress
+    // 插件 v2 的进度事件挂在 download(onEvent) 上，install() 本身无参数。
+    downloadedBytes = 0
+    const update = updateInfo.value
+    if (!update) {throw new Error('没有可用的更新包')}
 
-        switch (event) {
-          case 'Started':
-            console.log(`[Updater] 开始下载，总大小: ${formatBytes(length)}`)
-            downloadProgress.value = 0
-            break
-
-          case 'Progress':
-            // 计算进度百分比
-            if (length > 0) {
-              downloadProgress.value = Math.round((data / length) * 100)
-            }
-            break
-
-          case 'Finished':
-            console.log('[Updater] 下载完成')
-            downloadProgress.value = 100
-            break
-
-          case 'Cache':
-            console.log('[Updater] 使用缓存')
-            break
-        }
+    await update.download((progress) => {
+      const { event, data } = progress
+      switch (event) {
+        case 'Started':
+          downloadSize.value = data?.contentLength || 0
+          console.log(`[Updater] 开始下载，总大小: ${formatBytes(downloadSize.value)}`)
+          downloadProgress.value = 0
+          break
+        case 'Progress':
+          // 事件里的 data 是本次分片字节数，需累加
+          downloadedBytes += data?.chunkLength || 0
+          if (downloadSize.value > 0) {
+            downloadProgress.value = Math.min(100, Math.round((downloadedBytes / downloadSize.value) * 100))
+          }
+          break
+        case 'Finished':
+          downloadedBytes = downloadSize.value || downloadedBytes
+          downloadProgress.value = 100
+          break
       }
     })
+
+    await update.install()
 
   } catch (e) {
     console.error('[Updater] 安装失败:', e)
@@ -321,9 +324,16 @@ function formatBytes(bytes) {
 }
 
 function getDownloadSize() {
-  const info = updateInfo.value
-  if (info && typeof info.length === 'number' && info.length > 0) {
-    return formatBytes(info.length)
+  // Update 类没有 length 字段；真实大小来自 download 事件 Started.data.contentLength
+  if (downloadSize.value > 0) {
+    return formatBytes(downloadSize.value)
+  }
+  // 部分更新服务器在 rawJson 中给出包大小（字节或数值字符串）
+  const raw = updateInfo.value?.rawJson
+  const hinted = raw?.length ?? raw?.size ?? raw?.bundle_size
+  const n = Number(hinted)
+  if (Number.isFinite(n) && n > 0) {
+    return `~${formatBytes(n)}`
   }
   return '~未知大小'
 }

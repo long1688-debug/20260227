@@ -1,0 +1,38 @@
+// OEM 主题变量：default（科技黑 · 近黑底 + 蓝色主色）
+:root {
+  --oem-primary: #3b82f6;
+  --oem-app-bg: #05070c;
+  --oem-canvas-bg: #060a10;
+  --oem-preview-bg: #060a10;
+  --oem-panel-bg: #0a0f18;
+  --oem-panel-bg-2: #0e1522;
+  --oem-hover: #16202e;
+  --oem-border: #1b2432;
+  --oem-text: #d6dfe9;
+  --oem-text-dim: #7d8da1;
+
+  --bg-primary: #060a10;
+  --bg-secondary: #0a0f18;
+  --bg-tertiary: #0e1522;
+  --color-primary: #3b82f6;
+  --border-color: #1b2432;
+  --text-primary: #d6dfe9;
+  --text-secondary: #93a4b8;
+  --text-regular: #c3cfdd;
+
+  /* Element Plus 主色对齐科技蓝 */
+  --el-color-primary: #3b82f6;
+  --el-color-primary-light-3: #76a8f9;
+  --el-color-primary-light-5: #93c0fa;
+  --el-color-primary-light-7: #b0d9fc;
+  --el-color-primary-light-8: #bfe5fd;
+  --el-color-primary-light-9: #d2f1fe;
+  --el-color-primary-dark-2: #2f68c5;
+
+  /* 字体：本 OEM 字体栈 */
+  --oem-font: 'Microsoft YaHei', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+body {
+  font-family: var(--oem-font);
+}

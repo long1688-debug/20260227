@@ -9,6 +9,8 @@
 import { defineStore } from 'pinia';
 import { ref, computed, reactive } from 'vue';
 import { useStudentStore } from './studentStore';
+import { readFile, writeFile, mkdir } from '@tauri-apps/plugin-fs';
+import { appDataDir, join } from '@tauri-apps/api/path';
 
 export const useReceiverStore = defineStore('receiver', () => {
   // ==================== State ====================
@@ -30,6 +32,13 @@ export const useReceiverStore = defineStore('receiver', () => {
    */
   const streamingStates = reactive({});
 
+  /**
+   * 画面-接收端分配映射
+   * key: sourceId (信号源ID), value: receiverId (接收端ID)
+   * 表示某个信号源画面被分配投屏到哪个接收端
+   */
+  const sourceReceiverMap = reactive({});
+
   let receiverCounter = 0;
   const generateId = () => {
     receiverCounter++;
@@ -47,7 +56,7 @@ export const useReceiverStore = defineStore('receiver', () => {
 
     // 学生接收端
     for (const student of studentStore.students) {
-      if (!student.online) {continue;}
+      if (!student.online) { continue; }
 
       const rid = `student-${student.id}`;
       const ss = streamingStates[rid] || {};
@@ -117,6 +126,32 @@ export const useReceiverStore = defineStore('receiver', () => {
   const genericCount = computed(() => genericReceivers.value.length);
   const connectedGenericCount = computed(() => genericReceivers.value.filter(r => r.connected).length);
 
+  /**
+   * 获取被分配到指定接收端的信号源列表
+   */
+  const getSourcesByReceiver = (receiverId) => {
+    return Object.entries(sourceReceiverMap)
+      .filter(([, rid]) => rid === receiverId)
+      .map(([sourceId]) => sourceId);
+  };
+
+  /**
+   * 获取指定信号源被分配到的接收端ID
+   */
+  const getReceiverBySource = (sourceId) => {
+    return sourceReceiverMap[sourceId] || null;
+  };
+
+  /**
+   * 获取所有已分配的信号源-接收端映射
+   */
+  const allAssignments = computed(() => {
+    return Object.entries(sourceReceiverMap).map(([sourceId, receiverId]) => ({
+      sourceId,
+      receiverId
+    }));
+  });
+
   // ==================== Actions ====================
 
   function addGenericReceiver(config) {
@@ -162,7 +197,7 @@ export const useReceiverStore = defineStore('receiver', () => {
 
   function removeGenericReceiver(id) {
     const idx = genericReceivers.value.findIndex(r => r.id === id);
-    if (idx === -1) {return false;}
+    if (idx === -1) { return false; }
     // 断开连接
     disconnectReceiver(id);
     // 清理推流状态
@@ -175,7 +210,7 @@ export const useReceiverStore = defineStore('receiver', () => {
 
   function updateGenericReceiver(id, updates) {
     const receiver = genericReceivers.value.find(r => r.id === id);
-    if (!receiver) {return false;}
+    if (!receiver) { return false; }
     Object.assign(receiver, updates);
     saveToStorage();
     return true;
@@ -188,7 +223,7 @@ export const useReceiverStore = defineStore('receiver', () => {
    */
   function setCapability(id, capability, enabled) {
     const gr = genericReceivers.value.find(r => r.id === id);
-    if (!gr) {return false;}
+    if (!gr) { return false; }
 
     const fieldMap = {
       camera: 'cameraEnabled',
@@ -197,7 +232,7 @@ export const useReceiverStore = defineStore('receiver', () => {
       handRaise: 'handRaised'
     };
     const field = fieldMap[capability];
-    if (!field) {return false;}
+    if (!field) { return false; }
 
     gr[field] = enabled;
 
@@ -217,7 +252,7 @@ export const useReceiverStore = defineStore('receiver', () => {
    */
   function reportCapability(id, capability, enabled) {
     const gr = genericReceivers.value.find(r => r.id === id);
-    if (!gr) {return false;}
+    if (!gr) { return false; }
 
     const fieldMap = {
       camera: 'cameraEnabled',
@@ -354,15 +389,15 @@ export const useReceiverStore = defineStore('receiver', () => {
    */
   function handleIncomingMessage(receiverId, message) {
     const receiver = genericReceivers.value.find(r => r.id === receiverId);
-    if (!receiver) {return;}
+    if (!receiver) { return; }
 
     switch (message.type) {
       case 'capability-report':
         // 接收端上报自身能力状态
-        if (message.cameraEnabled !== undefined) {receiver.cameraEnabled = message.cameraEnabled;}
-        if (message.remoteDesktopEnabled !== undefined) {receiver.remoteDesktopEnabled = message.remoteDesktopEnabled;}
-        if (message.audioEnabled !== undefined) {receiver.audioEnabled = message.audioEnabled;}
-        if (message.handRaised !== undefined) {receiver.handRaised = message.handRaised;}
+        if (message.cameraEnabled !== undefined) { receiver.cameraEnabled = message.cameraEnabled; }
+        if (message.remoteDesktopEnabled !== undefined) { receiver.remoteDesktopEnabled = message.remoteDesktopEnabled; }
+        if (message.audioEnabled !== undefined) { receiver.audioEnabled = message.audioEnabled; }
+        if (message.handRaised !== undefined) { receiver.handRaised = message.handRaised; }
         break;
 
       case 'hand_raise':
@@ -389,7 +424,7 @@ export const useReceiverStore = defineStore('receiver', () => {
     let count = 0;
     for (const receiver of genericReceivers.value) {
       if (receiver.teacherIP && !receiver.connected && !receiver.connecting) {
-        if (connectReceiver(receiver.id)) {count++;}
+        if (connectReceiver(receiver.id)) { count++; }
       }
     }
     console.log(`[ReceiverStore] 批量连接 ${count} 个接收端`);
@@ -413,7 +448,7 @@ export const useReceiverStore = defineStore('receiver', () => {
   let heartbeatTimer = null;
 
   function startHeartbeat() {
-    if (heartbeatTimer) {return;}
+    if (heartbeatTimer) { return; }
     heartbeatTimer = setInterval(() => {
       for (const [id, ws] of Object.entries(connections)) {
         if (ws.readyState === WebSocket.OPEN) {
@@ -433,31 +468,116 @@ export const useReceiverStore = defineStore('receiver', () => {
   // ==================== 推流状态管理 ====================
 
   function setReceiverStreaming(id, isStreaming) {
-    if (!streamingStates[id]) {streamingStates[id] = {};}
+    if (!streamingStates[id]) { streamingStates[id] = {}; }
     streamingStates[id].isStreaming = isStreaming;
-    if (!isStreaming) {streamingStates[id].stats = null;}
+    if (!isStreaming) { streamingStates[id].stats = null; }
   }
 
   function setReceiverSource(id, sourceId) {
-    if (!streamingStates[id]) {streamingStates[id] = {};}
+    if (!streamingStates[id]) { streamingStates[id] = {}; }
     streamingStates[id].sourceId = sourceId;
     // 同步到通用接收端持久化字段
     const gr = genericReceivers.value.find(r => r.id === id);
-    if (gr) {gr.sourceId = sourceId;}
+    if (gr) { gr.sourceId = sourceId; }
   }
 
   function setReceiverStats(id, stats) {
-    if (!streamingStates[id]) {streamingStates[id] = {};}
+    if (!streamingStates[id]) { streamingStates[id] = {}; }
     streamingStates[id].stats = stats;
+  }
+
+  /**
+   * 分配信号源到接收端（多画面分别投屏）
+   */
+  function assignSourceToReceiver(sourceId, receiverId) {
+    sourceReceiverMap[sourceId] = receiverId;
+    saveToStorage();
+    const receiver = getReceiverById(receiverId);
+    if (receiver) {
+      sendMessage(receiverId, {
+        type: 'source-assignment',
+        sourceId,
+        receiverId,
+        action: 'assign',
+        timestamp: Date.now()
+      });
+      console.log(`[ReceiverStore] 分配信号源 ${sourceId} -> 接收端 ${receiver.name}`);
+    }
+  }
+
+  /**
+   * 取消信号源到接收端的分配
+   */
+  function unassignSourceFromReceiver(sourceId) {
+    const oldReceiverId = sourceReceiverMap[sourceId];
+    if (oldReceiverId) {
+      delete sourceReceiverMap[sourceId];
+      saveToStorage();
+      sendMessage(oldReceiverId, {
+        type: 'source-assignment',
+        sourceId,
+        action: 'unassign',
+        timestamp: Date.now()
+      });
+      console.log(`[ReceiverStore] 取消分配信号源 ${sourceId}`);
+    }
+  }
+
+  /**
+   * 批量分配多个信号源到同一个接收端
+   */
+  function assignSourcesToReceiver(sourceIds, receiverId) {
+    for (const sourceId of sourceIds) {
+      sourceReceiverMap[sourceId] = receiverId;
+    }
+    saveToStorage();
+    const receiver = getReceiverById(receiverId);
+    if (receiver) {
+      sendMessage(receiverId, {
+        type: 'source-assignment',
+        sourceIds,
+        receiverId,
+        action: 'batch-assign',
+        timestamp: Date.now()
+      });
+      console.log(`[ReceiverStore] 批量分配 ${sourceIds.length} 个信号源 -> 接收端 ${receiver.name}`);
+    }
+  }
+
+  /**
+   * 清除所有分配关系
+   */
+  function clearAllAssignments() {
+    const oldMap = { ...sourceReceiverMap };
+    for (const [sourceId, receiverId] of Object.entries(oldMap)) {
+      sendMessage(receiverId, {
+        type: 'source-assignment',
+        sourceId,
+        action: 'unassign',
+        timestamp: Date.now()
+      });
+    }
+    for (const key of Object.keys(sourceReceiverMap)) {
+      delete sourceReceiverMap[key];
+    }
+    saveToStorage();
+    console.log('[ReceiverStore] 已清除所有画面分配');
   }
 
   function getReceiverById(id) {
     return allReceivers.value.find(r => r.id === id);
   }
 
-  // ==================== 持久化 ====================
+  // ==================== 持久化（Tauri 文件系统） ====================
 
-  function saveToStorage() {
+  async function getReceiversFilePath() {
+    const baseDir = await appDataDir();
+    const dataDir = await join(baseDir, 'data');
+    await mkdir(dataDir, { recursive: true }).catch(() => { });
+    return await join(dataDir, 'receivers.json');
+  }
+
+  async function saveToStorage() {
     try {
       const data = genericReceivers.value.map(r => ({
         id: r.id,
@@ -471,17 +591,23 @@ export const useReceiverStore = defineStore('receiver', () => {
         sourceId: r.sourceId,
         capabilities: r.capabilities
       }));
-      localStorage.setItem('receiver-store-generic', JSON.stringify(data));
+      const filePath = await getReceiversFilePath();
+      const text = JSON.stringify({ receivers: data, assignments: sourceReceiverMap }, null, 2);
+      await writeFile(filePath, new TextEncoder().encode(text));
     } catch (e) {
       console.warn('[ReceiverStore] 持久化失败:', e);
     }
   }
 
-  function loadFromStorage() {
+  async function loadFromStorage() {
     try {
-      const saved = localStorage.getItem('receiver-store-generic');
-      if (saved) {
-        const data = JSON.parse(saved);
+      const filePath = await getReceiversFilePath();
+      const bytes = await readFile(filePath);
+      const text = new TextDecoder().decode(bytes);
+      const parsed = JSON.parse(text);
+      const data = Array.isArray(parsed) ? parsed : (parsed.receivers || []);
+      const savedAssignments = Array.isArray(parsed) ? {} : (parsed.assignments || {});
+      if (Array.isArray(data)) {
         genericReceivers.value = data.map(r => ({
           ...r,
           macAddress: r.macAddress || '',
@@ -498,8 +624,29 @@ export const useReceiverStore = defineStore('receiver', () => {
         }));
         console.log(`[ReceiverStore] 恢复 ${data.length} 个接收端`);
       }
+      if (savedAssignments && typeof savedAssignments === 'object') {
+        for (const [key, val] of Object.entries(savedAssignments)) {
+          sourceReceiverMap[key] = val;
+        }
+        console.log(`[ReceiverStore] 恢复 ${Object.keys(savedAssignments).length} 个画面分配`);
+      }
     } catch (e) {
-      console.warn('[ReceiverStore] 恢复失败:', e);
+      try {
+        const saved = localStorage.getItem('receiver-store-generic');
+        if (saved) {
+          const data = JSON.parse(saved);
+          genericReceivers.value = data.map(r => ({
+            ...r,
+            macAddress: r.macAddress || '',
+            isStreaming: false, connected: false, connecting: false,
+            connectionError: null, stats: null, cameraEnabled: false,
+            remoteDesktopEnabled: false, audioEnabled: false,
+            handRaised: false, networkQuality: 'unknown'
+          }));
+          console.log(`[ReceiverStore] 从 localStorage 恢复 ${data.length} 个接收端（迁移）`);
+          saveToStorage();
+        }
+      } catch (_) { }
     }
   }
 
@@ -515,6 +662,10 @@ export const useReceiverStore = defineStore('receiver', () => {
     connectedGenericCount,
     connections,
     streamingStates,
+    sourceReceiverMap,
+    allAssignments,
+    getSourcesByReceiver,
+    getReceiverBySource,
     // CRUD
     addGenericReceiver,
     removeGenericReceiver,
@@ -536,6 +687,11 @@ export const useReceiverStore = defineStore('receiver', () => {
     setReceiverStreaming,
     setReceiverSource,
     setReceiverStats,
+    // 画面分配
+    assignSourceToReceiver,
+    unassignSourceFromReceiver,
+    assignSourcesToReceiver,
+    clearAllAssignments,
     saveToStorage
   };
 });

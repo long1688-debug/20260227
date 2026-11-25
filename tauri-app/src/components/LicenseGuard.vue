@@ -25,7 +25,6 @@
       class="license-activation"
     >
       <div class="activation-header">
-        <h2>{{ isTrialLicense ? '试用许可证' : '软件许可证激活' }}</h2>
         <p>{{ isTrialLicense ? '当前为试用授权，激活正式许可证后可长期使用' : '请激活软件许可证以继续使用教师端功能' }}</p>
       </div>
 
@@ -58,16 +57,15 @@
           <el-button
             type="primary"
             size="default"
-            style="width: 100%; --el-button-bg-color: #415A77; --el-button-border-color: #415A77; --el-button-text-color: #E0E1DD; --el-button-hover-bg-color: #778DA9; --el-button-hover-border-color: #778DA9; --el-button-hover-text-color: #0D1B2A; --el-color-primary: #415A77; --el-color-primary-light-3: #778DA9; --el-color-primary-light-5: #9aabc0; --el-color-primary-light-7: #bdc8d6; --el-color-primary-light-9: #e8edf2; --el-color-primary-dark-2: #31465f;"
+            style="width: 100%; --el-button-bg-color: var(--oem-text-dim, #7D8DA1); --el-button-border-color: var(--oem-text-dim, #7D8DA1); --el-button-text-color: var(--oem-text, #D6DFE9); --el-button-hover-bg-color: var(--oem-text-dim, #7D8DA1); --el-button-hover-border-color: var(--oem-text-dim, #7D8DA1); --el-button-hover-text-color: var(--oem-app-bg, #05070C); --el-color-primary: var(--oem-primary, #3B82F6); --el-color-primary-light-3: var(--oem-text-dim, #7D8DA1); --el-color-primary-light-5: #9aabc0; --el-color-primary-light-7: #bdc8d6; --el-color-primary-light-9: #e8edf2; --el-color-primary-dark-2: #31465f;"
             @click="$emit('license-verified')"
           >
-            进入系统
+            进入系统{{ trialCountdown > 0 ? ` (${trialCountdown}s)` : '' }}
           </el-button>
           <el-button
-            link
             type="primary"
             size="default"
-            style="width: 100%; --el-color-primary: #778DA9; --el-color-primary-light-5: #9aabc0;"
+            style="width: 100%; margin-top: 12px; --el-button-bg-color: var(--oem-panel-bg, #0A0F18); --el-button-border-color: var(--oem-text-dim, #7D8DA1); --el-button-text-color: var(--oem-text, #D6DFE9); --el-button-hover-bg-color: var(--oem-text-dim, #7D8DA1); --el-button-hover-border-color: var(--oem-text-dim, #7D8DA1); --el-button-hover-text-color: var(--oem-text, #D6DFE9); --el-color-primary: var(--oem-primary, #3B82F6); --el-color-primary-light-3: var(--oem-text-dim, #7D8DA1); --el-color-primary-light-5: #9aabc0; --el-color-primary-light-7: #bdc8d6; --el-color-primary-light-9: #e8edf2; --el-color-primary-dark-2: #31465f;"
             @click="showUpgradeForm = !showUpgradeForm"
           >
             {{ showUpgradeForm ? '收起许可证输入' : '已有正式许可证？立即激活' }}
@@ -131,6 +129,26 @@
                 {{ activating ? '激活中...' : '激活许可证' }}
               </el-button>
             </el-form-item>
+            <el-form-item>
+              <el-button
+                type="primary"
+                size="default"
+                plain
+
+                :loading="importing"
+                style="width: 100%;"
+                @click="triggerLicenseFileInput"
+              >
+                {{ importing ? '导入中...' : '导入授权文件(.lic)' }}
+              </el-button>
+              <input
+                ref="licenseFileInput"
+                type="file"
+                accept=".lic"
+                style="display: none;"
+                @change="importLicenseFile"
+              >
+            </el-form-item>
           </el-form>
         </div>
 
@@ -140,7 +158,9 @@
           class="trial-info"
         >
           <div class="trial-info-content">
-            <el-icon class="trial-icon"><WarningFilled /></el-icon>
+            <el-icon class="trial-icon">
+              <WarningFilled />
+            </el-icon>
             <div class="trial-text">
               <span class="trial-title">试用版</span>
               <span class="trial-countdown">
@@ -184,15 +204,15 @@
             type="warning"
             size="default"
             :loading="startingTrial"
-            style="width: 100%; background: #0F2035 !important; border-color: #2D3A4F !important; color: #E0E1DD !important;"
+            style="width: 100%; background: var(--oem-panel-bg-2, #0E1522) !important; border-color: var(--oem-border, #1B2432) !important; color: var(--oem-text, #D6DFE9) !important;"
             @click="startTrial"
           >
-             未注册试用30分钟
+            未注册试用30分钟
           </el-button>
           <el-button
             type="danger"
             size="default"
-            style="width: 100%; background: #0F2035 !important; border-color: #2D3A4F !important; color: #E0E1DD !important;"
+            style="width: 100%; background: var(--oem-panel-bg-2, #0E1522) !important; border-color: var(--oem-border, #1B2432) !important; color: var(--oem-text, #D6DFE9) !important;"
             @click="handleExit"
           >
             退出
@@ -218,7 +238,7 @@
               type="primary"
               @click="$emit('license-verified')"
             >
-              进入系统
+              进入系统{{ activatedCountdown > 0 ? ` (${activatedCountdown}s)` : '' }}
             </el-button>
           </template>
         </el-result>
@@ -228,7 +248,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { WarningFilled, Loading } from '@element-plus/icons-vue';
 import { useTrial } from '../composables/useTrial';
@@ -258,6 +278,9 @@ const isActivated = ref(false);
 const registrationInfo = ref(null);
 const serverOnline = ref(false);
 const activating = ref(false);
+
+const importing = ref(false);
+const licenseFileInput = ref(null);
 const showLicenseDetails = ref(false);
 
 // 许可证检测中：只在拿到结果前渲染"检测中"过渡，
@@ -359,24 +382,31 @@ onMounted(async () => {
       await checkServerStatus();
     }
   } else {
-    // 停留在激活页：同样要把窗口还原成初始尺寸（见 restoreWindowSize）
-    await restoreWindowSize();
+    // 停留在激活页：渲染卡片后把窗口设为固定尺寸（见 restoreWindowSize）
     checking.value = false;
+    await nextTick();
+    await restoreWindowSize();
   }
 });
 
+/** 授权页固定窗口尺寸（宽 x 高，逻辑像素），改尺寸只需改这里 */
+const LICENSE_WINDOW_WIDTH = 600;
+const LICENSE_WINDOW_HEIGHT = 446;
+
 /**
- * 把主窗口还原成 600×640 初始尺寸（激活页渲染前调用）。
+ * 把主窗口还原成授权页固定尺寸并居中（激活页渲染后调用）。
  *
  * 场景：上一次进入过教师端主界面（窗口已最大化），按 F5 刷新后窗口仍是最大化态，
  * 而激活页的 body 背景是不透明深色 —— 于是一整块全屏背景压在其它软件上，
  * 既"尺寸不对"，也挡住并吃掉了对其他软件的点击。
  *
+ * 尺寸固定，不再随卡片内容动态计算：内容变化（出现试用倒计时、展开正式码表单等）
+ * 也不会再挤压底部按钮的显示空间。
  * 只做必要动作：非全屏时 setFullscreen(false) 是空操作；未最大化时跳过 unmaximize；
- * setSize 由 tauri.conf.json 的 min/max（600×640）兜底，位置沿用原居中位置。
+ * setSize 后调用 center() 重新居中（setSize 本身保持左上角不动，缩小后窗口会偏向屏幕左上）。
  */
 async function restoreWindowSize() {
-  if (!window.__TAURI__) return;
+  if (!window.__TAURI__) {return;}
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     const win = getCurrentWindow();
@@ -385,8 +415,12 @@ async function restoreWindowSize() {
     if (await win.isMaximized()) {
       await win.unmaximize();
     }
-    await win.setSize({ type: 'Logical', width: 600, height: 640 });
-    console.log('[LicenseGuard] 激活页窗口已还原为 600×640');
+
+    await win.setSize({ type: 'Logical', width: LICENSE_WINDOW_WIDTH, height: LICENSE_WINDOW_HEIGHT });
+    // setSize 只改尺寸、保持左上角不动，缩小后会偏向屏幕左上；
+    // 因此调整尺寸后必须重新居中，否则激活窗不会居中显示。
+    await win.center();
+    console.log('[LicenseGuard] 激活页窗口固定尺寸:', LICENSE_WINDOW_WIDTH, 'x', LICENSE_WINDOW_HEIGHT);
   } catch (error) {
     // 还原失败不阻断激活流程（权限缺失、窗口已销毁等）
     console.warn('[LicenseGuard] 还原窗口尺寸失败:', error);
@@ -462,11 +496,12 @@ async function checkLicenseStatus(autoEnter = false, opts = {}) {
   } finally {
     // 未走"永久码直接进入"的分支，结束过渡态，渲染真正的页面
     if (!(autoEnter && isActivated.value && !isTrialLicense.value)) {
-      // 激活页将要渲染：先把窗口还原成 600×640，避免以最大化态渲染激活页
+      // 先结束过渡态让卡片渲染，再按卡片实际高度调整窗口，避免底部大片留白
+      checking.value = false;
       if (restoreWindow) {
+        await nextTick();
         await restoreWindowSize();
       }
-      checking.value = false;
     }
   }
 }
@@ -490,8 +525,70 @@ function stopExpiryTicker() {
   }
 }
 
+// 试用码进入系统倒计时：5秒后自动进入
+const trialCountdown = ref(0);
+let trialCountdownTimer = null;
+
+function startTrialCountdown() {
+  if (trialCountdownTimer) {clearInterval(trialCountdownTimer);}
+  trialCountdown.value = 5;
+  trialCountdownTimer = setInterval(() => {
+    trialCountdown.value--;
+    if (trialCountdown.value <= 0) {
+      clearInterval(trialCountdownTimer);
+      trialCountdownTimer = null;
+      emit('license-verified');
+    }
+  }, 1000);
+}
+
+function stopTrialCountdown() {
+  if (trialCountdownTimer) {
+    clearInterval(trialCountdownTimer);
+    trialCountdownTimer = null;
+  }
+  trialCountdown.value = 0;
+}
+
+watch(isTrialLicense, (val) => {
+  if (val) {startTrialCountdown();}
+  else {stopTrialCountdown();}
+});
+
+// 已激活正式码进入系统倒计时：5秒后自动进入
+const activatedCountdown = ref(0);
+let activatedCountdownTimer = null;
+
+function startActivatedCountdown() {
+  if (activatedCountdownTimer) {clearInterval(activatedCountdownTimer);}
+  activatedCountdown.value = 5;
+  activatedCountdownTimer = setInterval(() => {
+    activatedCountdown.value--;
+    if (activatedCountdown.value <= 0) {
+      clearInterval(activatedCountdownTimer);
+      activatedCountdownTimer = null;
+      emit('license-verified');
+    }
+  }, 1000);
+}
+
+function stopActivatedCountdown() {
+  if (activatedCountdownTimer) {
+    clearInterval(activatedCountdownTimer);
+    activatedCountdownTimer = null;
+  }
+  activatedCountdown.value = 0;
+}
+
+watch(isActivated, (val) => {
+  if (val && !isTrialLicense.value) {startActivatedCountdown();}
+  else {stopActivatedCountdown();}
+});
+
 onUnmounted(() => {
   stopExpiryTicker();
+  stopTrialCountdown();
+  stopActivatedCountdown();
 });
 
 async function checkServerStatus() {
@@ -618,9 +715,45 @@ async function activateLicense() {
     }
   } catch (error) {
     console.error('激活许可证失败:', error);
-    ElMessage.error('激活失败: ' + error.message);
+    const errMsg = typeof error === 'string' ? error : (error?.message || JSON.stringify(error));
+    ElMessage.error('激活失败: ' + errMsg);
   } finally {
     activating.value = false;
+  }
+}
+
+
+function triggerLicenseFileInput() {
+  licenseFileInput.value?.click();
+}
+
+async function importLicenseFile(event) {
+  const file = event.target.files?.[0];
+  if (!file) { return; }
+  importing.value = true;
+  try {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let content;
+    if (bytes.length > 4 && bytes[0] === 0x54 && bytes[1] === 0x4C && bytes[2] === 0x46 && bytes[3] === 0x31) {
+      const decrypted = new Uint8Array(bytes.length - 4);
+      for (let i = 4; i < bytes.length; i++) {decrypted[i - 4] = bytes[i] ^ 0xA5;}
+      content = new TextDecoder().decode(decrypted).trim();
+    } else {
+      content = new TextDecoder().decode(bytes).trim();
+    }
+    if (!content) {
+      ElMessage.warning('授权文件为空');
+      return;
+    }
+    activationForm.value.registrationCode = content;
+    await activateLicense();
+  } catch (error) {
+    console.error('导入授权文件失败:', error);
+    ElMessage.error('导入授权文件失败: ' + error.message);
+  } finally {
+    importing.value = false;
+    event.target.value = '';
   }
 }
 
@@ -712,7 +845,7 @@ defineExpose({
 .license-activated {
   width: 360px;
   max-width: 90vw;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   overflow: hidden !important;
@@ -720,11 +853,11 @@ defineExpose({
   flex-direction: column;
   padding: 4px;
   max-height: calc(100vh - 40px);
-  border: 1px solid #2D3A4F;
+  border: 1px solid var(--oem-border, #1B2432);
 
   /* 教师端主题色：蓝灰色调（与 TeacherWindow 保持一致） */
-  --el-color-primary: #415A77 !important;
-  --el-color-primary-light-3: #778DA9 !important;
+  --el-color-primary: var(--oem-primary, #3B82F6) !important;
+  --el-color-primary-light-3: var(--oem-text-dim, #7D8DA1) !important;
   --el-color-primary-light-5: #9aabc0 !important;
   --el-color-primary-light-7: #bdc8d6 !important;
   --el-color-primary-light-8: #d4dde6 !important;
@@ -774,28 +907,20 @@ defineExpose({
 }
 
 .activation-header {
-  background: linear-gradient(135deg, #415A77 0%, #1B263B 100%);
-  color: #E0E1DD;
-  padding: 12px 16px;
+  background: linear-gradient(135deg, var(--oem-hover, #16202E) 0%, var(--oem-panel-bg, #0A0F18) 100%);
+  color: var(--oem-text, #D6DFE9);
+  padding: 6px 12px;
   text-align: center;
   flex-shrink: 0;
   border-radius: 8px 8px 0 0;
-  margin-bottom: 8px;
-  border-bottom: 1px solid #415A77;
-}
-
-.activation-header h2 {
-  margin: 0 0 4px 0;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: #E0E1DD;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--oem-hover, #16202E);
 }
 
 .activation-header p {
   margin: 0;
   color: #C9D1D9;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
@@ -805,7 +930,17 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 2px;
-  overflow: hidden !important;
+  /* 内容超出时仅作为兜底可滚动，但绝不显示滚动条 */
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.activation-content::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 .machine-code-section {
@@ -813,8 +948,8 @@ defineExpose({
 }
 
 .machine-code-section h3 {
-  margin: 0 0 4px 0;
-  color: #E0E1DD;
+  margin: 0 0 2px 0;
+  color: var(--oem-text, #D6DFE9);
   font-size: 11px;
   font-weight: 500;
 }
@@ -827,33 +962,77 @@ defineExpose({
   margin-top: 0;
 }
 
+.license-activation-section :deep(.el-form-item) {
+  margin-bottom: 6px !important;
+}
+
+.license-activation-section :deep(.el-button) {
+  height: 28px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+  line-height: 28px !important;
+  border-radius: 4px !important;
+}
+
+.machine-code-section :deep(.el-input__wrapper) {
+  padding: 0 8px !important;
+}
+
+.machine-code-section :deep(.el-input__inner) {
+  height: 28px !important;
+  line-height: 28px !important;
+  font-size: 12px !important;
+}
+
+.machine-code-section :deep(.el-input-group__append .el-button) {
+  height: 28px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+  line-height: 28px !important;
+}
+
+.license-activation-section :deep(.el-input__wrapper) {
+  padding: 0 8px !important;
+}
+
+.license-activation-section :deep(.el-input__inner) {
+  height: 28px !important;
+  line-height: 28px !important;
+  font-size: 12px !important;
+}
+
 .trial-info {
   margin-bottom: 0;
 }
 
-.trial-info :deep(.el-alert) {
-  padding: 6px 10px;
+.trial-info-content {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
 }
 
-.trial-info :deep(.el-alert__title) {
-  font-size: 12px;
+.trial-info-content :deep(.el-icon) {
+  font-size: 14px !important;
 }
 
-.trial-info :deep(.el-alert__description) {
+.trial-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
-  margin-top: 2px;
 }
 
 .trial-countdown {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .countdown-time {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
   color: #facc15;
   font-variant-numeric: tabular-nums;
 }
@@ -878,10 +1057,10 @@ defineExpose({
 }
 
 .trial-button-section :deep(.el-button) {
-  height: 30px !important;
+  height: 26px !important;
   padding: 0 12px !important;
-  font-size: 13px !important;
-  line-height: 30px !important;
+  font-size: 12px !important;
+  line-height: 26px !important;
   width: 100% !important;
   margin: 0 !important;
   box-sizing: border-box !important;
@@ -903,54 +1082,54 @@ defineExpose({
 /* 主按钮（激活许可证、进入系统）- 使用教师端亮蓝色 */
 .license-activation :deep(.el-button--primary),
 .license-activated :deep(.el-button--primary) {
-  background: #4CC9F0 !important;
-  border-color: #4CC9F0 !important;
-  color: #0D1B2A !important;
+  background: var(--oem-primary, #3B82F6) !important;
+  border-color: var(--oem-primary, #3B82F6) !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 .license-activation :deep(.el-button--primary:hover),
 .license-activated :deep(.el-button--primary:hover) {
   background: #3db8e0 !important;
   border-color: #3db8e0 !important;
-  color: #0D1B2A !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 .license-activation :deep(.el-button--primary:active),
 .license-activated :deep(.el-button--primary:active) {
   background: #2ea7d0 !important;
   border-color: #2ea7d0 !important;
-  color: #0D1B2A !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 /* 警告按钮（未注册试用30分钟）- 教师端工具栏风格 */
 .license-activation :deep(.el-button--warning) {
-  background: #0F2035 !important;
-  border-color: #2D3A4F !important;
-  color: #E0E1DD !important;
+  background: var(--oem-panel-bg-2, #0E1522) !important;
+  border-color: var(--oem-border, #1B2432) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 .license-activation :deep(.el-button--warning:hover) {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 /* 危险按钮（退出）- 教师端工具栏风格 */
 .license-activation :deep(.el-button--danger) {
-  background: #0F2035 !important;
-  border-color: #2D3A4F !important;
-  color: #E0E1DD !important;
+  background: var(--oem-panel-bg-2, #0E1522) !important;
+  border-color: var(--oem-border, #1B2432) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 .license-activation :deep(.el-button--danger:hover) {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 /* 链接按钮（已有正式许可证？立即激活） */
 .license-activation :deep(.el-button--primary.is-link) {
-  color: #778DA9 !important;
+  color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 .license-activation :deep(.el-button--primary.is-link:hover) {
@@ -959,15 +1138,15 @@ defineExpose({
 
 /* 复制按钮 */
 .license-activation :deep(.el-input-group__append .el-button) {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 .license-activation :deep(.el-input-group__append .el-button:hover) {
-  background: #778DA9 !important;
-  border-color: #778DA9 !important;
-  color: #0D1B2A !important;
+  background: var(--oem-text-dim, #7D8DA1) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 /* 按钮图标颜色 */
@@ -978,7 +1157,7 @@ defineExpose({
 
 /* Loading 图标颜色 - 教师端蓝灰色 */
 .license-checking :deep(.el-icon.is-loading) {
-  color: #778DA9 !important;
+  color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 /* 警告图标颜色 */
@@ -993,21 +1172,21 @@ defineExpose({
 
 /* ---------- 输入框样式统一 ---------- */
 .license-activation :deep(.el-input__wrapper) {
-  background: #1B263B !important;
-  border-color: #2d3a4f !important;
+  background: var(--oem-panel-bg, #0A0F18) !important;
+  border-color: var(--oem-border, #1B2432) !important;
   box-shadow: none !important;
 }
 
 .license-activation :deep(.el-input__wrapper:hover) {
-  border-color: #778DA9 !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 .license-activation :deep(.el-input__wrapper.is-focus) {
-  border-color: #778DA9 !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 .license-activation :deep(.el-input__inner) {
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
   background: transparent !important;
 }
 
@@ -1016,13 +1195,13 @@ defineExpose({
 }
 
 .license-activation :deep(.el-input-group__append) {
-  background: #1B263B !important;
-  border-color: #2d3a4f !important;
+  background: var(--oem-panel-bg, #0A0F18) !important;
+  border-color: var(--oem-border, #1B2432) !important;
 }
 
 /* ---------- 表单标签颜色 ---------- */
 .license-activation :deep(.el-form-item__label) {
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 /* ---------- 结果图标颜色 ---------- */
@@ -1031,7 +1210,7 @@ defineExpose({
 }
 
 .license-activated :deep(.el-result__title) {
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 .license-activated :deep(.el-result__subtitle) {
@@ -1061,12 +1240,12 @@ defineExpose({
   align-items: center;
   gap: 10px;
   padding: 28px 36px;
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   color: #C9D1D9;
   font-size: 13px;
-  border: 1px solid #415A77;
+  border: 1px solid var(--oem-hover, #16202E);
 }
 
 .checking-card p {
@@ -1089,7 +1268,7 @@ defineExpose({
   font-size: 40px;
   line-height: 1.1;
   font-weight: 700;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1139,11 +1318,7 @@ defineExpose({
   }
 
   .activation-header {
-    padding: 12px 20px;
-  }
-
-  .activation-header h2 {
-    font-size: 16px;
+    padding: 6px 12px;
   }
 
   .activation-header p {
@@ -1151,8 +1326,8 @@ defineExpose({
   }
 
   .activation-content {
-    padding: 12px 20px 16px 20px;
-    gap: 8px;
+    padding: 6px 10px 8px 10px;
+    gap: 4px;
   }
 
   .machine-code-section h3 {
@@ -1187,6 +1362,25 @@ body:has(.teacher-window.license-pending),
   background: transparent !important;
 }
 
+/* 授权页任何容器都不显示滚动条（内容区仍可用滚轮，但看不到滚动条） */
+html:has(.teacher-window.license-pending),
+body:has(.teacher-window.license-pending) {
+  overflow: hidden !important;
+}
+
+.teacher-window.license-pending,
+.teacher-window.license-pending * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.teacher-window.license-pending::-webkit-scrollbar,
+.teacher-window.license-pending ::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
 .teacher-window.license-pending .license-guard {
   padding: 0;
   align-items: center;
@@ -1204,9 +1398,9 @@ body:has(.teacher-window.license-pending),
   box-sizing: border-box;
   border-radius: 8px;
   overflow: hidden;
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  border: 1px solid #415A77;
+  border: 1px solid var(--oem-hover, #16202E);
 }
 
 /* 内容区可滚动：内容（机器码+表单+试用信息+天数倒计时）超出卡片高度时
@@ -1225,9 +1419,9 @@ body .teacher-window.license-pending .license-activation .el-button--primary,
 body .teacher-window.license-pending .license-activated .el-button--primary,
 .license-activation .el-button--primary,
 .license-activated .el-button--primary {
-  background: #4CC9F0 !important;
-  border-color: #4CC9F0 !important;
-  color: #0D1B2A !important;
+  background: var(--oem-primary, #3B82F6) !important;
+  border-color: var(--oem-primary, #3B82F6) !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--primary:hover,
@@ -1236,7 +1430,7 @@ body .teacher-window.license-pending .license-activated .el-button--primary:hove
 .license-activated .el-button--primary:hover {
   background: #3db8e0 !important;
   border-color: #3db8e0 !important;
-  color: #0D1B2A !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--primary:active,
@@ -1245,43 +1439,43 @@ body .teacher-window.license-pending .license-activated .el-button--primary:acti
 .license-activated .el-button--primary:active {
   background: #2ea7d0 !important;
   border-color: #2ea7d0 !important;
-  color: #0D1B2A !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 /* 警告按钮（未注册试用30分钟）- 教师端工具栏风格 */
 body .teacher-window.license-pending .license-activation .el-button--warning,
 .license-activation .el-button--warning {
-  background: #0F2035 !important;
-  border-color: #2D3A4F !important;
-  color: #E0E1DD !important;
+  background: var(--oem-panel-bg-2, #0E1522) !important;
+  border-color: var(--oem-border, #1B2432) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--warning:hover,
 .license-activation .el-button--warning:hover {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 /* 危险按钮（退出）- 教师端工具栏风格 */
 body .teacher-window.license-pending .license-activation .el-button--danger,
 .license-activation .el-button--danger {
-  background: #0F2035 !important;
-  border-color: #2D3A4F !important;
-  color: #E0E1DD !important;
+  background: var(--oem-panel-bg-2, #0E1522) !important;
+  border-color: var(--oem-border, #1B2432) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--danger:hover,
 .license-activation .el-button--danger:hover {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 /* 链接按钮（已有正式许可证？立即激活） */
 body .teacher-window.license-pending .license-activation .el-button--primary.is-link,
 .license-activation .el-button--primary.is-link {
-  color: #778DA9 !important;
+  color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-button--primary.is-link:hover,
@@ -1292,16 +1486,16 @@ body .teacher-window.license-pending .license-activation .el-button--primary.is-
 /* 复制按钮 */
 body .teacher-window.license-pending .license-activation .el-input-group__append .el-button,
 .license-activation .el-input-group__append .el-button {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-input-group__append .el-button:hover,
 .license-activation .el-input-group__append .el-button:hover {
-  background: #778DA9 !important;
-  border-color: #778DA9 !important;
-  color: #0D1B2A !important;
+  background: var(--oem-text-dim, #7D8DA1) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 /* 按钮图标颜色继承按钮文字颜色 */
@@ -1315,7 +1509,7 @@ body .teacher-window.license-pending .license-activated .el-button .el-icon,
 /* Loading 图标颜色 - 教师端蓝灰色 */
 body .teacher-window.license-pending .license-checking .el-icon.is-loading,
 .license-checking .el-icon.is-loading {
-  color: #778DA9 !important;
+  color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 /* 警告图标颜色 - 黄色 */
@@ -1333,24 +1527,24 @@ body .teacher-window.license-pending .license-activation .trial-exhausted-sectio
 /* 输入框样式统一 */
 body .teacher-window.license-pending .license-activation .el-input__wrapper,
 .license-activation .el-input__wrapper {
-  background: #1B263B !important;
-  border-color: #2d3a4f !important;
+  background: var(--oem-panel-bg, #0A0F18) !important;
+  border-color: var(--oem-border, #1B2432) !important;
   box-shadow: none !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-input__wrapper:hover,
 .license-activation .el-input__wrapper:hover {
-  border-color: #778DA9 !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-input__wrapper.is-focus,
 .license-activation .el-input__wrapper.is-focus {
-  border-color: #778DA9 !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 body .teacher-window.license-pending .license-activation .el-input__inner,
 .license-activation .el-input__inner {
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
   background: transparent !important;
 }
 
@@ -1361,14 +1555,14 @@ body .teacher-window.license-pending .license-activation .el-input__inner::place
 
 body .teacher-window.license-pending .license-activation .el-input-group__append,
 .license-activation .el-input-group__append {
-  background: #1B263B !important;
-  border-color: #2d3a4f !important;
+  background: var(--oem-panel-bg, #0A0F18) !important;
+  border-color: var(--oem-border, #1B2432) !important;
 }
 
 /* 表单标签颜色 */
 body .teacher-window.license-pending .license-activation .el-form-item__label,
 .license-activation .el-form-item__label {
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 /* 结果图标颜色 */
@@ -1379,7 +1573,7 @@ body .teacher-window.license-pending .license-activated .el-result__icon,
 
 body .teacher-window.license-pending .license-activated .el-result__title,
 .license-activated .el-result__title {
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 body .teacher-window.license-pending .license-activated .el-result__subtitle,
@@ -1390,7 +1584,7 @@ body .teacher-window.license-pending .license-activated .el-result__subtitle,
 /* 试用版文字颜色 */
 body .teacher-window.license-pending .license-activation .trial-title,
 .license-activation .trial-title {
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 body .teacher-window.license-pending .license-activation .trial-text,
@@ -1424,8 +1618,8 @@ body .teacher-window.license-pending .license-activation .el-alert--error .el-al
 /* Match the teacher window's blue-gray palette without changing status colors. */
 .teacher-window.license-pending .license-activation,
 .teacher-window.license-pending .license-activated {
-  --el-color-primary: #415A77 !important;
-  --el-color-primary-light-3: #778DA9 !important;
+  --el-color-primary: var(--oem-primary, #3B82F6) !important;
+  --el-color-primary-light-3: var(--oem-text-dim, #7D8DA1) !important;
   --el-color-primary-light-5: #9aabc0 !important;
   --el-color-primary-light-7: #bdc8d6 !important;
   --el-color-primary-light-9: #e8edf2 !important;
@@ -1433,13 +1627,8 @@ body .teacher-window.license-pending .license-activation .el-alert--error .el-al
 }
 
 .teacher-window.license-pending .activation-header {
-  background: #1B263B;
-  border: 1px solid #415A77;
-}
-
-.teacher-window.license-pending .activation-header h2,
-.teacher-window.license-pending .activation-header p {
-  color: #E0E1DD;
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-hover, #16202E);
 }
 
 .teacher-window.license-pending .activation-header p {
@@ -1448,32 +1637,32 @@ body .teacher-window.license-pending .license-activation .el-alert--error .el-al
 
 .teacher-window.license-pending .trial-days-value,
 .teacher-window.license-pending .license-checking .el-icon.is-loading {
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .teacher-window.license-pending .license-activation .el-button--primary,
 .teacher-window.license-pending .license-activated .el-button--primary {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 .teacher-window.license-pending .license-activation .el-button--primary:hover,
 .teacher-window.license-pending .license-activated .el-button--primary:hover {
-  background: #778DA9 !important;
-  border-color: #778DA9 !important;
-  color: #0D1B2A !important;
+  background: var(--oem-text-dim, #7D8DA1) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 .teacher-window.license-pending .license-activation .el-button--primary:active,
 .teacher-window.license-pending .license-activated .el-button--primary:active {
-  background: #1B263B !important;
-  border-color: #778DA9 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-panel-bg, #0A0F18) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 .teacher-window.license-pending .license-activation .el-button--primary.is-link {
-  color: #778DA9 !important;
+  color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 .teacher-window.license-pending .license-activation .el-button--primary.is-link:hover {
@@ -1481,23 +1670,23 @@ body .teacher-window.license-pending .license-activation .el-alert--error .el-al
 }
 
 .teacher-window.license-pending .license-activation .el-input-group__append .el-button {
-  background: #415A77 !important;
-  border-color: #415A77 !important;
-  color: #E0E1DD !important;
+  background: var(--oem-hover, #16202E) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 .teacher-window.license-pending .license-activation .el-input-group__append .el-button:hover {
-  background: #778DA9 !important;
-  border-color: #778DA9 !important;
-  color: #0D1B2A !important;
+  background: var(--oem-text-dim, #7D8DA1) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
+  color: var(--oem-app-bg, #05070C) !important;
 }
 
 .teacher-window.license-pending .license-activation .el-input__wrapper:hover,
 .teacher-window.license-pending .license-activation .el-input__wrapper.is-focus {
-  border-color: #778DA9 !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 .teacher-window.license-pending .license-activation .el-input-group__append {
-  border-color: #415A77 !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
 }
 </style>

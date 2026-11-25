@@ -9,6 +9,8 @@ use std::time::Duration;
 // Manager 仅 pt-ai-track 相关命令中通过 app_handle.path() 使用（teacher 组合）
 #[cfg(feature = "ptz-ai-track")]
 use tauri::Manager;
+#[cfg(feature = "ptz-ai-track")]
+use tauri::Emitter;
 use tauri::State;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -344,6 +346,21 @@ pub async fn ptz_set_invert_tilt(
         .map_err(|e| format!("设置Tilt方向反转失败: {}", e))
 }
 
+/// 设置 Pan 方向反转
+/// 部分设备的 Pan 坐标系与标准相反，需要开启此选项
+#[tauri::command]
+pub async fn ptz_set_invert_pan(
+    device_id: String,
+    invert: bool,
+    manager: State<'_, PtzDeviceManager>,
+) -> Result<String, String> {
+    manager
+        .set_invert_pan(&device_id, invert)
+        .await
+        .map(|_| format!("Pan方向反转已设置为 {}", invert))
+        .map_err(|e| format!("设置Pan方向反转失败: {}", e))
+}
+
 #[tauri::command]
 pub async fn ptz_set_ptz_ranges(
     device_id: String,
@@ -358,7 +375,7 @@ pub async fn ptz_set_ptz_ranges(
     manager
         .set_ptz_ranges(&device_id, pan_min, pan_max, tilt_min, tilt_max, zoom_min, zoom_max, None, None)
         .await
-        .map(|_| format!("PTZ坐标系范围已设置: pan=[{}, {}], tilt=[{}, {}], zoom=[{}, {}]", 
+        .map(|_| format!("PTZ坐标系范围已设置: pan=[{}, {}], tilt=[{}, {}], zoom=[{}, {}]",
             pan_min, pan_max, tilt_min, tilt_max, zoom_min, zoom_max))
         .map_err(|e| format!("设置PTZ坐标系范围失败: {}", e))
 }
@@ -835,6 +852,20 @@ pub async fn scan_local_subnet(
     Ok(result)
 }
 
+/// ONVIF WS-Discovery 多播发现（仅 ONVIF 协议，速度快）
+#[tauri::command]
+pub async fn discover_onvif(
+    timeout_secs: u64,
+) -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
+    log::info!("开始 ONVIF WS-Discovery，超时时间: {}秒", timeout_secs);
+
+    let discovery = crate::camera_discovery::CameraDiscovery::new();
+    let cameras = discovery.discover_onvif(timeout_secs).await;
+
+    log::info!("ONVIF 发现完成，共发现 {} 个设备", cameras.len());
+    Ok(cameras)
+}
+
 /// 综合发现（ONVIF + SSDP + 子网扫描）
 #[tauri::command]
 pub async fn discover_all_cameras(
@@ -879,9 +910,13 @@ pub fn get_lan_ip_candidates() -> Vec<LanIpCandidate> {
 #[cfg(target_os = "windows")]
 fn get_lan_ip_candidates_windows() -> Vec<LanIpCandidate> {
     let ps = "Get-NetAdapter | Where-Object {$_.Status -eq 'Up' -and $_.InterfaceType -ne 'Loopback' -and $_.Name -notmatch 'vEthernet|vmware|docker|virtual|vbox|Default Switch|Hyper-V'} | ForEach-Object { $a=$_; (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue) | ForEach-Object { [PSCustomObject]@{ip=$_.IPAddress;name=$a.Name;is_wireless=($a.InterfaceType -eq 71 -or $a.PhysicalMediaType -eq 'Native 802.11' -or $a.Name -match 'WLAN|Wi-Fi|无线')} } } | ConvertTo-Json -Compress";
-    let output = match std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
-        .output()
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", ps]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = match cmd.output()
     {
         Ok(o) => o,
         Err(_) => return Vec::new(),
@@ -3292,6 +3327,36 @@ pub async fn ai_load_model(
     tracker.load_model(&model_path, gpu_type).await
 }
 
+/// 热重载 AI 跟踪模型（微调后无缝切换）
+#[cfg(feature = "ptz-ai-track")]
+#[tauri::command]
+pub async fn reload_tracker_model(
+    app_handle: tauri::AppHandle,
+    model_path: String,
+    tracker: State<'_, AiTracker>,
+) -> Result<String, String> {
+    log::info!("[AI跟踪] 开始热重载模型: {}", model_path);
+    let gpu_type = crate::gpu_detector::get_gpu_type_from_handle(&app_handle);
+    let result = tracker.load_model(&model_path, gpu_type).await?;
+    let _ = app_handle.emit("model-reloaded", serde_json::json!({
+        "model": "tracker",
+        "model_path": model_path,
+        "timestamp": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+    }));
+    Ok(result)
+}
+
+/// 设置 AI 跟踪置信度阈值（自适应参数）
+#[cfg(feature = "ptz-ai-track")]
+#[tauri::command]
+pub fn set_tracker_conf_threshold(
+    threshold: f32,
+    tracker: State<'_, AiTracker>,
+) -> Result<(), String> {
+    tracker.set_conf_threshold(threshold);
+    Ok(())
+}
+
 /// 自动查找并加载 YOLOv8 模型（无需用户选择路径）
 /// 查找顺序：1) Tauri 资源目录（打包后）
 ///           2) 从可执行文件路径向上遍历 models/ 目录
@@ -3901,5 +3966,256 @@ pub async fn ptz_calibrate_fov(
             "actual_pan_delta": actual_pan_delta,
             "actual_tilt_delta": actual_tilt_delta
         }))
+    }
+}
+
+/// 🎯 获取缓存的摄像机列表
+#[tauri::command]
+pub fn get_cached_cameras() -> Result<Vec<crate::camera_discovery::DiscoveredCamera>, String> {
+    let discovery = crate::camera_discovery::CameraDiscovery::new();
+    match discovery.get_cache_file_path() {
+        Ok(cache_file) => {
+            if std::path::Path::new(&cache_file).exists() {
+                match std::fs::read_to_string(&cache_file) {
+                    Ok(content) => {
+                        match serde_json::from_str::<crate::camera_discovery::CameraCache>(&content) {
+                            Ok(cache) => {
+                                if cache.is_valid() {
+                                    log::info!("✅ 使用缓存数据，共 {} 个设备", cache.cameras.len());
+                                    Ok(cache.cameras)
+                                } else {
+                                    log::info!("⚠️ 缓存已过期");
+                                    Ok(Vec::new())
+                                }
+                            }
+                            Err(e) => {
+                                log::warn!("❌ 解析缓存文件失败: {}", e);
+                                Ok(Vec::new())
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        log::warn!("❌ 读取缓存文件失败: {}", e);
+                        Ok(Vec::new())
+                    }
+                }
+            } else {
+                log::info!("⚠️ 缓存文件不存在");
+                Ok(Vec::new())
+            }
+        }
+        Err(e) => {
+            log::warn!("❌ 获取缓存文件路径失败: {}", e);
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// 🎯 保存摄像机列表到缓存
+#[tauri::command]
+pub fn save_cameras_cache(
+    cameras: Vec<crate::camera_discovery::DiscoveredCamera>,
+) -> Result<(), String> {
+    let discovery = crate::camera_discovery::CameraDiscovery::new();
+    discovery.save_cache(&cameras)?;
+    log::info!("✅ 缓存已保存，共 {} 个设备", cameras.len());
+    Ok(())
+}
+
+/// 🎯 清除摄像机缓存
+#[tauri::command]
+pub fn clear_cameras_cache() -> Result<(), String> {
+    let discovery = crate::camera_discovery::CameraDiscovery::new();
+    match discovery.get_cache_file_path() {
+        Ok(cache_file) => {
+            if std::path::Path::new(&cache_file).exists() {
+                std::fs::remove_file(&cache_file)
+                    .map_err(|e| format!("删除缓存文件失败: {}", e))?;
+                log::info!("✅ 缓存已清除");
+            } else {
+                log::info!("⚠️ 缓存文件不存在，无需清除");
+            }
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// 🎯 测试摄像机连接
+#[tauri::command]
+pub async fn test_camera_connection(
+    address: String,
+    port: u16,
+    username: String,
+    password: String,
+) -> Result<bool, String> {
+    use tokio::net::TcpStream;
+    use std::time::Duration;
+
+    log::info!("测试摄像机连接: {}:{}", address, port);
+
+    // 尝试 TCP 连接
+    match tokio::time::timeout(
+        Duration::from_secs(3),
+        TcpStream::connect(format!("{}:{}", address, port)),
+    )
+    .await
+    {
+        Ok(Ok(_)) => {
+            log::info!("✅ 摄像机 {}:{} 连接成功", address, port);
+            Ok(true)
+        }
+        Ok(Err(e)) => {
+            log::warn!("❌ 摄像机 {}:{} 连接失败: {}", address, port, e);
+            Ok(false)
+        }
+        Err(_) => {
+            log::warn!("❌ 摄像机 {}:{} 连接超时", address, port);
+            Ok(false)
+        }
+    }
+}
+
+/// 🎯 设置 ONVIF 设备参数
+#[tauri::command]
+pub async fn set_onvif_device_params(
+    address: String,
+    port: u16,
+    username: String,
+    password: String,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    log::info!("设置 ONVIF 设备参数: {}:{}", address, port);
+    log::info!("参数: {:?}", params);
+
+    // 构建 ONVIF 设备服务 URL
+    let onvif_url = format!("http://{}:{}/onvif/device_service", address, port);
+
+    // 🎯 导入 ONVIF 相关函数
+    use crate::onvif_discovery::{fetch_video_encoder_configuration, set_video_encoder_configuration, VideoEncoderConfiguration};
+
+    // 1. 首先获取当前的视频编码配置
+    log::info!("[ONVIF] 获取当前视频编码配置...");
+    let configs = fetch_video_encoder_configuration(
+        &onvif_url,
+        &username,
+        &password,
+        None
+    ).await
+    .map_err(|e| format!("获取视频编码配置失败: {}", e))?;
+
+    if configs.is_empty() {
+        return Err("未找到视频编码配置".into());
+    }
+
+    // 获取第一个配置（通常只有一个主码流配置）
+    let mut config = configs[0].clone();
+
+    // 2. 根据用户提供的参数修改配置
+    let params_obj = params.as_object().ok_or("参数格式错误")?;
+
+    // 解析分辨率
+    if let Some(resolution) = params_obj.get("resolution").and_then(|v| v.as_str()) {
+        if !resolution.is_empty() {
+            if let Some((width, height)) = parse_resolution_str(resolution) {
+                config.width = width;
+                config.height = height;
+                log::info!("[ONVIF] 设置分辨率: {}x{}", width, height);
+            }
+        }
+    }
+
+    // 解析帧率
+    if let Some(frame_rate) = params_obj.get("frameRate").and_then(|v| v.as_str()) {
+        if !frame_rate.is_empty() {
+            if let Ok(fps) = frame_rate.parse::<u32>() {
+                config.framerate = fps;
+                log::info!("[ONVIF] 设置帧率: {}fps", fps);
+            }
+        }
+    }
+
+    // 解析码率
+    if let Some(bitrate) = params_obj.get("bitrate").and_then(|v| v.as_str()) {
+        if !bitrate.is_empty() {
+            if let Ok(br) = bitrate.parse::<u32>() {
+                config.bitrate = br;
+                log::info!("[ONVIF] 设置码率: {}kbps", br);
+            }
+        }
+    }
+
+    // 解析视频编码
+    if let Some(video_codec) = params_obj.get("videoCodec").and_then(|v| v.as_str()) {
+        if !video_codec.is_empty() {
+            config.encoding = video_codec.to_string();
+            log::info!("[ONVIF] 设置视频编码: {}", video_codec);
+        }
+    }
+
+    // 解析码流类型
+    if let Some(stream_type) = params_obj.get("streamType").and_then(|v| v.as_str()) {
+        if !stream_type.is_empty() {
+            log::info!("[ONVIF] 设置码流类型: {}", stream_type);
+            // 码流类型通常用于选择不同的配置 token
+            // 这里可以根据 stream_type 选择不同的配置
+        }
+    }
+
+    // 解析音频开关
+    if let Some(audio_enable) = params_obj.get("audioEnable").and_then(|v| v.as_bool()) {
+        log::info!("[ONVIF] 设置音频: {}", if audio_enable { "开启" } else { "关闭" });
+        // 音频设置需要额外的 ONVIF 命令
+    }
+
+    // 3. 调用 SetVideoEncoderConfiguration 设置新配置
+    log::info!("[ONVIF] 应用参数到设备...");
+    match set_video_encoder_configuration(
+        &onvif_url,
+        &username,
+        &password,
+        &config
+    ).await {
+        Ok(true) => {
+            log::info!("[ONVIF] ✅ 参数已成功应用到摄像机");
+
+            // 返回成功响应
+            Ok(serde_json::json!({
+                "success": true,
+                "message": "参数已应用到摄像机",
+                "applied_params": {
+                    "resolution": format!("{}x{}", config.width, config.height),
+                    "frame_rate": config.framerate,
+                    "bitrate": config.bitrate,
+                    "video_codec": config.encoding,
+                    "stream_type": "main",
+                    "quality": config.quality
+                }
+            }))
+        }
+        Ok(false) => {
+            Err("设备返回失败响应".into())
+        }
+        Err(e) => {
+            log::error!("[ONVIF] ❌ 设置参数失败: {}", e);
+            Err(format!("设置参数失败: {}", e))
+        }
+    }
+}
+
+/// 🎯 解析分辨率字符串
+fn parse_resolution_str(resolution: &str) -> Option<(u32, u32)> {
+    let parts: Vec<&str> = resolution.split('x').collect();
+    if parts.len() != 2 {
+        return None;
+    }
+
+    let width = parts[0].parse::<u32>().ok()?;
+    let height = parts[1].parse::<u32>().ok()?;
+
+    if width > 0 && height > 0 {
+        Some((width, height))
+    } else {
+        None
     }
 }

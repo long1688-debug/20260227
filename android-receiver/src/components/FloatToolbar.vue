@@ -71,7 +71,8 @@ defineEmits<{
   justify-content: center;
   gap: 8px;
   padding: 12px 16px;
-  background: #1a1a1a;
+  background: var(--oem-panel-bg, #0A0F18);
+  border-top: 1px solid var(--oem-border, #1B2432);
   z-index: 100;
 }
 
@@ -88,36 +89,41 @@ defineEmits<{
   align-items: center;
   gap: 2px;
   padding: 8px 12px;
-  border: none;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
-  background: #333;
-  color: #fff;
+  background: var(--oem-hover, #16202E);
+  color: var(--oem-text, #D6DFE9);
   min-width: 56px;
   min-height: 56px;
 }
 
 .float-btn:active {
-  background: #555;
+  background: var(--oem-panel-bg-2, #0E1522);
 }
 
 .float-btn--primary {
-  background: #409eff;
+  background: var(--oem-primary, #3B82F6);
+  border-color: var(--oem-primary, #3B82F6);
+  color: #fff;
 }
 
 .float-btn--primary:active {
-  background: #3a8ee6;
+  filter: brightness(0.9);
 }
 
 .float-btn--primary.active {
   background: #e6a23c;
+  border-color: #e6a23c;
 }
 
 .float-btn--danger {
-  background: #f56c6c;
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
 }
 
 .float-btn--danger:active {
-  background: #d94c4c;
+  background: rgba(239, 68, 68, 0.35);
 }
 
 .float-btn-icon {

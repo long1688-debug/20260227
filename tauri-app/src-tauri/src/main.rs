@@ -85,11 +85,7 @@ mod whisper_wrapper;
 
 // ===== QA 模型推理（教师端） =====
 #[cfg(feature = "role-teacher")]
-mod qa_model;
-#[cfg(feature = "role-teacher")]
-mod ollama;
-#[cfg(feature = "role-teacher")]
-mod ollama_client;
+mod qa_engine;
 
 // ===== 流媒体代理（教师端/服务端） =====
 #[cfg(feature = "streaming-server")]
@@ -98,6 +94,14 @@ mod stream_proxy;
 mod zlmediakit_manager;
 #[cfg(feature = "streaming-server")]
 mod stream_router;
+
+// ===== 多源分发与服务端会话追踪（教师端/服务端） =====
+#[cfg(feature = "streaming-server")]
+mod distribution_types;
+#[cfg(feature = "streaming-server")]
+mod distribution_channel;
+#[cfg(feature = "streaming-server")]
+mod distribution_manager;
 
 // ===== 直播推流（教师端/服务端） =====
 #[cfg(feature = "streaming-server")]
@@ -131,6 +135,8 @@ mod virtual_camera;
 mod vision_service;
 #[cfg(feature = "ai-vision")]
 mod pose_estimator;
+#[cfg(feature = "ai-vision")]
+mod model_registry;
 #[cfg(feature = "ai-vision")]
 mod background_segmentation;
 #[cfg(feature = "ai-vision")]
@@ -201,6 +207,8 @@ mod power_command_handler;
 // ===== 摄像机数据库（教师端/服务端） =====
 #[cfg(feature = "camera-db")]
 mod camera_database;
+#[cfg(feature = "camera-db")]
+mod credential_crypto;
 
 // ===== 音频采集通用 Use =====
 use audio_capture::*;
@@ -256,7 +264,7 @@ use whisper_wrapper::*;
 
 // ===== QA 模型 Use =====
 #[cfg(feature = "role-teacher")]
-use qa_model::*;
+use qa_engine::*;
 
 // ===== RTSP 流 Use =====
 // rtsp_validator 命令仅在 streaming-server（teacher/server）下注册
@@ -305,6 +313,8 @@ use webrtc_service::*;
 use vision_service::*;
 #[cfg(feature = "ai-vision")]
 use pose_estimator::*;
+#[cfg(feature = "ai-vision")]
+use model_registry::*;
 #[cfg(feature = "ai-vision")]
 use background_segmentation::*;
 #[cfg(feature = "ai-vision")]
@@ -400,13 +410,13 @@ fn setup_bundled_gstreamer() {
 }
 
 /// 检测并静默安装 Visual C++ Redistributable（全新电脑首次运行时需此依赖）
+/// 非阻塞模式：检测到未安装时启动安装进程后立即返回，不等待安装完成
 #[cfg(target_os = "windows")]
 fn ensure_vc_redist_installed() {
     use std::os::windows::process::CommandExt;
     use std::path::PathBuf;
     use std::process::Command;
 
-    // 通过注册表判断 VC++ 2015-2022 Redist 是否已安装（x64）
     let installed = Command::new("reg")
         .args([
             "query",
@@ -414,7 +424,7 @@ fn ensure_vc_redist_installed() {
             "/v", "Installed",
             "/reg:64",
         ])
-        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .creation_flags(0x08000000)
         .output()
         .map(|out| {
             let text = String::from_utf8_lossy(&out.stdout);
@@ -426,7 +436,6 @@ fn ensure_vc_redist_installed() {
         return;
     }
 
-    // 随包 vc_redist.x64.exe 位于 exe 同级目录
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
@@ -439,41 +448,16 @@ fn ensure_vc_redist_installed() {
     }
 
     eprintln!(
-        "[VC++ Redist] 检测到系统未安装 VC++ Redist，正在静默安装..."
+        "[VC++ Redist] 检测到系统未安装 VC++ Redist，后台静默安装中（不阻塞启动）..."
     );
     let result = Command::new(&vc_redist)
         .args(["/install", "/quiet", "/norestart"])
-        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .creation_flags(0x08000000)
         .spawn();
 
     match result {
-        Ok(mut child) => {
-            // 等待安装完成，最多 120 秒
-            let start = std::time::Instant::now();
-            let timeout = std::time::Duration::from_secs(120);
-            loop {
-                match child.try_wait() {
-                    Ok(Some(status)) if status.success() => {
-                        eprintln!("[VC++ Redist] 静默安装成功");
-                        break;
-                    }
-                    Ok(Some(_)) => {
-                        eprintln!("[VC++ Redist] 静默安装返回非零，可能已安装或需重启");
-                        break;
-                    }
-                    Ok(None) if start.elapsed() < timeout => {
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                    }
-                    Ok(None) => {
-                        eprintln!("[VC++ Redist] 静默安装超时（120s），继续启动...");
-                        break;
-                    }
-                    Err(e) => {
-                        eprintln!("[VC++ Redist] 检查安装状态失败: {}", e);
-                        break;
-                    }
-                }
-            }
+        Ok(_) => {
+            eprintln!("[VC++ Redist] 后台安装已启动，将在下次启动时生效");
         }
         Err(e) => {
             eprintln!("[VC++ Redist] 启动安装失败: {}", e);
@@ -565,6 +549,18 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // 未指定任何角色参数时，根据编译时 feature 设默认 role
+    if !start_as_student && !start_as_server && !start_as_license && !start_as_receiver && !start_as_vms {
+        #[cfg(feature = "role-license")]
+        { start_as_license = true; }
+        #[cfg(feature = "role-student")]
+        { start_as_student = true; }
+        #[cfg(feature = "role-receiver")]
+        { start_as_receiver = true; }
+        #[cfg(feature = "role-vms")]
+        { start_as_vms = true; }
+    }
+
     // ===== 构建 Tauri Builder =====
     let mut builder = tauri::Builder::default()
         .manage(AudioCaptureState::new())
@@ -608,6 +604,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "ai-vision")]
     {
         builder = builder.manage(PoseEstimator::new());
+        builder = builder.manage(ModelRegistry::new());
     }
     #[cfg(feature = "camera-db")]
     {
@@ -709,7 +706,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     // ===== QA 模型推理（教师端） =====
     #[cfg(feature = "role-teacher")]
     {
-        builder = builder.manage(init_qa_model_state());
+        builder = builder.manage(init_qa_engine_state());
     }
 
     // ===== 电源管理（教师端） =====
@@ -838,7 +835,10 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         detect_onvif_services,
         test_onvif_connection,
         diagnose_onvif_flow,
+        onvif_discovery::get_onvif_device_info,
+        onvif_discovery::get_onvif_profiles,
         test_tcp_connection,
+        set_device_onvif_config,
         ptz_get_current_position,
         ptz_get_device_info,
         ptz_start_cruise,
@@ -858,6 +858,11 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         scan_all_network_interfaces,
         scan_specific_subnets,
         discover_all_cameras,
+        discover_onvif,
+        get_cached_cameras,
+        save_cameras_cache,
+        clear_cameras_cache,
+        test_camera_connection,
         get_local_ip,
         get_network_interfaces_info,
         ptz_start_ai_tracking,
@@ -941,6 +946,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_exam_config,
         analyze_exam_results,
         get_vision_service_status,
+        save_adaptive_params,
+        load_adaptive_params,
         init_segmentation_model,
         is_segmentation_ready,
         release_segmentation_model,
@@ -955,13 +962,23 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         acquire_gpu_semaphore,
         release_gpu_semaphore,
         pose_estimator::load_pose_models,
+        pose_estimator::reload_pose_model,
         pose_estimator::detect_pose,
         pose_estimator::is_pose_model_loaded,
+        set_models_dir,
+        register_model_version,
+        rollback_model,
+        get_model_versions,
+        get_active_model_path,
+        list_all_model_versions,
+        reload_tracker_model,
+        set_tracker_conf_threshold,
         qa_load_model,
-        qa_query_stream,
-        qa_set_system_prompt,
-        qa_clear_history,
-        qa_get_history,
+        qa_query,
+        qa_model_status,
+        qa_translate,
+        qa_translate_status,
+        qa_translate_download_model,
         // 桌面批注模式
         receiver_commands::enter_annotation_mode,
         receiver_commands::exit_annotation_mode,
@@ -982,8 +999,13 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         stream_router::stop_stream,
         stream_router::get_stream_status,
         // 移动操控（安卓端远程控制教师端）
+        mobile_control::start_mobile_control,
         mobile_control::set_mobile_control_watching,
         mobile_control::set_mobile_control_config,
+        mobile_control::stop_mobile_control,
+        mobile_control::get_mobile_control_status,
+        mobile_control::refresh_mobile_control_token,
+        mobile_control::get_mc_uplink_status,
         // H.264 流媒体接收服务（替代 JPEG 推流方案）
         h264_stream_service::start_stream_service,
         h264_stream_service::stop_stream_service,
@@ -1005,14 +1027,13 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         onvif_discover_devices,
         onvif_discovery::test_rtsp_connection,
         ptz_set_ptz_ranges,
-        set_device_onvif_config,
+        set_onvif_device_params,
         set_audio_device,
         restart_zlmediakit,
         clear_server_cache,
         start_virtual_camera,
         stop_virtual_camera,
         push_virtual_camera_frame,
-        generate_cast_qrcode,
         get_gpu_semaphore_status,
         get_video_dir,
         finalize_video,
@@ -1028,6 +1049,35 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         start_mix_recording,
         start_multi_record,
         stop_codec_session,
+        // 🎯 补注册：移动投屏/流代理/RTSP 解析（前端已调用但原漏注册）
+        start_mobile_screen_capture,
+        stop_mobile_screen_capture,
+        get_all_mobile_screen_sessions,
+        get_lan_ip_candidates,
+        disconnect_mobile,
+        get_mobile_connections,
+        resolve_rtsp,
+probe_rtsp_candidates,
+        // 多源分发与会话追踪（前端 DistributionManager 已调用，原漏注册）
+        register_distribution_source,
+        update_distribution_source,
+        unregister_distribution_source,
+        get_distribution_sources,
+        start_distribution,
+        stop_distribution,
+        stop_all_distributions,
+        update_distribution_targets,
+        get_distribution_route,
+        get_running_source_count,
+        get_distribution_stats,
+        check_distribution_conflicts,
+        push_distribution_video_frame,
+        push_distribution_audio_frame,
+        // Whisper 模型存在性检测（前端 whisperModelManager 已调用，原漏注册）
+        check_whisper_model_exists,
+        commands::switch_role,
+        commands::get_current_role,
+        commands::get_target_teacher_ip,
     ]);
     }
 
@@ -1103,6 +1153,9 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         delete_recorded_video,
         get_cleanup_policy,
         set_cleanup_policy,
+        commands::switch_role,
+        commands::get_current_role,
+        commands::get_target_teacher_ip,
     ]);
     }
 
@@ -1219,7 +1272,10 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         detect_onvif_services,
         test_onvif_connection,
         diagnose_onvif_flow,
+        onvif_discovery::get_onvif_device_info,
+        onvif_discovery::get_onvif_profiles,
         test_tcp_connection,
+        set_device_onvif_config,
         ptz_get_current_position,
         ptz_get_device_info,
         ptz_start_cruise,
@@ -1239,6 +1295,11 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         scan_all_network_interfaces,
         scan_specific_subnets,
         discover_all_cameras,
+        discover_onvif,
+        get_cached_cameras,
+        save_cameras_cache,
+        clear_cameras_cache,
+        test_camera_connection,
         get_local_ip,
         get_network_interfaces_info,
         set_coco_dataset_path,
@@ -1255,6 +1316,8 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         get_exam_config,
         analyze_exam_results,
         get_vision_service_status,
+        save_adaptive_params,
+        load_adaptive_params,
         init_segmentation_model,
         is_segmentation_ready,
         release_segmentation_model,
@@ -1269,8 +1332,15 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         acquire_gpu_semaphore,
         release_gpu_semaphore,
         pose_estimator::load_pose_models,
+        pose_estimator::reload_pose_model,
         pose_estimator::detect_pose,
         pose_estimator::is_pose_model_loaded,
+        set_models_dir,
+        register_model_version,
+        rollback_model,
+        get_model_versions,
+        get_active_model_path,
+        list_all_model_versions,
         // 服务注册表
         service_registry::init_service_registry,
         service_registry::get_service_status,
@@ -1574,6 +1644,29 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                     println!("[Main] 🔑 以授权管理模式启动...");
                     let _ = main_window.eval("window.location.hash = '#/license'");
                     let _ = main_window.set_title("实训教学实践系统 - 授权管理");
+
+                    // 自动启动授权服务后端（TrainingTeachingLicense-Server.exe）
+                    #[cfg(feature = "role-license")]
+                    {
+                        if let Ok(exe_path) = std::env::current_exe() {
+                            if let Some(exe_dir) = exe_path.parent() {
+                                let server_exe = exe_dir.join("server").join("TrainingTeachingLicense-Server.exe");
+                                if server_exe.exists() {
+                                    println!("[Main] 启动授权服务后端: {:?}", server_exe);
+                                    let mut cmd = std::process::Command::new(&server_exe);
+                                    cmd.current_dir(exe_dir.join("server"));
+                                    #[cfg(target_os = "windows")]
+                                    {
+                                        use std::os::windows::process::CommandExt;
+                                        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+                                    }
+                                    let _ = cmd.spawn();
+                                } else {
+                                    eprintln!("[Main] 授权服务后端不存在: {:?}", server_exe);
+                                }
+                            }
+                        }
+                    }
                 } else if start_as_vms {
                     println!("[Main] 📹 以视频管理系统模式启动...");
                     let _ = main_window.eval("window.location.hash = '#/vms'");
@@ -1583,12 +1676,12 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = main_window.eval("window.location.hash = '#/teacher'");
                     let _ = main_window.set_title("实训教学实践系统 - 教师端");
 
-                    // 教师端启动 UDP 广播
+                    // 教师端启动 UDP 广播（延迟 3 秒，避免与首屏渲染争抢资源）
                     #[cfg(feature = "udp-broadcast")]
                     {
                         let _broadcast_handle = app.handle().clone();
                         tauri::async_runtime::spawn(async move {
-                            // 本机 IP 与信令服务端口从统一配置（config/network.ini）读取
+                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                             let cfg = crate::network_config::get_config();
                             let local_ip = cfg.teacher.public_host.clone();
                             let server_port = cfg.server.http_port;
@@ -1599,11 +1692,12 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                         });
                     }
 
-// 教师端自动启动 H.264 流媒体接收服务（用于接收安卓端摄像直播/桌面投屏）
+                    // 教师端自动启动 H.264 流媒体接收服务（延迟 3 秒，避免与首屏渲染争抢资源）
                     #[cfg(feature = "role-teacher")]
                     {
                         let app_handle = app.handle().clone();
                         tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                             match h264_stream_service::start_stream_service(app_handle, None).await {
                                 Ok(status) => println!("[Main] ✅ H.264 流媒体服务已启动，端口: {}", status.port),
                                 Err(e) => eprintln!("[Main] ❌ H.264 流媒体服务启动失败: {}", e),
@@ -1613,16 +1707,22 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
 
-            // 初始化摄像机数据库
+            // 初始化摄像机数据库（异步，不阻塞 UI 线程）
             #[cfg(feature = "camera-db")]
             {
-                println!("[Main] 初始化网络摄像机数据库...");
-                let db = CameraDatabase::new(None).map_err(|e| {
-                    eprintln!("[Main] ❌ 数据库初始化失败: {}", e);
-                    e.to_string()
-                })?;
-                app.manage(db);
-                println!("[Main] ✅ 网络摄像机数据库初始化成功");
+                let app_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    println!("[Main] 初始化网络摄像机数据库...");
+                    match CameraDatabase::new(None) {
+                        Ok(db) => {
+                            app_handle.manage(db);
+                            println!("[Main] ✅ 网络摄像机数据库初始化成功");
+                        }
+                        Err(e) => {
+                            eprintln!("[Main] ❌ 数据库初始化失败: {}", e);
+                        }
+                    }
+                });
             }
 
             // ===== AI 自动跟踪：PTZ 注入 + 帧数据通道 + 帧消费者 =====
@@ -1752,17 +1852,39 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             }
                         } else {
-                            // 自由模式：只检测不跟踪，必须先锁定目标
-                            if let Some(detection) = tracker.inner().process_jpeg_frame(&jpeg_data) {
+                            // 自由模式：检测所有目标，基于上一帧位置记忆选择稳定目标跟踪
+                            let all_detections = tracker.inner().process_jpeg_frame_all(&jpeg_data);
+                            if let Some(detection) = tracker.inner().select_free_target(&all_detections, width, height) {
                                 if frame_recv_count % 30 == 1 {
                                     log::info!(
-                                        "[Main] 帧{} 检测到目标(未锁定): {} (置信度={:.3}, 中心=({:.1},{:.1}))",
+                                        "[Main] 帧{} 自由跟踪: {} (置信度={:.3}, 中心=({:.1},{:.1}), 候选={})",
                                         frame_recv_count,
                                         detection.label,
                                         detection.confidence,
                                         detection.center_x(),
-                                        detection.center_y()
+                                        detection.center_y(),
+                                        all_detections.len()
                                     );
+                                }
+                                let device_id = tracker.inner().get_target_device_id();
+                                let decision = tracker
+                                    .inner()
+                                    .track_target(&detection, width, height)
+                                    .await;
+                                if let crate::ai_tracker::TrackingDecision::Stop = decision {
+                                    if !device_id.is_empty() {
+                                        if let Some(manager) = tracker.inner().get_ptz_manager() {
+                                            let _ = manager.stop(&device_id).await;
+                                        }
+                                    }
+                                }
+                            } else {
+                                // 未检测到目标 → 停止 PTZ
+                                let device_id = tracker.inner().get_target_device_id();
+                                if !device_id.is_empty() {
+                                    if let Some(manager) = tracker.inner().get_ptz_manager() {
+                                        let _ = manager.stop(&device_id).await;
+                                    }
                                 }
                             }
                         }
@@ -1793,7 +1915,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         .on_window_event(|_window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 println!("[Main] 窗口关闭，清理资源...");
-                // app_handle 仅在 receiver-ui 组合下使用
                 #[cfg(feature = "receiver-ui")]
                 {
                     let app_handle = _window.app_handle();
@@ -1803,6 +1924,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         })
+
         .run(tauri::generate_context!())
         .map_err(|e| format!("Tauri运行时错误: {}", e))?;
 

@@ -5,13 +5,13 @@
 
 // 全局变量覆盖
 :root {
-  --el-color-primary: #4CC9F0;
-  --el-color-primary-light-3: #7dd8f5;
-  --el-color-primary-light-5: #a5e4f8;
-  --el-color-primary-light-7: #cdeffa;
-  --el-color-primary-light-8: #e0f5fc;
-  --el-color-primary-light-9: #f0faff;
-  --el-color-primary-dark-2: #3db8e0;
+  --el-color-primary: var(--oem-primary, #3B82F6);
+  --el-color-primary-light-3: #76a8f9;
+  --el-color-primary-light-5: #93c0fa;
+  --el-color-primary-light-7: #b0d9fc;
+  --el-color-primary-light-8: #bfe5fd;
+  --el-color-primary-light-9: #d2f1fe;
+  --el-color-primary-dark-2: #2f68c5;
 
   --el-color-success: #4ade80;
   --el-color-success-light-3: #7de8a8;
@@ -45,11 +45,11 @@
   --el-color-info-light-9: #f4f5f6;
   --el-color-info-dark-2: #6E7681;
 
-  --el-bg-color: #0D1B2A;
-  --el-bg-color-page: #0D1B2A;
-  --el-bg-color-overlay: #1B263B;
+  --el-bg-color: var(--oem-app-bg, #05070C);
+  --el-bg-color-page: var(--oem-app-bg, #05070C);
+  --el-bg-color-overlay: var(--oem-panel-bg, #0A0F18);
 
-  --el-text-color-primary: #E0E1DD;
+  --el-text-color-primary: var(--oem-text, #D6DFE9);
   --el-text-color-regular: #C9D1D9;
   --el-text-color-secondary: #8B949E;
   --el-text-color-placeholder: #6E7681;
@@ -58,19 +58,19 @@
   --el-border-color: #21262D;
   --el-border-color-light: #30363D;
 
-  --el-table-bg-color: #0D1B2A;
-  --el-table-header-bg-color: #141f2e;
-  --el-table-row-bg-color: #0D1B2A;
+  --el-table-bg-color: var(--oem-app-bg, #05070C);
+  --el-table-header-bg-color: var(--oem-panel-bg-2, #0E1522);
+  --el-table-row-bg-color: var(--oem-app-bg, #05070C);
   --el-table-row-bg-color-hover: rgba(255, 255, 255, 0.05);
-  --el-table-row-bg-color-striped: #141f2e;
-  --el-table-header-text-color: #E0E1DD;
-  --el-table-text-color: #E0E1DD;
-  --el-table-border-color: #1A2A3A;
+  --el-table-row-bg-color-striped: var(--oem-panel-bg-2, #0E1522);
+  --el-table-header-text-color: var(--oem-text, #D6DFE9);
+  --el-table-text-color: var(--oem-text, #D6DFE9);
+  --el-table-border-color: var(--oem-border, #1B2432);
 }
 
 // 强制覆盖 Element Plus 默认样式
 body {
-  --el-color-primary: #4CC9F0 !important;
+  --el-color-primary: var(--oem-primary, #3B82F6) !important;
   --el-color-primary-light-3: #7dd8f5 !important;
   --el-color-primary-light-5: #a5e4f8 !important;
   --el-color-primary-light-7: #cdeffa !important;
@@ -110,90 +110,90 @@ body {
   --el-color-info-light-9: #f4f5f6 !important;
   --el-color-info-dark-2: #6E7681 !important;
 
-  --el-bg-color: #0D1B2A !important;
-  --el-bg-color-page: #0D1B2A !important;
-  --el-bg-color-overlay: #1B263B !important;
+  --el-bg-color: var(--oem-app-bg, #05070C) !important;
+  --el-bg-color-page: var(--oem-app-bg, #05070C) !important;
+  --el-bg-color-overlay: var(--oem-panel-bg, #0A0F18) !important;
 
-  --el-text-color-primary: #E0E1DD !important;
+  --el-text-color-primary: var(--oem-text, #D6DFE9) !important;
   --el-text-color-regular: #C9D1D9 !important;
   --el-text-color-secondary: #8B949E !important;
   --el-border-color: #21262D !important;
   --el-border-color-light: #30363D !important;
 
-  --el-table-bg-color: #0D1B2A !important;
-  --el-table-header-bg-color: #141f2e !important;
-  --el-table-row-bg-color: #0D1B2A !important;
+  --el-table-bg-color: var(--oem-app-bg, #05070C) !important;
+  --el-table-header-bg-color: var(--oem-panel-bg-2, #0E1522) !important;
+  --el-table-row-bg-color: var(--oem-app-bg, #05070C) !important;
   --el-table-row-bg-color-hover: rgba(255, 255, 255, 0.05) !important;
-  --el-table-row-bg-color-striped: #141f2e !important;
-  --el-table-header-text-color: #E0E1DD !important;
-  --el-table-text-color: #E0E1DD !important;
-  --el-table-border-color: #1A2A3A !important;
+  --el-table-row-bg-color-striped: var(--oem-panel-bg-2, #0E1522) !important;
+  --el-table-header-text-color: var(--oem-text, #D6DFE9) !important;
+  --el-table-text-color: var(--oem-text, #D6DFE9) !important;
+  --el-table-border-color: var(--oem-border, #1B2432) !important;
 
   // ========== 按钮颜色变量（覆盖 Element Plus 默认按钮色） ==========
   // 主按钮 - 天蓝色
-  --el-button-bg-color: #4CC9F0 !important;
-  --el-button-border-color: #4CC9F0 !important;
-  --el-button-text-color: #0D1B2A !important;
+  --el-button-bg-color: var(--oem-primary, #3B82F6) !important;
+  --el-button-border-color: var(--oem-primary, #3B82F6) !important;
+  --el-button-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-hover-bg-color: #3db8e0 !important;
   --el-button-hover-border-color: #3db8e0 !important;
-  --el-button-hover-text-color: #0D1B2A !important;
+  --el-button-hover-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-active-bg-color: #2ea7d0 !important;
   --el-button-active-border-color: #2ea7d0 !important;
-  --el-button-active-text-color: #0D1B2A !important;
+  --el-button-active-text-color: var(--oem-app-bg, #05070C) !important;
 
-  --el-button-primary-bg-color: #4CC9F0 !important;
-  --el-button-primary-border-color: #4CC9F0 !important;
-  --el-button-primary-text-color: #0D1B2A !important;
+  --el-button-primary-bg-color: var(--oem-primary, #3B82F6) !important;
+  --el-button-primary-border-color: var(--oem-primary, #3B82F6) !important;
+  --el-button-primary-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-primary-hover-bg-color: #3db8e0 !important;
   --el-button-primary-hover-border-color: #3db8e0 !important;
-  --el-button-primary-hover-text-color: #0D1B2A !important;
+  --el-button-primary-hover-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-primary-active-bg-color: #2ea7d0 !important;
   --el-button-primary-active-border-color: #2ea7d0 !important;
-  --el-button-primary-active-text-color: #0D1B2A !important;
+  --el-button-primary-active-text-color: var(--oem-app-bg, #05070C) !important;
 
   // 警告按钮 - 黄色
   --el-button-warning-bg-color: #facc15 !important;
   --el-button-warning-border-color: #facc15 !important;
-  --el-button-warning-text-color: #0D1B2A !important;
+  --el-button-warning-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-warning-hover-bg-color: #eab308 !important;
   --el-button-warning-hover-border-color: #eab308 !important;
-  --el-button-warning-hover-text-color: #0D1B2A !important;
+  --el-button-warning-hover-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-warning-active-bg-color: #ca8a04 !important;
   --el-button-warning-active-border-color: #ca8a04 !important;
-  --el-button-warning-active-text-color: #0D1B2A !important;
+  --el-button-warning-active-text-color: var(--oem-app-bg, #05070C) !important;
 
   // 危险按钮 - 红色
   --el-button-danger-bg-color: #ef4444 !important;
   --el-button-danger-border-color: #ef4444 !important;
-  --el-button-danger-text-color: #E0E1DD !important;
+  --el-button-danger-text-color: var(--oem-text, #D6DFE9) !important;
   --el-button-danger-hover-bg-color: #dc2626 !important;
   --el-button-danger-hover-border-color: #dc2626 !important;
-  --el-button-danger-hover-text-color: #E0E1DD !important;
+  --el-button-danger-hover-text-color: var(--oem-text, #D6DFE9) !important;
   --el-button-danger-active-bg-color: #b91c1c !important;
   --el-button-danger-active-border-color: #b91c1c !important;
-  --el-button-danger-active-text-color: #E0E1DD !important;
+  --el-button-danger-active-text-color: var(--oem-text, #D6DFE9) !important;
 
   // 成功按钮 - 绿色
   --el-button-success-bg-color: #4ade80 !important;
   --el-button-success-border-color: #4ade80 !important;
-  --el-button-success-text-color: #0D1B2A !important;
+  --el-button-success-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-success-hover-bg-color: #3dc870 !important;
   --el-button-success-hover-border-color: #3dc870 !important;
-  --el-button-success-hover-text-color: #0D1B2A !important;
+  --el-button-success-hover-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-success-active-bg-color: #22c55e !important;
   --el-button-success-active-border-color: #22c55e !important;
-  --el-button-success-active-text-color: #0D1B2A !important;
+  --el-button-success-active-text-color: var(--oem-app-bg, #05070C) !important;
 
   // 信息按钮
   --el-button-info-bg-color: #8B949E !important;
   --el-button-info-border-color: #8B949E !important;
-  --el-button-info-text-color: #0D1B2A !important;
+  --el-button-info-text-color: var(--oem-app-bg, #05070C) !important;
   --el-button-info-hover-bg-color: #6E7681 !important;
   --el-button-info-hover-border-color: #6E7681 !important;
-  --el-button-info-hover-text-color: #E0E1DD !important;
+  --el-button-info-hover-text-color: var(--oem-text, #D6DFE9) !important;
   --el-button-info-active-bg-color: #484F58 !important;
   --el-button-info-active-border-color: #484F58 !important;
-  --el-button-info-active-text-color: #E0E1DD !important;
+  --el-button-info-active-text-color: var(--oem-text, #D6DFE9) !important;
 }
 
 // ============ 表格样式强制覆盖 - 使用最强选择器优先级 ============
@@ -203,18 +203,18 @@ body :deep(.el-table),
 .teacher-window .el-table,
 .teacher-window :deep(.el-table),
 *:deep(.el-table) {
-  --el-table-bg-color: #0D1B2A !important;
-  --el-table-header-bg-color: #141f2e !important;
-  --el-table-row-bg-color: #0D1B2A !important;
+  --el-table-bg-color: var(--oem-app-bg, #05070C) !important;
+  --el-table-header-bg-color: var(--oem-panel-bg-2, #0E1522) !important;
+  --el-table-row-bg-color: var(--oem-app-bg, #05070C) !important;
   --el-table-row-bg-color-hover: rgba(255, 255, 255, 0.05) !important;
-  --el-table-row-bg-color-striped: #141f2e !important;
-  --el-table-header-text-color: #E0E1DD !important;
-  --el-table-text-color: #E0E1DD !important;
-  --el-table-border-color: #1A2A3A !important;
+  --el-table-row-bg-color-striped: var(--oem-panel-bg-2, #0E1522) !important;
+  --el-table-header-text-color: var(--oem-text, #D6DFE9) !important;
+  --el-table-text-color: var(--oem-text, #D6DFE9) !important;
+  --el-table-border-color: var(--oem-border, #1B2432) !important;
 
-  background-color: #0D1B2A !important;
-  border-color: #1A2A3A !important;
-  color: #E0E1DD !important;
+  background-color: var(--oem-app-bg, #05070C) !important;
+  border-color: var(--oem-border, #1B2432) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 
   &::before {
     background-color: transparent !important;
@@ -223,15 +223,15 @@ body :deep(.el-table),
 
   // 直接覆盖内部元素
   & th {
-    background-color: #141f2e !important;
-    color: #E0E1DD !important;
-    border-bottom-color: #2d3a4f !important;
+    background-color: var(--oem-panel-bg-2, #0E1522) !important;
+    color: var(--oem-text, #D6DFE9) !important;
+    border-bottom-color: var(--oem-border, #1B2432) !important;
   }
 
   & td {
-    background-color: #0D1B2A !important;
-    color: #E0E1DD !important;
-    border-bottom-color: #1A2A3A !important;
+    background-color: var(--oem-app-bg, #05070C) !important;
+    color: var(--oem-text, #D6DFE9) !important;
+    border-bottom-color: var(--oem-border, #1B2432) !important;
   }
 }
 
@@ -241,23 +241,23 @@ body .el-table .el-table__header-wrapper thead,
 body :deep(.el-table .el-table__header-wrapper thead),
 .teacher-window :deep(.el-table .el-table__header-wrapper thead),
 *:deep(.el-table .el-table__header-wrapper thead) {
-  background-color: #141f2e !important;
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
 }
 
 body .el-table .el-table__header-wrapper thead tr,
 body :deep(.el-table .el-table__header-wrapper thead tr),
 .teacher-window :deep(.el-table .el-table__header-wrapper thead tr),
 *:deep(.el-table .el-table__header-wrapper thead tr) {
-  background-color: #141f2e !important;
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
 }
 
 body .el-table .el-table__header-wrapper thead tr th,
 body :deep(.el-table .el-table__header-wrapper thead tr th),
 .teacher-window :deep(.el-table .el-table__header-wrapper thead tr th),
 *:deep(.el-table .el-table__header-wrapper thead tr th) {
-  background-color: #141f2e !important;
-  color: #E0E1DD !important;
-  border-bottom-color: #2d3a4f !important;
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
+  color: var(--oem-text, #D6DFE9) !important;
+  border-bottom-color: var(--oem-border, #1B2432) !important;
 }
 
 // 覆盖 el-table__header-cell 类
@@ -265,15 +265,15 @@ body .el-table .el-table__header-cell,
 body :deep(.el-table .el-table__header-cell),
 .teacher-window :deep(.el-table .el-table__header-cell),
 *:deep(.el-table .el-table__header-cell) {
-  background-color: #141f2e !important;
-  color: #E0E1DD !important;
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
+  color: var(--oem-text, #D6DFE9) !important;
 }
 
 // 针对 th 的额外覆盖（最强优先级）
 .el-table th.el-table__cell {
-  background-color: #141f2e !important;
-  color: #E0E1DD !important;
-  border-bottom-color: #2d3a4f !important;
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
+  color: var(--oem-text, #D6DFE9) !important;
+  border-bottom-color: var(--oem-border, #1B2432) !important;
 }
 
 // 表头行 - 强制覆盖
@@ -289,7 +289,7 @@ body .el-table__header-wrapper .el-table__header-row,
 body :deep(.el-table__header-wrapper .el-table__header-row),
 .teacher-window :deep(.el-table__header-wrapper .el-table__header-row),
 *:deep(.el-table__header-wrapper .el-table__header-row) {
-  background-color: #141f2e !important;
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
 }
 
 // 表头单元格 - 强制覆盖（包含 th 元素）
@@ -302,9 +302,9 @@ body .el-table th,
 body :deep(.el-table th),
 .teacher-window :deep(.el-table th),
 *:deep(.el-table th) {
-  background-color: #141f2e !important;
-  color: #E0E1DD !important;
-  border-bottom-color: #2d3a4f !important;
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
+  color: var(--oem-text, #D6DFE9) !important;
+  border-bottom-color: var(--oem-border, #1B2432) !important;
 }
 
 // 表体容器 - 强制覆盖
@@ -312,7 +312,7 @@ body .el-table__body-wrapper,
 body :deep(.el-table__body-wrapper),
 .teacher-window :deep(.el-table__body-wrapper),
 *:deep(.el-table__body-wrapper) {
-  background-color: #0D1B2A !important;
+  background-color: var(--oem-app-bg, #05070C) !important;
 }
 
 // 表体行 - 强制覆盖
@@ -320,20 +320,20 @@ body .el-table__body-wrapper .el-table__row,
 body :deep(.el-table__body-wrapper .el-table__row),
 .teacher-window :deep(.el-table__body-wrapper .el-table__row),
 *:deep(.el-table__body-wrapper .el-table__row) {
-  background-color: #0D1B2A !important;
+  background-color: var(--oem-app-bg, #05070C) !important;
 
   &.el-table__row--striped {
-    background-color: #141f2e !important;
+    background-color: var(--oem-panel-bg-2, #0E1522) !important;
 
     .el-table__cell {
-      background-color: #141f2e !important;
+      background-color: var(--oem-panel-bg-2, #0E1522) !important;
     }
   }
 
   .el-table__cell {
     background-color: inherit !important;
-    color: #E0E1DD !important;
-    border-bottom-color: #1A2A3A !important;
+    color: var(--oem-text, #D6DFE9) !important;
+    border-bottom-color: var(--oem-border, #1B2432) !important;
   }
 
   &:hover {
@@ -350,7 +350,7 @@ body .el-table__empty-block,
 body :deep(.el-table__empty-block),
 .teacher-window :deep(.el-table__empty-block),
 *:deep(.el-table__empty-block) {
-  background-color: #0D1B2A !important;
+  background-color: var(--oem-app-bg, #05070C) !important;
 
   .el-empty__text {
     color: #6c757d !important;
@@ -363,7 +363,7 @@ body :deep(.el-table .el-tag),
 .teacher-window :deep(.el-table .el-tag),
 *:deep(.el-table .el-tag) {
   background-color: rgba(255, 255, 255, 0.1) !important;
-  color: #E0E1DD !important;
+  color: var(--oem-text, #D6DFE9) !important;
   border: none !important;
 }
 
@@ -372,8 +372,8 @@ body .el-table .el-checkbox__inner,
 body :deep(.el-table .el-checkbox__inner),
 .teacher-window :deep(.el-table .el-checkbox__inner),
 *:deep(.el-table .el-checkbox__inner) {
-  background-color: #1B263B !important;
-  border-color: #415A77 !important;
+  background-color: var(--oem-panel-bg, #0A0F18) !important;
+  border-color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 // 表格排序图标 - 强制覆盖
@@ -381,5 +381,97 @@ body .el-table .el-table__column-sort,
 body :deep(.el-table .el-table__column-sort),
 .teacher-window :deep(.el-table .el-table__column-sort),
 *:deep(.el-table .el-table__column-sort) {
-  color: #4CC9F0 !important;
+  color: var(--oem-primary, #3B82F6) !important;
+}
+
+// ============ 输入框 / 下拉选择框（避免默认白底） ============
+:root,
+body {
+  --el-fill-color-blank: var(--oem-panel-bg-2, #0E1522) !important;
+  --el-input-bg-color: var(--oem-panel-bg-2, #0E1522) !important;
+  --el-input-text-color: var(--oem-text, #D6DFE9) !important;
+  --el-input-border-color: var(--oem-border, #1B2432) !important;
+  --el-input-hover-border-color: var(--oem-primary, #3B82F6) !important;
+  --el-input-focus-border-color: var(--oem-primary, #3B82F6) !important;
+  --el-disabled-bg-color: var(--oem-panel-bg, #0A0F18) !important;
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select .el-input__wrapper,
+.el-input-number .el-input__wrapper {
+  background-color: var(--oem-panel-bg-2, #0E1522) !important;
+  box-shadow: 0 0 0 1px var(--oem-border, #1B2432) inset !important;
+  color: var(--oem-text, #D6DFE9) !important;
+}
+
+.el-input__wrapper:hover,
+.el-textarea__inner:hover,
+.el-select .el-input__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--oem-primary, #3B82F6) inset !important;
+}
+
+.el-input__wrapper.is-focus,
+.el-select .el-input__wrapper.is-focus,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--oem-primary, #3B82F6) inset !important;
+}
+
+// 校验失败状态保持红色描边
+.el-input__wrapper.is-error,
+.el-select .el-input__wrapper.is-error,
+.el-form-item.is-error .el-input__wrapper,
+.el-textarea__inner.is-error {
+  box-shadow: 0 0 0 1px var(--el-color-danger, #ef4444) inset !important;
+}
+
+.el-input__inner,
+.el-textarea__inner,
+.el-select .el-input__inner {
+  background: transparent !important;
+  color: var(--oem-text, #D6DFE9) !important;
+}
+
+.el-input__inner::placeholder,
+.el-textarea__inner::placeholder,
+.el-select .el-input__inner::placeholder {
+  color: var(--el-text-color-placeholder, #6E7681) !important;
+}
+
+.el-select .el-input__suffix .el-input__icon,
+.el-select .el-input__icon,
+.el-select .el-select__caret {
+  color: var(--oem-text-dim, #7D8DA1) !important;
+}
+
+.el-input.is-disabled .el-input__wrapper,
+.el-select .el-input.is-disabled .el-input__wrapper,
+.el-textarea.is-disabled .el-textarea__inner {
+  background-color: var(--oem-panel-bg, #0A0F18) !important;
+  box-shadow: 0 0 0 1px var(--oem-border, #1B2432) inset !important;
+}
+
+.el-input.is-disabled .el-input__inner,
+.el-select .el-input.is-disabled .el-input__inner {
+  color: var(--el-text-color-placeholder, #6E7681) !important;
+  -webkit-text-fill-color: var(--el-text-color-placeholder, #6E7681) !important;
+}
+
+// ============ 原生 select（部分面板直接使用 <select>） ============
+// 不加 !important：组件内已有的自定义样式（如视频浮层上的半透明下拉）保持原样
+select {
+  background-color: var(--oem-panel-bg-2, #0E1522);
+  color: var(--oem-text, #D6DFE9);
+  border: 1px solid var(--oem-border, #1B2432);
+  color-scheme: dark;
+}
+
+select option {
+  background-color: var(--oem-panel-bg-2, #0E1522);
+  color: var(--oem-text, #D6DFE9);
+}
+
+select:focus {
+  outline: none;
+  border-color: var(--oem-primary, #3B82F6);
 }

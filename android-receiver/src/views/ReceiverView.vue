@@ -210,7 +210,7 @@ function confirmExit() {
 .receiver-view {
   width: 100%;
   height: 100%;
-  background: #000;
+  background: var(--oem-app-bg, #05070C);
   position: relative;
   overflow: hidden;
 }
@@ -222,6 +222,7 @@ function confirmExit() {
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--oem-canvas-bg, #060A10);
 }
 
 .disconnected-overlay,
@@ -235,16 +236,16 @@ function confirmExit() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #000;
-  color: #fff;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
 }
 
 .loading-spinner,
 .connecting-spinner {
   width: 48px;
   height: 48px;
-  border: 4px solid #333;
-  border-top-color: #fff;
+  border: 4px solid var(--oem-border, #1B2432);
+  border-top-color: var(--oem-primary, #3B82F6);
   border-radius: 50%;
   animation: spin 1s linear infinite;
   margin-bottom: 16px;
@@ -262,7 +263,7 @@ function confirmExit() {
 
 .loading-detail {
   font-size: 14px;
-  color: #888;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .hand-indicator {
@@ -272,10 +273,11 @@ function confirmExit() {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-border, #1B2432);
   padding: 8px 16px;
   border-radius: 20px;
-  color: #fff;
+  color: var(--oem-text, #D6DFE9);
   font-size: 16px;
 }
 
@@ -290,10 +292,11 @@ function confirmExit() {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-border, #1B2432);
   padding: 6px 12px;
   border-radius: 16px;
-  color: #fff;
+  color: var(--oem-text, #D6DFE9);
   font-size: 14px;
 }
 

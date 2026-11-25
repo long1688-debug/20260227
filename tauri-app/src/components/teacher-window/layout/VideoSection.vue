@@ -408,11 +408,11 @@ const onDrop = (event) => {
     }
 
     const rect = videoContainerRef.value.getBoundingClientRect()
-    
+
     // 🎯 修复：使用更精确的坐标计算，考虑可能的滚动和偏移
     const x = event.clientX - rect.left
     const y = event.clientY - rect.top
-    
+
     console.log(`[VideoSection] 容器边界: left=${rect.left}, top=${rect.top}, width=${rect.width}, height=${rect.height}`)
     console.log(`[VideoSection] 鼠标坐标: clientX=${event.clientX}, clientY=${event.clientY}`)
     console.log(`[VideoSection] 相对坐标: x=${x.toFixed(2)}, y=${y.toFixed(2)}`)
@@ -525,9 +525,9 @@ const calculateSpecialLayoutSlot = (x, y, width, height, layout) => {
   if (x >= subX && x <= subX + subWidth &&
       y >= subY && y <= subY + subHeight) {
     return 2  // 小窗口（副画面）
-  } 
+  }
     return 1  // 大窗口（主画面）
-  
+
 }
 
 // 🎯 处理3分屏特殊布局（左二右一）
@@ -539,13 +539,13 @@ const calculateGrid3SpecialSlot = (x, y, width, height) => {
     // 左侧区域
     if (y < halfHeight) {
       return 1  // 左上
-    } 
+    }
       return 2  // 左下
-    
-  } 
+
+  }
     // 右侧区域（占满整个高度）
     return 3  // 右侧
-  
+
 }
 
 // 🎯 处理画中画布局
@@ -560,9 +560,9 @@ const calculatePipLayoutSlot = (x, y, width, height) => {
   if (x >= pipX && x <= pipX + pipWidth &&
       y >= pipY && y <= pipY + pipHeight) {
     return 2  // 画中画小窗口
-  } 
+  }
     return 1  // 主画面
-  
+
 }
 
 // 处理 AnnotationCanvas 的双击事件
@@ -581,7 +581,7 @@ defineExpose({
   flex: 1;
   display: flex;
   flex-direction: column;
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   border-radius: 0;  /* 🎯 修复：移除圆角，避免边缘留白 */
   overflow: hidden;
   position: relative;
@@ -604,7 +604,7 @@ defineExpose({
   flex: 1;
   position: relative;
   overflow: hidden;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   min-height: 0;
   width: 100%;
   height: 100%;
@@ -617,7 +617,7 @@ defineExpose({
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(76, 201, 240, 0.1);
+  background: rgba(59, 130, 246, 0.1);
   backdrop-filter: blur(2px);
   z-index: 100;
   display: flex;
@@ -640,7 +640,7 @@ defineExpose({
   padding: 24px 48px;
   background: rgba(0, 0, 0, 0.8);
   border-radius: 12px;
-  border: 2px dashed #4CC9F0;
+  border: 2px dashed var(--oem-primary, #3B82F6);
 }
 
 .hint-icon {
@@ -655,7 +655,7 @@ defineExpose({
 
 .hint-text {
   font-size: 18px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-weight: 500;
 }
 
@@ -664,8 +664,8 @@ defineExpose({
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   border: none;
   background: rgba(0, 0, 0, 0.6);
   border-radius: 8px;
@@ -685,7 +685,7 @@ defineExpose({
 
 .fullscreen-icon {
   font-size: 20px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .subtitle-control-bar-container {

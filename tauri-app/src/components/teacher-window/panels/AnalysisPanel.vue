@@ -1,6 +1,6 @@
 <template>
   <div class="analysis-panel">
-    <!-- 顶部状态栏 -->
+<!-- 顶部状态栏 -->
     <div class="top-status-bar">
       <span
         class="status-indicator"
@@ -11,21 +11,21 @@
         v-if="finalScore > 0"
         class="score-badge"
       >{{ finalScore }}分</span>
-      <!-- 🆕 全屏按钮 -->
+      <!-- 全屏按钮 -->
       <button
         class="fullscreen-btn"
         title="打开全屏模式"
         @click="openFullscreen"
       >
-        🔍
+        <el-icon><IconSearch /></el-icon>
       </button>
-      <!-- 🆕 直播按钮 - 直接开始/停止 -->
+      <!-- 直播按钮 - 直接开始/停止 -->
       <button 
         class="broadcast-btn"
         :class="{ active: isBroadcasting }"
         @click="handleToggleBroadcast"
       >
-        {{ isBroadcasting ? '⏹️' : '📡' }}
+        <el-icon><IconVideoPause v-if="isBroadcasting" /><IconRadio v-else /></el-icon>
       </button>
       <el-tag
         v-if="isBroadcasting"
@@ -40,7 +40,7 @@
     <!-- 配置选项 -->
     <div class="panel-section">
       <div class="section-header">
-        <span class="section-icon">⚙️</span>
+        <el-icon class="section-icon"><IconSetting /></el-icon>
         <span>检测配置</span>
       </div>
       <div class="config-grid">
@@ -68,19 +68,33 @@
       </div>
     </div>
 
-    <!-- 视频源选择 -->
+<!-- 视频源选择 -->
     <div class="panel-section">
       <div class="section-header">
-        <span class="section-icon">📹</span>
+        <el-icon class="section-icon"><IconVideoCamera /></el-icon>
         <span>视频源</span>
       </div>
-      <div class="source-buttons">
+      <div class="video-source-buttons">
         <button
           class="source-btn"
           @click="loadCamera"
         >
-          <span class="btn-icon">📷</span>
+          <el-icon class="btn-icon"><IconCamera /></el-icon>
           <span>摄像头</span>
+        </button>
+        <button
+          class="source-btn"
+          @click="loadLocalVideo"
+        >
+          <el-icon class="btn-icon"><IconFilm /></el-icon>
+          <span>本地视频</span>
+        </button>
+        <button
+          class="source-btn"
+          @click="loadImage"
+        >
+          <el-icon class="btn-icon"><IconImage /></el-icon>
+          <span>加载图片</span>
         </button>
         <button
           class="source-btn"
@@ -114,10 +128,10 @@
       </div>
     </div>
 
-    <!-- 实时检测控制 -->
+<!-- 实时检测控制 -->
     <div class="panel-section">
       <div class="section-header">
-        <span class="section-icon">🎯</span>
+        <el-icon class="section-icon"><IconTarget /></el-icon>
         <span>检测控制</span>
         <span
           class="badge"
@@ -130,20 +144,23 @@
           :disabled="detectionStatus === 'running' || !hasVideoSource"
           @click="startDetection"
         >
-          ▶️ 开始
+          <el-icon><IconPlay /></el-icon>
+          <span>开始</span>
         </button>
         <button 
           class="control-btn stop" 
           :disabled="detectionStatus !== 'running'"
           @click="stopDetection"
         >
-          ⏹️ 停止
+          <el-icon><IconStop /></el-icon>
+          <span>停止</span>
         </button>
-        <button
-          class="control-btn reload"
+        <button 
+          class="control-btn reload" 
           @click="reloadModel"
         >
-          🔄 重载
+          <el-icon><IconRefresh /></el-icon>
+          <span>重载</span>
         </button>
       </div>
     </div>
@@ -185,10 +202,10 @@
     <!-- 视频预览 -->
     <div
       v-if="videoElement || videoSource"
-      class="panel-section video-preview-section"
+class="panel-section video-preview-section"
     >
       <div class="section-header">
-        <span class="section-icon">📺</span>
+        <el-icon class="section-icon"><IconMonitor /></el-icon>
         <span>视频预览</span>
       </div>
       <div class="video-container">
@@ -216,7 +233,7 @@
     <!-- 检测结果 -->
     <div class="panel-section">
       <div class="section-header">
-        <span class="section-icon">📊</span>
+        <el-icon class="section-icon"><IconBarChart /></el-icon>
         <span>检测结果</span>
         <span class="count-badge">{{ detectionResults.length }}</span>
       </div>
@@ -270,16 +287,17 @@
       <button
         class="action-btn confirm"
         :disabled="detectionResults.length === 0"
-        @click="confirmResult"
-      >
-        ✅ 确认结果
-      </button>
-      <button
-        class="action-btn export"
-        :disabled="detectionResults.length === 0"
-        @click="exportData"
-      >
-        📥 导出数据
+@click="confirmResult"
+        >
+          <el-icon><IconCircleCheck /></el-icon>
+          <span>确认结果</span>
+        </button>
+        <button
+          class="action-btn export"
+          @click="exportData"
+        >
+          <el-icon><IconDownload /></el-icon>
+          <span>导出数据</span>
       </button>
     </div>
 
@@ -316,6 +334,26 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
+import {
+  Setting as IconSetting,
+  VideoCamera as IconVideoCamera,
+  Camera as IconCamera,
+  Film as IconFilm,
+  Image as IconImage,
+  Target as IconTarget,
+  Monitor as IconMonitor,
+  BarChart as IconBarChart,
+  Trophy as IconTrophy,
+  Document as IconDocument,
+  Download as IconDownload,
+  Search as IconSearch,
+  Radio as IconRadio,
+  CircleCheck as IconCircleCheck,
+  Refresh as IconRefresh,
+  Play as IconPlay,
+  Stop as IconStop,
+  VideoPause as IconVideoPause
+} from '@element-plus/icons-vue'
 import { usePanelBroadcast } from '@/composables/usePanelBroadcast'
 
 // 🆕 直播功能 - 直接推流到学生端
@@ -578,10 +616,10 @@ onMounted(() => {
 <style lang="scss" scoped>
 .analysis-panel {
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 12px;
-  background: #0D1B2A;
-  color: #E0E1DD;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -593,7 +631,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   border-radius: 8px;
   border-left: 3px solid #06B6D4;
   
@@ -632,7 +670,7 @@ onMounted(() => {
 
 // 面板区块
 .panel-section {
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   border-radius: 8px;
   padding: 12px;
 }
@@ -644,7 +682,7 @@ onMounted(() => {
   margin-bottom: 10px;
   font-size: 12px;
   font-weight: 600;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   
   .section-icon {
     font-size: 14px;
@@ -694,7 +732,7 @@ onMounted(() => {
   
   .toggle-label {
     font-size: 12px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
@@ -712,16 +750,16 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   padding: 10px 8px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border: 1px solid #2D4A6F;
   border-radius: 6px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-size: 11px;
   cursor: pointer;
   transition: all 0.2s;
   
   &:hover {
-    background: #1E3A5F;
+    background: var(--oem-hover, #16202E);
     border-color: #06B6D4;
   }
   
@@ -738,10 +776,10 @@ onMounted(() => {
 .url-input {
   flex: 1;
   padding: 8px 10px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border: 1px solid #2D4A6F;
   border-radius: 4px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-size: 11px;
   
   &::placeholder {
@@ -829,9 +867,9 @@ onMounted(() => {
   transition: all 0.2s;
   
   &:hover {
-    background: #0F2035;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-color: #06B6D4;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
@@ -841,7 +879,7 @@ onMounted(() => {
     position: relative;
     width: 100%;
     aspect-ratio: 16/9;
-    background: #0F2035;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: 6px;
     overflow: hidden;
   }
@@ -881,7 +919,7 @@ onMounted(() => {
   flex-direction: column;
   gap: 8px;
   max-height: 200px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .result-card {
@@ -889,7 +927,7 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 10px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
   border-left: 3px solid #06B6D4;
 }
@@ -907,7 +945,7 @@ onMounted(() => {
   
   .result-label {
     font-size: 12px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
@@ -944,7 +982,7 @@ onMounted(() => {
   
   .score-label {
     font-size: 18px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 }
 
@@ -1010,7 +1048,7 @@ onMounted(() => {
 
 .log-content {
   max-height: 200px;
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1029,7 +1067,7 @@ onMounted(() => {
   }
   
   .log-message {
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
   
   &.success .log-message { color: #10B981; }
@@ -1047,7 +1085,7 @@ onMounted(() => {
 .analysis-panel::-webkit-scrollbar-track,
 .log-content::-webkit-scrollbar-track,
 .results-list::-webkit-scrollbar-track {
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 3px;
 }
 
@@ -1068,7 +1106,7 @@ onMounted(() => {
   height: 28px;
   border: none;
   border-radius: 6px;
-  background: #1E3A5F;
+  background: var(--oem-hover, #16202E);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1093,7 +1131,7 @@ onMounted(() => {
   height: 28px;
   border: none;
   border-radius: 6px;
-  background: #1E3A5F;
+  background: var(--oem-hover, #16202E);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1122,7 +1160,7 @@ onMounted(() => {
       display: block;
       margin-bottom: 8px;
       font-size: 13px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
 
     .el-input {

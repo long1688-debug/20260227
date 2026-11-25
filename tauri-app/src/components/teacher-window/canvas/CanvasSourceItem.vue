@@ -362,19 +362,19 @@ const handlePtzClick = (data) => {
 <style scoped lang="scss">
 .canvas-source-item {
   position: absolute;
-  background: #1e1e1e;
+  background: var(--oem-panel-bg, #0A0F18);
   border: 2px solid transparent;
   border-radius: 6px;
   overflow: hidden;
   transition: border-color 0.15s, box-shadow 0.15s;
 
   &:hover:not(.locked) {
-    border-color: rgba(74, 144, 217, 0.4);
+    border-color: rgba(59, 130, 246, 0.4);
   }
 
   &.selected {
-    border-color: #4a90d9;
-    box-shadow: 0 0 0 1px rgba(74, 144, 217, 0.3), 0 4px 16px rgba(0, 0, 0, 0.4);
+    border-color: var(--oem-primary, #3B82F6);
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.3), 0 4px 16px rgba(0, 0, 0, 0.4);
   }
 
   &.locked {
@@ -388,7 +388,7 @@ const handlePtzClick = (data) => {
     align-items: center;
     padding: 3px 8px;
     background: rgba(0, 0, 0, 0.75);
-    color: #e2e8f0;
+    color: var(--oem-text, #D6DFE9);
     font-size: 12px;
     min-height: 26px;
 
@@ -405,13 +405,13 @@ const handlePtzClick = (data) => {
       gap: 2px;
 
       .el-button {
-        padding: 2px;
-        height: 22px;
-        width: 22px;
-        color: #94a3b8;
+        padding: 4px;
+        height: 44px;
+        width: 44px;
+        color: var(--oem-text-dim, #7D8DA1);
 
-        &:hover {
-          color: #60a5fa;
+        &:hover, &:active {
+          color: var(--oem-primary, #3B82F6);
         }
       }
     }
@@ -430,26 +430,26 @@ const handlePtzClick = (data) => {
     right: -2px;
     bottom: -2px;
     pointer-events: none;
-    border: 2px solid #4a90d9;
+    border: 2px solid var(--oem-primary, #3B82F6);
     border-radius: 6px;
 
     .resize-handle {
       position: absolute;
-      width: 8px;
-      height: 8px;
-      background: #4a90d9;
+      width: 44px;
+      height: 44px;
+      background: var(--oem-primary, #3B82F6);
       border: 1px solid #fff;
-      border-radius: 2px;
+      border-radius: 4px;
       pointer-events: all;
 
-      &.nw { top: -4px; left: -4px; cursor: nw-resize; }
-      &.n { top: -4px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
-      &.ne { top: -4px; right: -4px; cursor: ne-resize; }
-      &.w { top: 50%; left: -4px; transform: translateY(-50%); cursor: w-resize; }
-      &.e { top: 50%; right: -4px; transform: translateY(-50%); cursor: e-resize; }
-      &.sw { bottom: -4px; left: -4px; cursor: sw-resize; }
-      &.s { bottom: -4px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
-      &.se { bottom: -4px; right: -4px; cursor: se-resize; }
+      &.nw { top: -22px; left: -22px; cursor: nw-resize; }
+      &.n { top: -22px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
+      &.ne { top: -22px; right: -22px; cursor: ne-resize; }
+      &.w { top: 50%; left: -22px; transform: translateY(-50%); cursor: w-resize; }
+      &.e { top: 50%; right: -22px; transform: translateY(-50%); cursor: e-resize; }
+      &.sw { bottom: -22px; left: -22px; cursor: sw-resize; }
+      &.s { bottom: -22px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
+      &.se { bottom: -22px; right: -22px; cursor: se-resize; }
     }
   }
 }

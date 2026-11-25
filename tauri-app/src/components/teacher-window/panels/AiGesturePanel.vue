@@ -155,6 +155,73 @@
       </div>
     </div>
 
+    <div class="auto-record-section">
+      <div class="auto-record-header">
+        <div class="switch-group">
+          <span class="switch-label">AI手势感知自动录制</span>
+          <el-switch
+            v-model="autoRecordEnabled"
+            active-text="开启"
+            inactive-text="关闭"
+            :disabled="!isEnabled"
+          />
+        </div>
+        <div
+          v-if="autoRecordEnabled"
+          class="status-badge"
+          :class="{ active: autoRecordState !== 'idle' }"
+        >
+          {{ autoRecordStateLabel }}
+        </div>
+      </div>
+
+      <!-- 当前录制归属：明确告诉用户这段录制由谁发起、谁负责暂停/停止 -->
+      <div
+        v-if="autoRecordEnabled && currentRecordingSource"
+        class="record-source-tip"
+      >
+        <span class="source-label">当前录制控制权：</span>
+        <span
+          class="source-value"
+          :class="currentRecordingSource"
+        >{{ recordSourceLabel }}</span>
+        <span
+          v-if="currentRecordingSource !== 'gesture'"
+          class="source-note"
+        >（非手势发起，手势不会自动暂停或停止）</span>
+      </div>
+
+      <div
+        v-if="autoRecordEnabled"
+        class="params-section auto-record-params"
+      >
+        <div class="param-row">
+          <label>离开后暂停</label>
+          <el-slider
+            v-model="handAwayPauseDelay"
+            :min="1000"
+            :max="10000"
+            :step="500"
+          />
+          <span class="param-value">{{ (handAwayPauseDelay / 1000).toFixed(1) }}s</span>
+        </div>
+        <div class="param-row">
+          <label>无动作自动停止</label>
+          <el-slider
+            v-model="noActionStopDelay"
+            :min="10000"
+            :max="300000"
+            :step="5000"
+          />
+          <span class="param-value">{{ (noActionStopDelay / 1000).toFixed(0) }}s</span>
+        </div>
+        <div class="tip-item">
+          <span class="tip-num">!</span>
+          <span class="tip-text">手部出现自动开始录制；离开一段时间自动暂停；再次出现自动恢复；长时间无动作则自动停止并保存文件</span>
+        </div>
+      </div>
+    </div>
+
     <div class="tips-section">
       <div class="section-label">
         使用说明
@@ -189,6 +256,16 @@ import { useSourceStore } from '@/stores'
 import { useLayoutStates } from '@/composables/useLayoutStates'
 import { ElMessage } from 'element-plus'
 
+// 面板是否处于可见标签页。
+// 组件改为常驻挂载（避免切标签页时卸载导致自动录制中断），
+// 因此需要据此决定是否占用摄像头；但已开启的自动录制不受切换影响。
+const props = defineProps({
+  active: {
+    type: Boolean,
+    default: true
+  }
+})
+
 const sourceStore = useSourceStore()
 const { scenes, switchScene, currentSceneId } = useLayoutStates()
 
@@ -201,6 +278,44 @@ const pinchSensitivity = ref(0.04)
 const gestureCooldown = ref(1500)
 const lastGesture = ref(null)
 const handDetectorAvailable = ref(false)
+
+// ===== AI 手势感知自动录制 =====
+const autoRecordEnabled = ref(false)
+// 手部离开画面多久后自动暂停（毫秒）
+const handAwayPauseDelay = ref(3000)
+// 长时间无有效动作后自动停止并保存（毫秒）
+const noActionStopDelay = ref(60000)
+// 自动录制状态：idle 未录制 / recording 录制中 / paused 已暂停
+const autoRecordState = ref('idle')
+let lastHandPresentAt = 0
+// 最近一次检测到的手部状态（供定时器兜底使用，避免定时器把「手部仍在」误判为离开）
+let lastHandPresent = false
+// 外部（手动）停止录制后置位，需等手部离开画面再出现才允许重新自动开始
+let waitingHandRelease = false
+// 当前录制是否由手势自动发起并持有控制权；
+// 手动/语音接管后置为 false，手势就不再自动暂停或恢复
+let ownsRecording = false
+// 当前录制归属（manual / voice / gesture），用于界面提示
+const currentRecordingSource = ref('')
+
+// 自动录制状态文案
+const autoRecordStateLabel = computed(() => {
+  switch (autoRecordState.value) {
+    case 'recording': return '自动录制中'
+    case 'paused': return '已自动暂停'
+    default: return '等待手部出现'
+  }
+})
+
+// 录制归属文案
+const recordSourceLabel = computed(() => {
+  switch (currentRecordingSource.value) {
+    case 'gesture': return 'AI手势自动'
+    case 'voice': return '语音控制'
+    case 'manual': return '手动操作'
+    default: return ''
+  }
+})
 
 const previewVideoRef = ref(null)
 const overlayCanvasRef = ref(null)
@@ -243,6 +358,20 @@ const drawingUtils = null
 let isMediaPipeLoading = false
 let mediaPipeLoadPromise = null
 let currentOverlayCanvas = null // 存储当前使用的叠加canvas
+let autoRecordTimer = null
+// 派发录制命令后的宽限期：真实录制状态由异步流程更新，宽限期内以本地推测状态为准
+let commandGraceUntil = 0
+let assumedRecording = false
+let assumedPaused = false
+// 当前正在派发的命令（事件是同步广播的，用于区分「自己发出的命令」与「用户手动操作」）
+let pendingCommand = ''
+// 自动开始录制连续失败次数，超过上限后要求手部重新入场，避免无限重试
+let startFailCount = 0
+const START_FAIL_LIMIT = 3
+// 自动发出的「开始录制」尚未落地时的等待窗口：录制器启动较慢，
+// 在窗口内真实录制一旦就绪，即使状态机已回退也应接管回来
+let awaitingStartUntil = 0
+const START_ADOPT_WINDOW = 8000
 
 const gestureState = {
   lastTriggerTime: 0,
@@ -251,6 +380,284 @@ const gestureState = {
   pinchDistanceHistory: [],
   currentZoomLevel: 1.0
 }
+
+// ===== 手势感知自动录制：状态机 =====
+
+/**
+ * 发送全局录制事件（复用语音控制录制的事件协议）
+ * 暂停/恢复共用一个「切换」事件，因此这里先按真实状态做校正，避免反向操作
+ * @param {'start'|'pause'|'resume'|'stop'} action
+ * @returns {boolean} 是否真正派发了事件（未派发时调用方不应推进状态机）
+ */
+const emitRecordCommand = (action) => {
+  const actual = window.__canvasRecordingState || {}
+  // 命令发出后真实状态可能还没刷新，此时用本地推测状态参与判断
+  const inGrace = Date.now() < commandGraceUntil
+  const recording = inGrace ? assumedRecording : !!actual.recording
+  const paused = inGrace ? assumedPaused : !!actual.paused
+
+  // 归属保护：非手势持有的录制，只允许发起 start（且当前无录制），
+  // 暂停/恢复/停止一律不干预，避免推翻用户手动或语音的操作
+  if (action !== 'start' && !ownsRecording) { return false }
+
+  if (action === 'start' && recording) { return false }
+  if (action === 'pause' && (!recording || paused)) { return false }
+  if (action === 'resume' && (!recording || !paused)) { return false }
+  if (action === 'stop' && !recording) { return false }
+
+  const eventName = {
+    start: 'voice-start-recording',
+    pause: 'voice-pause-recording',
+    resume: 'voice-pause-recording',
+    stop: 'voice-stop-recording'
+  }[action]
+  if (!eventName) { return false }
+
+  // 记录推测状态并开启宽限期，避免录制器异步启动期间状态机回退
+  if (action === 'start') {
+    assumedRecording = true
+    assumedPaused = false
+    // 录制器真正就绪可能晚于宽限期，留一个接管窗口，避免真实录制被当成「手动录制」丢弃
+    awaitingStartUntil = Date.now() + START_ADOPT_WINDOW
+  } else if (action === 'pause') {
+    assumedPaused = true
+  } else if (action === 'resume') {
+    assumedPaused = false
+  } else if (action === 'stop') {
+    assumedRecording = false
+    assumedPaused = false
+    awaitingStartUntil = 0
+  }
+  // 开始录制要等采集流/编码器就绪，耗时明显长于暂停/恢复，宽限期给得更宽
+  commandGraceUntil = Date.now() + (action === 'start' ? 5000 : 1500)
+
+  // 标记本次命令来源，事件监听里据此区分「自己发出的」与「用户手动操作」
+  pendingCommand = action
+  try {
+    window.dispatchEvent(new CustomEvent(eventName, { detail: { source: 'ai-gesture' } }))
+  } finally {
+    pendingCommand = ''
+  }
+  return true
+}
+
+/**
+ * 根据手部是否出现在画面中推进自动录制状态机
+ * 规则：
+ *  - 手部出现 → 未录制则开始录制；已暂停则恢复录制
+ *  - 手部离开超过 handAwayPauseDelay → 暂停录制
+ *  - 手部持续离开超过 noActionStopDelay → 停止录制并保存文件
+ */
+const updateAutoRecordState = (hasHand) => {
+  if (!autoRecordEnabled.value) { return }
+
+  lastHandPresent = hasHand
+  const now = Date.now()
+
+  // 兜底校正：宽限期外若真实录制已不存在（例如启动失败或被外部停止），
+  // 把状态机拉回 idle；连续失败达到上限后才要求手部重新入场，避免无限重试
+  if (now >= commandGraceUntil && autoRecordState.value !== 'idle') {
+    const actual = window.__canvasRecordingState || {}
+    if (!actual.recording) {
+      const wasRecording = autoRecordState.value === 'recording'
+      autoRecordState.value = 'idle'
+      ownsRecording = false
+      assumedRecording = false
+      assumedPaused = false
+
+      // 仍在接管窗口内：录制器可能只是启动得慢，先回 idle 等待真实状态事件接管，
+      // 期间不重复派发开始命令，也不计失败
+      if (now < awaitingStartUntil) {
+        commandGraceUntil = 0
+        lastHandPresentAt = hasHand ? now : 0
+        return
+      }
+
+      awaitingStartUntil = 0
+      // 校正后进入冷却，避免检测回调与定时器把同一次失败重复计数
+      commandGraceUntil = now + 2000
+      if (wasRecording) { startFailCount++ }
+      if (startFailCount >= START_FAIL_LIMIT) {
+        waitingHandRelease = true
+        startFailCount = 0
+        ElMessage.warning('自动录制连续启动失败，请检查录制权限后重新放置手部')
+      }
+      lastHandPresentAt = hasHand ? now : 0
+      return
+    }
+  }
+
+  if (hasHand) {
+    // 手动停止后仍停留在画面中时，不自动重新开始，等手离开后再触发
+    if (waitingHandRelease) {
+      lastHandPresentAt = now
+      return
+    }
+
+    lastHandPresentAt = now
+
+    if (autoRecordState.value === 'idle') {
+      // 已有录制在进行且归属不是手势（手动/语音发起）：不去抢占
+      const actual = window.__canvasRecordingState || {}
+      if (actual.recording && actual.source !== 'gesture') { return }
+      // 上一条「开始录制」还在落地中（录制器启动较慢）：不重复派发，等真实状态事件接管
+      if (now < awaitingStartUntil) { return }
+      // 接管窗口已过期说明启动没落地，计入一次失败，避免无限重试
+      if (awaitingStartUntil) {
+        awaitingStartUntil = 0
+        startFailCount++
+        if (startFailCount >= START_FAIL_LIMIT) {
+          startFailCount = 0
+          waitingHandRelease = true
+          ElMessage.warning('自动录制连续启动失败，请检查录制权限后重新放置手部')
+          return
+        }
+      }
+      // 录制已由用户手动开启时不再接管，避免把手动录制纳入自动暂停逻辑
+      if (!emitRecordCommand('start')) { return }
+      ownsRecording = true
+      autoRecordState.value = 'recording'
+      ElMessage.success('检测到手部，自动开始录制')
+    } else if (autoRecordState.value === 'paused') {
+      // 暂停期间若被手动/语音接管，手势不再自动恢复
+      if (!ownsRecording) { return }
+      if (!emitRecordCommand('resume')) { return }
+      autoRecordState.value = 'recording'
+      ElMessage.success('手部回到画面，自动恢复录制')
+    }
+    return
+  }
+
+  // 手部离开画面 → 解除等待，下次出现即可自动开始
+  if (waitingHandRelease) {
+    waitingHandRelease = false
+  }
+
+  if (!lastHandPresentAt) { return }
+  const awayDuration = now - lastHandPresentAt
+
+  // 只处理自己持有的录制，被手动/语音接管后不再干预
+  if (!ownsRecording) { return }
+
+  if (autoRecordState.value === 'recording' && awayDuration >= handAwayPauseDelay.value) {
+    if (!emitRecordCommand('pause')) { return }
+    autoRecordState.value = 'paused'
+    ElMessage.info('手部离开画面，已自动暂停录制')
+    return
+  }
+
+  if (autoRecordState.value === 'paused' && awayDuration >= noActionStopDelay.value) {
+    // 先归位再发停止命令：停止会同步广播状态，
+    // 此时状态已是 idle，不会被误判为「用户手动停止」而要求手部重新入场；
+    // ownsRecording 需保留到命令派发之后再清，否则会被归属守卫拦下
+    autoRecordState.value = 'idle'
+    lastHandPresentAt = 0
+    lastHandPresent = false
+    emitRecordCommand('stop')
+    ownsRecording = false
+    ElMessage.info('长时间无有效动作，已自动停止录制并保存')
+  }
+}
+
+/**
+ * 启动自动录制检查定时器
+ * 摄像头可能长时间没有任何回调（例如画面静止），这里做兜底检查
+ */
+const startAutoRecordTimer = () => {
+  if (autoRecordTimer) { return }
+  autoRecordTimer = setInterval(() => {
+    if (!autoRecordEnabled.value) { return }
+    // 摄像头回调可能长时间不触发（例如画面完全静止），
+    // 这里用最近一次的手部状态兜底推进「暂停 → 停止」，避免把仍在画面中的手误判为离开
+    updateAutoRecordState(lastHandPresent)
+  }, 1000)
+}
+
+const stopAutoRecordTimer = () => {
+  if (autoRecordTimer) {
+    clearInterval(autoRecordTimer)
+    autoRecordTimer = null
+  }
+}
+
+/**
+ * 关闭自动录制并复位状态（若正在录制则由调用方决定是否停止）
+ */
+const resetAutoRecordState = (stopRecording = true) => {
+  if (autoRecordState.value !== 'idle' && stopRecording) {
+    emitRecordCommand('stop')
+  }
+  autoRecordState.value = 'idle'
+  ownsRecording = false
+  lastHandPresentAt = 0
+  lastHandPresent = false
+  waitingHandRelease = false
+  startFailCount = 0
+  awaitingStartUntil = 0
+  stopAutoRecordTimer()
+}
+
+/**
+ * 同步真实录制状态：手动/语音/手势三种方式的归属在这里统一裁决
+ */
+const handleCanvasRecordingState = (event) => {
+  const { recording, paused, source = '' } = event.detail || {}
+  currentRecordingSource.value = source
+  if (!autoRecordEnabled.value) { return }
+
+  // 真实状态已刷新，同步本地推测状态并结束宽限期
+  assumedRecording = !!recording
+  assumedPaused = !!paused
+  commandGraceUntil = 0
+
+  if (!recording) {
+    ownsRecording = false
+    // 录制已停止：只有「用户手动/语音停止」才需要等手部重新入场，
+    // 自动停止（长时间无动作）不应触发等待
+    if (autoRecordState.value !== 'idle' && pendingCommand !== 'stop') {
+      waitingHandRelease = true
+    }
+    autoRecordState.value = 'idle'
+    lastHandPresentAt = 0
+    lastHandPresent = false
+    return
+  }
+
+  // 自动发出的开始命令尚未落地（录制器启动慢）时，真实录制一旦就绪就接管回来
+  if (autoRecordState.value === 'idle' && Date.now() < awaitingStartUntil) {
+    awaitingStartUntil = 0
+    startFailCount = 0
+    ownsRecording = true
+    autoRecordState.value = paused ? 'paused' : 'recording'
+    return
+  }
+
+  // 归属不是手势：说明录制由手动或语音发起，手势彻底退出管理，
+  // 否则用户手动暂停会被下一个检测周期立刻恢复
+  if (source && source !== 'gesture') {
+    ownsRecording = false
+    autoRecordState.value = 'idle'
+    lastHandPresentAt = 0
+    return
+  }
+
+  // 手动开启的录制不接管，保持 idle，避免手势把用户主动开始的录制自动暂停
+  if (autoRecordState.value === 'idle') { return }
+
+  // 已在自动录制管理中，跟随真实的暂停/恢复状态
+  ownsRecording = true
+  startFailCount = 0
+  autoRecordState.value = paused ? 'paused' : 'recording'
+}
+
+watch(autoRecordEnabled, (enabled) => {
+  // 手势识别未开启时自动录制无从触发，直接复位
+  if (enabled && isEnabled.value) {
+    startAutoRecordTimer()
+  } else {
+    resetAutoRecordState(true)
+  }
+}, { immediate: true })
 
 const loadMediaPipeScripts = async () => {
   // 防止重复加载
@@ -328,6 +735,9 @@ const onHandResults = (results) => {
     hasMultiHandLandmarks: !!results.multiHandLandmarks,
     handCount: results.multiHandLandmarks?.length || 0
   })
+
+  // 先推进自动录制状态机（不依赖叠加层是否可用）
+  updateAutoRecordState(!!(results.multiHandLandmarks && results.multiHandLandmarks.length > 0))
 
   const canvas = currentOverlayCanvas
   if (!canvas) {
@@ -846,9 +1256,30 @@ const stopGestureDetection = () => {
     clearInterval(detectTimer)
     detectTimer = null
   }
+  // 停止检测时，自动录制也一并收尾，避免无人看管地持续录制
+  resetAutoRecordState(true)
   closeLocalCamera()
   isDetecting.value = false
   lastGesture.value = null
+
+  if (overlayCanvasRef.value) {
+    const ctx = overlayCanvasRef.value.getContext('2d')
+    ctx && ctx.clearRect(0, 0, overlayCanvasRef.value.width, overlayCanvasRef.value.height)
+  }
+}
+
+/**
+ * 仅停止检测定时器与摄像头，保留自动录制状态机。
+ * 用于面板切到后台：用户看不到摄像头画面，但已开启的自动录制应继续，
+ * 由兜底定时器依据最后一次手部状态推进「暂停 → 停止」。
+ */
+const stopDetectTimerAndCamera = () => {
+  if (detectTimer) {
+    clearInterval(detectTimer)
+    detectTimer = null
+  }
+  closeLocalCamera()
+  isDetecting.value = false
 
   if (overlayCanvasRef.value) {
     const ctx = overlayCanvasRef.value.getContext('2d')
@@ -876,6 +1307,13 @@ watch(detectIntervalMs, () => {
 watch(isEnabled, (val) => {
   if (!val) {
     stopGestureDetection()
+    // 手势识别关闭后自动录制也失效（关闭开关时 watch 会自动停止录制并复位）
+    autoRecordEnabled.value = false
+    return
+  }
+  // 手势识别重新开启：若自动录制仍处于开启状态，恢复兜底检查定时器
+  if (autoRecordEnabled.value) {
+    startAutoRecordTimer()
   }
 })
 
@@ -923,18 +1361,44 @@ onMounted(() => {
       handMoveSensitivity.value = config.handMoveSensitivity || 0.06
       pinchSensitivity.value = config.pinchSensitivity || 0.04
       gestureCooldown.value = config.gestureCooldown || 1500
+      autoRecordEnabled.value = config.autoRecordEnabled || false
+      handAwayPauseDelay.value = config.handAwayPauseDelay || 3000
+      noActionStopDelay.value = config.noActionStopDelay || 60000
     }
   } catch { }
 
   // 监听场景切换事件
   window.addEventListener('ai-gesture-scene-switched', handleSceneSwitched)
+  // 监听真实录制状态，保持自动录制状态机同步
+  window.addEventListener('canvas-recording-state', handleCanvasRecordingState)
 
-  if (isEnabled.value) {
+  // 常驻挂载后，只有面板真正可见时才占用摄像头
+  if (isEnabled.value && props.active) {
     startGestureDetection()
   }
 })
 
+// 面板可见性变化：可见时按需启动摄像头，隐藏时释放摄像头但保留自动录制状态机
+watch(() => props.active, (visible) => {
+  if (visible) {
+    if (isEnabled.value && !isDetecting.value) {
+      startGestureDetection()
+    }
+    return
+  }
+  // 隐藏面板时释放摄像头资源，但自动录制状态机继续工作（由兜底定时器推进）
+  stopDetectTimerAndCamera()
+  // 摄像头已关闭，之后不可能再检测到手部：
+  // 把「最后一次检测到手」的时刻定格为现在，让状态机按离开规则推进暂停与自动停止，
+  // 否则兜底定时器会沿用隐藏前的「手还在」而永不暂停
+  if (autoRecordEnabled.value && autoRecordState.value === 'recording') {
+    lastHandPresent = false
+    lastHandPresentAt = Date.now()
+  }
+})
+
 onUnmounted(() => {
+  window.removeEventListener('canvas-recording-state', handleCanvasRecordingState)
   stopGestureDetection()
   localStorage.setItem('ai-gesture-config', JSON.stringify({
     isEnabled: isEnabled.value,
@@ -942,23 +1406,26 @@ onUnmounted(() => {
     detectIntervalMs: detectIntervalMs.value,
     handMoveSensitivity: handMoveSensitivity.value,
     pinchSensitivity: pinchSensitivity.value,
-    gestureCooldown: gestureCooldown.value
+    gestureCooldown: gestureCooldown.value,
+    autoRecordEnabled: autoRecordEnabled.value,
+    handAwayPauseDelay: handAwayPauseDelay.value,
+    noActionStopDelay: noActionStopDelay.value
   }))
 })
 </script>
 
 <style lang="scss" scoped>
-$bg-panel: #181A20;
-$bg-row: #1E2128;
-$bg-row-hover: #252830;
-$text-primary: #E2E8F0;
-$text-secondary: #94A3B8;
-$text-hint: #64748B;
-$accent: #3B82F6;
+$bg-panel: var(--oem-panel-bg, #0A0F18);
+$bg-row: var(--oem-panel-bg-2, #0E1522);
+$bg-row-hover: var(--oem-hover, #16202E);
+$text-primary: var(--oem-text, #D6DFE9);
+$text-secondary: var(--oem-text-dim, #7D8DA1);
+$text-hint: var(--oem-text-dim, #7D8DA1);
+$accent: var(--oem-primary, #3B82F6);
 $accent-light: #60A5FA;
 $success: #10B981;
 $danger: #EF4444;
-$divider: #2A2E35;
+$divider: var(--oem-border, #1B2432);
 
 .ai-gesture-panel {
   height: 100%;
@@ -967,7 +1434,7 @@ $divider: #2A2E35;
   background: $bg-panel;
   padding: 12px;
   gap: 12px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .panel-header {
@@ -1009,6 +1476,36 @@ $divider: #2A2E35;
   font-weight: 500;
   margin-bottom: 8px;
   display: block;
+}
+
+.record-source-tip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba($accent, 0.08);
+  border: 1px solid rgba($accent, 0.2);
+  font-size: 11px;
+  line-height: 1.5;
+
+  .source-label {
+    color: $text-secondary;
+  }
+
+  .source-value {
+    font-weight: 600;
+
+    &.gesture { color: $success; }
+    &.voice { color: $accent-light; }
+    &.manual { color: #F59E0B; }
+  }
+
+  .source-note {
+    color: $text-hint;
+  }
 }
 
 .camera-select {
@@ -1187,6 +1684,38 @@ $divider: #2A2E35;
       text-align: right;
       flex-shrink: 0;
     }
+  }
+}
+
+.auto-record-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: $bg-row;
+  border-radius: 6px;
+
+  .auto-record-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+
+    .switch-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .switch-label {
+        font-size: 12px;
+        color: $text-primary;
+      }
+    }
+  }
+
+  .auto-record-params {
+    padding: 0;
+    background: transparent;
   }
 }
 

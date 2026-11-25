@@ -136,7 +136,6 @@
 
         <el-table
           :data="cameraDefaults"
-          stripe
           style="width: 100%"
         >
           <el-table-column

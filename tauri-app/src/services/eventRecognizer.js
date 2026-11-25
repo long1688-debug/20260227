@@ -44,7 +44,7 @@ export class EventRecognizer {
    * 初始化识别器
    */
   async initialize() {
-    if (this.isInitialized) return
+    if (this.isInitialized) {return}
 
     try {
       console.log('[EventRecognizer] 初始化YOLO检测器...')
@@ -138,9 +138,9 @@ export class EventRecognizer {
       for (const requiredObj of objects) {
         const detected = detections.find(d => {
           // 支持精确匹配和模糊匹配
-          if (d.label === requiredObj) return true
-          if (d.label.toLowerCase().includes(requiredObj.toLowerCase())) return true
-          if (requiredObj.toLowerCase().includes(d.label.toLowerCase())) return true
+          if (d.label === requiredObj) {return true}
+          if (d.label.toLowerCase().includes(requiredObj.toLowerCase())) {return true}
+          if (requiredObj.toLowerCase().includes(d.label.toLowerCase())) {return true}
           return false
         })
 
@@ -281,7 +281,7 @@ export class EventRecognizer {
     // 2. 按姿态名称匹配预设规则
     if (poseName) {
       const matched = getPresetRules().filter(p => p.name === poseName || p.id === poseName)
-      if (matched.length > 0) return matched
+      if (matched.length > 0) {return matched}
       // poseName 仅为事件信号标识（如 'detected'）时，退化为全部预设
     }
 
@@ -400,13 +400,13 @@ export class EventRecognizer {
       const gestures = []
 
       // 举手：手腕在肩膀上方（y 更小）且可见
-      if (vis(lw) > 0.3 && vis(ls) > 0.3 && lw.y < ls.y - 0.05) gestures.push('raise_left_hand')
-      if (vis(rw) > 0.3 && vis(rs) > 0.3 && rw.y < rs.y - 0.05) gestures.push('raise_right_hand')
-      if (gestures.includes('raise_left_hand') && gestures.includes('raise_right_hand')) gestures.push('two_hands_up')
+      if (vis(lw) > 0.3 && vis(ls) > 0.3 && lw.y < ls.y - 0.05) {gestures.push('raise_left_hand')}
+      if (vis(rw) > 0.3 && vis(rs) > 0.3 && rw.y < rs.y - 0.05) {gestures.push('raise_right_hand')}
+      if (gestures.includes('raise_left_hand') && gestures.includes('raise_right_hand')) {gestures.push('two_hands_up')}
       // 双手交叉：左手腕 x > 右手腕 x（归一化坐标，正常左<右，交叉则反转）
-      if (vis(lw) > 0.3 && vis(rw) > 0.3 && lw.x > rw.x) gestures.push('hand_cross')
+      if (vis(lw) > 0.3 && vis(rw) > 0.3 && lw.x > rw.x) {gestures.push('hand_cross')}
       // 手放下：两手腕均低于肩膀
-      if (vis(lw) > 0.3 && vis(rw) > 0.3 && vis(ls) > 0.3 && vis(rs) > 0.3 && lw.y > ls.y && rw.y > rs.y) gestures.push('hand_down')
+      if (vis(lw) > 0.3 && vis(rw) > 0.3 && vis(ls) > 0.3 && vis(rs) > 0.3 && lw.y > ls.y && rw.y > rs.y) {gestures.push('hand_down')}
 
       const expected = parameters.gesture
       let detected, matched, reason
@@ -422,9 +422,24 @@ export class EventRecognizer {
         reason = detected ? `检测到手势: ${gestures.join(',')}` : '未检测到手势'
       }
 
+      // 真实置信度：取参与判定关键点的可见性均值 × 动作幅度系数，
+      // 替代固定 0.8（关键点模糊/幅度小则置信度低）。
+      const used = [ls, rs, lw, rw].filter(Boolean)
+      const visibility = used.length > 0
+        ? used.reduce((sum, p) => sum + vis(p), 0) / used.length
+        : 0
+      const amplitude = Math.max(
+        ls && lw ? Math.abs(ls.y - lw.y) : 0,
+        rs && rw ? Math.abs(rs.y - rw.y) : 0,
+        lw && rw ? Math.abs(lw.x - rw.x) : 0
+      )
+      const strength = Math.min(1, amplitude / 0.3) // 幅度 0.3 归一化坐标视为满置信
+      const confidence = detected
+        ? Math.round(Math.min(0.98, Math.max(0.3, visibility * (0.6 + 0.4 * strength))) * 100) / 100
+        : 0
       return {
         detected,
-        confidence: detected ? 0.8 : 0,
+        confidence,
         gesture: expected || null,
         gestures: matched,
         reason
@@ -458,8 +473,8 @@ export class EventRecognizer {
     }
 
     const keywords = []
-    if (typeof parameters.keyword === 'string' && parameters.keyword) keywords.push(parameters.keyword)
-    if (Array.isArray(parameters.keywords)) keywords.push(...parameters.keywords.filter(k => typeof k === 'string' && k))
+    if (typeof parameters.keyword === 'string' && parameters.keyword) {keywords.push(parameters.keyword)}
+    if (Array.isArray(parameters.keywords)) {keywords.push(...parameters.keywords.filter(k => typeof k === 'string' && k))}
     const timeout = typeof parameters.timeout === 'number' ? parameters.timeout : 5000
     const lang = parameters.lang || 'zh-CN'
 
@@ -471,7 +486,7 @@ export class EventRecognizer {
 
       let settled = false
       const finish = (result) => {
-        if (settled) return
+        if (settled) {return}
         settled = true
         try { recognition.stop() } catch (e) { /* ignore */ }
         resolve(result)
@@ -490,18 +505,28 @@ export class EventRecognizer {
         for (const kw of keywords) {
           if (lower.includes(String(kw).toLowerCase())) { matched = kw; break }
         }
+        // Web Speech 在部分浏览器给出逐结果 confidence（0~1），优先采用；
+        // 否则用关键词长度占比作为可解释的估计，不再写死固定值。
+        const speechConfidence = Array.from(event.results)
+          .map(r => Number(r[0]?.confidence))
+          .filter(n => Number.isFinite(n) && n > 0)
+        const baseConfidence = speechConfidence.length > 0
+          ? speechConfidence.reduce((a, b) => a + b, 0) / speechConfidence.length
+          : 0.7
         clearTimeout(timer)
         if (keywords.length === 0) {
           finish({
             detected: transcript.trim().length > 0,
-            confidence: 0.7,
+            confidence: baseConfidence,
             transcript,
             reason: transcript ? `识别到: ${transcript}` : '未识别到语音'
           })
         } else if (matched) {
+          // 关键词越长、占比越高，匹配越可信
+          const coverage = Math.min(1, String(matched).length / Math.max(1, transcript.trim().length))
           finish({
             detected: true,
-            confidence: 0.85,
+            confidence: Math.round(Math.min(1, baseConfidence * (0.7 + 0.3 * coverage)) * 100) / 100,
             transcript,
             keyword: matched,
             reason: `命中关键词: ${matched}`

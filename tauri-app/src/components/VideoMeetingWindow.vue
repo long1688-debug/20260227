@@ -1,5 +1,8 @@
 <template>
-  <div class="video-meeting-window">
+  <div
+    class="video-meeting-window"
+    :class="{ maximized: isMaximized }"
+  >
     <!-- 标题栏 -->
     <div class="title-bar">
       <div class="window-title">
@@ -8,6 +11,30 @@
       </div>
       <div class="window-spacer" />
       <div class="window-controls">
+        <button
+          class="window-btn maximize"
+          :title="isMaximized ? '还原' : '最大化'"
+          @click="toggleMaximize"
+        >
+          <svg
+            v-if="!isMaximized"
+            viewBox="0 0 16 16"
+            width="14"
+            height="14"
+          ><path
+            fill="currentColor"
+            d="M3 3h4v1H4v3H3V3zm10 0v4h-1V4H9V3h4zM3 13v-4h1v3h3v1H3zm10 0H9v-1h3V9h1v4z"
+          /></svg>
+          <svg
+            v-else
+            viewBox="0 0 16 16"
+            width="14"
+            height="14"
+          ><path
+            fill="currentColor"
+            d="M5 5h4v1H6v3H5V5zm6 1V6h-1v1h1v2h-1V6zM5 11v1h1v-1H5v-1H4v1h1zm6 0h1v1h-1v-1zm1 2v-1h-1v1h-1v1h2v-1z"
+          /></svg>
+        </button>
         <button
           class="window-btn close"
           @click="handleClose"
@@ -75,6 +102,7 @@
               <label for="require-pwd">启用密码</label>
             </div>
             <button
+              type="button"
               class="submit-btn"
               @click="createMeeting"
             >
@@ -111,6 +139,7 @@
               <label for="save-info">记住会议信息</label>
             </div>
             <button
+              type="button"
               class="submit-btn"
               @click="joinMeeting"
             >
@@ -161,6 +190,7 @@
               <label for="schedule-pwd">启用密码</label>
             </div>
             <button
+              type="button"
               class="submit-btn"
               @click="scheduleMeeting"
             >
@@ -340,7 +370,9 @@
               </div>
               <div class="info-row">
                 <span class="info-label">参会人数：</span>
-                <span class="info-value">{{ localParticipants.length + remoteParticipants.length }}/{{ maxParticipants + 1 }}</span>
+                <span class="info-value">
+                  {{ localParticipants.length + remoteParticipants.length }}/{{ maxParticipants + 1 }}
+                </span>
               </div>
             </div>
           </div>
@@ -384,6 +416,220 @@
               <el-icon><Monitor /></el-icon>
               <span>{{ isRemoteControlActive ? '停止远程控制' : '发起远程控制' }}</span>
             </button>
+          </div>
+
+          <!--  远程教师互动 -->
+          <div class="panel-section remote-interaction-section">
+            <div class="panel-title">
+              <span>远程教师互动</span>
+              <span
+                v-if="isRemoteTeacherConnected"
+                class="connected-badge"
+              >
+                🟢 已连接
+              </span>
+            </div>
+
+            <!-- 未连接状态 -->
+            <div
+              v-if="!isRemoteTeacherConnected"
+              class="remote-interaction-empty"
+            >
+              <div class="empty-icon">
+                📡
+              </div>
+              <div class="empty-text">
+                未连接远程教师
+              </div>
+              <button
+                class="connect-btn"
+                @click="showRemoteConnectDialog = true"
+              >
+                <el-icon><Connection /></el-icon>
+                连接远程教师
+              </button>
+            </div>
+
+            <!-- 已连接状态 -->
+            <div
+              v-else
+              class="remote-interaction-connected"
+            >
+              <div class="remote-teacher-info">
+                <div class="teacher-avatar">
+                  👨‍🏫
+                </div>
+                <div class="teacher-details">
+                  <div class="teacher-name">
+                    {{ remoteTeacherName }}
+                  </div>
+                  <div class="teacher-status">
+                    视频流传输中
+                  </div>
+                </div>
+              </div>
+              <button
+                class="disconnect-btn"
+                @click="disconnectRemoteTeacher"
+              >
+                <el-icon><Close /></el-icon>
+                断开连接
+              </button>
+            </div>
+          </div>
+
+          <!-- 多地互动 -->
+          <div class="panel-section multi-site-section">
+            <div class="panel-title">
+              <span>多地互动</span>
+              <span
+                v-if="multiSiteStore.isInGroup"
+                class="connected-badge"
+              >
+                🟢 {{ multiSiteStore.currentGroup.name }}
+              </span>
+            </div>
+
+            <!-- 教室注册 -->
+            <div class="multi-site-register">
+              <input
+                v-model="localClassroomName"
+                class="ms-input"
+                placeholder="教室名称"
+              >
+              <input
+                v-model="localTeacherName"
+                class="ms-input"
+                placeholder="教师名称"
+              >
+              <button
+                class="ms-btn primary"
+                @click="handleRegisterClassroom"
+              >
+                {{ multiSiteStore.currentClassroom.registered ? '已注册' : '注册' }}
+              </button>
+            </div>
+
+            <!-- 教室发现 -->
+            <div class="multi-site-discovery">
+              <button
+                class="ms-btn"
+                :class="{ active: multiSiteStore.isDiscovering }"
+                @click="toggleDiscovery"
+              >
+                {{ multiSiteStore.isDiscovering ? '停止发现' : '开始发现' }}
+              </button>
+              <div
+                v-if="multiSiteStore.discoveredClassrooms.length > 0"
+                class="discovered-classrooms"
+              >
+                <div
+                  v-for="classroom in multiSiteStore.discoveredClassrooms"
+                  :key="classroom.classroomId"
+                  class="discovered-classroom-item"
+                >
+                  <span class="classroom-name">{{ classroom.name }}</span>
+                  <button
+                    class="ms-btn-small"
+                    @click="handleStartInteraction(classroom.classroomId)"
+                  >
+                    互动
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 互动组管理 -->
+            <div class="multi-site-groups">
+              <div class="ms-group-create">
+                <input
+                  v-model="newGroupName"
+                  class="ms-input"
+                  placeholder="互动组名称"
+                >
+                <button
+                  class="ms-btn primary"
+                  @click="handleCreateGroup"
+                >
+                  创建
+                </button>
+                <button
+                  class="ms-btn"
+                  @click="handleRefreshGroups"
+                >
+                  刷新
+                </button>
+              </div>
+
+              <!-- 当前所在组 -->
+              <div
+                v-if="multiSiteStore.isInGroup"
+                class="current-group-info"
+              >
+                <div class="current-group-header">
+                  <span>{{ multiSiteStore.currentGroup.name }}</span>
+                  <span class="group-capacity">
+                    {{ multiSiteStore.currentGroup.participantCount }}/{{ multiSiteStore.currentGroup.maxParticipants }}
+                  </span>
+                  <button
+                    class="ms-btn-small danger"
+                    @click="handleLeaveGroup"
+                  >
+                    离开
+                  </button>
+                </div>
+              </div>
+
+              <!-- 活跃互动组列表 -->
+              <div
+                v-if="!multiSiteStore.isInGroup && multiSiteStore.discoveredGroups.length > 0"
+                class="group-list"
+              >
+                <div
+                  v-for="group in multiSiteStore.discoveredGroups"
+                  :key="group.groupId"
+                  class="group-list-item"
+                >
+                  <span class="group-name">{{ group.name }}</span>
+                  <span class="group-capacity">
+                    {{ group.participantCount }}/{{ group.maxParticipants }}
+                  </span>
+                  <button
+                    class="ms-btn-small"
+                    :disabled="group.participantCount >= group.maxParticipants"
+                    @click="handleJoinGroup(group.groupId)"
+                  >
+                    加入
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 活跃互动会话 -->
+            <div
+              v-if="multiSiteStore.activeSessions.length > 0"
+              class="active-sessions"
+            >
+              <div class="sessions-title">
+                互动会话 ({{ multiSiteStore.activeSessions.length }})
+              </div>
+              <div
+                v-for="session in multiSiteStore.activeSessions"
+                :key="session.id"
+                class="session-item"
+              >
+                <span>{{ session.classroomName }}</span>
+                <span :class="['session-status', session.status]">
+                  {{ session.status === 'connected' ? '已连接' : '连接中' }}
+                </span>
+                <button
+                  class="ms-btn-small danger"
+                  @click="handleEndInteraction(session.id)"
+                >
+                  断开
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- 参会者列表 -->
@@ -682,15 +928,154 @@
         </ElButton>
       </template>
     </ElDialog>
+
+    <!-- 📡 连接远程教师对话框 -->
+    <ElDialog
+      v-model="showRemoteConnectDialog"
+      title="连接远程教师"
+      width="480px"
+      :close-on-click-modal="false"
+    >
+      <div class="remote-connect-dialog-content">
+        <div class="remote-connect-section">
+          <div class="section-title">
+            方式一：分享会议信息
+          </div>
+          <div class="info-row">
+            <span class="info-label">会议ID：</span>
+            <span class="info-value">{{ currentMeeting?.id || '未创建会议' }}</span>
+            <button
+              v-if="currentMeeting"
+              class="copy-btn"
+              @click="copyMeetingInfo"
+            >
+              <el-icon><CopyDocument /></el-icon>
+            </button>
+          </div>
+          <div class="info-row">
+            <span class="info-label">信令地址：</span>
+            <span class="info-value">{{ signalingUrl }}</span>
+          </div>
+          <div class="info-tip">
+            将会议ID和信令地址发送给远程教师，对方通过"加入会议"功能即可连接。
+          </div>
+        </div>
+
+        <div class="remote-connect-divider">
+          或
+        </div>
+
+        <div class="remote-connect-section">
+          <div class="section-title">
+            方式二：输入对方 Peer ID 直连
+          </div>
+          <div class="peer-input-row">
+            <input
+              v-model="remotePeerIdInput"
+              class="peer-id-input"
+              placeholder="输入远程教师的 Peer ID"
+            >
+            <ElButton
+              type="primary"
+              :loading="remoteConnecting"
+              @click="connectByPeerId"
+            >
+              连接
+            </ElButton>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <ElButton @click="showRemoteConnectDialog = false">
+          关闭
+        </ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, onUnmounted, nextTick } from 'vue';
 import { ElMessage, ElDialog, ElSelect, ElOption, ElButton, ElRadioGroup, ElRadio } from 'element-plus';
-import { VideoCamera, User, Monitor, Microphone, VideoStop, VideoPause, CopyDocument, Close, Document, Files, Plus } from '@/components/icons';
+import { VideoCamera, User, Monitor, Microphone, VideoStop, VideoPause, CopyDocument, Close, Document, Files, Plus, Connection } from '@/components/icons';
 import webrtcService from '@/services/webrtcService';
 import meetingStatsService from '@/services/meetingStats';
+import { useMultiSiteStore } from '@/stores/multiSiteStore';
+
+const multiSiteStore = useMultiSiteStore();
+
+const localClassroomName = ref('');
+const localTeacherName = ref(localStorage.getItem('teacher_name') || '教师');
+const newGroupName = ref('');
+
+const handleRegisterClassroom = async () => {
+  multiSiteStore.setCurrentClassroom({
+    name: localClassroomName.value || `教室-${Date.now().toString(36).slice(-4).toUpperCase()}`,
+    teacherName: localTeacherName.value,
+  });
+  const id = await multiSiteStore.registerClassroom();
+  if (id) {
+    ElMessage.success('教室已注册');
+    localClassroomName.value = multiSiteStore.currentClassroom.name;
+  } else {
+    ElMessage.error('注册失败');
+  }
+};
+
+const toggleDiscovery = () => {
+  if (multiSiteStore.isDiscovering) {
+    multiSiteStore.stopDiscovery();
+  } else {
+    if (!multiSiteStore.currentClassroom.registered) {
+      ElMessage.warning('请先注册本机教室');
+      return;
+    }
+    multiSiteStore.startDiscovery();
+  }
+};
+
+const handleStartInteraction = async (classroomId) => {
+  const success = await multiSiteStore.startInteraction(classroomId);
+  if (success) {
+    ElMessage.success('互动已发起');
+  } else {
+    ElMessage.error('发起互动失败');
+  }
+};
+
+const handleEndInteraction = (sessionId) => {
+  multiSiteStore.endInteraction(sessionId);
+  ElMessage.info('已断开互动');
+};
+
+const handleCreateGroup = async () => {
+  const success = await multiSiteStore.createGroup(newGroupName.value);
+  if (success) {
+    ElMessage.success('互动组创建成功');
+    newGroupName.value = '';
+  } else {
+    ElMessage.error('创建互动组失败');
+  }
+};
+
+const handleRefreshGroups = async () => {
+  await multiSiteStore.refreshGroups();
+  ElMessage.info('互动组列表已刷新');
+};
+
+const handleJoinGroup = async (groupId) => {
+  const success = await multiSiteStore.joinGroup(groupId);
+  if (success) {
+    ElMessage.success('已加入互动组');
+  } else {
+    ElMessage.error('加入互动组失败');
+  }
+};
+
+const handleLeaveGroup = async () => {
+  await multiSiteStore.leaveGroup();
+  ElMessage.info('已离开互动组');
+};
 
 const isDevMode = import.meta.env.DEV
 
@@ -742,6 +1127,70 @@ const availableCameras = ref([]);
 const selectedCameraId = ref('');
 const cameraMode = ref('physical'); // physical: 物理摄像头, virtual: 虚拟摄像头
 const videoGridRef = ref(null);
+
+// 远程连接对话框状态
+const showRemoteConnectDialog = ref(false);
+
+// 远程教师互动状态
+const isRemoteTeacherConnected = ref(false);
+const remoteTeacherName = ref('');
+const remoteTeacherPeerId = ref(null);
+const remotePeerIdInput = ref('');
+const remoteConnecting = ref(false);
+const signalingUrl = ref('ws://127.0.0.1:8082/webrtc');
+const disconnectRemoteTeacher = () => {
+  if (remoteTeacherPeerId.value && webrtcService.peers.has(remoteTeacherPeerId.value)) {
+    webrtcService.peers.get(remoteTeacherPeerId.value).close();
+    webrtcService.peers.delete(remoteTeacherPeerId.value);
+  }
+  isRemoteTeacherConnected.value = false;
+  remoteTeacherName.value = '';
+  remoteTeacherPeerId.value = null;
+  ElMessage.success('已断开远程教师连接');
+};
+
+const copyMeetingInfo = () => {
+  if (!currentMeeting.value) {return;}
+  const info = `会议ID: ${currentMeeting.value.id}\n信令地址: ${signalingUrl.value}`;
+  navigator.clipboard.writeText(info).then(() => {
+    ElMessage.success('会议信息已复制到剪贴板');
+  }).catch(() => {
+    ElMessage.warning('复制失败，请手动复制');
+  });
+};
+
+const connectByPeerId = async () => {
+  const peerId = remotePeerIdInput.value.trim();
+  if (!peerId) {
+    ElMessage.warning('请输入远程教师的 Peer ID');
+    return;
+  }
+  if (!isMeetingActive.value) {
+    ElMessage.warning('请先创建或加入会议');
+    return;
+  }
+  try {
+    remoteConnecting.value = true;
+    await webrtcService.createPeerConnection(peerId);
+    await webrtcService.sendOffer(peerId);
+    remoteTeacherPeerId.value = peerId;
+    remoteTeacherName.value = `远程教师-${peerId.slice(-4)}`;
+    isRemoteTeacherConnected.value = true;
+    showRemoteConnectDialog.value = false;
+    ElMessage.success('正在连接远程教师...');
+  } catch (error) {
+    console.error('[视频会议] 连接远程教师失败:', error);
+    ElMessage.error(`连接失败: ${error.message}`);
+  } finally {
+    remoteConnecting.value = false;
+  }
+};
+
+// 窗口最大化状态
+const isMaximized = ref(false);
+const toggleMaximize = () => {
+  isMaximized.value = !isMaximized.value;
+};
 const virtualCanvasRef = ref(null);
 let virtualStreamInterval = null;
 
@@ -941,7 +1390,7 @@ const createMeeting = async () => {
     webRTCInitializing.value = true;
 
     // 初始化 WebRTC 服务
-    await webrtcService.initialize('ws://localhost:8080/webrtc');
+    await webrtcService.initialize();
 
     // 获取本地媒体流
     await webrtcService.getLocalStream({ video: true, audio: true });
@@ -999,7 +1448,7 @@ const joinMeeting = async () => {
     webRTCInitializing.value = true;
 
     // 初始化 WebRTC 服务
-    await webrtcService.initialize('ws://localhost:8080/webrtc');
+    await webrtcService.initialize();
 
     // 获取本地媒体流
     await webrtcService.getLocalStream({ video: true, audio: true });
@@ -1486,7 +1935,7 @@ const switchToPhysicalCamera = async (deviceId) => {
     // 更新 WebRTC 视频轨道
     const peerConnections = webrtcService.peers;
     const videoTracks = stream.getVideoTracks();
-    
+
     peerConnections.forEach((pc, peerId) => {
       const senders = pc.getSenders();
       const videoSender = senders.find(sender =>
@@ -1578,7 +2027,7 @@ const createVirtualCameraStream = async () => {
   });
 
   const videoTrack = displayStream.getVideoTracks()[0];
-  
+
   videoTrack.addEventListener('ended', () => {
     console.log('[视频会议] 屏幕共享已结束');
     document.body.removeChild(canvas);
@@ -1590,11 +2039,11 @@ const createVirtualCameraStream = async () => {
   video.srcObject = displayStream;
   video.autoplay = true;
   video.playsInline = true;
-  
+
   video.onloadedmetadata = () => {
     canvas.width = video.videoWidth || 1920;
     canvas.height = video.videoHeight || 1080;
-    
+
     const drawFrame = () => {
       if (video.readyState === 4) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -1883,6 +2332,11 @@ const formatDate = (dateStr) => {
 
 // 设置 WebRTC 回调
 const setupWebRTCCallbacks = () => {
+  // 更新信令地址显示
+  if (webrtcService.socketUrl) {
+    signalingUrl.value = webrtcService.socketUrl;
+  }
+
   // 参会者加入回调
   webrtcService.on('participant-join', (participant) => {
     console.log('[视频会议] 参会者加入:', participant);
@@ -1904,6 +2358,14 @@ const setupWebRTCCallbacks = () => {
     const exists = remoteParticipants.value.find(p => p.id === participant.id);
     if (!exists) {
       remoteParticipants.value.push(newParticipant);
+    }
+
+    // 自动识别为远程教师（如果当前未连接远程教师）
+    if (!isRemoteTeacherConnected.value) {
+      remoteTeacherPeerId.value = participant.id;
+      remoteTeacherName.value = newParticipant.name;
+      isRemoteTeacherConnected.value = true;
+      ElMessage.success(`远程教师 ${newParticipant.name} 已加入`);
     }
   });
 
@@ -1994,8 +2456,8 @@ const startMeetingNotesRecording = () => {
   };
 
   speechRecognition.onend = () => {
-    // 如果仍在记录状态，自动重启
-    if (isRecordingNotes.value) {
+    // 如果仍在记录状态且识别器仍存在，自动重启
+    if (isRecordingNotes.value && speechRecognition) {
       try {
         speechRecognition.start();
       } catch (e) {
@@ -2016,11 +2478,11 @@ const startMeetingNotesRecording = () => {
 
 // 停止会议记录
 const stopMeetingNotesRecording = () => {
+  isRecordingNotes.value = false;
   if (speechRecognition) {
     speechRecognition.stop();
     speechRecognition = null;
   }
-  isRecordingNotes.value = false;
   ElMessage.info('会议记录已停止');
 };
 
@@ -2088,6 +2550,16 @@ onUnmounted(() => {
   if (isWebRTCConnected.value) {
     webrtcService.closeAll();
   }
+  // 清理屏幕共享流
+  if (screenShareStream.value) {
+    screenShareStream.value.getTracks().forEach(track => track.stop());
+    screenShareStream.value = null;
+  }
+  // 清理虚拟摄像头定时器
+  if (virtualStreamInterval) {
+    clearInterval(virtualStreamInterval);
+    virtualStreamInterval = null;
+  }
   // 清理会议记录
   if (isRecordingNotes.value) {
     stopMeetingNotesRecording();
@@ -2109,13 +2581,25 @@ onUnmounted(() => {
   min-height: 600px;
   display: flex;
   flex-direction: column;
-  background: #0D1B2A;
-  color: #E0E1DD;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
   border-radius: 12px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-  border: 1px solid #2d3a4f;
+  border: 1px solid var(--oem-border, #1B2432);
   z-index: 9999;
   overflow: hidden;
+
+  &.maximized {
+    top: 0;
+    left: 0;
+    transform: none;
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+  }
 
   /* 超大屏幕优化 */
   @media (min-width: 1920px) {
@@ -2149,8 +2633,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   height: 32px;
-  background: #141f2e;
-  border-bottom: 1px solid #2d3a4f;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
   flex-shrink: 0;
   -webkit-app-region: drag;
   padding: 0 16px;
@@ -2196,7 +2680,7 @@ onUnmounted(() => {
       justify-content: center;
       background: transparent;
       border: none;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       cursor: pointer;
       transition: background 0.2s;
       border-radius: 6px;
@@ -2254,7 +2738,7 @@ onUnmounted(() => {
   align-items: flex-start;
   justify-content: center;
   padding: 24px 40px;
-  overflow-y: auto;
+  overflow: hidden;
   -webkit-overflow-scrolling: touch;
 
   /* 响应式调整 */
@@ -2265,7 +2749,7 @@ onUnmounted(() => {
   .entry-container {
     width: 100%;
     max-width: 500px;
-    background: #141f2e;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: 12px;
     padding: 24px;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
@@ -2293,10 +2777,10 @@ onUnmounted(() => {
 
       .entry-tab {
         padding: 12px;
-        background: #0D1B2A;
-        border: 1px solid #415A77;
+        background: var(--oem-app-bg, #05070C);
+        border: 1px solid var(--oem-hover, #16202E);
         border-radius: 6px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         cursor: pointer;
         transition: all 0.2s;
         font-family: inherit;
@@ -2309,13 +2793,13 @@ onUnmounted(() => {
         }
 
       &:hover {
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
       }
 
       &.active {
-        background: #4CC9F0;
-        color: #0D1B2A;
-        border-color: #4CC9F0;
+        background: var(--oem-primary, #3B82F6);
+        color: var(--oem-app-bg, #05070C);
+        border-color: var(--oem-primary, #3B82F6);
         font-weight: 600;
       }
     }
@@ -2336,7 +2820,7 @@ onUnmounted(() => {
 
       label {
         display: block;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 13px;
         margin-bottom: 6px;
 
@@ -2353,10 +2837,10 @@ onUnmounted(() => {
       input[type="time"] {
         width: 100%;
         padding: 12px;
-        background: #0D1B2A;
-        border: 1px solid #415A77;
+        background: var(--oem-app-bg, #05070C);
+        border: 1px solid var(--oem-hover, #16202E);
         border-radius: 6px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 14px;
         font-family: inherit;
 
@@ -2367,12 +2851,12 @@ onUnmounted(() => {
         }
 
         &::placeholder {
-          color: #778DA9;
+          color: var(--oem-text-dim, #7D8DA1);
         }
 
         &:focus {
           outline: none;
-          border-color: #4CC9F0;
+          border-color: var(--oem-primary, #3B82F6);
         }
       }
 
@@ -2408,10 +2892,10 @@ onUnmounted(() => {
     .submit-btn {
       width: 100%;
       padding: 14px;
-      background: #4CC9F0;
+      background: var(--oem-primary, #3B82F6);
       border: none;
       border-radius: 6px;
-      color: #0D1B2A;
+      color: var(--oem-app-bg, #05070C);
       font-size: 15px;
       font-weight: 600;
       cursor: pointer;
@@ -2439,14 +2923,14 @@ onUnmounted(() => {
       margin-bottom: 12px;
 
       .section-title {
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 14px;
         font-weight: 500;
       }
     }
 
     .empty-state {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       text-align: center;
       padding: 30px;
       font-size: 13px;
@@ -2459,23 +2943,23 @@ onUnmounted(() => {
     }
 
     .meeting-item {
-      background: #0D1B2A;
+      background: var(--oem-app-bg, #05070C);
       border-radius: 8px;
       padding: 12px;
-      border: 1px solid #2d3a4f;
+      border: 1px solid var(--oem-border, #1B2432);
 
       .meeting-info {
         margin-bottom: 8px;
 
         .meeting-name {
-          color: #E0E1DD;
+          color: var(--oem-text, #D6DFE9);
           font-size: 13px;
           font-weight: 500;
           margin-bottom: 4px;
         }
 
         .meeting-time {
-          color: #778DA9;
+          color: var(--oem-text-dim, #7D8DA1);
           font-size: 11px;
         }
       }
@@ -2494,13 +2978,13 @@ onUnmounted(() => {
           }
 
           &.ongoing {
-            background: rgba(76, 201, 240, 0.2);
-            color: #4CC9F0;
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--oem-primary, #3B82F6);
           }
 
           &.ended {
             background: rgba(119, 141, 169, 0.2);
-            color: #778DA9;
+            color: var(--oem-text-dim, #7D8DA1);
           }
 
           &.cancelled {
@@ -2525,8 +3009,8 @@ onUnmounted(() => {
           font-family: inherit;
 
           &.primary {
-            background: #4CC9F0;
-            color: #0D1B2A;
+            background: var(--oem-primary, #3B82F6);
+            color: var(--oem-app-bg, #05070C);
 
             &:hover {
               background: #38B6FF;
@@ -2535,7 +3019,7 @@ onUnmounted(() => {
 
           &.danger {
             background: #FF5252;
-            color: #E0E1DD;
+            color: var(--oem-text, #D6DFE9);
 
             &:hover {
               background: #E53935;
@@ -2617,9 +3101,9 @@ onUnmounted(() => {
     }
 
     .video-item {
-      background: #141f2e;
+      background: var(--oem-panel-bg-2, #0E1522);
       border-radius: 8px;
-      border: 2px solid #2d3a4f;
+      border: 2px solid var(--oem-border, #1B2432);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -2649,7 +3133,7 @@ onUnmounted(() => {
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         position: relative;
         z-index: 1;
 
@@ -2674,7 +3158,7 @@ onUnmounted(() => {
       }
 
       &.speaking {
-        border-color: #4CC9F0;
+        border-color: var(--oem-primary, #3B82F6);
       }
 
       &.muted {
@@ -2683,7 +3167,7 @@ onUnmounted(() => {
 
       /* 视频禁用状态 */
       &.video-disabled {
-        background: #0D1B2A;
+        background: var(--oem-app-bg, #05070C);
 
         .video-placeholder {
           opacity: 0.5;
@@ -2699,7 +3183,7 @@ onUnmounted(() => {
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
 
         .el-icon {
           font-size: 48px;
@@ -2720,13 +3204,13 @@ onUnmounted(() => {
         z-index: 2;
 
         &.online {
-          background: rgba(76, 201, 240, 0.2);
-          color: #4CC9F0;
+          background: rgba(59, 130, 246, 0.2);
+          color: var(--oem-primary, #3B82F6);
         }
 
         &.offline {
           background: rgba(119, 141, 169, 0.2);
-          color: #778DA9;
+          color: var(--oem-text-dim, #7D8DA1);
         }
 
         &.connecting {
@@ -2773,7 +3257,7 @@ onUnmounted(() => {
       }
 
       &.local {
-        background: #0D1B2A;
+        background: var(--oem-app-bg, #05070C);
 
         /* 本地摄像头预览 - 镜像翻转 */
         .local-video-mirror {
@@ -2802,11 +3286,11 @@ onUnmounted(() => {
 /* 侧边栏 */
 .side-panel {
   width: 320px;
-  background: #141f2e;
-  border-left: 1px solid #2d3a4f;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-left: 1px solid var(--oem-border, #1B2432);
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
+  overflow: hidden;
   flex-shrink: 0;
 
   /* 响应式调整 */
@@ -2818,13 +3302,13 @@ onUnmounted(() => {
     width: 100%;
     height: 35%;
     border-left: none;
-    border-top: 1px solid #2d3a4f;
+    border-top: 1px solid var(--oem-border, #1B2432);
     order: 2;
   }
 
   .panel-section {
     padding: 16px;
-    border-bottom: 1px solid #2d3a4f;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
 
     /* 响应式调整 */
     @media (max-width: 768px) {
@@ -2836,7 +3320,7 @@ onUnmounted(() => {
     }
 
     .panel-title {
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 14px;
       font-weight: 500;
       margin-bottom: 12px;
@@ -2851,7 +3335,7 @@ onUnmounted(() => {
       }
 
       .count {
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
         padding: 2px 8px;
         border-radius: 10px;
         font-size: 11px;
@@ -2860,7 +3344,7 @@ onUnmounted(() => {
   }
 
   .meeting-info-card {
-    background: #0D1B2A;
+    background: var(--oem-app-bg, #05070C);
     border-radius: 8px;
     padding: 12px;
 
@@ -2875,18 +3359,18 @@ onUnmounted(() => {
       }
 
       .info-label {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 12px;
       }
 
       .info-value {
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 12px;
         font-weight: 500;
 
         &.meeting-id {
           font-family: monospace;
-          color: #4CC9F0;
+          color: var(--oem-primary, #3B82F6);
         }
       }
 
@@ -2895,16 +3379,16 @@ onUnmounted(() => {
         align-items: center;
         justify-content: center;
         padding: 4px;
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
         border: none;
         border-radius: 4px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         cursor: pointer;
         transition: all 0.2s;
 
         &:hover {
-          background: #4CC9F0;
-          color: #0D1B2A;
+          background: var(--oem-primary, #3B82F6);
+          color: var(--oem-app-bg, #05070C);
         }
 
         .el-icon {
@@ -2930,10 +3414,10 @@ onUnmounted(() => {
       align-items: center;
       gap: 6px;
       padding: 12px;
-      background: #0D1B2A;
-      border: 1px solid #2d3a4f;
+      background: var(--oem-app-bg, #05070C);
+      border: 1px solid var(--oem-border, #1B2432);
       border-radius: 6px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       cursor: pointer;
       transition: all 0.2s;
       font-family: inherit;
@@ -2945,13 +3429,13 @@ onUnmounted(() => {
       }
 
       &:hover {
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
       }
 
       &.active {
-        background: #4CC9F0;
-        color: #0D1B2A;
-        border-color: #4CC9F0;
+        background: var(--oem-primary, #3B82F6);
+        color: var(--oem-app-bg, #05070C);
+        border-color: var(--oem-primary, #3B82F6);
       }
 
       .el-icon {
@@ -2981,21 +3465,232 @@ onUnmounted(() => {
     justify-content: center;
     gap: 8px;
     padding: 12px;
-    background: #415A77;
+    background: var(--oem-hover, #16202E);
     border: none;
     border-radius: 6px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     cursor: pointer;
     transition: all 0.2s;
     font-family: inherit;
 
     &:hover:not(:disabled) {
-      background: #778DA9;
+      background: var(--oem-text-dim, #7D8DA1);
     }
 
     &:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+    }
+  }
+
+  .multi-site-section {
+    .connected-badge {
+      color: var(--oem-primary, #3B82F6);
+      font-size: 11px;
+    }
+
+    .multi-site-register,
+    .multi-site-discovery,
+    .multi-site-groups {
+      margin-bottom: 10px;
+    }
+
+    .ms-input {
+      width: 100%;
+      padding: 8px;
+      background: var(--oem-app-bg, #05070C);
+      border: 1px solid var(--oem-hover, #16202E);
+      border-radius: 4px;
+      color: var(--oem-text, #D6DFE9);
+      font-size: 12px;
+      font-family: inherit;
+      margin-bottom: 4px;
+
+      &::placeholder {
+        color: var(--oem-text-dim, #7D8DA1);
+      }
+
+      &:focus {
+        outline: none;
+        border-color: var(--oem-primary, #3B82F6);
+      }
+    }
+
+    .ms-btn {
+      padding: 6px 12px;
+      background: var(--oem-hover, #16202E);
+      border: none;
+      border-radius: 4px;
+      color: var(--oem-text, #D6DFE9);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: inherit;
+
+      &:hover {
+        background: var(--oem-text-dim, #7D8DA1);
+      }
+
+      &.primary {
+        background: var(--oem-primary, #3B82F6);
+        color: var(--oem-app-bg, #05070C);
+
+        &:hover {
+          background: #38B6FF;
+        }
+      }
+
+      &.active {
+        background: #FF5252;
+        color: #fff;
+      }
+    }
+
+    .ms-btn-small {
+      padding: 3px 8px;
+      background: var(--oem-primary, #3B82F6);
+      border: none;
+      border-radius: 3px;
+      color: var(--oem-app-bg, #05070C);
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: inherit;
+
+      &:hover {
+        background: #38B6FF;
+      }
+
+      &:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+        background: var(--oem-hover, #16202E);
+        color: var(--oem-text-dim, #7D8DA1);
+      }
+
+      &.danger {
+        background: #FF5252;
+        color: #fff;
+
+        &:hover {
+          background: #E53935;
+        }
+      }
+    }
+
+    .ms-group-create {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+
+      .ms-input {
+        flex: 1;
+        margin-bottom: 0;
+      }
+    }
+
+    .discovered-classrooms {
+      margin-top: 6px;
+      max-height: 120px;
+      overflow: hidden;
+    }
+
+    .discovered-classroom-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px;
+      background: var(--oem-app-bg, #05070C);
+      border-radius: 4px;
+      margin-bottom: 4px;
+
+      .classroom-name {
+        font-size: 12px;
+        color: var(--oem-text, #D6DFE9);
+      }
+    }
+
+    .current-group-info {
+      padding: 8px;
+      background: rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      border-radius: 4px;
+      margin-top: 6px;
+
+      .current-group-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--oem-text, #D6DFE9);
+      }
+
+      .group-capacity {
+        font-size: 11px;
+        color: var(--oem-primary, #3B82F6);
+      }
+    }
+
+    .group-list {
+      margin-top: 6px;
+      max-height: 120px;
+      overflow: hidden;
+    }
+
+    .group-list-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px;
+      background: var(--oem-app-bg, #05070C);
+      border-radius: 4px;
+      margin-bottom: 4px;
+      font-size: 12px;
+
+      .group-name {
+        color: var(--oem-text, #D6DFE9);
+      }
+
+      .group-capacity {
+        font-size: 11px;
+        color: var(--oem-text-dim, #7D8DA1);
+      }
+    }
+
+    .active-sessions {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--oem-border, #1B2432);
+
+      .sessions-title {
+        font-size: 12px;
+        color: var(--oem-text-dim, #7D8DA1);
+        margin-bottom: 4px;
+      }
+
+      .session-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 8px;
+        background: rgba(59, 130, 246, 0.08);
+        border-radius: 4px;
+        margin-bottom: 4px;
+        font-size: 12px;
+
+        .session-status {
+          font-size: 10px;
+
+          &.connected {
+            color: var(--oem-primary, #3B82F6);
+          }
+
+          &.connecting {
+            color: #F7B801;
+          }
+        }
+      }
     }
   }
 
@@ -3011,10 +3706,10 @@ onUnmounted(() => {
       justify-content: center;
       gap: 6px;
       padding: 8px 12px;
-      background: #4CC9F0;
+      background: var(--oem-primary, #3B82F6);
       border: none;
       border-radius: 4px;
-      color: #0D1B2A;
+      color: var(--oem-app-bg, #05070C);
       cursor: pointer;
       transition: all 0.2s;
       font-family: inherit;
@@ -3035,7 +3730,7 @@ onUnmounted(() => {
     flex-direction: column;
     gap: 8px;
     max-height: 300px;
-    overflow-y: auto;
+    overflow: hidden;
 
     /* 响应式调整 */
     @media (max-width: 768px) {
@@ -3048,9 +3743,9 @@ onUnmounted(() => {
       align-items: center;
       gap: 10px;
       padding: 10px;
-      background: #0D1B2A;
+      background: var(--oem-app-bg, #05070C);
       border-radius: 6px;
-      border: 1px solid #2d3a4f;
+      border: 1px solid var(--oem-border, #1B2432);
 
       /* 响应式调整 */
       @media (max-width: 768px) {
@@ -3062,7 +3757,7 @@ onUnmounted(() => {
         width: 32px;
         height: 32px;
         border-radius: 50%;
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -3075,7 +3770,7 @@ onUnmounted(() => {
 
         .el-icon {
           font-size: 16px;
-          color: #E0E1DD;
+          color: var(--oem-text, #D6DFE9);
 
           /* 响应式调整 */
           @media (max-width: 768px) {
@@ -3088,7 +3783,7 @@ onUnmounted(() => {
         flex: 1;
 
         .participant-name {
-          color: #E0E1DD;
+          color: var(--oem-text, #D6DFE9);
           font-size: 12px;
           margin-bottom: 2px;
 
@@ -3107,11 +3802,11 @@ onUnmounted(() => {
           }
 
           &.online {
-            color: #4CC9F0;
+            color: var(--oem-primary, #3B82F6);
           }
 
           &.offline {
-            color: #778DA9;
+            color: var(--oem-text-dim, #7D8DA1);
           }
 
           &.connecting {
@@ -3131,14 +3826,14 @@ onUnmounted(() => {
           width: 24px;
           height: 24px;
           background: transparent;
-          border: 1px solid #415A77;
+          border: 1px solid var(--oem-hover, #16202E);
           border-radius: 50%;
-          color: #E0E1DD;
+          color: var(--oem-text, #D6DFE9);
           cursor: pointer;
           transition: all 0.2s;
 
           &:hover:not(.danger) {
-            background: #415A77;
+            background: var(--oem-hover, #16202E);
           }
 
           &.danger {
@@ -3170,10 +3865,10 @@ onUnmounted(() => {
         justify-content: center;
         gap: 8px;
         padding: 10px;
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
         border: none;
         border-radius: 6px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 13px;
         cursor: pointer;
         transition: all 0.2s;
@@ -3203,14 +3898,14 @@ onUnmounted(() => {
 
     .meeting-notes-list {
       max-height: 250px;
-      overflow-y: auto;
+      overflow: hidden;
       margin-bottom: 12px;
 
       .note-item {
         padding: 10px;
-        background: #0D1B2A;
+        background: var(--oem-app-bg, #05070C);
         border-radius: 6px;
-        border: 1px solid #2d3a4f;
+        border: 1px solid var(--oem-border, #1B2432);
         margin-bottom: 8px;
 
         .note-header {
@@ -3221,20 +3916,20 @@ onUnmounted(() => {
 
           .note-time {
             font-size: 11px;
-            color: #778DA9;
+            color: var(--oem-text-dim, #7D8DA1);
             font-family: 'Courier New', monospace;
           }
 
           .note-speaker {
             font-size: 11px;
-            color: #4CC9F0;
+            color: var(--oem-primary, #3B82F6);
             font-weight: 500;
           }
         }
 
         .note-content {
           font-size: 13px;
-          color: #E0E1DD;
+          color: var(--oem-text, #D6DFE9);
           line-height: 1.5;
           word-wrap: break-word;
         }
@@ -3256,16 +3951,16 @@ onUnmounted(() => {
         justify-content: center;
         gap: 6px;
         padding: 8px;
-        background: #1B263B;
-        border: 1px solid #415A77;
+        background: var(--oem-panel-bg, #0A0F18);
+        border: 1px solid var(--oem-hover, #16202E);
         border-radius: 6px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 12px;
         cursor: pointer;
         transition: all 0.2s;
 
         &:hover {
-          background: #415A77;
+          background: var(--oem-hover, #16202E);
         }
 
         .el-icon {
@@ -3282,16 +3977,16 @@ onUnmounted(() => {
     justify-content: center;
     gap: 8px;
     padding: 12px;
-    background: #415A77;
+    background: var(--oem-hover, #16202E);
     border: none;
     border-radius: 6px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     cursor: pointer;
     transition: all 0.2s;
     font-family: inherit;
 
     &:hover {
-      background: #778DA9;
+      background: var(--oem-text-dim, #7D8DA1);
     }
 
     .el-icon {
@@ -3320,10 +4015,10 @@ onUnmounted(() => {
       justify-content: center;
       gap: 8px;
       padding: 12px;
-      background: #0D1B2A;
-      border: 1px solid #415A77;
+      background: var(--oem-app-bg, #05070C);
+      border: 1px solid var(--oem-hover, #16202E);
       border-radius: 6px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       cursor: pointer;
       transition: all 0.2s;
       font-family: inherit;
@@ -3335,7 +4030,7 @@ onUnmounted(() => {
       }
 
       &:hover:not(:disabled) {
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
       }
 
       &:disabled {
@@ -3405,7 +4100,7 @@ onUnmounted(() => {
   .section-title {
     font-size: 14px;
     font-weight: 500;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     margin-bottom: 12px;
   }
 
@@ -3419,19 +4114,19 @@ onUnmounted(() => {
       align-items: flex-start;
       gap: 10px;
       padding: 12px 14px;
-      background: #0D1B2A;
+      background: var(--oem-app-bg, #05070C);
       border-radius: 8px;
-      border: 1px solid #2d3a4f;
+      border: 1px solid var(--oem-border, #1B2432);
       transition: all 0.2s;
       margin-right: 0;
 
       &:hover {
-        border-color: #4CC9F0;
+        border-color: var(--oem-primary, #3B82F6);
       }
 
       &.is-checked {
-        background: rgba(76, 201, 240, 0.1);
-        border-color: #4CC9F0;
+        background: rgba(59, 130, 246, 0.1);
+        border-color: var(--oem-primary, #3B82F6);
       }
 
       .el-radio__label {
@@ -3447,12 +4142,12 @@ onUnmounted(() => {
 
       .radio-desc {
         font-size: 12px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
 
     .is-checked .radio-desc {
-      color: #4CC9F0;
+      color: var(--oem-primary, #3B82F6);
     }
   }
 
@@ -3462,10 +4157,10 @@ onUnmounted(() => {
     justify-content: center;
     gap: 8px;
     padding: 20px;
-    background: #0D1B2A;
+    background: var(--oem-app-bg, #05070C);
     border-radius: 6px;
     margin-top: 12px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 13px;
 
     .empty-icon {
@@ -3474,7 +4169,7 @@ onUnmounted(() => {
   }
 
   .virtual-info {
-    background: #0D1B2A;
+    background: var(--oem-app-bg, #05070C);
     border-radius: 6px;
     padding: 16px;
 
@@ -3484,13 +4179,109 @@ onUnmounted(() => {
       gap: 10px;
       padding: 8px 0;
       font-size: 13px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
 
       .info-icon {
         font-size: 16px;
         flex-shrink: 0;
       }
     }
+  }
+}
+
+.remote-connect-dialog-content {
+  .remote-connect-section {
+    margin-bottom: 16px;
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--oem-text, #D6DFE9);
+      margin-bottom: 12px;
+    }
+
+    .info-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+
+      .info-label {
+        color: var(--oem-text-dim, #7D8DA1);
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      .info-value {
+        color: var(--oem-text, #D6DFE9);
+        font-size: 13px;
+        flex: 1;
+        word-break: break-all;
+      }
+
+      .copy-btn {
+        background: none;
+        border: 1px solid var(--oem-border, #1B2432);
+        border-radius: 4px;
+        padding: 4px 8px;
+        cursor: pointer;
+        color: var(--oem-text-dim, #7D8DA1);
+        transition: all 0.2s;
+
+        &:hover {
+          border-color: var(--oem-primary, #3B82F6);
+          color: var(--oem-primary, #3B82F6);
+        }
+      }
+    }
+
+    .info-tip {
+      font-size: 12px;
+      color: var(--oem-text-dim, #7D8DA1);
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+
+    .peer-input-row {
+      display: flex;
+      gap: 8px;
+
+      .peer-id-input {
+        flex: 1;
+        padding: 8px 12px;
+        border: 1px solid var(--oem-border, #1B2432);
+        border-radius: 6px;
+        background: var(--oem-app-bg, #05070C);
+        color: var(--oem-text, #D6DFE9);
+        font-size: 13px;
+        outline: none;
+
+        &:focus {
+          border-color: var(--oem-primary, #3B82F6);
+        }
+      }
+    }
+  }
+
+  .remote-connect-divider {
+    text-align: center;
+    color: var(--oem-text-dim, #7D8DA1);
+    font-size: 12px;
+    margin: 16px 0;
+    position: relative;
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      width: 40%;
+      height: 1px;
+      background: var(--oem-border, #1B2432);
+    }
+
+    &::before { left: 0; }
+    &::after { right: 0; }
   }
 }
 </style>

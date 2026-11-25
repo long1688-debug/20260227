@@ -35,7 +35,7 @@
             cy="50"
             r="45"
             fill="none"
-            stroke="#1A2A3A"
+            stroke="var(--oem-border, #1B2432)"
             stroke-width="8"
           />
           <circle
@@ -200,12 +200,12 @@ const dashOffset = computed(() => {
 
 const scoreColor = computed(() => {
   if (!props.currentDeviation) {
-    return '#1A2A3A'
+    return '#1B2432'
   }
   const score = props.currentDeviation.overallScore
-  if (score >= 85) return '#4ECDC4'
-  if (score >= 70) return '#F7DC6F'
-  if (score >= 50) return '#FFA07A'
+  if (score >= 85) {return '#4ECDC4'}
+  if (score >= 70) {return '#F7DC6F'}
+  if (score >= 50) {return '#FFA07A'}
   return '#FF6B6B'
 })
 
@@ -266,7 +266,7 @@ function getSeverityColor(severity) {
     'medium': '#F7DC6F',
     'low': '#4ECDC4'
   }
-  return colors[severity] || '#1A2A3A'
+  return colors[severity] || '#1B2432'
 }
 </script>
 
@@ -276,14 +276,14 @@ function getSeverityColor(severity) {
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   border-radius: 6px;
   min-height: 200px;
 }
 
 .scenario-info {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
   padding: 10px;
 }
@@ -304,7 +304,7 @@ function getSeverityColor(severity) {
 
 .scenario-description {
   font-size: 11px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   line-height: 1.4;
 }
 
@@ -314,7 +314,7 @@ function getSeverityColor(severity) {
   align-items: center;
   gap: 8px;
   padding: 12px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
 }
 
@@ -342,7 +342,7 @@ function getSeverityColor(severity) {
 
 .score-label {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .score-status {
@@ -365,8 +365,8 @@ function getSeverityColor(severity) {
 }
 
 .current-step {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
   padding: 10px;
 }
@@ -380,7 +380,7 @@ function getSeverityColor(severity) {
   h5 {
     font-size: 12px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     margin: 0;
   }
 
@@ -393,13 +393,13 @@ function getSeverityColor(severity) {
 
 .step-description {
   font-size: 11px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   line-height: 1.4;
 }
 
 .correction-hints {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
   padding: 10px;
 }
@@ -413,13 +413,13 @@ function getSeverityColor(severity) {
   h5 {
     font-size: 12px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     margin: 0;
   }
 
   .hint-count {
     font-size: 11px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 }
 
@@ -461,13 +461,13 @@ function getSeverityColor(severity) {
 
 .hint-message {
   font-size: 11px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   line-height: 1.4;
 }
 
 .critical-deviations {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
   padding: 10px;
 }
@@ -481,13 +481,13 @@ function getSeverityColor(severity) {
   h5 {
     font-size: 12px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     margin: 0;
   }
 
   .deviation-count {
     font-size: 11px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 }
 
@@ -547,13 +547,13 @@ function getSeverityColor(severity) {
   display: flex;
   gap: 12px;
   font-size: 10px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-bottom: 4px;
 }
 
 .deviation-bar {
   height: 4px;
-  background: #1A2A3A;
+  background: var(--oem-border, #1B2432);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -569,7 +569,7 @@ function getSeverityColor(severity) {
   align-items: center;
   justify-content: center;
   padding: 30px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 12px;
 }
 </style>

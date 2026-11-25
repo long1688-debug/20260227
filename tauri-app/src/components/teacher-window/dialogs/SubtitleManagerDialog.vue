@@ -3,7 +3,6 @@
     v-model="visible"
     title="字幕管理"
     width="90%"
-    top="3vh"
     :close-on-click-modal="false"
     class="subtitle-dialog-wrapper"
     :z-index="2000"
@@ -30,16 +29,17 @@
                 <el-table
                   :data="videoSub.subtitles"
                   style="width: 100%"
-                  max-height="400"
+                  max-height="150"
+                  size="small"
                 >
                   <el-table-column
                     prop="index"
                     label="序号"
-                    width="70"
+                    width="50"
                   />
                   <el-table-column
                     label="时间"
-                    width="240"
+                    width="180"
                   >
                     <template #default="scope">
                       {{ scope.row.startTime }} → {{ scope.row.endTime }}
@@ -51,17 +51,17 @@
                   />
                   <el-table-column
                     label="操作"
-                    width="120"
+                    width="100"
                   >
                     <template #default="scope">
                       <el-button
-                        size="small"
+                        size="mini"
                         @click="handleEditSubtitle(index, scope.$index)"
                       >
                         编辑
                       </el-button>
                       <el-button
-                        size="small"
+                        size="mini"
                         type="danger"
                         @click="handleDeleteSubtitle(index, scope.$index)"
                       >
@@ -174,17 +174,18 @@
                 <h5>预览导入的字幕 ({{ importedSubtitles.length }} 条)</h5>
                 <el-table
                   :data="importedSubtitles"
-                  max-height="200"
+                  max-height="150"
                   style="width: 100%"
+                  size="small"
                 >
                   <el-table-column
                     prop="index"
                     label="序号"
-                    width="70"
+                    width="50"
                   />
                   <el-table-column
                     label="时间"
-                    width="200"
+                    width="160"
                   >
                     <template #default="{ row }">
                       {{ row.startTime }} → {{ row.endTime }}
@@ -498,7 +499,7 @@ function handleConfirmImport() {
 .subtitle-dialog-wrapper {
   :deep(.el-dialog__body) {
     max-height: calc(100vh - 150px);
-    overflow-y: auto;
+    overflow: hidden;
     padding: 0;
     @include custom-scrollbar;
   }
@@ -519,9 +520,9 @@ function handleConfirmImport() {
     h4 {
       margin: 0 0 12px 0;
       font-size: $font-size-lg;
-      color: $text-primary;
+      color: var(--oem-text, #D6DFE9);
       padding-bottom: 8px;
-      border-bottom: 2px solid $border-color-light;
+      border-bottom: 2px solid var(--oem-border, #1B2432);
     }
   }
 }
@@ -535,24 +536,25 @@ function handleConfirmImport() {
   .export-preview {
     margin-top: 20px;
     padding: 16px;
-    background: $bg-color-page;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: $border-radius-base;
 
     h5 {
       margin: 0 0 8px 0;
       font-size: $font-size-sm;
-      color: $text-secondary;
+      color: var(--oem-text-dim, #7D8DA1);
     }
 
     pre {
       margin: 0;
       padding: 12px;
-      background: white;
-      border: 1px solid $border-color-base;
+      background: var(--oem-app-bg, #05070C);
+      border: 1px solid var(--oem-border, #1B2432);
       border-radius: $border-radius-sm;
       font-size: $font-size-xs;
+      color: var(--oem-text, #D6DFE9);
       max-height: 300px;
-      overflow-y: auto;
+      overflow: hidden;
       white-space: pre-wrap;
       word-wrap: break-word;
     }

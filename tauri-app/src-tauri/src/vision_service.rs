@@ -1,21 +1,15 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::State;
-
-const PYTHON_INFERENCE_URL: &str = "http://127.0.0.1:8000";
-
-#[derive(Serialize, Deserialize)]
-struct InferenceRequest {
-    image_path: Option<String>,
-    image_base64: Option<String>,
-}
 
 pub struct VisionServiceState {
     analysis_history: Mutex<Vec<AnalysisResult>>,
     coco_dataset_path: Mutex<String>,
     exam_config: Mutex<ExamConfig>,
     coco_annotations: Mutex<Option<CocoAnnotationsCache>>,
+    adaptive_params: Mutex<Option<Value>>,
 }
 
 impl Default for VisionServiceState {
@@ -31,6 +25,7 @@ impl VisionServiceState {
             coco_dataset_path: Mutex::new(String::new()),
             exam_config: Mutex::new(ExamConfig::default()),
             coco_annotations: Mutex::new(None),
+            adaptive_params: Mutex::new(None),
         }
     }
 }
@@ -67,21 +62,6 @@ pub struct FaceEmotion {
     pub face_index: usize,
     pub emotions: Vec<EmotionResult>,
     pub dominant_emotion: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ObjectsResponse {
-    objects: Vec<DetectedObject>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct FacesResponse {
-    faces: Vec<DetectedFace>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct EmotionsResponse {
-    emotions: Vec<FaceEmotion>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -677,72 +657,6 @@ fn get_default_categories() -> Vec<CocoCategory> {
 }
 
 #[tauri::command]
-pub async fn analyze_image(
-    state: State<'_, VisionServiceState>,
-    image_path: String,
-) -> Result<AnalysisResult, String> {
-    let now = chrono::Local::now();
-    let timestamp = now.to_rfc3339();
-    let id = now.timestamp_millis() as u64;
-
-    let result = match call_python_analyze_api(&image_path).await {
-        Ok(api_result) => api_result,
-        Err(e) => {
-            println!("[VisionService] ⚠️ Python API 调用失败，使用降级模式（返回空检测结果）: {}", e);
-            println!("[VisionService] 💡 提示：请启动 Python 推理服务后再进行视觉分析");
-            AnalysisResult {
-                id,
-                timestamp: timestamp.clone(),
-                faces: vec![],
-                objects: vec![],
-                attention_score: 0.0,
-                emotions: Vec::new(),
-                source: Some(image_path.clone()),
-                degraded: true,
-            }
-        }
-    };
-
-    let mut history = state.analysis_history.lock().map_err(|e| e.to_string())?;
-    history.push(result.clone());
-    if history.len() > 100 {
-        history.remove(0);
-    }
-
-    Ok(result)
-}
-
-async fn call_python_analyze_api(image_path: &str) -> Result<AnalysisResult, String> {
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/v1/analyze", PYTHON_INFERENCE_URL);
-
-    let request_body = InferenceRequest {
-        image_path: Some(image_path.to_string()),
-        image_base64: None,
-    };
-
-    let response = client
-        .post(&url)
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("请求失败: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("API 返回错误: {} - {}", status, body));
-    }
-
-    let result: AnalysisResult = response
-        .json()
-        .await
-        .map_err(|e| format!("解析响应失败: {}", e))?;
-
-    Ok(result)
-}
-
-#[tauri::command]
 pub fn get_analysis_history(
     state: State<'_, VisionServiceState>,
 ) -> Result<Vec<AnalysisResult>, String> {
@@ -774,70 +688,6 @@ pub fn set_exam_config(
 #[tauri::command]
 pub fn get_exam_config(state: State<'_, VisionServiceState>) -> Result<ExamConfig, String> {
     Ok(state.exam_config.lock().map_err(|e| e.to_string())?.clone())
-}
-
-#[tauri::command]
-pub async fn start_batch_test(
-    state: State<'_, VisionServiceState>,
-    max_images: usize,
-) -> Result<BatchTestResult, String> {
-    let path = state
-        .coco_dataset_path
-        .lock()
-        .map_err(|e| e.to_string())?
-        .clone();
-
-    match call_python_batch_test_api(max_images, &path).await {
-        Ok(result) => Ok(result),
-        Err(e) => {
-            println!("[VisionService] ⚠️ Python 批量测试 API 调用失败，使用降级模式: {}", e);
-            println!("[VisionService] 💡 提示：请启动 Python 推理服务后再进行批量测试");
-            run_batch_test_fallback(max_images)
-        }
-    }
-}
-
-async fn call_python_batch_test_api(max_images: usize, coco_path: &str) -> Result<BatchTestResult, String> {
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/v1/batch-test", PYTHON_INFERENCE_URL);
-
-    let request_body = serde_json::json!({
-        "max_images": max_images,
-        "coco_path": coco_path,
-    });
-
-    let response = client
-        .post(&url)
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("请求失败: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("API 返回错误: {} - {}", status, body));
-    }
-
-    let result: BatchTestResult = response
-        .json()
-        .await
-        .map_err(|e| format!("解析响应失败: {}", e))?;
-
-    Ok(result)
-}
-
-fn run_batch_test_fallback(_max_images: usize) -> Result<BatchTestResult, String> {
-    // 降级模式：Python 批量测试服务不可用，不生成任何模拟数据，返回空结果集。
-    // 前端可据此提示用户启动 Python 推理服务后再进行批量测试。
-    println!("[VisionService] 批量测试降级模式：未生成模拟数据，返回空结果集");
-    Ok(BatchTestResult {
-        total: 0,
-        correct: 0,
-        accuracy: "0".to_string(),
-        total_detections: 0,
-        results: Vec::new(),
-    })
 }
 
 #[tauri::command]
@@ -923,86 +773,25 @@ pub fn get_vision_service_status(
         analysis_count: count,
     })
 }
-
-async fn call_python_detect_objects_api(image_path: &str) -> Result<Vec<DetectedObject>, String> {
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/v1/detect-objects", PYTHON_INFERENCE_URL);
-
-    let request_body = InferenceRequest {
-        image_path: Some(image_path.to_string()),
-        image_base64: None,
-    };
-
-    let response = client
-        .post(&url)
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("请求失败: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!("API 返回错误: {}", response.status()));
-    }
-
-    let result: ObjectsResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("解析响应失败: {}", e))?;
-
-    Ok(result.objects)
+#[tauri::command]
+pub async fn save_adaptive_params(
+    state: State<'_, VisionServiceState>,
+    params: Value,
+) -> Result<(), String> {
+    *state
+        .adaptive_params
+        .lock()
+        .map_err(|e| e.to_string())? = Some(params);
+    Ok(())
 }
 
-async fn call_python_detect_faces_api(image_path: &str) -> Result<Vec<DetectedFace>, String> {
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/v1/detect-faces", PYTHON_INFERENCE_URL);
-
-    let request_body = InferenceRequest {
-        image_path: Some(image_path.to_string()),
-        image_base64: None,
-    };
-
-    let response = client
-        .post(&url)
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("请求失败: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!("API 返回错误: {}", response.status()));
-    }
-
-    let result: FacesResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("解析响应失败: {}", e))?;
-
-    Ok(result.faces)
-}
-
-async fn call_python_analyze_emotions_api(face_count: usize) -> Result<Vec<FaceEmotion>, String> {
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/v1/analyze-emotions", PYTHON_INFERENCE_URL);
-
-    let request_body = serde_json::json!({
-        "face_count": face_count,
-    });
-
-    let response = client
-        .post(&url)
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("请求失败: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!("API 返回错误: {}", response.status()));
-    }
-
-    let result: EmotionsResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("解析响应失败: {}", e))?;
-
-    Ok(result.emotions)
+#[tauri::command]
+pub async fn load_adaptive_params(
+    state: State<'_, VisionServiceState>,
+) -> Result<Option<Value>, String> {
+    Ok(state
+        .adaptive_params
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone())
 }

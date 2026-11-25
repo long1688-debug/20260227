@@ -81,7 +81,7 @@ onUnmounted(() => {
 
 .timer-panel {
   background: rgba(27, 38, 59, 0.95);
-  border: 1px solid #415A77;
+  border: 1px solid var(--oem-hover, #16202E);
   border-radius: 12px;
   padding: 20px 24px;
   pointer-events: auto;
@@ -104,7 +104,7 @@ onUnmounted(() => {
   flex: 1;
   font-size: 14px;
   font-weight: 500;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .timer-close {
@@ -174,8 +174,8 @@ onUnmounted(() => {
 
 .control-btn.reset {
   background: #2E3A4E;
-  color: #E0E1DD;
-  border: 1px solid #415A77;
+  color: var(--oem-text, #D6DFE9);
+  border: 1px solid var(--oem-hover, #16202E);
 }
 
 .control-btn.reset:hover {

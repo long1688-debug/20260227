@@ -151,7 +151,7 @@ const handleRemove = (source) => {
   display: flex;
   flex-direction: column;
   color: #FFFFFF;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   flex: 1;
   min-height: 0;
   height: 100%;
@@ -162,7 +162,7 @@ const handleRemove = (source) => {
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  border-bottom: 1px solid #2A3F5F;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   .panel-title {
     font-size: 16px;
@@ -175,7 +175,7 @@ const handleRemove = (source) => {
 .panel-content {
   flex: 1;
   padding: 16px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .empty-state {
@@ -196,8 +196,8 @@ const handleRemove = (source) => {
   justify-content: space-between;
   align-items: center;
   padding: 12px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
 
   .source-info {

@@ -3,7 +3,6 @@
     v-model="visible"
     title="网络质量详情"
     width="600px"
-    top="3vh"
     class="network-detail-dialog-wrapper"
     :z-index="2000"
     append-to-body
@@ -114,22 +113,22 @@ const getQualityLabel = (quality) => {
 // 🎯 弹窗包装类样式
 .network-detail-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 0;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 5px 8px;
     @include custom-scrollbar;
   }
 }
 
 .network-detail {
-  padding: 20px;
+  padding: 12px;
 }
 
 .detail-item {
   display: flex;
   align-items: center;
-  padding: 12px 0;
-  border-bottom: 1px solid #eee;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   &:last-child {
     border-bottom: none;
@@ -140,19 +139,19 @@ const getQualityLabel = (quality) => {
   width: 100px;
   text-align: right;
   margin-right: 16px;
-  color: #606266;
+  color: var(--oem-text-dim, #7D8DA1);
   font-weight: 500;
 }
 
 .value {
   flex: 1;
-  color: #303133;
+  color: var(--oem-text, #D6DFE9);
   font-size: 14px;
 }
 
 .empty-state {
   text-align: center;
   padding: 40px;
-  color: #909399;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 </style>

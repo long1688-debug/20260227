@@ -195,7 +195,7 @@ async fn handle_airplay_connection(app: AppHandle, stream: TcpStream, addr: Sock
 
     let rtmp_url = format!("rtmp://{}/live/{}", zlm_host, stream_id);
 
-    let mut gst_child = crate::gst_utils::build_gst_command_async(&[
+    let mut gst_cmd = crate::gst_utils::build_gst_command_async(&[
         "rtmpsrc".to_string(),
         format!("location={}", rtmp_url),
         "!".to_string(),
@@ -206,7 +206,13 @@ async fn handle_airplay_connection(app: AppHandle, stream: TcpStream, addr: Sock
         "queue".to_string(),
         "!".to_string(),
         "autovideosink".to_string(),
-    ])?.spawn()?;
+    ])?;
+    #[cfg(target_os = "windows")]
+    {
+
+        gst_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut gst_child = gst_cmd.spawn()?;
 
     while let Some(msg) = read.next().await {
         match msg {

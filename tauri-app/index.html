@@ -6,12 +6,77 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>实训教学实践系统</title>
+  <style>
+    /* 启动加载画面 - 减少白屏等待焦虑 */
+    .app-loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #05070c 0%, #0b1220 100%);
+      z-index: 9999;
+      transition: opacity 0.4s ease-out;
+    }
+
+    .app-loading.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .app-loading .spinner {
+      width: 48px;
+      height: 48px;
+      border: 4px solid rgba(59, 130, 246, 0.2);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    .app-loading .loading-text {
+      margin-top: 20px;
+      color: #fff;
+      font-size: 14px;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+  </style>
 </head>
 
 <body>
+  <!-- 启动加载画面 -->
+  <div id="app-loading" class="app-loading">
+    <div class="spinner"></div>
+    <div class="loading-text">正在加载...</div>
+  </div>
   <div id="app"></div>
   <div id="root"></div>
   <script type="module" src="/src/main.js"></script>
+  <script>
+    // 应用挂载后隐藏加载画面
+    window.addEventListener('DOMContentLoaded', function () {
+      var hideLoading = function () {
+        var el = document.getElementById('app-loading');
+        if (el) el.classList.add('hidden');
+        setTimeout(function () {
+          var el = document.getElementById('app-loading');
+          if (el) el.remove();
+        }, 500);
+      };
+      // 等待 Vue 应用挂载
+      if (document.readyState === 'complete') {
+        setTimeout(hideLoading, 100);
+      } else {
+        window.addEventListener('load', function () { setTimeout(hideLoading, 100); });
+      }
+    });
+  </script>
 </body>
 
 </html>

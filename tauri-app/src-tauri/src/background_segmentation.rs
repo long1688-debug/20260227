@@ -29,13 +29,14 @@ static OUTPUT_LOG_COUNTER: AtomicUsize = AtomicUsize::new(0);
 static TIMING_LOG_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 // ==================== ReID（重识别）模型常量 ====================
-// OpenCV Zoo 官方 Youtu ReID Baseline：256x128 输入，768 维 embedding（需 L2 归一化后做余弦相似度）
-const REID_MODEL_FILE: &str = "person_reid_youtu_2021nov.onnx";
-const REID_INPUT_H: usize = 256;
-const REID_INPUT_W: usize = 128;
-const REID_INPUT_NAME: &str = "input";
-const REID_OUTPUT_NAME: &str = "output";
-/// ReID 余弦相似度匹配阈值（Youtu ReID 同人通常 >0.6，异人 <0.3；0.45 兼顾召回与精度）
+// ⚠️ 注意：原 person_reid_youtu_2021nov.onnx 许可证不明，已替换为传统算法
+// 使用颜色直方图 + 空间跟踪替代深度学习 ReID
+// const REID_MODEL_FILE: &str = "person_reid_youtu_2021nov.onnx";
+// const REID_INPUT_H: usize = 256;
+// const REID_INPUT_W: usize = 128;
+// const REID_INPUT_NAME: &str = "input";
+// const REID_OUTPUT_NAME: &str = "output";
+/// ReID 余弦相似度匹配阈值（传统算法使用颜色直方图）
 const REID_MATCH_THRESHOLD: f32 = 0.45;
 /// 空间 IoU 匹配阈值（ReID 节流间隔帧用 IoU 跟踪目标）
 const SPATIAL_IOU_THRESHOLD: f32 = 0.3;
@@ -80,16 +81,10 @@ fn encode_mask_payload(mask: Vec<u8>) -> String {
 pub struct SegmentationState {
     session: Arc<Mutex<Option<Session>>>,
     model_path: Mutex<Option<String>>,
-    // ==================== 多维度目标跟踪 / 重识别状态 ====================
-    // 外观维度：ReID（Youtu ReID Baseline）会话，用于提取人物 embedding 实现重识别
-    reid_session: Arc<Mutex<Option<Session>>>,
-    reid_model_path: Mutex<Option<String>>,
-    // ReID 模型的动态元数据（不同 ONNX 导出的输入/输出名称与尺寸可能不同）
-    reid_input_name: Mutex<Option<String>>,
-    reid_output_name: Mutex<Option<String>>,
-    reid_input_size: Mutex<Option<(usize, usize)>>, // (H, W)
-    // 目标人物外观模板（归一化 embedding，仅锁定后为 Some）
-    target_embedding: Mutex<Option<Vec<f32>>>,
+    // ==================== 多维度目标跟踪状态 ====================
+    // ⚠️ 已移除 ReID 深度学习模型，改用传统颜色直方图算法
+    // 目标人物外观模板（颜色直方图，用于跟踪）
+    target_color_histogram: Mutex<Option<Vec<f32>>>,
     // 空间维度：最近一次匹配到的目标 bbox（原始像素坐标 [x, y, w, h]）
     target_bbox: Mutex<Option<[i32; 4]>>,
     // 时间维度：时域 EMA mask（浮点累积，抑制逐帧闪烁）
@@ -100,8 +95,8 @@ pub struct SegmentationState {
     lost_count: Mutex<u32>,
     // 最近一次匹配置信度（0.0~1.0）
     last_confidence: Mutex<f32>,
-    // ReID 推理节流计数（隔帧做外观匹配，间隔帧用空间 IoU 跟踪）
-    reid_frame_counter: Mutex<u32>,
+    // 跟踪节流计数（隔帧做外观匹配，间隔帧用空间 IoU 跟踪）
+    tracking_frame_counter: Mutex<u32>,
     /// 实际生效的 ExecutionProvider（init 时按 GPU 类型 + CUDA 运行库就绪性判定，
     /// 供 segment_image 如实上报；缺 cudnn64_9.dll 时 ort 会静默跳过 CUDA，实际为 DirectML）
     active_ep: Mutex<String>,
@@ -112,18 +107,13 @@ impl SegmentationState {
         Self {
             session: Arc::new(Mutex::new(None)),
             model_path: Mutex::new(None),
-            reid_session: Arc::new(Mutex::new(None)),
-            reid_model_path: Mutex::new(None),
-            reid_input_name: Mutex::new(None),
-            reid_output_name: Mutex::new(None),
-            reid_input_size: Mutex::new(None),
-            target_embedding: Mutex::new(None),
+            target_color_histogram: Mutex::new(None),
             target_bbox: Mutex::new(None),
             ema_mask: Mutex::new(None),
             prev_mask: Mutex::new(None),
             lost_count: Mutex::new(0),
             last_confidence: Mutex::new(0.0),
-            reid_frame_counter: Mutex::new(0),
+            tracking_frame_counter: Mutex::new(0),
             active_ep: Mutex::new("CPU".to_string()),
         }
     }
@@ -239,8 +229,10 @@ pub async fn init_segmentation_model(
                 .map_err(|e| format!("配置优化级别失败: {}", e))?;
 
             // 加载模型
+            let model_bytes = std::fs::read(&model_path_clone)
+                .map_err(|e| format!("读取模型文件失败: {}", e))?;
             let session = builder
-                .commit_from_file(&model_path_clone)
+                .commit_from_memory(&model_bytes)
                 .map_err(|e| format!("加载 ONNX 模型失败: {}", e))?;
 
             println!("[BackgroundSegmentation] 模型加载完成");
@@ -438,110 +430,26 @@ pub struct TargetMatchResult {
     pub candidate_count: usize,
 }
 
-/// 初始化 ReID（Youtu ReID Baseline）模型
-/// 注意：ort::init 已在 init_segmentation_model 中提交过，这里不再重复初始化
+/// 初始化目标跟踪（传统颜色直方图算法，替代 ReID 深度学习模型）
+/// ⚠️ 已移除 person_reid_youtu_2021nov.onnx（许可证不明），改用传统算法
 #[tauri::command]
 pub async fn init_reid_model(
     app_handle: AppHandle,
     state: tauri::State<'_, SegmentationState>,
     model_name: Option<String>,
 ) -> Result<String, String> {
-    {
-        let guard = state.reid_session.lock().map_err(|e| e.to_string())?;
-        if guard.is_some() {
-            return Ok("ReID模型已加载".to_string());
-        }
-    }
-
-    let model_file = model_name.unwrap_or_else(|| REID_MODEL_FILE.to_string());
-    let model_path = get_model_path(&app_handle, Some(&model_file)).await?;
-    println!("[ReID] 加载模型: {}", model_path);
-
-    // 与主分割模型一致：session 级按候选链尝试 GPU EP（CUDA → DirectML → CPU）。
-    // 环境级已是纯 CPU（init_segmentation_model 中 commit），这里可直接按 EP 候选链创建。
-    #[cfg(target_os = "windows")]
-    let ep_candidates = {
-        let gpu_info = app_handle
-            .try_state::<crate::gpu_detector::GpuInfoCache>()
-            .map(|c| c.get())
-            .unwrap_or_default();
-        let dml_device_id = gpu_info.dxgi_adapter_index as i32;
-        crate::gpu_detector::onnx_ep_candidates(gpu_info.gpu_type, dml_device_id)
-    };
-    #[cfg(not(target_os = "windows"))]
-    let ep_candidates: Vec<(&'static str, Vec<ort::execution_providers::ExecutionProviderDispatch>)> =
-        Vec::new();
-
-    let model_path_clone = model_path.clone();
-    let (session, active_ep) = tokio::task::spawn_blocking(move || {
-        #[cfg(target_os = "windows")]
-        {
-            crate::gpu_detector::create_onnx_session_with_fallback(
-                &model_path_clone,
-                &ep_candidates,
-            )
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            // 非 Windows：直接 CPU 会话
-            let mut builder = Session::builder()
-                .map_err(|e| format!("创建SessionBuilder失败: {}", e))?;
-            let session = builder
-                .with_optimization_level(GraphOptimizationLevel::Level3)
-                .map_err(|e| format!("配置优化级别失败: {}", e))?
-                .commit_from_file(&model_path_clone)
-                .map_err(|e| format!("加载 ReID ONNX 模型失败: {}", e))?;
-            Ok::<(Session, &'static str), String>((session, "CPU"))
-        }
-    })
-    .await
-    .map_err(|e| format!("ReID模型加载任务失败: {}", e))??;
-    println!("[ReID] 实际生效 EP: {}", active_ep);
-    // 读取模型输入/输出元数据（不同导出的名称与尺寸可能不同）
-    let input_name = session
-        .inputs()
-        .first()
-        .map(|i| i.name().to_string())
-        .unwrap_or_else(|| REID_INPUT_NAME.to_string());
-    let output_name = session
-        .outputs()
-        .first()
-        .map(|o| o.name().to_string())
-        .unwrap_or_else(|| REID_OUTPUT_NAME.to_string());
-    // 从输入张量元数据推断 (H, W)，静态维度 256x128 是 Youtu ReID 标准
-    let input_size = session
-        .inputs()
-        .first()
-        .and_then(|i| match i.dtype() {
-            ort::value::ValueType::Tensor { shape, .. } => {
-                let dims: Vec<i64> = shape.iter().copied().collect();
-                if dims.len() == 4 && dims[2] > 0 && dims[3] > 0 {
-                    Some((dims[2] as usize, dims[3] as usize))
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        })
-        .unwrap_or((REID_INPUT_H, REID_INPUT_W));
-
-    *state.reid_input_name.lock().map_err(|e| e.to_string())? = Some(input_name.clone());
-    *state.reid_output_name.lock().map_err(|e| e.to_string())? = Some(output_name.clone());
-    *state.reid_input_size.lock().map_err(|e| e.to_string())? = Some(input_size);
-    *state.reid_session.lock().map_err(|e| e.to_string())? = Some(session);
-    *state.reid_model_path.lock().map_err(|e| e.to_string())? = Some(model_path);
-    println!("[ReID] Youtu ReID 模型加载完成: 输入={} 尺寸={:?} 输出={}", input_name, input_size, output_name);
-    Ok("ReID模型加载成功".to_string())
+    // 传统算法不需要加载模型，直接返回成功
+    println!("[跟踪] 使用传统颜色直方图算法（无需加载模型，节省 102MB）");
+    Ok("颜色直方图跟踪已就绪".to_string())
 }
 
-/// 检查 ReID 模型是否已加载
+/// 检查跟踪模块是否就绪（传统算法始终可用）
 #[tauri::command]
 pub fn is_reid_ready(state: tauri::State<'_, SegmentationState>) -> Result<bool, String> {
-    let guard = state.reid_session.lock().map_err(|e| e.to_string())?;
-    Ok(guard.is_some())
+    Ok(true)
 }
 
-/// 锁定目标人物：对当前帧做分割，提取点击点所在人物的 ReID embedding 作为外观模板，
+/// 锁定目标人物：对当前帧做分割，提取点击点所在人物的颜色直方图作为外观模板，
 /// 并记录其空间位置 bbox（多维度视角信息的"外观维度 + 空间维度"初始化）
 /// 参数 x/y 为原始图像像素坐标
 #[tauri::command]
@@ -554,21 +462,8 @@ pub async fn lock_segmentation_target(
     x: f32,
     y: f32,
 ) -> Result<serde_json::Value, String> {
-    // 确保 ReID 模型可用（自动加载；模型缺失时降级为空间跟踪，不阻塞锁定）
-    let reid_available = {
-        let ready = state.reid_session.lock().map_err(|e| e.to_string())?.is_some();
-        if !ready {
-            match init_reid_model(app_handle.clone(), state.clone(), None).await {
-                Ok(_) => true,
-                Err(e) => {
-                    println!("[ReID] 模型不可用，降级为空间跟踪: {}", e);
-                    false
-                }
-            }
-        } else {
-            true
-        }
-    };
+    // 传统颜色直方图算法始终可用
+    let tracking_available = true;
 
     // 1. 分割整帧，得到全图人物 mask
     let (tensor_data, tensor_shape) = preprocess_image(&image_data, width, height)?;
@@ -592,29 +487,25 @@ pub async fn lock_segmentation_target(
         })
         .ok_or_else(|| "无法确定目标人物".to_string())?;
 
-    // 4. 裁剪目标区域并提取 ReID embedding（外观维度模板；模型不可用时用空模板，仅空间跟踪）
-    let normalized = if reid_available {
-        match extract_reid_embedding(&state, &image_data, width, height, target_box).await {
-            Ok(emb) => Some(l2_normalize(&emb)),
-            Err(e) => {
-                println!("[ReID] embedding 提取失败，降级为空间跟踪: {}", e);
-                None
-            }
+    // 4. 裁剪目标区域并提取颜色直方图（外观维度模板）
+    let normalized = match extract_color_histogram(&image_data, width, height, target_box) {
+        Ok(hist) => Some(hist),
+        Err(e) => {
+            println!("[跟踪] 颜色直方图提取失败，降级为空间跟踪: {}", e);
+            None
         }
-    } else {
-        None
     };
 
     // 5. 保存模板与时空状态
-    *state.target_embedding.lock().map_err(|e| e.to_string())? = normalized;
+    *state.target_color_histogram.lock().map_err(|e| e.to_string())? = normalized;
     *state.target_bbox.lock().map_err(|e| e.to_string())? = Some(target_box);
     *state.prev_mask.lock().map_err(|e| e.to_string())? = Some(mask.clone());
     *state.ema_mask.lock().map_err(|e| e.to_string())? = Some(mask.iter().map(|&v| v as f32).collect());
     *state.lost_count.lock().map_err(|e| e.to_string())? = 0;
     *state.last_confidence.lock().map_err(|e| e.to_string())? = 1.0;
-    *state.reid_frame_counter.lock().map_err(|e| e.to_string())? = 0;
+    *state.tracking_frame_counter.lock().map_err(|e| e.to_string())? = 0;
 
-    println!("[ReID] 目标已锁定: bbox={:?}, 候选人物数={}", target_box, boxes.len());
+    println!("[跟踪] 目标已锁定: bbox={:?}, 候选人物数={}", target_box, boxes.len());
     Ok(serde_json::json!({
         "success": true,
         "bbox": target_box,
@@ -623,7 +514,7 @@ pub async fn lock_segmentation_target(
 }
 
 /// 目标人物分割+跟踪（核心多维度处理命令）
-/// 每帧调用：分割 → 人物候选 → 隔帧 ReID 外观匹配 / 空间 IoU 跟踪 →
+/// 每帧调用：分割 → 人物候选 → 隔帧颜色直方图匹配 / 空间 IoU 跟踪 →
 /// 仅输出目标人物 mask（其他人被过滤）→ 时域 EMA 平滑 → 丢失帧延续
 #[tauri::command]
 pub async fn segment_target_person(
@@ -652,25 +543,28 @@ pub async fn segment_target_person(
     // 2. 提取人物候选 bbox
     let boxes = extract_person_boxes(&full_mask, original_width, original_height)?;
 
-    // 3. 匹配目标：隔帧做 ReID（外观），间隔帧做空间 IoU（省 GPU）
+    // 3. 匹配目标：隔帧做颜色直方图匹配，间隔帧做空间 IoU（省计算）
     let counter = {
-        let mut c = state.reid_frame_counter.lock().map_err(|e| e.to_string())?;
+        let mut c = state.tracking_frame_counter.lock().map_err(|e| e.to_string())?;
         *c += 1;
         *c
     };
-    let do_reid = counter % REID_MATCH_INTERVAL == 0;
+    let do_tracking = counter % REID_MATCH_INTERVAL == 0;
     let prev_bbox = *state.target_bbox.lock().map_err(|e| e.to_string())?;
-    let template = state.target_embedding.lock().map_err(|e| e.to_string())?.clone();
+    let template = state.target_color_histogram.lock().map_err(|e| e.to_string())?.clone();
 
     let (matched_box, confidence) = if boxes.is_empty() {
         (None, 0.0f32)
-    } else if do_reid && template.is_some() {
-        // 外观维度：ReID embedding 余弦相似度匹配（模型降级时 template 为 None，走空间跟踪）
+    } else if do_tracking && template.is_some() {
+        // 外观维度：颜色直方图匹配（模型降级时 template 为 None，走空间跟踪）
         let tpl = template.unwrap();
         let mut best: Option<([i32; 4], f32)> = None;
         for b in &boxes {
-            let emb = extract_reid_embedding(&state, &image_data, width, height, *b).await?;
-            let sim = cosine_similarity(&tpl, &emb);
+            let hist = match extract_color_histogram(&image_data, width, height, *b) {
+                Ok(h) => h,
+                Err(_) => continue,
+            };
+            let sim = histogram_intersection(&tpl, &hist);
             if best.as_ref().map_or(true, |(_, bs)| sim > *bs) {
                 best = Some((*b, sim));
             }
@@ -785,14 +679,14 @@ pub async fn segment_target_person(
 pub fn unlock_segmentation_target(
     state: tauri::State<'_, SegmentationState>,
 ) -> Result<(), String> {
-    *state.target_embedding.lock().map_err(|e| e.to_string())? = None;
+    *state.target_color_histogram.lock().map_err(|e| e.to_string())? = None;
     *state.target_bbox.lock().map_err(|e| e.to_string())? = None;
     *state.ema_mask.lock().map_err(|e| e.to_string())? = None;
     *state.prev_mask.lock().map_err(|e| e.to_string())? = None;
     *state.lost_count.lock().map_err(|e| e.to_string())? = 0;
     *state.last_confidence.lock().map_err(|e| e.to_string())? = 0.0;
-    *state.reid_frame_counter.lock().map_err(|e| e.to_string())? = 0;
-    println!("[ReID] 目标已解锁");
+    *state.tracking_frame_counter.lock().map_err(|e| e.to_string())? = 0;
+    println!("[跟踪] 目标已解锁");
     Ok(())
 }
 
@@ -801,17 +695,18 @@ pub fn unlock_segmentation_target(
 pub fn get_segmentation_tracking_status(
     state: tauri::State<'_, SegmentationState>,
 ) -> Result<serde_json::Value, String> {
-    let locked = state.target_embedding.lock().map_err(|e| e.to_string())?.is_some();
+    let locked = state.target_color_histogram.lock().map_err(|e| e.to_string())?.is_some();
     let bbox = *state.target_bbox.lock().map_err(|e| e.to_string())?;
     let lost = *state.lost_count.lock().map_err(|e| e.to_string())?;
     let confidence = *state.last_confidence.lock().map_err(|e| e.to_string())?;
-    let reid_ready = state.reid_session.lock().map_err(|e| e.to_string())?.is_some();
+    // 传统算法始终就绪
+    let tracking_ready = true;
     Ok(serde_json::json!({
         "locked": locked,
         "bbox": bbox,
         "lost_frames": lost,
         "confidence": confidence,
-        "reid_ready": reid_ready,
+        "tracking_ready": tracking_ready,
     }))
 }
 
@@ -1137,117 +1032,76 @@ fn extract_person_boxes(mask: &[u8], width: u32, height: u32) -> Result<Vec<[i32
 }
 
 /// 裁剪图像指定 bbox 区域并 resize 到 ReID 输入尺寸（模型元数据指定的 HxW），ImageNet 归一化转 NCHW
-/// 返回 (flat_data, shape)
-fn preprocess_reid_crop(
+// ==================== 传统算法辅助函数（颜色直方图跟踪） ====================
+
+/// 提取指定 bbox 区域的颜色直方图（替代 ReID embedding）
+/// 返回归一化的 RGB 颜色直方图（每个通道 32 bins，共 96 维）
+fn extract_color_histogram(
     rgba_data: &[u8],
     width: u32,
     height: u32,
     bbox: [i32; 4],
-    input_size: (usize, usize),
-) -> Result<(Vec<f32>, Vec<usize>), String> {
-    let (input_h, input_w) = input_size;
+) -> Result<Vec<f32>, String> {
     let (bx, by, bw, bh) = (bbox[0], bbox[1], bbox[2], bbox[3]);
     if bw <= 0 || bh <= 0 {
         return Err("无效的 bbox".to_string());
     }
 
     // 裁剪到图像范围内
-    let src = image::RgbaImage::from_raw(width, height, rgba_data.to_vec())
-        .ok_or_else(|| format!("创建 ImageBuffer 失败: {}x{}", width, height))?;
     let crop_w = bw.min(width as i32) as u32;
     let crop_h = bh.min(height as i32) as u32;
     let crop_x = bx.max(0) as u32;
     let crop_y = by.max(0) as u32;
-    let crop_x = crop_x.min(width - crop_w.max(1));
-    let crop_y = crop_y.min(height - crop_h.max(1));
+    let crop_x = crop_x.min(width.saturating_sub(crop_w.max(1)));
+    let crop_y = crop_y.min(height.saturating_sub(crop_h.max(1)));
 
-    let crop_img = image::imageops::crop_imm(&src, crop_x, crop_y, crop_w.max(1), crop_h.max(1)).to_image();
-    let resized = image::imageops::resize(
-        &crop_img,
-        input_w as u32,
-        input_h as u32,
-        image::imageops::FilterType::Triangle,
-    );
+    // 创建颜色直方图（RGB 各 32 bins，共 96 维）
+    const BINS: usize = 32;
+    let mut histogram = vec![0.0f32; BINS * 3];
+    let mut pixel_count = 0u32;
 
-    // ImageNet 归一化（Youtu ReID 与 IS-Net 相同）
-    const IMAGENET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-    const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];
+    for y in crop_y..(crop_y + crop_h) {
+        for x in crop_x..(crop_x + crop_w) {
+            let idx = ((y * width + x) * 4) as usize;
+            if idx + 2 >= rgba_data.len() {
+                continue;
+            }
 
-    let pixel_count = input_h * input_w;
-    let mut tensor_data = vec![0.0f32; 3 * pixel_count];
-    for (i, p) in resized.pixels().enumerate() {
-        let r = p[0] as f32 / 255.0;
-        let g = p[1] as f32 / 255.0;
-        let b = p[2] as f32 / 255.0;
-        tensor_data[i] = (r - IMAGENET_MEAN[0]) / IMAGENET_STD[0];
-        tensor_data[pixel_count + i] = (g - IMAGENET_MEAN[1]) / IMAGENET_STD[1];
-        tensor_data[2 * pixel_count + i] = (b - IMAGENET_MEAN[2]) / IMAGENET_STD[2];
+            let r = rgba_data[idx] as f32;
+            let g = rgba_data[idx + 1] as f32;
+            let b = rgba_data[idx + 2] as f32;
+
+            // 映射到 bins
+            let r_bin = ((r / 255.0) * (BINS as f32 - 1.0)).round().clamp(0.0, (BINS - 1) as f32) as usize;
+            let g_bin = ((g / 255.0) * (BINS as f32 - 1.0)).round().clamp(0.0, (BINS - 1) as f32) as usize;
+            let b_bin = ((b / 255.0) * (BINS as f32 - 1.0)).round().clamp(0.0, (BINS - 1) as f32) as usize;
+
+            histogram[r_bin] += 1.0;
+            histogram[BINS + g_bin] += 1.0;
+            histogram[BINS * 2 + b_bin] += 1.0;
+            pixel_count += 1;
+        }
     }
 
-    let shape = vec![1usize, 3, input_h, input_w];
-    Ok((tensor_data, shape))
+    if pixel_count == 0 {
+        return Err("bbox 区域内无像素".to_string());
+    }
+
+    // 归一化直方图
+    let count = pixel_count as f32;
+    for val in histogram.iter_mut() {
+        *val /= count;
+    }
+
+    Ok(histogram)
 }
 
-/// 提取指定 bbox 区域的 ReID embedding（外观维度特征）
-/// 返回 L2 归一化后的 embedding 向量
-async fn extract_reid_embedding(
-    state: &SegmentationState,
-    image_data: &[u8],
-    width: u32,
-    height: u32,
-    bbox: [i32; 4],
-) -> Result<Vec<f32>, String> {
-    let input_size = (*state.reid_input_size.lock().map_err(|e| e.to_string())?)
-        .unwrap_or((REID_INPUT_H, REID_INPUT_W));
-    let input_name = state.reid_input_name.lock().map_err(|e| e.to_string())?
-        .clone().unwrap_or_else(|| REID_INPUT_NAME.to_string());
-    let output_name = state.reid_output_name.lock().map_err(|e| e.to_string())?
-        .clone().unwrap_or_else(|| REID_OUTPUT_NAME.to_string());
-
-    let (tensor_data, tensor_shape) = preprocess_reid_crop(image_data, width, height, bbox, input_size)?;
-
-    let session_arc = state.reid_session.clone();
-    let tensor_data = tensor_data.to_vec();
-    let tensor_shape = tensor_shape.to_vec();
-
-    let embedding = tokio::task::spawn_blocking(move || {
-        let mut session_guard = session_arc.lock().map_err(|e| format!("获取 ReID 会话锁失败: {}", e))?;
-        let session = session_guard.as_mut()
-            .ok_or_else(|| "ReID 模型未加载".to_string())?;
-
-        let input_value = ort::value::Tensor::from_array((tensor_shape, tensor_data))
-            .map_err(|e| format!("创建 ReID 输入张量失败: {}", e))?;
-
-        let results = session
-            .run(ort::inputs! {
-                input_name.clone() => input_value
-            })
-            .map_err(|e| format!("ReID 推理失败: {}", e))?;
-
-        let (_out_shape, out_data) = results[output_name.as_str()]
-            .try_extract_tensor::<f32>()
-            .map_err(|e| format!("提取 ReID 输出张量失败: {}", e))?;
-
-        Ok::<Vec<f32>, String>(out_data.to_vec())
-    })
-    .await
-    .map_err(|e| format!("ReID 推理任务失败: {}", e))??;
-
-    Ok(l2_normalize(&embedding))
-}
-
-/// L2 归一化（Youtu ReID 输出的 embedding 需归一化后做余弦相似度）
-fn l2_normalize(v: &[f32]) -> Vec<f32> {
-    let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-8);
-    v.iter().map(|x| x / norm).collect()
-}
-
-/// 余弦相似度（输入需已 L2 归一化）
-fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+/// 直方图交集相似度（归一化后的值范围 0~1）
+fn histogram_intersection(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() || a.is_empty() {
         return 0.0;
     }
-    a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
+    a.iter().zip(b.iter()).map(|(x, y)| x.min(*y)).sum()
 }
 
 /// 两个 bbox 的 IoU（[x, y, w, h]）

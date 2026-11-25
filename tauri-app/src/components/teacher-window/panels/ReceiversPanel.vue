@@ -19,14 +19,24 @@
           <span class="stat-label">推流中</span>
         </div>
       </div>
-      <el-button
-        link
-        type="primary"
-        size="small"
-        @click="showAddDialog = true"
-      >
-        + 添加
-      </el-button>
+      <div style="display: flex; gap: 8px">
+        <el-button
+          link
+          type="success"
+          size="small"
+          @click="$emit('open-assignment-panel')"
+        >
+          画面分配
+        </el-button>
+        <el-button
+          link
+          type="primary"
+          size="small"
+          @click="showAddDialog = true"
+        >
+          + 添加
+        </el-button>
+      </div>
     </div>
 
     <!-- 筛选标签 -->
@@ -137,8 +147,8 @@
         <div class="receiver-actions">
           <button
             class="detail-btn"
-            @click.stop="openDetailDialog(receiver)"
             title="详情"
+            @click.stop="openDetailDialog(receiver)"
           >
             <el-icon><MoreFilled /></el-icon>
           </button>
@@ -168,14 +178,21 @@
           <!-- 弹窗头部 -->
           <div class="detail-header">
             <span class="detail-title">{{ detailReceiver.name }}</span>
-            <button class="detail-close" @click="showDetailDialog = false">✕</button>
+            <button
+              class="detail-close"
+              @click="showDetailDialog = false"
+            >
+              ✕
+            </button>
           </div>
 
           <!-- 弹窗内容 -->
           <div class="detail-body">
             <!-- 基本信息 -->
             <div class="detail-section">
-              <div class="section-title">基本信息</div>
+              <div class="section-title">
+                基本信息
+              </div>
               <div class="detail-row">
                 <span class="label">类型</span>
                 <span class="value">{{ detailReceiver.isStudent ? '学生端' : '通用接收端' }}</span>
@@ -231,7 +248,9 @@
 
             <!-- 信号源选择 -->
             <div class="detail-section">
-              <div class="section-title">信号源</div>
+              <div class="section-title">
+                信号源
+              </div>
               <el-select
                 v-model="sourceBindings[detailReceiver.id]"
                 placeholder="选择信号源"
@@ -253,7 +272,9 @@
               v-if="detailReceiver.connected"
               class="detail-section"
             >
-              <div class="section-title">功能控制</div>
+              <div class="section-title">
+                功能控制
+              </div>
               <div class="capability-controls">
                 <div
                   v-if="detailReceiver.capabilities?.remoteDesktop || detailReceiver.remoteDesktopEnabled"
@@ -300,7 +321,9 @@
               v-if="!detailReceiver.isStudent"
               class="detail-section"
             >
-              <div class="section-title">电源管理</div>
+              <div class="section-title">
+                电源管理
+              </div>
               <div class="power-actions">
                 <el-button
                   size="small"
@@ -340,7 +363,9 @@
               v-if="!detailReceiver.isStudent"
               class="detail-section"
             >
-              <div class="section-title">管理</div>
+              <div class="section-title">
+                管理
+              </div>
               <div class="manage-actions">
                 <el-button
                   size="small"
@@ -481,6 +506,8 @@ import { invoke } from '@tauri-apps/api/core'
 
 const receiverStore = useReceiverStore()
 const sourceStore = useSourceStore()
+
+defineEmits(['open-assignment-panel'])
 
 // ==================== 数据 ====================
 
@@ -941,12 +968,12 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-$bg: #181A20;
-$bg-row: #1E2128;
+$bg: var(--oem-panel-bg, #181A20);
+$bg-row: var(--oem-panel-bg-2, #1E2128);
 $bg-hover: #252830;
-$border: #2A2E35;
-$text: #E2E8F0;
-$text2: #94A3B8;
+$border: var(--oem-border, #2A2E35);
+$text: var(--oem-text, #E2E8F0);
+$text2: var(--oem-text-dim, #94A3B8);
 $text3: #64748B;
 $accent: #3B82F6;
 $green: #10B981;
@@ -1031,7 +1058,7 @@ $yellow: #F59E0B;
 
 .receiver-list {
   flex: 1;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 12px;
 }
 
@@ -1065,12 +1092,12 @@ $yellow: #F59E0B;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     background: rgba(59,130,246,0.1);
 
-    .badge-icon { font-size: 18px; }
+    .badge-icon { font-size: 22px; }
   }
 
   .receiver-main {
@@ -1288,8 +1315,8 @@ $yellow: #F59E0B;
       }
 
       .detail-close {
-        width: 28px;
-        height: 28px;
+        width: 44px;
+        height: 44px;
         border-radius: 6px;
         border: none;
         background: transparent;
@@ -1310,7 +1337,7 @@ $yellow: #F59E0B;
 
     .detail-body {
       flex: 1;
-      overflow-y: auto;
+      overflow: hidden;
       padding: 20px;
       display: flex;
       flex-direction: column;
@@ -1416,12 +1443,12 @@ $yellow: #F59E0B;
 
 <!-- 弹窗样式（非 scoped，因为 Teleport 到 body） -->
 <style lang="scss">
-$bg: #181A20;
-$bg-row: #1E2128;
+$bg: var(--oem-panel-bg, #181A20);
+$bg-row: var(--oem-panel-bg-2, #1E2128);
 $bg-hover: #252830;
-$border: #2A2E35;
-$text: #E2E8F0;
-$text2: #94A3B8;
+$border: var(--oem-border, #2A2E35);
+$text: var(--oem-text, #E2E8F0);
+$text2: var(--oem-text-dim, #94A3B8);
 $text3: #64748B;
 $accent: #3B82F6;
 $green: #10B981;
@@ -1467,8 +1494,8 @@ $yellow: #F59E0B;
       }
 
       .detail-close {
-        width: 28px !important;
-        height: 28px !important;
+        width: 44px !important;
+        height: 44px !important;
         border-radius: 6px !important;
         border: none !important;
         background: transparent !important;
@@ -1489,7 +1516,7 @@ $yellow: #F59E0B;
 
     .detail-body {
       flex: 1 !important;
-      overflow-y: auto !important;
+      overflow: hidden !important;
       padding: 20px !important;
       display: flex !important;
       flex-direction: column !important;

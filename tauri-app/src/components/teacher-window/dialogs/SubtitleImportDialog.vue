@@ -13,7 +13,7 @@
         show-icon
         style="margin-bottom: 20px"
       />
-      
+
       <el-upload
         class="subtitle-upload"
         drag
@@ -36,24 +36,25 @@
       <!-- 导入预览 -->
       <div v-if="importedSubtitles.length > 0" class="import-options">
         <h4>导入预览 ({{ importedSubtitles.length }} 条字幕)</h4>
-        <el-table 
-          :data="previewData" 
-          style="width: 100%" 
-          max-height="300"
+        <el-table
+          :data="previewData"
+          style="width: 100%"
+          max-height="150"
           border
+          size="small"
         >
-          <el-table-column prop="index" label="序号" width="70" />
-          <el-table-column label="时间" width="240">
+          <el-table-column prop="index" label="序号" width="50" />
+          <el-table-column label="时间" width="180">
             <template #default="scope">
               {{ scope.row.startTime }} → {{ scope.row.endTime }}
             </template>
           </el-table-column>
           <el-table-column prop="text" label="字幕内容" show-overflow-tooltip />
         </el-table>
-        
-        <el-button 
-          type="primary" 
-          @click="handleConfirmImport" 
+
+        <el-button
+          type="primary"
+          @click="handleConfirmImport"
           style="margin-top: 20px;"
           :loading="isImporting"
         >
@@ -61,7 +62,7 @@
         </el-button>
       </div>
     </div>
-    
+
     <template #footer>
       <el-button @click="handleCancel">取消</el-button>
     </template>
@@ -127,7 +128,7 @@ const handleFileChange = async (file: any) => {
   try {
     const content = await readFileContent(rawFile)
     const subtitles = parseSubtitleContent(content, rawFile.name)
-    
+
     if (subtitles.length === 0) {
       ElMessage.warning('未解析到有效的字幕内容')
       return
@@ -158,7 +159,7 @@ const readFileContent = (file: File): Promise<string> => {
  */
 const parseSubtitleContent = (content: string, filename: string): SubtitleItem[] => {
   const ext = filename.split('.').pop()?.toLowerCase()
-  
+
   switch (ext) {
     case 'srt':
       return parseSRT(content)
@@ -178,23 +179,23 @@ const parseSubtitleContent = (content: string, filename: string): SubtitleItem[]
 const parseSRT = (content: string): SubtitleItem[] => {
   const subtitles: SubtitleItem[] = []
   const blocks = content.trim().split(/\n\s*\n/)
-  
+
   for (const block of blocks) {
     const lines = block.trim().split('\n')
     if (lines.length < 3) continue
-    
+
     // 提取时间轴和文本
     const timeLine = lines.find(line => line.includes('-->'))
     if (!timeLine) continue
-    
+
     const [startTime, endTime] = timeLine.split('-->').map(t => t.trim())
     const text = lines.slice(lines.indexOf(timeLine) + 1).join('\n').trim()
-    
+
     if (startTime && endTime && text) {
       subtitles.push({ startTime, endTime, text })
     }
   }
-  
+
   return subtitles
 }
 
@@ -221,12 +222,12 @@ const parseJSON = (content: string): SubtitleItem[] => {
 const parseTXT = (content: string): SubtitleItem[] => {
   const lines = content.trim().split('\n').filter(line => line.trim())
   const subtitles: SubtitleItem[] = []
-  
+
   // 假设每两行为一组：时间轴 + 文本
   for (let i = 0; i < lines.length - 1; i += 2) {
     const timeLine = lines[i]
     const text = lines[i + 1]
-    
+
     if (timeLine.includes('-->')) {
       const [startTime, endTime] = timeLine.split('-->').map(t => t.trim())
       if (startTime && endTime && text) {
@@ -234,7 +235,7 @@ const parseTXT = (content: string): SubtitleItem[] => {
       }
     }
   }
-  
+
   return subtitles
 }
 
@@ -248,7 +249,7 @@ const handleConfirmImport = () => {
   }
 
   isImporting.value = true
-  
+
   try {
     emit('import-subtitles', [...importedSubtitles.value])
     ElMessage.success(`成功导入 ${importedSubtitles.value.length} 条字幕`)
@@ -287,7 +288,7 @@ const handleClose = () => {
     h4 {
       margin: 16px 0 12px;
       font-size: 14px;
-      color: #303133;
+      color: var(--oem-text, #D6DFE9);
     }
   }
 }

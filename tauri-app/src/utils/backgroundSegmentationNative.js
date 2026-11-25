@@ -11,6 +11,21 @@ let isModelReady = false
 let segmentFrameCount = 0
 let lastMaskCache = null
 
+// ==================== 掩码时间平滑与边缘优化 ====================
+let previousMaskBuffer = null  // 上一帧掩码灰度缓冲区（用于 EMA 时间平滑）
+const TEMPORAL_SMOOTH_ALPHA = 0.45  // 新帧权重（0.45=新帧45%+旧帧55%，更平滑但响应稍慢）
+const EDGE_FEATHER_RADIUS = 4  // 边缘羽化半径（px），GPU 高斯模糊
+const EDGE_ERODE_STRENGTH = 15  // 边缘腐蚀强度（alpha 在 threshold~threshold+此值 范围内做线性衰减）
+let featherCanvas = null  // 复用的羽化 canvas
+let featherCtx = null
+
+// 复用的预缩小 canvas（减少 IPC 传输量）
+const INFERENCE_RESIZE = 512  // 预缩小尺寸（Rust 端再 resize 到 1024x1024 做推理）
+let resizeCanvas = null
+let resizeCtx = null
+let scaleCanvas = null
+let scaleCtx = null
+
 // ==================== ReID 目标跟踪状态（多维度视角信息处理） ====================
 let reidReady = false
 let trackStatus = {
@@ -303,14 +318,35 @@ export async function segmentPerson(imageData, frameForCache = imageData) {
       console.log(`[Diag:segmentPerson] #${segmentFrameCount} 输入帧: ${origWidth}x${origHeight}, 前100像素和=${sum} (${sum === 0 ? '❌全黑=帧抓取失败' : '✅正常'})`)
     }
 
-    // 传摄像机原始分辨率给 Rust 端
-    // Rust 端 preprocess_image 内部 resize 到 1024x1024（模型静态输入尺寸）
-    const width = origWidth
-    const height = origHeight
+    // 前端预缩小到 512x512 减少 IPC 传输量（原始 1280x720 → 512x512，传输量减少 ~75%）
+    // Rust 端再 resize 到 1024x1024 做推理，返回的掩码按 originalWidth/Height 放大
+    let width, height, sendData
+    if (origWidth > INFERENCE_RESIZE || origHeight > INFERENCE_RESIZE) {
+      if (!resizeCanvas) {
+        resizeCanvas = document.createElement('canvas')
+        resizeCtx = resizeCanvas.getContext('2d', { willReadFrequently: true })
+        scaleCanvas = document.createElement('canvas')
+        scaleCtx = scaleCanvas.getContext('2d', { willReadFrequently: true })
+      }
+      const scale = INFERENCE_RESIZE / Math.max(origWidth, origHeight)
+      width = Math.round(origWidth * scale)
+      height = Math.round(origHeight * scale)
+      resizeCanvas.width = origWidth
+      resizeCanvas.height = origHeight
+      resizeCtx.putImageData(new ImageData(new Uint8ClampedArray(data), origWidth, origHeight), 0, 0)
+      scaleCanvas.width = width
+      scaleCanvas.height = height
+      scaleCtx.drawImage(resizeCanvas, 0, 0, width, height)
+      sendData = scaleCtx.getImageData(0, 0, width, height).data
+    } else {
+      width = origWidth
+      height = origHeight
+      sendData = data
+    }
 
     // base64 载荷（避免 Tauri 把 92 万个字节序列化成 JSON 数字数组）
     const tInvoke0 = performance.now()
-    const result = await invokeSegmentation('segment_image', data, {
+    const result = await invokeSegmentation('segment_image', sendData, {
       width,
       height,
       originalWidth: origWidth,
@@ -820,17 +856,71 @@ function writeMaskToLayer(maskCtx, maskImageData, targetW, targetH, threshold) {
   const layer = maskCtx.createImageData(targetW, targetH)
   const dst = layer.data
 
+  // 第一步：阈值二值化 + 边缘腐蚀 + 提取灰度掩码
+  const currentMaskGray = new Uint8ClampedArray(pixelCount)
+  const erodeCeil = threshold + EDGE_ERODE_STRENGTH  // 边缘腐蚀上限
   for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
     const alpha = src[p + 3]
     if (alpha > threshold) {
+      if (alpha < erodeCeil) {
+        // 边缘区域：线性衰减，抑制背景残留
+        currentMaskGray[i] = ((alpha - threshold) * 255 / EDGE_ERODE_STRENGTH) | 0
+      } else {
+        currentMaskGray[i] = alpha
+      }
+    }
+  }
+
+  // 第二步：自适应时间平滑（EMA）— 运动大时禁用平滑避免拖影，运动小时启用平滑减少闪烁
+  if (previousMaskBuffer && previousMaskBuffer.length === pixelCount) {
+    // 采样计算运动幅度（每隔16像素采样一次，兼顾精度与性能）
+    let diffSum = 0
+    let sampleCount = 0
+    for (let i = 0; i < pixelCount; i += 16) {
+      diffSum += Math.abs(currentMaskGray[i] - previousMaskBuffer[i])
+      sampleCount++
+    }
+    const avgDiff = diffSum / sampleCount
+    // 自适应 alpha：avgDiff>30 快速运动→alpha=1.0（只用当前帧）；avgDiff<5 静止→alpha=0.3（强平滑）
+    const a = avgDiff > 30 ? 1.0 : avgDiff < 5 ? 0.3 : 0.3 + (avgDiff - 5) * 0.7 / 25
+    const b = 1 - a
+    for (let i = 0; i < pixelCount; i++) {
+      currentMaskGray[i] = (currentMaskGray[i] * a + previousMaskBuffer[i] * b) | 0
+    }
+  }
+  // 保存当前帧掩码供下一帧使用
+  previousMaskBuffer = currentMaskGray
+
+  // 第三步：写入 RGBA 层
+  for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+    const v = currentMaskGray[i]
+    if (v > 0) {
       dst[p] = 255
       dst[p + 1] = 255
       dst[p + 2] = 255
-      dst[p + 3] = alpha
+      dst[p + 3] = v
     }
   }
 
   maskCtx.putImageData(layer, 0, 0)
+
+  // 第四步：边缘羽化 — GPU 高斯模糊使分割边界平滑过渡，消除硬切边缘
+  if (EDGE_FEATHER_RADIUS > 0) {
+    if (!featherCanvas) {
+      featherCanvas = document.createElement('canvas')
+      featherCtx = featherCanvas.getContext('2d')
+    }
+    if (featherCanvas.width !== targetW || featherCanvas.height !== targetH) {
+      featherCanvas.width = targetW
+      featherCanvas.height = targetH
+    }
+    featherCtx.filter = `blur(${EDGE_FEATHER_RADIUS}px)`
+    featherCtx.clearRect(0, 0, targetW, targetH)
+    featherCtx.drawImage(maskCtx.canvas, 0, 0)
+    maskCtx.clearRect(0, 0, targetW, targetH)
+    maskCtx.drawImage(featherCanvas, 0, 0)
+  }
+
   return true
 }
 
@@ -897,7 +987,7 @@ export async function applyBackgroundRemoval(videoElement, targetCanvas) {
  * @returns {Object} - { start, stop, getStream, canvas }
  */
 export function createSegmentedStream(videoElement, options = {}) {
-  const { fps = 15, onProgress, onError, trackTarget = false } = options
+  const { fps = 30, onProgress, onError, trackTarget = false } = options
 
   // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
   let useTargetTracking = trackTarget
@@ -1102,7 +1192,7 @@ export function createSegmentedStream(videoElement, options = {}) {
  * @returns {Object} - { start, stop, getStream, canvas, setBackground }
  */
 export function createSegmentedStreamWithBackground(videoElement, options = {}) {
-  const { fps = 15, onProgress, onError, trackTarget = false } = options
+  const { fps = 30, onProgress, onError, trackTarget = false } = options
 
   // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
   let useTargetTracking = trackTarget

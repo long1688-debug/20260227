@@ -13,6 +13,8 @@ let maximizeFn = null;
 let unmaximizeFn = null;
 let closeFn = null;
 let isMaximizedFn = null;
+let setFullscreenFn = null;
+let setAlwaysOnTopFn = null;
 
 async function initTauri() {
   if (invokeFn) {return;} // 已初始化
@@ -52,21 +54,29 @@ async function initTauri() {
     getCurrentFn = getCurrentWindow;
     const appWindow = getCurrentWindow();
 
-    minimizeFn = appWindow.minimize.bind(appWindow);
+minimizeFn = appWindow.minimize.bind(appWindow);
     maximizeFn = appWindow.maximize.bind(appWindow);
     unmaximizeFn = appWindow.unmaximize.bind(appWindow);
     closeFn = appWindow.close.bind(appWindow);
     isMaximizedFn = appWindow.isMaximized.bind(appWindow);
+    setFullscreenFn = typeof appWindow.setFullscreen === 'function'
+      ? appWindow.setFullscreen.bind(appWindow)
+      : () => Promise.resolve(false);
+    setAlwaysOnTopFn = typeof appWindow.setAlwaysOnTop === 'function'
+      ? appWindow.setAlwaysOnTop.bind(appWindow)
+      : () => Promise.resolve(false);
     console.log('[tauri-api] Tauri API 初始化成功');
   } catch (e) {
     console.warn('[tauri-api] 非 Tauri 环境，使用模拟模式:', e.message);
     // 浏览器环境的空操作 fallback
-    invokeFn = () => Promise.resolve({});
+invokeFn = () => Promise.resolve({});
     minimizeFn = () => { };
     maximizeFn = () => { };
     unmaximizeFn = () => { };
     closeFn = () => { window.close(); };
     isMaximizedFn = () => Promise.resolve(false);
+    setFullscreenFn = () => Promise.resolve(false);
+    setAlwaysOnTopFn = () => Promise.resolve(false);
   }
 }
 
@@ -98,6 +108,24 @@ export async function maximizeWindow() {
 export async function closeApp() {
   await ensureInit();
   return closeFn();
+}
+
+/**
+ * 切换窗口全屏（Tauri v2：appWindow.setFullscreen）
+ * 浏览器开发环境为无害空操作
+ */
+export async function setFullscreen(fullscreen) {
+  await ensureInit();
+  return setFullscreenFn(fullscreen);
+}
+
+/**
+ * 切换窗口置顶（Tauri v2：appWindow.setAlwaysOnTop）
+ * 浏览器开发环境为无害空操作
+ */
+export async function setAlwaysOnTop(alwaysOnTop) {
+  await ensureInit();
+  return setAlwaysOnTopFn(alwaysOnTop);
 }
 
 export async function openNativeWebviewWindow(label, url, title = '', options = {}) {

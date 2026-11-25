@@ -10,14 +10,98 @@
 
 import { getOnnxExecutionProviders } from './gpuDetector'
 
+// ==================== 本地文件路径转 Data URL ====================
+// Tauri WebView2 不允许直接加载 file:// 资源，需通过 readFile 转为 data URL
+
+const _pathCache = new Map()
+
+async function localPathToDataURL(path) {
+  if (!path) {return null}
+  // http/https/data/blob/convert 可直接使用
+  if (/^(https?|data|blob|tauri):/.test(path)) {return path}
+  // 已是 data URL
+  if (path.startsWith('data:')) {return path}
+
+  // 缓存命中
+  if (_pathCache.has(path)) {return _pathCache.get(path)}
+
+  try {
+    // 去掉 file:/// 前缀
+    let filePath = path
+    if (filePath.startsWith('file:///')) {
+      filePath = decodeURIComponent(filePath.replace('file:///', ''))
+    }
+    // 视频等大文件用 convertFileSrc (asset 协议)，避免 base64 超字符串长度限制
+    const fileExt = filePath.split('.').pop().toLowerCase()
+    const largeExt = ['mp4', 'webm', 'mov', 'avi', 'mkv', 'flv', 'wmv', 'm4v']
+    if (largeExt.includes(fileExt) && typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+      try {
+        const { convertFileSrc } = await import('@tauri-apps/api/core')
+        const assetUrl = convertFileSrc(filePath)
+        _pathCache.set(path, assetUrl)
+        return assetUrl
+      } catch (e) {
+        console.warn('[BackgroundSegmentation] convertFileSrc 失败，回退 base64:', e)
+      }
+    }
+    const { readFile } = await import('@tauri-apps/plugin-fs')
+    const bytes = await readFile(filePath)
+    // Uint8Array → base64
+    let binary = ''
+    const chunkSize = 8192
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length))
+      binary += String.fromCharCode.apply(null, chunk)
+    }
+    const base64 = btoa(binary)
+    // 根据扩展名推断 MIME
+    const ext = filePath.split('.').pop().toLowerCase()
+    const mimeMap = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm' }
+    const mime = mimeMap[ext] || 'application/octet-stream'
+    const dataURL = `data:${mime};base64,${base64}`
+    _pathCache.set(path, dataURL)
+    console.log(`[BackgroundSegmentation] 本地文件转 DataURL: ${filePath} (${(bytes.length / 1024).toFixed(0)}KB)`)
+    return dataURL
+  } catch (e) {
+    console.error(`[BackgroundSegmentation] 本地文件转换失败: ${path}`, e)
+    return null
+  }
+}
+
+// ==================== 后端选择 ====================
+// 'mediapipe' (默认): MediaPipe Selfie Segmentation, 浏览器内 WebGL 推理, 30-60 FPS
+// 'native': ISNet-RMBG + Rust ONNX Runtime + IPC, 高精度但 10-20 FPS
+let segmentationBackend = 'mediapipe'
+
+export function setSegmentationBackend(backend) {
+  if (backend === 'mediapipe' || backend === 'native') {
+    segmentationBackend = backend
+    console.log(`[BackgroundSegmentation] 后端切换为: ${backend}`)
+  } else {
+    console.warn(`[BackgroundSegmentation] 未知后端: ${backend}，保持当前: ${segmentationBackend}`)
+  }
+}
+
+export function getSegmentationBackend() {
+  return segmentationBackend
+}
+
 // 动态导入原生后端（仅在需要时加载）
 let nativeBackend = null
+let mediaPipeBackend = null
 
 async function getNativeBackend() {
   if (!nativeBackend) {
     nativeBackend = await import('./backgroundSegmentationNative.js')
   }
   return nativeBackend
+}
+
+async function getMediaPipeBackend() {
+  if (!mediaPipeBackend) {
+    mediaPipeBackend = await import('./backgroundSegmentationMediaPipe.js')
+  }
+  return mediaPipeBackend
 }
 
 function isTauriEnvironment() {
@@ -32,6 +116,9 @@ function isTauriEnvironment() {
  */
 export async function checkModelAvailable() {
   if (isTauriEnvironment()) {
+    if (segmentationBackend === 'mediapipe') {
+      return true
+    }
     const native = await getNativeBackend()
     return await native.isSegmentationReady()
   }
@@ -47,6 +134,16 @@ export async function checkModelAvailable() {
  */
 export async function downloadModel(onProgress, modelType = 'isnet') {
   if (isTauriEnvironment()) {
+    if (segmentationBackend === 'mediapipe') {
+      const mp = await getMediaPipeBackend()
+      const result = await mp.initSegmentationModel()
+      if (result.success) {
+        onProgress?.({ progress: 100, status: 'completed' })
+      } else {
+        onProgress?.({ progress: 0, status: 'error', error: result.error })
+      }
+      return result
+    }
     const native = await getNativeBackend()
     const result = await native.initSegmentationModel(modelType)
     if (result.success) {
@@ -90,6 +187,9 @@ export function isSegmenterAvailable() {
  */
 export async function getActiveEP() {
   if (isTauriEnvironment()) {
+    if (segmentationBackend === 'mediapipe') {
+      return ['webgl', 'mediapipe']
+    }
     const native = await getNativeBackend()
     return await native.getActiveEP()
   }
@@ -102,6 +202,10 @@ export async function getActiveEP() {
  */
 export async function segmentPerson(imageData) {
   if (isTauriEnvironment()) {
+    if (segmentationBackend === 'mediapipe') {
+      const mp = await getMediaPipeBackend()
+      return await mp.segmentPerson(imageData)
+    }
     const native = await getNativeBackend()
     return await native.segmentPerson(imageData)
   }
@@ -203,6 +307,9 @@ export async function applyBackgroundRemoval(videoElement, targetCanvas) {
  */
 export function createSegmentedStream(videoElement, options = {}) {
   if (isTauriEnvironment()) {
+    if (segmentationBackend === 'mediapipe') {
+      return createMediaPipeStreamWrapper(videoElement, options)
+    }
     // 异步获取原生后端，但 createSegmentedStream 是同步返回的
     // 所以返回一个包装对象，内部延迟初始化
     return createNativeStreamWrapper(videoElement, options)
@@ -216,11 +323,59 @@ export function createSegmentedStream(videoElement, options = {}) {
  */
 export async function getSegmenter(modelType = 'isnet') {
   if (isTauriEnvironment()) {
+    if (segmentationBackend === 'mediapipe') {
+      const mp = await getMediaPipeBackend()
+      await mp.initSegmentationModel()
+      return { ready: true }
+    }
     const native = await getNativeBackend()
     await native.initSegmentationModel(modelType)
     return { ready: true }
   }
   return _getSegmenterWeb()
+}
+
+// ==================== MediaPipe 流包装器 ====================
+
+function createMediaPipeStreamWrapper(videoElement, options) {
+  const { fps = 30, onProgress, onError } = options
+  let mpController = null
+  let isStarted = false
+
+  const fallbackCanvas = document.createElement('canvas')
+
+  return {
+    start: async () => {
+      if (isStarted) { return }
+      isStarted = true
+      const mp = await getMediaPipeBackend()
+      mpController = mp.createSegmentedStream(videoElement, {
+        fps,
+        onProgress,
+        onError,
+      })
+      await mpController.start()
+    },
+    stop: () => {
+      isStarted = false
+      if (mpController) {
+        mpController.stop()
+        mpController = null
+      }
+    },
+    getStream: () => {
+      if (mpController) {
+        return mpController.getStream()
+      }
+      return fallbackCanvas.captureStream(fps)
+    },
+    get canvas() {
+      if (mpController) {
+        return mpController.canvas
+      }
+      return fallbackCanvas
+    },
+  }
 }
 
 // ==================== 原生流包装器 ====================
@@ -234,7 +389,7 @@ function createNativeStreamWrapper(videoElement, options) {
 
   return {
     start: async () => {
-      if (isStarted) {return}
+      if (isStarted) { return }
       isStarted = true
       const native = await getNativeBackend()
       nativeController = native.createSegmentedStream(videoElement, {
@@ -327,8 +482,8 @@ async function _downloadModelWeb(onProgress) {
 }
 
 function _getSegmenterStatusWeb() {
-  if (session) {return 'ready'}
-  if (isLoading) {return 'loading'}
+  if (session) { return 'ready' }
+  if (isLoading) { return 'loading' }
   return 'not_loaded'
 }
 
@@ -338,8 +493,8 @@ function _isSegmenterAvailableWeb() {
 
 async function _getSegmenterWeb() {
   // 原有的 getSegmenter 实现...
-  if (session) {return session}
-  if (isLoading) {return loadPromise}
+  if (session) { return session }
+  if (isLoading) { return loadPromise }
 
   isLoading = true
   loadPromise = (async () => {
@@ -378,15 +533,15 @@ async function _segmentPersonWeb(imageData) {
     const processed = preprocessImage(imageData)
 
     const ort = ortModule || await import('onnxruntime-web')
-      const inputTensor = new ort.Tensor('float32', processed.data, [1, 3, 1024, 1024])
-      const inputName = segSession.inputNames[0]
-      const outputName = segSession.outputNames[0]
-      const feeds = { [inputName]: inputTensor }
+    const inputTensor = new ort.Tensor('float32', processed.data, [1, 3, 1024, 1024])
+    const inputName = segSession.inputNames[0]
+    const outputName = segSession.outputNames[0]
+    const feeds = { [inputName]: inputTensor }
 
-      const results = await segSession.run(feeds)
-      const output = results[outputName]
+    const results = await segSession.run(feeds)
+    const output = results[outputName]
 
-      const maskImageData = postprocessMask(output.data, 1024, 1024, origWidth, origHeight)
+    const maskImageData = postprocessMask(output.data, 1024, 1024, origWidth, origHeight)
     return maskImageData
   } catch (error) {
     console.error('[BackgroundSegmentation] 分割失败:', error)
@@ -406,7 +561,7 @@ async function _applyBackgroundRemovalWeb(videoElement, targetCanvas) {
     ctx.drawImage(videoElement, 0, 0, targetCanvas.width, targetCanvas.height)
     const imageData = ctx.getImageData(0, 0, targetCanvas.width, targetCanvas.height)
     const maskImageData = await _segmentPersonWeb(imageData)
-    if (!maskImageData) {return false}
+    if (!maskImageData) { return false }
 
     const outputData = ctx.createImageData(targetCanvas.width, targetCanvas.height)
     for (let i = 0; i < imageData.data.length; i += 4) {
@@ -425,7 +580,7 @@ async function _applyBackgroundRemovalWeb(videoElement, targetCanvas) {
 
 function _createSegmentedStreamWeb(videoElement, options = {}) {
   // 原有的 createSegmentedStream 实现...
-  const { fps = 15 } = options
+  const { fps = 30 } = options
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
@@ -434,18 +589,18 @@ function _createSegmentedStreamWeb(videoElement, options = {}) {
   let isProcessing = false
 
   const start = async () => {
-    if (isRunning) {return}
+    if (isRunning) { return }
     isRunning = true
     await _getSegmenterWeb()
 
     const processFrame = async () => {
-      if (!isRunning) {return}
+      if (!isRunning) { return }
       if (!videoElement || videoElement.readyState < 2) {
-        if (isRunning) {timerId = setTimeout(processFrame, 1000 / fps)}
+        if (isRunning) { timerId = setTimeout(processFrame, 1000 / fps) }
         return
       }
       if (isProcessing) {
-        if (isRunning) {timerId = setTimeout(processFrame, 1000 / fps)}
+        if (isRunning) { timerId = setTimeout(processFrame, 1000 / fps) }
         return
       }
 
@@ -474,7 +629,7 @@ function _createSegmentedStreamWeb(videoElement, options = {}) {
       } finally {
         isProcessing = false
       }
-      if (isRunning) {timerId = setTimeout(processFrame, 1000 / fps)}
+      if (isRunning) { timerId = setTimeout(processFrame, 1000 / fps) }
     }
 
     processFrame()
@@ -618,7 +773,7 @@ function calculateHsvDistance(r1, g1, b1, r2, g2, b2) {
 
   // 色度差异（环形距离，0-180度）
   let hueDiff = Math.abs(hsv1.h - hsv2.h)
-  if (hueDiff > 180) {hueDiff = 360 - hueDiff}
+  if (hueDiff > 180) { hueDiff = 360 - hueDiff }
   const hueWeight = 0.7  // 色度权重最高
 
   // 饱和度差异（0-100）
@@ -649,11 +804,102 @@ function calculateHsvDistance(r1, g1, b1, r2, g2, b2) {
  */
 export function createSegmentedStreamWithBackground(videoElement, options = {}) {
   if (isTauriEnvironment()) {
-    // Tauri 环境：使用 Rust 后端（DirectML GPU 加速）
-    const native = getNativeBackend()
     // 返回包装对象，延迟初始化
     let controller = null
     let started = false
+
+    // MediaPipe 后端：转换 bgConfig 格式
+    if (segmentationBackend === 'mediapipe') {
+      const bg = options.background
+      let bgSource = null
+      if (bg) {
+        if (bg.type === 'image' && bg.src) {
+          bgSource = { type: 'image', value: bg.src }
+        } else if (bg.type === 'video' && bg.src) {
+          bgSource = { type: 'video', value: bg.src }
+        } else if (bg.type === 'color') {
+          bgSource = { type: 'color', value: bg.color || '#000000' }
+        } else if (bg.type === 'blur') {
+          // blur 背景用纯色替代（MediaPipe 版不支持 blur），后续可扩展
+          bgSource = { type: 'color', value: '#000000' }
+        }
+      }
+
+      const wrapper = {
+        async start() {
+const mp = await getMediaPipeBackend()
+          // 转换本地文件路径为 Data URL（Tauri WebView2 不允许 file:// 协议）
+          if (bgSource && bgSource.value) {
+            const converted = await localPathToDataURL(bgSource.value)
+            if (converted) {
+              bgSource.value = converted
+            } else {
+              console.warn('[BackgroundSegmentation] 背景图片转换失败')
+            }
+          }
+          controller = mp.createSegmentedStreamWithBackground(videoElement, bgSource, {
+            fps: options.fps ?? 30,
+            onProgress: options.onProgress,
+            onError: options.onError,
+          })
+          await controller.start()
+          started = true
+        },
+        stop() {
+          if (controller) {
+            controller.stop()
+            controller = null
+          }
+          started = false
+        },
+        getStream() {
+          return controller?.getStream() || null
+        },
+        get canvas() {
+          return controller?.canvas || null
+        },
+        async setBackground(config) {
+          // MediaPipe 版不支持动态切换背景，需重新创建
+          if (controller) {
+            controller.stop()
+          }
+          if (config && config.type !== 'none') {
+            let newSource = null
+            if (config.type === 'image' && config.src) {
+              newSource = { type: 'image', value: config.src }
+            } else if (config.type === 'video' && config.src) {
+              newSource = { type: 'video', value: config.src }
+            } else if (config.type === 'color') {
+              newSource = { type: 'color', value: config.color || '#000000' }
+            }
+            bgSource = newSource
+          } else {
+            bgSource = null
+          }
+if (started && bgSource) {
+            const mp = await getMediaPipeBackend()
+            if (bgSource.value) {
+              const converted = await localPathToDataURL(bgSource.value)
+              if (converted) {
+                bgSource.value = converted
+              } else {
+                console.warn('[BackgroundSegmentation] 背景图片转换失败')
+              }
+            }
+            controller = mp.createSegmentedStreamWithBackground(videoElement, bgSource, {
+              fps: options.fps ?? 30,
+              onProgress: options.onProgress,
+              onError: options.onError,
+            })
+            await controller.start()
+          }
+        },
+      }
+      return wrapper
+    }
+
+    // Native 后端
+    const native = getNativeBackend()
 
     const wrapper = {
       async start() {
@@ -722,6 +968,11 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
  */
 export function createSegmentedStreamFromImgWithBackground(imgElement, options = {}) {
   if (isTauriEnvironment()) {
+    // MediaPipe 后端：暂回退到 native（MJPEG + 虚拟背景是次要场景）
+    // 后续可扩展 MediaPipe 版以支持 <img> 元素输入
+    if (segmentationBackend === 'mediapipe') {
+      console.warn('[backgroundSegmentation] MediaPipe 后端暂不支持 MJPEG+虚拟背景，回退到 native')
+    }
     const native = getNativeBackend()
     let controller = null
 
@@ -888,7 +1139,7 @@ export function createChromakeyStream(videoElement, options = {}) {
     } catch (e) {
       console.error('[Chromakey] 背景图片加载失败:', e)
       bgImage = null
-      if (onError) {onError(e)}
+      if (onError) { onError(e) }
     } finally {
       bgImageLoading = false
     }
@@ -900,7 +1151,7 @@ export function createChromakeyStream(videoElement, options = {}) {
   let cachedHeight = 0
 
   const start = async () => {
-    if (isRunning) {return}
+    if (isRunning) { return }
     isRunning = true
 
     // 加载背景图片（如果指定了）
@@ -911,7 +1162,7 @@ export function createChromakeyStream(videoElement, options = {}) {
     console.log('[Chromakey] 开始绿幕抠像', { color, similarity, blend })
 
     const processFrame = () => {
-      if (!isRunning) {return}
+      if (!isRunning) { return }
 
       if (!videoElement || videoElement.readyState < 2) {
         if (isRunning) {
@@ -963,10 +1214,10 @@ export function createChromakeyStream(videoElement, options = {}) {
         // 叠加抠像后的人物（透明背景部分会透出底层背景图）
         ctx.drawImage(tempCanvas, 0, 0)
 
-        if (onProgress) {onProgress()}
+        if (onProgress) { onProgress() }
       } catch (e) {
         console.error('[Chromakey] 帧处理失败:', e)
-        if (onError) {onError(e)}
+        if (onError) { onError(e) }
       }
 
       if (isRunning) {

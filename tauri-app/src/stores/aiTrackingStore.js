@@ -41,9 +41,9 @@ export const useAiTrackingStore = defineStore('aiTracking', {
 
     // / 目标丢失警告文本
     lockLostWarning: (state) => {
-      if (!state.isLocked || state.lockedLostCount === 0) {return ''}
-      if (state.lockedLostCount >= 10) {return '⚠️ 目标已丢失，建议重新锁定'}
-      if (state.lockedLostCount >= 5) {return '⚠️ 目标可能已离开画面'}
+      if (!state.isLocked || state.lockedLostCount === 0) { return '' }
+      if (state.lockedLostCount >= 10) { return '⚠️ 目标已丢失，建议重新锁定' }
+      if (state.lockedLostCount >= 5) { return '⚠️ 目标可能已离开画面' }
       return ''
     }
   },
@@ -53,18 +53,20 @@ export const useAiTrackingStore = defineStore('aiTracking', {
     startStatusPolling() {
       this.stopStatusPolling()
       this._statusPollTimer = setInterval(async () => {
-        if (!this.isTracking) {return}
+        if (!this.isTracking) { return }
         try {
           const status = await this.getStatus()
           if (status) {
             // 同步后端锁定状态和丢失计数
             this.isLocked = status.is_locked || false
             this.lockedLostCount = status.locked_lost_count || 0
-            // 🎯 自动解锁：连续丢失超过 15 帧（约 2 秒@120ms间隔）
-            if (this.isLocked && this.lockedLostCount > 15) {
-              console.warn('[aiTrackingStore] 目标连续丢失超过阈值，自动解除锁定')
+            // 🎯 自动解锁：连续丢失超过 250 帧（约 30 秒@120ms间隔），给原目标足够恢复时间
+            if (this.isLocked && this.lockedLostCount > 250) {
+              console.warn('[aiTrackingStore] 目标连续丢失超过30秒，自动解除锁定')
               await this.unlockTarget()
-              this.setStatus('目标已丢失，锁定已自动解除', true)
+              this.setStatus('目标已丢失超30秒，锁定已自动解除', true)
+            } else if (this.isLocked && this.lockedLostCount > 15) {
+              this.setStatus('目标丢失中，保持锁定等待恢复', true)
             }
           }
         } catch (e) {
@@ -95,7 +97,7 @@ export const useAiTrackingStore = defineStore('aiTracking', {
     },
 
     async autoLoadModel() {
-      if (this.modelLoaded) {return true}
+      if (this.modelLoaded) { return true }
       this.modelLoading = true
       try {
         await aiTrackingService.autoLoadModel()

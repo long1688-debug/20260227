@@ -312,6 +312,9 @@ pub struct OnvifCamera {
     /// 🎯 Tilt 方向反转配置 (默认 false，即 Tilt+1=向上)
     /// 部分设备使用相反的坐标系（Tilt+1=向下），需要开启此选项
     invert_tilt: bool,
+    /// 🎯 Pan 方向反转配置 (默认 false，即 Pan+1=向右)
+    /// 部分设备使用相反的坐标系（Pan+1=向左），需要开启此选项
+    invert_pan: bool,
     /// 🎯 PTZ 坐标系范围（通过 GetPTZConfigurationOptions 获取）
     ptz_ranges: PtzRanges,
     /// 🎯 Imaging 服务地址（运行时检测，用于聚焦控制）
@@ -362,6 +365,7 @@ impl OnvifCamera {
             cached_position: std::sync::Arc::new(std::sync::Mutex::new(PtzPosition { pan: 0.0, tilt: 0.0, zoom: 1.0 })),
             ptz_speed: 0.5,
             invert_tilt: false,
+            invert_pan: false,
             ptz_ranges: PtzRanges::default(),
             imaging_service_url: None,
             video_source_token: None,
@@ -1579,7 +1583,7 @@ impl OnvifCamera {
         let zoom_min = self.ptz_ranges.zoom_min;
         let zoom_max = self.ptz_ranges.zoom_max;
         let zoom_in_range = zoom >= zoom_min && zoom <= zoom_max;
-        
+
         let target_zoom = if zoom_in_range {
             // zoom 在有效范围内，直接使用并 clamp
             zoom.clamp(zoom_min, zoom_max)
@@ -1587,16 +1591,16 @@ impl OnvifCamera {
             // zoom 超出范围，保持当前变焦
             current_status.zoom.clamp(zoom_min, zoom_max)
         };
-        
+
         let need_zoom_change = (target_zoom - current_status.zoom).abs() > 0.001;
-        
+
         log::info!("[{}] PTZ变焦 - 输入zoom={}, 目标zoom={}, 当前zoom={}, 需要改变={}, 范围=[{}, {}]",
             self.id, zoom, target_zoom, current_status.zoom, need_zoom_change,
             zoom_min, zoom_max);
 
         let pan_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min;
         let is_normalized = pan_range < 10.0;
-        
+
         log::info!("[{}] PTZ设备类型判断: pan_range={:.2}, is_normalized={}, zoom_range=[{}, {}]",
             self.id, pan_range, is_normalized, self.ptz_ranges.zoom_min, self.ptz_ranges.zoom_max);
 
@@ -1642,7 +1646,7 @@ impl OnvifCamera {
             } else {
                 zoom_for_fov.max(1.0)
             };
-            
+
             let current_fov_h = max_hfov / zoom_multiplier;
             let current_fov_v = max_vfov / zoom_multiplier;
 
@@ -1660,7 +1664,7 @@ impl OnvifCamera {
             // 归一化坐标偏移 = 偏移角度 / 全景角度 * 全景范围
             let pan_delta = p * (current_fov_h / 2.0) / 360.0 * pan_full_range;
             let tilt_delta = t * (current_fov_v / 2.0) / 180.0 * tilt_full_range;
-            
+
             let target_pan = (current_status.pan + pan_delta).clamp(self.ptz_ranges.pan_min, self.ptz_ranges.pan_max);
             let target_tilt = (current_status.tilt + tilt_delta).clamp(self.ptz_ranges.tilt_min, self.ptz_ranges.tilt_max);
 
@@ -1724,11 +1728,11 @@ impl OnvifCamera {
 
             log::debug!("[{}] PTZ AbsoluteMove SOAP: {}", self.id, soap);
             let result = self.send_ptz_soap(&soap).await;
-            
+
             match &result {
                 Ok(_) => {
                     log::info!("[{}] ✅ PTZ AbsoluteMove(归一化) 执行成功", self.id);
-                    
+
                     let new_pos = PtzPosition {
                         pan: target_pan,
                         tilt: target_tilt,
@@ -1827,11 +1831,11 @@ impl OnvifCamera {
             // 与归一化设备相同，使用 FOV 缩放偏移计算
             let _pan_full_range = self.ptz_ranges.pan_max - self.ptz_ranges.pan_min;
             let _tilt_full_range = self.ptz_ranges.tilt_max - self.ptz_ranges.tilt_min;
-            
+
             // 计算 FOV（度）
             let max_hfov = hfov.or(Some(self.hfov)).unwrap_or(60.0);
             let max_vfov = vfov.or(Some(self.vfov)).unwrap_or(34.0);
-            
+
             // 🎯 框选变倍时用目标 zoom 的 FOV 计算偏移，点击移动用当前 zoom 的 FOV
             // 因为放大后画面变窄，框选中心在放大后的画面中对应的角度更小
             let zoom_for_fov = if is_frame_zoom && need_zoom_change {
@@ -1847,7 +1851,7 @@ impl OnvifCamera {
             // 因为画面边缘距中心的角度就是 FOV 的一半
             let pan_delta = p * (current_fov_h / 2.0);
             let tilt_delta = t * (current_fov_v / 2.0);
-            
+
             let target_pan = (current_status.pan + pan_delta).clamp(self.ptz_ranges.pan_min, self.ptz_ranges.pan_max);
             let target_tilt = (current_status.tilt + tilt_delta).clamp(self.ptz_ranges.tilt_min, self.ptz_ranges.tilt_max);
 
@@ -1904,7 +1908,7 @@ impl OnvifCamera {
             match &result {
                 Ok(_) => {
                     log::info!("[{}] ✅ PTZ AbsoluteMove(角度设备) 执行成功", self.id);
-                    
+
                     let new_pos = PtzPosition {
                         pan: target_pan,
                         tilt: target_tilt,
@@ -4715,6 +4719,12 @@ impl OnvifCamera {
         log::info!("[{}] Tilt 方向反转已设置为 {}", self.id, self.invert_tilt);
     }
 
+    /// 设置 Pan 方向反转
+    pub fn set_invert_pan(&mut self, invert: bool) {
+        self.invert_pan = invert;
+        log::info!("[{}] Pan 方向反转已设置为 {}", self.id, self.invert_pan);
+    }
+
     /// 设置 PTZ 坐标系范围
     /// pan_min/max: 水平角度范围（如 -170.0 ~ 170.0）
     /// tilt_min/max: 垂直角度范围（如 -60.0 ~ 60.0）
@@ -4742,12 +4752,26 @@ impl OnvifCamera {
         self.invert_tilt
     }
 
+    /// 获取 Pan 方向反转设置
+    pub fn get_invert_pan(&self) -> bool {
+        self.invert_pan
+    }
+
     /// 应用 Tilt 方向反转
     fn apply_tilt_inversion(&self, tilt: f64) -> f64 {
         if self.invert_tilt {
             -tilt
         } else {
             tilt
+        }
+    }
+
+    /// 应用 Pan 方向反转
+    fn apply_pan_inversion(&self, pan: f64) -> f64 {
+        if self.invert_pan {
+            -pan
+        } else {
+            pan
         }
     }
 

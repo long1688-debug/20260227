@@ -84,9 +84,13 @@ fn execute_local_shutdown() -> PowerCommandResult {
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
-        let result = Command::new("shutdown")
-            .args(&["/s", "/f", "/t", "0"])
-            .output();
+        let mut cmd = Command::new("shutdown");
+        cmd.args(&["/s", "/f", "/t", "0"]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let result = cmd.output();
 
         match result {
             Ok(_) => PowerCommandResult {
@@ -122,9 +126,13 @@ fn execute_local_restart() -> PowerCommandResult {
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
-        let result = Command::new("shutdown")
-            .args(&["/r", "/f", "/t", "0"])
-            .output();
+        let mut cmd = Command::new("shutdown");
+        cmd.args(&["/r", "/f", "/t", "0"]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let result = cmd.output();
 
         match result {
             Ok(_) => PowerCommandResult {
@@ -160,7 +168,13 @@ fn execute_local_sleep() -> PowerCommandResult {
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
-        let result = Command::new("shutdown").args(&["/h"]).output();
+        let mut cmd = Command::new("shutdown");
+        cmd.args(&["/h"]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let result = cmd.output();
 
         match result {
             Ok(_) => PowerCommandResult {

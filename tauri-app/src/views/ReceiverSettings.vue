@@ -369,8 +369,8 @@ onUnmounted(() => {
 .receiver-settings {
   width: 100%;
   height: 100%;
-  background: #1a1d24;
-  color: #e0e0e0;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -382,13 +382,14 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--oem-panel-bg, #0A0F18);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   h2 {
     margin: 0;
     font-size: 18px;
     font-weight: 600;
-    color: #fff;
+    color: var(--oem-text, #D6DFE9);
   }
 
   .close-btn {
@@ -399,14 +400,14 @@ onUnmounted(() => {
     justify-content: center;
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--oem-text-dim, #7D8DA1);
     cursor: pointer;
     border-radius: 6px;
     transition: all 0.2s;
 
     &:hover {
-      background: rgba(255, 255, 255, 0.1);
-      color: #fff;
+      background: var(--oem-hover, #16202E);
+      color: var(--oem-text, #D6DFE9);
     }
   }
 }
@@ -429,7 +430,7 @@ onUnmounted(() => {
   label {
     min-width: 80px;
     font-size: 14px;
-    color: rgba(255, 255, 255, 0.85);
+    color: var(--oem-text, #D6DFE9);
     flex-shrink: 0;
   }
 
@@ -471,28 +472,28 @@ onUnmounted(() => {
   label {
     min-width: 80px;
     font-size: 14px;
-    color: rgba(255, 255, 255, 0.85);
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
 // ==================== Element Plus 暗色覆盖 ====================
 :deep(.dark-input) {
   .el-input__wrapper {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--oem-app-bg, #05070C);
+    border: 1px solid var(--oem-border, #1B2432);
     box-shadow: none;
     border-radius: 4px;
 
     &.is-focus {
-      border-color: #3b82f6;
+      border-color: var(--oem-primary, #3B82F6);
     }
 
     .el-input__inner {
-      color: #fff;
+      color: var(--oem-text, #D6DFE9);
       font-size: 14px;
 
       &::placeholder {
-        color: rgba(255, 255, 255, 0.3);
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
   }
@@ -500,18 +501,18 @@ onUnmounted(() => {
 
 :deep(.dark-select) {
   .el-input__wrapper {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--oem-app-bg, #05070C);
+    border: 1px solid var(--oem-border, #1B2432);
     box-shadow: none;
     border-radius: 4px;
 
     .el-input__inner {
-      color: #fff;
+      color: var(--oem-text, #D6DFE9);
       font-size: 14px;
     }
 
     .el-input__suffix {
-      color: rgba(255, 255, 255, 0.5);
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 }
@@ -519,22 +520,22 @@ onUnmounted(() => {
 :deep(.dark-checkbox) {
   .el-checkbox__input {
     .el-checkbox__inner {
-      background: rgba(255, 255, 255, 0.06);
-      border-color: rgba(255, 255, 255, 0.2);
+      background: var(--oem-app-bg, #05070C);
+      border-color: var(--oem-border, #1B2432);
 
       &:hover {
-        border-color: #3b82f6;
+        border-color: var(--oem-primary, #3B82F6);
       }
     }
 
     &.is-checked .el-checkbox__inner {
-      background: #3b82f6;
-      border-color: #3b82f6;
+      background: var(--oem-primary, #3B82F6);
+      border-color: var(--oem-primary, #3B82F6);
     }
   }
 
   .el-checkbox__label {
-    color: rgba(255, 255, 255, 0.85);
+    color: var(--oem-text, #D6DFE9);
     font-size: 14px;
   }
 }
@@ -542,12 +543,12 @@ onUnmounted(() => {
 // ==================== 底部版本信息 ====================
 .settings-footer {
   padding: 12px 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--oem-border, #1B2432);
   display: flex;
   justify-content: flex-end;
   gap: 16px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 // ==================== 自动发现 UI ====================
@@ -556,10 +557,10 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   padding: 8px 16px;
-  border: 1px solid rgba(59, 130, 246, 0.4);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
-  background: rgba(59, 130, 246, 0.15);
-  color: #93c5fd;
+  background: var(--oem-hover, #16202E);
+  color: var(--oem-text, #D6DFE9);
   font-size: 13px;
   cursor: pointer;
   transition: all 0.2s;
@@ -569,9 +570,9 @@ onUnmounted(() => {
   }
 
   &:hover:not(:disabled) {
-    background: rgba(59, 130, 246, 0.25);
-    border-color: rgba(59, 130, 246, 0.6);
-    color: #fff;
+    background: var(--oem-panel-bg-2, #0E1522);
+    border-color: var(--oem-primary, #3B82F6);
+    color: var(--oem-text, #D6DFE9);
   }
 
   &.is-discovering {

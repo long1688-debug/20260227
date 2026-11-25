@@ -1,0 +1,31 @@
+// OEM 主题变量：oem2（深紫 · 现代无衬线 + 舒展字距）
+:root {
+  --oem-primary: #c084fc;
+  --oem-app-bg: #180d2b;
+  --oem-canvas-bg: #241640;
+  --oem-preview-bg: #241640;
+  --oem-panel-bg: #2e1b52;
+  --oem-panel-bg-2: #26164a;
+  --oem-hover: #4a3370;
+  --oem-border: #5b3f86;
+  --oem-text: #f3ecff;
+  --oem-text-dim: #c4a6ff;
+
+  --bg-primary: #241640;
+  --bg-secondary: #2e1b52;
+  --bg-tertiary: #26164a;
+  --color-primary: #c084fc;
+  --border-color: #5b3f86;
+  --text-primary: #f3ecff;
+  --text-secondary: #c4a6ff;
+  --text-regular: #ddccff;
+
+  /* 字体：YaHei UI / 苹方优先，舒展字距 */
+  --oem-font: 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+  --oem-letter-spacing: 0.3px;
+}
+
+body {
+  font-family: var(--oem-font);
+  letter-spacing: var(--oem-letter-spacing, normal);
+}

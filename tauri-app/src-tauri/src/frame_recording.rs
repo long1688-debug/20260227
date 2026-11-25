@@ -40,6 +40,24 @@ struct InternalSession {
     pub frame_queue: Arc<Mutex<Vec<FrameData>>>,
 }
 
+impl Drop for InternalSession {
+    fn drop(&mut self) {
+        // 确保 FFmpeg 进程被正确清理
+        // 发送 'q' 命令给 FFmpeg 优雅退出
+        if let Some(ffmpeg_stdin) = &self.ffmpeg_stdin {
+            if let Ok(mut stdin) = ffmpeg_stdin.lock() {
+                let _ = stdin.write_all(b"q\n");
+            }
+        }
+
+        // 如果进程还未被等待，则 kill 它
+        if let Some(mut ffmpeg) = self.ffmpeg_handle.take() {
+            let _ = ffmpeg.kill();
+            let _ = ffmpeg.wait();
+        }
+    }
+}
+
 /// 帧录制管理器
 pub struct FrameRecordingManager {
     sessions: Arc<Mutex<HashMap<String, InternalSession>>>,
@@ -130,8 +148,10 @@ impl FrameRecordingManager {
                 let _ = ffmpeg.wait();
             }
 
-            println!("[帧录制] 录制完成: {}", session.session.output_path);
-            Ok(session.session.output_path)
+            // 克隆 output_path 因为 session 实现了 Drop，不能移动出
+            let output_path = session.session.output_path.clone();
+            println!("[帧录制] 录制完成: {}", output_path);
+            Ok(output_path)
         } else {
             Err(format!("未找到录制会话: {}", session_id))
         }
@@ -185,13 +205,19 @@ impl FrameRecordingManager {
         println!("[帧录制] FFmpeg 命令: {}", ffmpeg_cmd);
 
         #[cfg(windows)]
-        let mut child = std::process::Command::new("cmd")
-            .args(["/C", &ffmpeg_cmd])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?;
+        let mut child = {
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.args(["/C", &ffmpeg_cmd])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            }
+            cmd.spawn()
+                .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?
+        };
 
         #[cfg(not(windows))]
         let mut child = std::process::Command::new("sh")

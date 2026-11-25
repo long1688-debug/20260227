@@ -514,10 +514,10 @@ onUnmounted(() => {
 }
 .tbtn:hover { background: rgba(255,255,255,0.16); color: #fff; transform: scale(1.06); }
 .tbtn:active { transform: scale(0.94); }
-.tbtn.on { background: #4CC9F0; color: #0A101A; box-shadow: 0 0 12px rgba(76,201,240,0.5); }
+.tbtn.on { background: var(--oem-primary, #3B82F6); color: var(--oem-app-bg, #05070C); box-shadow: 0 0 12px rgba(59, 130, 246, 0.5); }
 .tbtn.on:hover { background: #5AD1FF; }
-.tbtn.act { background: rgba(76,201,240,0.18); color: #4CC9F0; }
-.tbtn.act:hover { background: rgba(76,201,240,0.32); color: #5AD1FF; }
+.tbtn.act { background: rgba(59, 130, 246, 0.18); color: var(--oem-primary, #3B82F6); }
+.tbtn.act:hover { background: rgba(59, 130, 246, 0.32); color: #5AD1FF; }
 .tbtn.ret { background: rgba(231,76,60,0.18); color: #FF6B5A; }
 .tbtn.ret:hover { background: rgba(231,76,60,0.32); color: #FF8275; }
 .tbtn.fold { width: 30px; height: 30px; background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.6); }

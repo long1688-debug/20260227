@@ -175,7 +175,7 @@ pub async fn start_canvas_live_streaming(
     {
         let streams = state.active_streams.lock().await;
         if streams.contains_key(&config.stream_id) {
-            return Ok(streams.get(&config.stream_id).unwrap().clone());
+            return Ok(streams.get(&config.stream_id).cloned().ok_or("stream_id 存在但获取失败")?);
         }
     }
 

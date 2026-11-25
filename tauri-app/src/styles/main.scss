@@ -1,8 +1,8 @@
 // 全局样式变量
-$bg-primary: #0D1B2A;
-$bg-secondary: #0A1525;
-$bg-tertiary: #0F2035;
-$bg-card: #1A2A3A;
+$bg-primary: var(--oem-app-bg, #05070C);
+$bg-secondary: var(--oem-app-bg, #05070C);
+$bg-tertiary: var(--oem-panel-bg-2, #0E1522);
+$bg-card: var(--oem-border, #1B2432);
 $bg-video: #000000;
 
 $text-primary: #FFFFFF;
@@ -10,7 +10,7 @@ $text-secondary: #AAAAAA;
 $text-muted: #888888;
 
 $accent-blue: #4A90E2;
-$accent-cyan: #00BFFF;
+$accent-cyan: var(--oem-primary, #3B82F6);
 $accent-green: #00FF00;
 $accent-orange: #FF4500;
 $accent-purple-start: #6B5CE7;

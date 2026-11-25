@@ -71,9 +71,17 @@ DisableProgramGroupPage=yes
 UninstallFilesDir={app}\uninstall
 UninstallLogMode=append
 CreateAppDir=yes
-; ---- 数字签名（取消注释以启用）----
-; SignTool=mysigntool $f
-; SignedUninstaller=yes
+; ---- 安装/卸载时自动关闭正在运行的应用 ----
+CloseApplications=yes
+; ---- 数字签名 ----
+; 构建前请设置 SIGNTOOL_PATH 为你的签名工具路径
+; Windows SDK 签名工具通常位于: C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe
+; 注意：以下宏未被 [Setup] 引用，且原写法中的 \" 转义不符合 ISPP 语法（会导致
+; "Illegal character in input file: '$'" 编译错误），故保留为注释，启用签名时再按需恢复。
+; #define SIGNTOOL_PATH "C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64\signtool.exe"
+; #define SIGNTOOL_ARGS "sign /f $PFX_FILE$ /p $PFX_PASSWORD$ /tr http://timestamp.digicert.com /td sha256 /fd sha256"
+; #define SignTool "signtool.exe sign /f " + SIGNTOOL_PATH + " /p $PWD$ /tr http://timestamp.digicert.com /td sha256 /fd sha256 $f"
+; SignedUninstaller=yes  ; 卸载程序签名（可选，取消注释启用）
 
 [Languages]
 Name: "SimpChinese"; MessagesFile:"F:\20260227\ChineseSimplified.isl"
@@ -102,9 +110,9 @@ Name: "backend\service"; Description: "注册为 Windows 服务"; Flags: checkab
 Name: "backend\autostart"; Description: "开机自启动服务"; Flags: checkablealone
 ; ---- AI 功能模块 ----
 Name: "ai"; Description: "人工智能功能模块"; Types: full custom
-Name: "ai\detection"; Description: "目标检测 (YOLOv8) - 危险物品识别"; Types: full custom
-Name: "ai\segmentation"; Description: "背景分割 (ISNet) - 人像抠图"; Types: full custom
-Name: "ai\speech"; Description: "语音识别 (Whisper) - 语音转文字"; Types: full custom
+Name: "ai\detection"; Description: "目标检测 (YOLOX-S) - 危险物品识别"; Types: full custom
+Name: "ai\segmentation"; Description: "背景分割功能 (需另装 AI 模型扩展包)"; Types: full custom; Flags: checkablealone
+Name: "ai\speech"; Description: "语音识别功能 (需另装 AI 模型扩展包)"; Types: full custom; Flags: checkablealone
 ; ---- 多媒体引擎 ----
 Name: "multimedia"; Description: "多媒体处理引擎"; Types: full custom
 Name: "multimedia\gstreamer"; Description: "GStreamer 运行时 (视频播放/推流)"; Types: full custom
@@ -123,8 +131,8 @@ Name: "docs\license"; Description: "许可协议"; Types: full
 
 [Tasks]
 ; ---- 快捷方式 ----
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startmenuicon"; Description: "Create Start Menu shortcut"; GroupDescription: "Shortcuts:"
 ; ---- 启动选项 ----
 Name: "autostartapp"; Description: "开机自动启动应用程序"; GroupDescription: "启动行为:"
@@ -157,7 +165,7 @@ Name: "{commonappdata}\com.training.teaching.teacher\backup"
 ; 包含: Tauri 运行时, GStreamer 核心, FFmpeg, DirectML, 编解码器等
 ; ====================================================================
 ; 关键运行时 DLL - 必须安装，不依赖组件选择
-Source: "tauri-app\target\release\*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "tauri-app\target\release\*.dll"; DestDir: "{app}"; Excludes: "onnxruntime_providers_cuda.dll;onnxruntime_providers_shared.dll;onnxruntime_providers_tensorrt.dll;onnxruntime_providers_nv_tensorrt_rtx.dll"; Flags: ignoreversion
 ; GStreamer 插件 (lib/gstreamer-1.0/)
 Source: "tauri-app\target\release\lib\gstreamer-1.0\*"; DestDir: "{app}\lib\gstreamer-1.0"; Flags: ignoreversion recursesubdirs
 
@@ -167,7 +175,10 @@ Source: "tauri-app\target\release\lib\gstreamer-1.0\*"; DestDir: "{app}\lib\gstr
 ; ---- Tauri 主程序 - 教师端 ----
 Source: "tauri-app\target\release\training-teaching-system.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Components: core\mainapp\teacher; Flags: skipifsourcedoesntexist ignoreversion
 ; ---- 前端产物 - 教师端 ----
-Source: "tauri-app\dist\teacher\*"; DestDir: "{app}\dist\teacher"; Components: core\mainapp\teacher; Flags: ignoreversion recursesubdirs
+; 注：Tauri 2.x 构建时已通过 frontendDist 将 dist/teacher 嵌入 exe（zstd 压缩），
+; 运行时经 tauri://localhost/ 协议提供，无需外部 dist 目录。
+; 之前重复打包到 {app}\dist\teacher 约 192MB 为冗余，已移除以精简安装包。
+; 若后续改为外部资源模式，需恢复此行并配置 bundle.resources。
 ; ---- Tauri 主程序 - 服务器端（Rust bin） ----
 Source: "tauri-app\target\release\training-teaching-server.exe"; DestDir: "{app}"; DestName: "TrainingTeachingSystem-Server-App.exe"; Components: backend; Flags: skipifsourcedoesntexist ignoreversion
 
@@ -179,12 +190,16 @@ Source: "server\config.json"; DestDir: "{app}\server"; Components: backend; Flag
 Source: "server\web\*"; DestDir: "{app}\server\web"; Components: backend; Flags: ignoreversion recursesubdirs
 
 ; ====================================================================
-; AI 模型文件 (大体积，可选安装)
+; AI 模型文件 (核心检测模型内置，大模型通过扩展包安装)
+; yolox_s.onnx (35M) - 目标检测，核心功能必需，随主包安装
+; yolox_nano.onnx (1M) - 轻量检测，随主包安装
+; rtmpose-t.onnx (22M) - 姿态估计，随主包安装
+; isnet_rmbg.onnx (168M) - 背景分割，移至 AI 模型扩展包
+; ggml-small.bin (466M) - 语音识别，移至 AI 模型扩展包
 ; ====================================================================
-Source: "tauri-app\models\yolov8n.onnx"; DestDir: "{app}\models"; Components: ai\detection; Flags: ignoreversion
-Source: "tauri-app\models\isnet_rmbg.onnx"; DestDir: "{app}\models"; Components: ai\segmentation; Flags: ignoreversion
-Source: "tauri-app\models\ggml-base.bin"; DestDir: "{app}\models"; Components: ai\speech; Flags: ignoreversion
-Source: "tauri-app\models\person_reid_youtu_2021nov.onnx"; DestDir: "{app}\models"; Components: ai\detection; Flags: ignoreversion
+Source: "tauri-app\models\yolox_s.onnx"; DestDir: "{app}\models"; Components: ai\detection; Flags: ignoreversion
+Source: "tauri-app\models\yolox_nano.onnx"; DestDir: "{app}\models"; Components: ai\detection; Flags: skipifsourcedoesntexist ignoreversion
+Source: "tauri-app\models\rtmpose-t.onnx"; DestDir: "{app}\models"; Components: ai\detection; Flags: skipifsourcedoesntexist ignoreversion
 
 ; ====================================================================
 ; FFmpeg / Ollama 工具集
@@ -262,9 +277,9 @@ Root: HKLM; Subkey: "Software\{#MyAppName}\Server"; ValueType: dword; ValueName:
 Root: HKLM; Subkey: "Software\{#MyAppName}\Server"; ValueType: string; ValueName: "Host"; ValueData: "0.0.0.0"; Components: backend; Flags: uninsdeletekey
 ; ---- AI 模型路径 ----
 Root: HKLM; Subkey: "Software\{#MyAppName}\AI"; ValueType: string; ValueName: "ModelsPath"; ValueData: "{app}\models"; Components: ai; Flags: uninsdeletekey
-Root: HKLM; Subkey: "Software\{#MyAppName}\AI"; ValueType: string; ValueName: "YOLOModel"; ValueData: "yolov8n.onnx"; Components: ai\detection; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\{#MyAppName}\AI"; ValueType: string; ValueName: "YOLOModel"; ValueData: "yolox_s.onnx"; Components: ai\detection; Flags: uninsdeletekey
 Root: HKLM; Subkey: "Software\{#MyAppName}\AI"; ValueType: string; ValueName: "SegmentationModel"; ValueData: "isnet_rmbg.onnx"; Components: ai\segmentation; Flags: uninsdeletekey
-Root: HKLM; Subkey: "Software\{#MyAppName}\AI"; ValueType: string; ValueName: "SpeechModel"; ValueData: "ggml-base.bin"; Components: ai\speech; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\{#MyAppName}\AI"; ValueType: string; ValueName: "SpeechModel"; ValueData: "ggml-small.bin"; Components: ai\speech; Flags: uninsdeletekey
 ; ---- 自动更新配置 ----
 Root: HKCU; Subkey: "Software\{#MyAppName}\Update"; ValueType: dword; ValueName: "AutoCheck"; ValueData: {code:IfTaskSelected|autoupdate}; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\{#MyAppName}\Update"; ValueType: string; ValueName: "LastCheck"; ValueData: ""
@@ -281,6 +296,8 @@ Type: files; Name: "{app}\unins000.exe"
 Type: filesandordirs; Name: "{app}\logs"
 Type: filesandordirs; Name: "{app}\data"
 Type: filesandordirs; Name: "{app}\config"
+; ---- 卸载后删除整个安装目录 ----
+Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{app}\backup"
 
 [Code]
@@ -291,8 +308,7 @@ Type: filesandordirs; Name: "{app}\backup"
 
 var
   // 自定义页面变量
-  SelectVersionPage: TWizardPage;
-  VersionCombo: TNewComboBox;
+
   PortConfigPage: TWizardPage;
   HTTPPortEdit: TNewEdit;
   WSPortEdit: TNewEdit;
@@ -487,7 +503,7 @@ begin
     LogMessage('⚠ 未检测到 VC++ Redistributable，将自动安装');
 
   // 初始化其他状态
-  SelectedVersion := 'teacher';
+  SelectedVersion := 'full';
   LicenseValid := False;
   ServerPortConflict := False;
 
@@ -496,37 +512,11 @@ end;
 
 procedure InitializeWizard();
 var
-  VersionLabel: TLabel;
   PortLabel1, PortLabel2, HostLabel: TLabel;
   CheckBtn: TButton;
   LicenseLabel: TLabel;
   DepLabel: TLabel;
 begin
-  // ========================================================================
-  // 创建版本选择页面
-  // ========================================================================
-  SelectVersionPage := CreateCustomPage(wpSelectComponents,
-    '选择安装版本',
-    '请选择要安装的应用版本：');
-
-  VersionLabel := TLabel.Create(SelectVersionPage);
-  VersionLabel.Parent := SelectVersionPage.Surface;
-  VersionLabel.Caption := '应用版本：';
-  VersionLabel.Left := ScaleX(0);
-  VersionLabel.Top := ScaleY(0);
-  VersionLabel.Width := ScaleX(100);
-
-  VersionCombo := TNewComboBox.Create(SelectVersionPage);
-  VersionCombo.Parent := SelectVersionPage.Surface;
-  VersionCombo.Left := ScaleX(110);
-  VersionCombo.Top := ScaleY(0);
-  VersionCombo.Width := ScaleX(250);
-  VersionCombo.Style := csDropDownList;
-  VersionCombo.Items.Add('教师端 (教学管理与评估)');
-  VersionCombo.Items.Add('完整版 (教师端 + 服务端)');
-  VersionCombo.ItemIndex := 0;
-  ; // VersionCombo.OnChange := @VersionComboChange; // TODO: implement handler
-
   // ========================================================================
   // 创建端口配置页面
   // ========================================================================
@@ -658,14 +648,6 @@ end;
 // 事件处理器
 // ============================================================================
 
-procedure VersionComboChange(Sender: TObject);
-begin
-  case VersionCombo.ItemIndex of
-    0: begin SelectedVersion := 'teacher'; WizardForm.ComponentsList.CheckItem(0, coCheckWithChildren); end;
-    1: begin SelectedVersion := 'full'; WizardForm.ComponentsList.CheckItem(0, coCheckWithChildren); end;
-  end;
-  LogMessage('用户选择版本: ' + SelectedVersion);
-end;
 
 procedure HTTPPortEditExit(Sender: TObject);
 var
@@ -923,6 +905,10 @@ begin
           DependencyMemo.Lines.Add('  许可证: ✓ 已激活')
         else
           DependencyMemo.Lines.Add('  许可证: 试用模式');
+
+        // 7. 提示 AI 模型扩展包
+        if IsComponentSelected('ai\segmentation') or IsComponentSelected('ai\speech') then
+          DependencyMemo.Lines.Add('  ⚠ 背景分割/语音识别需另装 AI 模型扩展包');
       end;
   end;
 end;
@@ -954,13 +940,8 @@ begin
   DependencyMemo.Lines.Add('管理员权限: ✓');
   DependencyMemo.Lines.Add('');
 
-  // 检查 .NET Framework (Tauri WebView2 依赖)
-  if RegKeyExists(HKLM, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full') then
-    DependencyMemo.Lines.Add('✓ .NET Framework 4.x 已安装')
-  else
-    DependencyMemo.Lines.Add('⚠ 未检测到 .NET Framework (WebView2 可能需要)');
-
-  // 检查 WebView2 Runtime (应用界面渲染核心，缺失会导致无法启动)
+  // 检查 WebView2 Runtime (Tauri 应用界面渲染核心，缺失会导致无法启动)
+  // Tauri 2.x 使用 WebView2，不依赖 .NET Framework
   if RegKeyExists(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}')
      or RegKeyExists(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') then
     DependencyMemo.Lines.Add('✓ WebView2 Runtime 已安装')
@@ -994,10 +975,14 @@ var
 begin
   case CurUninstallStep of
     usUninstall:
-      // 卸载前停止服务
+      begin
+      // 卸载前先强制终止教师端主程序（CloseApplications 仅发 WM_CLOSE，Tauri 可能不响应）
+      Exec('taskkill', '/F /IM TrainingTeachingSystem.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      // 停止服务端
       if FileExists(ExpandConstant('{app}\server\dist\TrainingTeachingSystem-Server.exe')) then begin
         Exec(ExpandConstant('{app}\server\dist\TrainingTeachingSystem-Server.exe'),
              '--stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      end;
       end;
 
     usPostUninstall:
@@ -1068,3 +1053,36 @@ begin
   Result := Result + NewLine + NewLine + MemoComponentsInfo;
   Result := Result + NewLine + NewLine + MemoTasksInfo;
 end;
+
+// ============================================================================
+// 代码签名配置说明
+// ============================================================================
+//
+// 使用代码签名前的准备工作：
+//
+// 1. 安装 Windows SDK（包含 signtool.exe）
+//    下载地址: https://developer.microsoft.com/windows/downloads/windows-sdk/
+//
+// 2. 获取代码签名证书
+//    推荐机构: DigiCert, Sectigo, GlobalSign
+//    推荐类型: EV 代码签名证书（避免 SmartScreen 警告）
+//
+// 3. 配置签名参数
+//    方案A - PFX 文件方式（本地签名）：
+//    修改第 80 行的 SignTool 定义，将占位符替换为实际值：
+//    #define SignTool "signtool.exe sign /f \"C:\path\to\certificate.pfx\" /p YOUR_PASSWORD /tr http://timestamp.digicert.com /td sha256 /fd sha256 $f"
+//
+//    方案B - 证书存储方式（适合 CI/CD）：
+//    signtool.exe sign /n "Your Company Name" /tr http://timestamp.digicert.com /td sha256 /fd sha256 $f
+//
+// 4. 为 Tauri 构建签名
+//    在 tauri.conf.json 中配置 certificateThumbprint：
+//    "certificateThumbprint": "YOUR_CERT_THUMBPRINT"
+//    或在构建时通过环境变量传入：
+//    TAURI_SIGNING_PRIVATE_KEY_PASSWORD=xxx npm run tauri:build
+//
+// 5. 验证签名
+//    右键安装包 → 属性 → 数字签名 → 查看证书详情
+//    或使用命令：signtool.exe verify /pa /v Setup.exe
+//
+// ============================================================================

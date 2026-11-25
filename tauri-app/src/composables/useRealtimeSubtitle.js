@@ -14,9 +14,188 @@ import { useSubtitleStore } from '@/stores/subtitleStore';
 // 🎯 全局状态（单例）
 const isRecognizing = ref(false);
 let speechResultListener = null;
+let subtitleResultListener = null;
 let isInitialized = false; // 标记是否已初始化
 
 // 注意：store将在函数内部获取，以避免Pinia初始化问题
+
+/**
+ * 字幕翻译支持的目标语言（不少于 12 种）
+ */
+export const TRANSLATE_LANGUAGES = [
+  { label: '英语', value: '英语' },
+  { label: '日语', value: '日语' },
+  { label: '韩语', value: '韩语' },
+  { label: '法语', value: '法语' },
+  { label: '德语', value: '德语' },
+  { label: '西班牙语', value: '西班牙语' },
+  { label: '俄语', value: '俄语' },
+  { label: '葡萄牙语', value: '葡萄牙语' },
+  { label: '意大利语', value: '意大利语' },
+  { label: '阿拉伯语', value: '阿拉伯语' },
+  { label: '泰语', value: '泰语' },
+  { label: '越南语', value: '越南语' },
+  { label: '印尼语', value: '印尼语' },
+  { label: '印地语', value: '印地语' },
+  { label: '繁体中文', value: '繁体中文' }
+];
+
+/**
+ * 翻译队列：语音识别结果是持续推送的，避免每一句都并发调用大模型
+ * 策略：同一时刻只跑一个翻译请求；期间只保留最新的待翻译文本
+ */
+let translating = false;
+let pendingTranslateText = '';
+let lastTranslatedSource = '';
+let lastTranslatedResult = '';
+let translateTimer = null;
+let translateRetry = 0;
+
+const CACHE_LIMIT = 200;
+const translationCache = new Map();
+
+// 翻译依赖本地大模型，首次使用前确保模型已加载
+let modelReady = false;
+let modelLoadingPromise = null;
+
+const ensureTranslateModel = async () => {
+  if (modelReady) { return true; }
+  if (modelLoadingPromise) { return modelLoadingPromise; }
+
+  modelLoadingPromise = (async () => {
+    try {
+      // 查询 NLLB 翻译模型/依赖状态（模型未下载时返回 model_ready=false）
+      const result = await invoke('qa_translate_status');
+      modelReady = !!(result && result.success && result.model_ready);
+      if (!modelReady) {
+        console.warn('[实时字幕] NLLB 翻译模型未就绪:', result?.error || result?.missing_dependencies?.join(', ') || '请先下载模型');
+      }
+      return modelReady;
+    } catch (error) {
+      console.warn('[实时字幕] 翻译状态查询异常:', error);
+      return false;
+    } finally {
+      modelLoadingPromise = null;
+    }
+  })();
+
+  return modelLoadingPromise;
+};
+
+/** 下载 NLLB 翻译模型（首次使用或状态查询提示时调用） */
+export const downloadTranslateModel = async () => {
+  try {
+    const result = await invoke('qa_translate_download_model');
+    if (result?.success) {
+      modelReady = false; // 下载后首次翻译会重新拉起进程
+      ElMessage.success('翻译模型下载完成');
+    } else {
+      ElMessage.error(`模型下载失败: ${result?.error || '未知原因'}`);
+    }
+    return !!result?.success;
+  } catch (e) {
+    ElMessage.error(`模型下载失败: ${e?.message || e}`);
+    return false;
+  }
+};
+
+/**
+ * 调用本地大模型翻译一句字幕
+ */
+const translateText = async (text, targetLang) => {
+  const key = `${targetLang}|${text}`;
+  if (translationCache.has(key)) {
+    return translationCache.get(key);
+  }
+
+  const ready = await ensureTranslateModel();
+  if (!ready) {
+    // 明确提示用户下载模型，而不是重复调用失败
+    console.warn('[实时字幕] NLLB 翻译模型未就绪，跳过本次翻译');
+    modelReady = false;
+    throw new Error('翻译模型未就绪（请下载 NLLB 翻译模型）');
+  }
+
+  const result = await invoke('qa_translate', {
+    request: { text, target_lang: targetLang }
+  });
+
+  if (!result || !result.success) {
+    // 模型状态可能已失效，允许下次重新加载
+    modelReady = false;
+    throw new Error(result?.error || '翻译失败');
+  }
+
+  const translated = (result.answer || '').trim();
+  if (translationCache.size > CACHE_LIMIT) {
+    translationCache.clear();
+  }
+  translationCache.set(key, translated);
+  return translated;
+};
+
+/**
+ * 处理翻译队列：串行消费最新待翻译文本
+ */
+const runTranslateQueue = async () => {
+  if (translating) { return; }
+  translating = true;
+
+  try {
+    while (pendingTranslateText) {
+      const text = pendingTranslateText;
+      pendingTranslateText = '';
+
+      const subtitleStore = useSubtitleStore();
+      if (!subtitleStore.translationEnabled || !text) { continue; }
+
+      // 同语言重复文本直接命中缓存，避免重复请求
+      if (text === lastTranslatedSource && lastTranslatedResult) {
+        subtitleStore.setRealtimeTranslation(lastTranslatedResult);
+        continue;
+      }
+
+      try {
+        const translated = await translateText(text, subtitleStore.targetLanguage);
+        // 译文返回时原文可能已经更新，只有仍然匹配才写入，防止字幕错位
+        if (subtitleStore.realtimeSubtitleText === text) {
+          lastTranslatedSource = text;
+          lastTranslatedResult = translated;
+          subtitleStore.setRealtimeTranslation(translated);
+          translateRetry = 0;
+        }
+      } catch (error) {
+        const message = typeof error === 'string' ? error : (error?.message || String(error));
+        console.warn('[实时字幕] 翻译失败:', message);
+        // 模型可能尚未加载完成，稍后重试一次
+        if (translateRetry < 1 && subtitleStore.realtimeSubtitleText === text) {
+          translateRetry++;
+          pendingTranslateText = text;
+          await new Promise((resolve) => setTimeout(resolve, 800));
+        } else {
+          translateRetry = 0;
+        }
+      }
+    }
+  } finally {
+    translating = false;
+  }
+};
+
+/**
+ * 提交一句字幕到翻译队列（轻量节流，避免输入过快时抖动）
+ */
+const scheduleTranslation = (text) => {
+  const subtitleStore = useSubtitleStore();
+  if (!subtitleStore.translationEnabled || !text) { return; }
+
+  pendingTranslateText = text;
+  if (translateTimer) { return; }
+  translateTimer = setTimeout(() => {
+    translateTimer = null;
+    runTranslateQueue();
+  }, 120);
+};
 
 /**
  * 初始化 Whisper
@@ -49,11 +228,11 @@ const initWhisper = async (retryCount = 0) => {
       try {
         await invoke('init_whisper', {
           config: {
-          model_type: 'small',
-          language: 'zh',
-          translate: false,
-          sample_rate: 16000,
-          model_path: null
+            model_type: 'small',
+            language: 'zh',
+            translate: false,
+            sample_rate: 16000,
+            model_path: null
           }
         });
         console.log('[实时字幕] init_whisper 成功');
@@ -133,19 +312,21 @@ const startRealtimeSubtitle = async () => {
 
         if (result && result.text) {
           const subtitleStore = useSubtitleStore();
-          subtitleStore.realtimeSubtitleText = result.text;
+          subtitleStore.setRealtimeSubtitle(result.text);
+          scheduleTranslation(result.text);
           console.log('[实时字幕] 📝 字幕更新:', result.text);
         }
       });
 
       // 同时监听 subtitle_result 事件（兼容视频字幕）
-      await listen('subtitle_result', (event) => {
+      subtitleResultListener = await listen('subtitle_result', (event) => {
         console.log('[实时字幕] 🎬 收到字幕结果:', event.payload);
         const text = typeof event.payload === 'string' ? event.payload : (event.payload?.text || '');
 
         if (text) {
           const subtitleStore = useSubtitleStore();
-          subtitleStore.realtimeSubtitleText = text;
+          subtitleStore.setRealtimeSubtitle(text);
+          scheduleTranslation(text);
         }
       });
 
@@ -245,6 +426,10 @@ const stopRealtimeSubtitle = async () => {
       speechResultListener = null;
       console.log('[实时字幕] ✅ 步骤 3/3: 事件监听已清理');
     }
+    if (subtitleResultListener) {
+      subtitleResultListener();
+      subtitleResultListener = null;
+    }
   } catch (error) {
     console.error('[实时字幕] ⚠️ 清理事件监听失败:', error);
     hasError = true;
@@ -255,7 +440,14 @@ const stopRealtimeSubtitle = async () => {
 
   const subtitleStore = useSubtitleStore();
   subtitleStore.isRealtimeSubtitleEnabled = false;
-  subtitleStore.realtimeSubtitleText = '';
+  subtitleStore.clearRealtimeSubtitle();
+
+  // 清空翻译队列，避免停止后仍有残留请求
+  pendingTranslateText = '';
+  if (translateTimer) {
+    clearTimeout(translateTimer);
+    translateTimer = null;
+  }
 
   if (hasError) {
     console.warn('[实时字幕] ⚠️ 停止过程中部分操作失败，但状态已重置');
@@ -316,6 +508,28 @@ const updateRecognitionSettings = async (settings) => {
 };
 
 /**
+ * 立即翻译当前字幕（用于手动切换语言后立刻刷新译文）
+ */
+const translateCurrentSubtitle = async () => {
+  const subtitleStore = useSubtitleStore();
+  const text = subtitleStore.realtimeSubtitleText;
+  if (!text || !subtitleStore.translationEnabled) { return ''; }
+
+  lastTranslatedSource = '';
+  lastTranslatedResult = '';
+  try {
+    const translated = await translateText(text, subtitleStore.targetLanguage);
+    subtitleStore.setRealtimeTranslation(translated);
+    lastTranslatedSource = text;
+    lastTranslatedResult = translated;
+    return translated;
+  } catch (error) {
+    console.warn('[实时字幕] 手动翻译失败:', error);
+    return '';
+  }
+};
+
+/**
  * 添加识别完成事件监听
  */
 const addRecognitionCompleteListener = (listener) => {
@@ -356,12 +570,18 @@ export function useRealtimeSubtitle() {
   const subtitleStore = useSubtitleStore();
 
   return {
-    subtitleText: subtitleStore.$state.realtimeSubtitleText,
+    subtitleText: computed(() => subtitleStore.realtimeSubtitleText),
+    translatedText: computed(() => subtitleStore.realtimeTranslatedText),
     isRecognizing,
     startRealtimeSubtitle,
     stopRealtimeSubtitle,
     toggleRealtimeSubtitle,
     updateRecognitionSettings,
+    translateCurrentSubtitle,
+    setTranslationEnabled: (enabled) => subtitleStore.setTranslationEnabled(enabled),
+    setTargetLanguage: (lang) => subtitleStore.setTargetLanguage(lang),
+    setShowOriginalText: (show) => subtitleStore.setShowOriginalText(show),
+    TRANSLATE_LANGUAGES,
     addRecognitionCompleteListener,
     removeRecognitionCompleteListener
   };

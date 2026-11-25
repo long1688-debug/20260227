@@ -19,7 +19,7 @@ let REMOTE_DESKTOP_BASE_URL = import.meta.env.VITE_APP_WS_BASE_URL ||
  * 应用启动时调用：从统一网络配置（config/network.ini）更新远程桌面 WebSocket 地址
  */
 export async function initRemoteDesktopWsUrl() {
-  if (import.meta.env.VITE_APP_WS_BASE_URL) return; // 显式配置优先，不覆盖
+  if (import.meta.env.VITE_APP_WS_BASE_URL) {return;} // 显式配置优先，不覆盖
   try {
     const { getServiceUrl } = await import('../utils/networkConfig.js')
     const url = await getServiceUrl('websocket')

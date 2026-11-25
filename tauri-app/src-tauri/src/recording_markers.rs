@@ -362,37 +362,94 @@ impl MarkerManager {
     pub fn load_markers_from_disk(&self) -> Result<(), String> {
         let mut sessions: Vec<MarkerSession> = Vec::new();
 
-        // 1) 读取录制目录下的旁车标记文件
+        // 1) 读取录制目录下的旁车标记文件（递归扫描子目录，兼容按教师分目录存放）
         if let Some(dir) = recordings_dir() {
-            if let Ok(entries) = std::fs::read_dir(&dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if !is_marker_file(&path) {
-                        continue;
-                    }
-                    match std::fs::read_to_string(&path) {
-                        Ok(content) => match serde_json::from_str::<MarkerSession>(&content) {
-                            Ok(session) => sessions.push(session),
-                            Err(e) => {
-                                eprintln!("[打点标记] 解析标记文件失败 {:?}: {}", path, e)
-                            }
-                        },
-                        Err(e) => eprintln!("[打点标记] 读取标记文件失败 {:?}: {}", path, e),
-                    }
+            let mut files: Vec<PathBuf> = Vec::new();
+            collect_marker_files(&dir, 3, &mut files);
+
+            for path in files {
+                // 🎯 检查对应的视频文件是否仍存在，若不存在则跳过并清理孤立标记文件
+                if !video_exists_for_marker_file(&path) {
+                    println!("[打点标记] 跳过孤立标记文件（对应视频已删除）: {:?}", path);
+                    let _ = std::fs::remove_file(&path);
+                    continue;
+                }
+
+                match std::fs::read_to_string(&path) {
+                    Ok(content) => match serde_json::from_str::<MarkerSession>(&content) {
+                        Ok(session) => sessions.push(session),
+                        Err(e) => {
+                            eprintln!("[打点标记] 解析标记文件失败 {:?}: {}", path, e)
+                        }
+                    },
+                    Err(e) => eprintln!("[打点标记] 读取标记文件失败 {:?}: {}", path, e),
                 }
             }
         }
 
-        // 2) 兼容旧版集中存储：迁移到录制文件同目录
+        // 2) 兼容旧版集中存储：迁移到录制文件同目录（幂等，不重复写盘）
         if let Some(legacy) = legacy_markers_file() {
             if legacy.exists() {
                 if let Ok(content) = std::fs::read_to_string(&legacy) {
                     if let Ok(old_sessions) = serde_json::from_str::<Vec<MarkerSession>>(&content) {
+                        let mut migrated = 0usize;
+                        let total_sessions = old_sessions.len();
+                        let mut valid_sessions: Vec<MarkerSession> = Vec::new();
                         for session in old_sessions {
-                            let _ = write_session_sidecar(&session);
-                            sessions.push(session);
+                            // 视频已被删除的会话不再迁移，并清理其孤立旁车文件
+                            if !video_path_exists(&session.file_path) {
+                                if let Some(p) = sidecar_path_for_video(&session.file_path) {
+                                    if p.exists() {
+                                        let _ = std::fs::remove_file(&p);
+                                        println!(
+                                            "[打点标记] 清理孤立标记文件（对应视频已删除）: {:?}",
+                                            p
+                                        );
+                                    }
+                                }
+                                continue;
+                            }
+
+                            // 旁车文件已存在时直接读取（可能含用户重命名后的标签），不再覆盖写盘
+                            let sidecar = sidecar_path_for_video(&session.file_path);
+                            let mut resolved = session.clone();
+                            if let Some(p) = sidecar.as_ref() {
+                                if p.exists() {
+                                    if let Ok(text) = std::fs::read_to_string(p) {
+                                        if let Ok(fresh) =
+                                            serde_json::from_str::<MarkerSession>(&text)
+                                        {
+                                            resolved = fresh;
+                                        }
+                                    }
+                                } else if write_session_sidecar(&session).is_ok() {
+                                    migrated += 1;
+                                }
+                            }
+
+                            valid_sessions.push(resolved.clone());
+                            sessions.push(resolved);
                         }
-                        println!("[打点标记] 已从旧版标记文件迁移会话到录制目录");
+                        if migrated > 0 {
+                            println!(
+                                "[打点标记] 已从旧版标记文件迁移 {} 个会话到录制目录",
+                                migrated
+                            );
+                        }
+
+                        // 🎯 把已失效会话从旧版文件剔除，避免每次启动重复迁移/重建孤立标记
+                        if valid_sessions.len() != total_sessions {
+                            let json = serde_json::to_string_pretty(&valid_sessions)
+                                .unwrap_or_else(|_| "[]".to_string());
+                            if valid_sessions.is_empty() {
+                                let _ = std::fs::remove_file(&legacy);
+                            } else if std::fs::write(&legacy, json).is_ok() {
+                                println!(
+                                    "[打点标记] 旧版标记文件已清理失效会话，剩余 {} 个",
+                                    valid_sessions.len()
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -413,13 +470,10 @@ impl MarkerManager {
     /// 删除标记文件（录制目录下的旁车文件 + 旧版集中文件）
     fn delete_markers_file(&self) -> Result<(), String> {
         if let Some(dir) = recordings_dir() {
-            if let Ok(entries) = std::fs::read_dir(&dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if is_marker_file(&path) {
-                        let _ = std::fs::remove_file(&path);
-                    }
-                }
+            let mut files: Vec<PathBuf> = Vec::new();
+            collect_marker_files(&dir, 3, &mut files);
+            for path in files {
+                let _ = std::fs::remove_file(&path);
             }
         }
 
@@ -441,6 +495,100 @@ fn is_marker_file(path: &std::path::Path) -> bool {
         .and_then(|n| n.to_str())
         .map(|n| n.ends_with(".markers.json"))
         .unwrap_or(false)
+}
+
+/// 递归收集目录下的旁车标记文件（限制深度，避免扫描过深或符号链接成环）
+fn collect_marker_files(dir: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if depth > 0 {
+                collect_marker_files(&path, depth - 1, out);
+            }
+            continue;
+        }
+        if is_marker_file(&path) {
+            out.push(path);
+        }
+    }
+}
+
+/// 标记文件对应的视频是否仍然存在（先在标记文件同目录查找，再回退到录制目录的子目录）
+fn video_exists_for_marker_file(marker_path: &std::path::Path) -> bool {
+    let Some(file_name) = marker_path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Some(stem) = file_name.strip_suffix(".markers.json") else {
+        return false;
+    };
+    let Some(dir) = marker_path.parent() else {
+        return false;
+    };
+
+    const VIDEO_EXTENSIONS: [&str; 7] = ["mp4", "avi", "mkv", "mov", "wmv", "flv", "webm"];
+
+    if VIDEO_EXTENSIONS
+        .iter()
+        .any(|ext| dir.join(format!("{}.{}", stem, ext)).exists())
+    {
+        return true;
+    }
+
+    // 🎯 视频可能被移动到录制目录下的子目录（如按教师/班级分目录），避免误删标记
+    if let Some(root) = recordings_dir() {
+        if dir != root && find_video_in_subdirs(&root, stem, 3) {
+            return true;
+        }
+    }
+
+    false
+}
+
+/// 在录制目录（含子目录）中查找指定文件名（不含扩展名）的视频
+fn find_video_in_subdirs(dir: &std::path::Path, stem: &str, depth: usize) -> bool {
+    const VIDEO_EXTENSIONS: [&str; 7] = ["mp4", "avi", "mkv", "mov", "wmv", "flv", "webm"];
+
+    if VIDEO_EXTENSIONS
+        .iter()
+        .any(|ext| dir.join(format!("{}.{}", stem, ext)).exists())
+    {
+        return true;
+    }
+    if depth == 0 {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() && find_video_in_subdirs(&path, stem, depth - 1) {
+            return true;
+        }
+    }
+    false
+}
+
+/// 指定视频路径对应的文件是否仍然存在
+fn video_path_exists(video_path: &str) -> bool {
+    let norm = normalize_path(video_path);
+    if norm.is_empty() {
+        return false;
+    }
+    let p = PathBuf::from(&norm);
+    if p.exists() {
+        return true;
+    }
+    // 视频路径可能只有文件名，尝试在录制目录下查找
+    if p.is_relative() {
+        if let Some(dir) = recordings_dir() {
+            return dir.join(&norm).exists();
+        }
+    }
+    false
 }
 
 /// 旧版标记文件（集中存储于 AppData），仅用于兼容迁移
@@ -657,12 +805,18 @@ fn embed_chapters_into_video(video_path: &str, markers: &[RecordingMarker]) -> R
     );
 
     #[cfg(windows)]
-    let status = Command::new("cmd")
-        .args(["/C", &ffmpeg_cmd])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?;
+    let status = {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", &ffmpeg_cmd])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        cmd.status()
+            .map_err(|e| format!("启动 FFmpeg 失败: {}", e))?
+    };
 
     #[cfg(not(windows))]
     let status = Command::new("sh")

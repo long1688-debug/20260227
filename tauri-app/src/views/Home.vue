@@ -182,7 +182,7 @@
     h1 {
       font-size: 42px;
       margin: 0 0 12px;
-      background: linear-gradient(90deg, #4A90E2, #00BFFF, #4ADE80);
+      background: linear-gradient(90deg, #4A90E2, var(--oem-primary, #3B82F6), #4ADE80);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
       background-clip: text;
@@ -206,7 +206,7 @@
   h2 {
     font-size: 24px;
     margin-bottom: 30px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 
   .nav-grid {
@@ -260,7 +260,7 @@
 
     &.teacher-card {
       border-color: rgba(0, 191, 255, 0.3);
-      &:hover { border-color: #00BFFF; }
+      &:hover { border-color: var(--oem-primary, #3B82F6); }
     }
 
     &.student-card {

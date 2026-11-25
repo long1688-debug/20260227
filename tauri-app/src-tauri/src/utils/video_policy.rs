@@ -634,6 +634,9 @@ pub async fn finish_video_blob_file(
     // 通知前端
     let _ = app.emit("video_finalized", &metadata);
 
+    // 定稿后自动生成双冗余副本（本地兜底，保证断网时仍有完整视频）
+    let _ = create_redundant_copy(app.clone(), filename.clone());
+
     Ok(metadata)
 }
 
@@ -692,4 +695,101 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
     }
 
     Ok(result)
+}
+
+/// 冗余副本元数据
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RedundantCopyInfo {
+    pub redundant_path: String,
+    pub redundant_exists: bool,
+    pub redundant_size_bytes: u64,
+    pub checksum_matches: bool,
+    pub checksum_sha256: String,
+}
+
+/// 计算文件 SHA-256 校验和
+fn file_sha256(file_path: &std::path::Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let bytes = fs::read(file_path).map_err(|e| format!("读取文件失败: {}", e))?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    let hash = hasher.finalize();
+    Ok(hash.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+/// 公开命令：计算指定文件路径的 SHA-256（供前端整文件校验使用）
+#[tauri::command]
+pub fn compute_file_sha256(file_path: String) -> Result<String, String> {
+    let path = std::path::Path::new(&file_path);
+    file_sha256(path)
+}
+
+/// 校验文件的 SHA-256 是否与给定的十六进制校验和一致
+fn verify_file_sha256(file_path: &std::path::Path, expected: &str) -> bool {
+    match file_sha256(file_path) {
+        Ok(actual) => actual.eq_ignore_ascii_case(expected),
+        Err(_) => false,
+    }
+}
+
+/// 为录制文件创建双冗余（本地冗余副本）
+///
+/// 学生端考试操作视频除主文件外，在 `redundant` 子目录保存第二份副本，
+/// 双份 SHA-256 一致即判定「双冗余可用」。网络中断时，主文件仍持续增长、
+/// 冗余副本在录制最终定稿后刷新，保证断网时本地仍有完整视频兜底。
+#[tauri::command]
+pub fn create_redundant_copy(
+    app: AppHandle,
+    filename: String,
+) -> Result<RedundantCopyInfo, String> {
+    let dir = get_recordings_dir(&app)?;
+    let file_path = resolve_recording_file(&app, &filename)?;
+
+    if !file_path.exists() {
+        return Err(format!("源文件不存在: {}", filename));
+    }
+
+    let redundant_dir = dir.join("redundant");
+    fs::create_dir_all(&redundant_dir).map_err(|e| format!("创建冗余目录失败: {}", e))?;
+
+    let redundant_path = redundant_dir.join(format!("{}.redundant.bin", filename));
+
+    // 复制主文件到冗余副本
+    let copied = fs::copy(&file_path, &redundant_path)
+        .map_err(|e| format!("复制冗余副本失败: {}", e))?;
+
+    // 双份 SHA-256 校验
+    let main_sha = file_sha256(&file_path)?;
+    let redundant_sha = file_sha256(&redundant_path)?;
+    let checksum_matches = main_sha.eq_ignore_ascii_case(&redundant_sha);
+
+    let redundant_size = fs::metadata(&redundant_path)
+        .map(|m| m.len())
+        .unwrap_or(0);
+
+    // 通知前端
+    let _ = app.emit(
+        "video_redundant_created",
+        &RedundantCopyInfo {
+            redundant_path: redundant_path.to_string_lossy().to_string(),
+            redundant_exists: true,
+            redundant_size_bytes: redundant_size,
+            checksum_matches,
+            checksum_sha256: main_sha.clone(),
+        },
+    );
+
+    println!(
+        "[录制写入] create_redundant_copy: {} -> {} ({} 字节, 校验和一致={})",
+        filename, copied as i128, redundant_size, checksum_matches
+    );
+
+    Ok(RedundantCopyInfo {
+        redundant_path: redundant_path.to_string_lossy().to_string(),
+        redundant_exists: true,
+        redundant_size_bytes: redundant_size,
+        checksum_matches,
+        checksum_sha256: main_sha,
+    })
 }

@@ -118,7 +118,7 @@ image = "0.25"
 # 注意：ort v2 尚未正式发布，使用 rc 版本
 # 启用 directml feature：下载 onnxruntime_providers_directml.dll 并 copy-dylibs 到 target
 # 启用 cuda feature：编译时链接 CUDA provider，运行时需目标机器安装 CUDA Runtime + cuDNN
-ort = { version = "2.0.0-rc.12", features = ["directml", "cuda"] }
+ort = { version = "2.0.0-rc.12", features = ["directml"] }
 
 # RTSP TLS & digest support
 tokio-native-tls = "0.3"
@@ -160,7 +160,7 @@ libc = "0.2"
 
 # Windows API（用于进程控制和窗口操作）
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi", "wingdi", "winuser", "memoryapi", "winbase", "synchapi", "winreg"] }
+winapi = { version = "0.3", features = ["processthreadsapi", "handleapi", "winnt", "libloaderapi", "wingdi", "winuser", "memoryapi", "winbase", "synchapi", "winreg", "dpapi", "wincrypt"] }
 windows = { version = "0.52", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
@@ -175,6 +175,7 @@ windows = { version = "0.52", features = [
     "Win32_Graphics_Imaging",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
+
     "Win32_UI_HiDpi",
     "Foundation_Numerics",
 ] }
@@ -203,7 +204,6 @@ role-teacher = [
 ]
 role-student = [
     "streaming-receive", "low-latency-player", "power-receiver", "udp-listen",
-    "speech", "whisper-feature"
 ]
 role-server = [
     "streaming-server", "streaming-receive", "camera-db", "server-manage",

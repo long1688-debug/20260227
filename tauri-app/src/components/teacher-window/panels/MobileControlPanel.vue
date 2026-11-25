@@ -458,7 +458,7 @@ onUnmounted(async () => {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 
   .panel-header {
     display: flex;
@@ -467,26 +467,26 @@ onUnmounted(async () => {
     flex-shrink: 0;
     padding-bottom: 8px;
     margin-bottom: 8px;
-    border-bottom: 1px solid #2d3a4f;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
 
     .panel-title {
       margin: 0;
       font-size: 14px;
       font-weight: 600;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
   }
 
   .panel-content {
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    overflow: hidden;
     padding-right: 2px;
   }
 
   .intro-card {
-    background: #0D1B2A;
-    border: 1px solid #2d3a4f;
+    background: var(--oem-app-bg, #05070C);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 8px;
     padding: 18px 14px;
     text-align: center;
@@ -500,7 +500,7 @@ onUnmounted(async () => {
       margin: 0 0 10px;
       font-size: 14px;
       font-weight: 600;
-      color: #4CC9F0;
+      color: var(--oem-primary, #3B82F6);
     }
 
     .intro-list {
@@ -514,8 +514,8 @@ onUnmounted(async () => {
   }
 
   .section {
-    background: #0D1B2A;
-    border: 1px solid #2d3a4f;
+    background: var(--oem-app-bg, #05070C);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 8px;
     padding: 10px;
     margin-bottom: 10px;
@@ -526,7 +526,7 @@ onUnmounted(async () => {
       justify-content: space-between;
       font-size: 12px;
       font-weight: 600;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       margin-bottom: 8px;
     }
   }
@@ -534,7 +534,7 @@ onUnmounted(async () => {
   .link-btn {
     background: none;
     border: none;
-    color: #4CC9F0;
+    color: var(--oem-primary, #3B82F6);
     font-size: 12px;
     cursor: pointer;
     padding: 0;
@@ -552,7 +552,7 @@ onUnmounted(async () => {
 
     .row-label {
       font-size: 12px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       white-space: nowrap;
     }
   }
@@ -560,10 +560,10 @@ onUnmounted(async () => {
   .ip-select {
     flex: 1;
     width: 100%;
-    background: #1B263B;
-    border: 1px solid #415A77;
+    background: var(--oem-panel-bg, #0A0F18);
+    border: 1px solid var(--oem-hover, #16202E);
     border-radius: 4px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     font-size: 12px;
     padding: 5px 6px;
     outline: none;
@@ -592,7 +592,7 @@ onUnmounted(async () => {
   }
 
   .qr-placeholder {
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 13px;
   }
 
@@ -604,11 +604,11 @@ onUnmounted(async () => {
 
     .meta-line {
       font-size: 12px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
 
     .meta-line.dim {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-family: 'Courier New', monospace;
       font-size: 11px;
     }
@@ -617,13 +617,13 @@ onUnmounted(async () => {
   .waiting-tip {
     text-align: center;
     font-size: 12px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     padding: 10px 0;
   }
 
   .device-card {
-    background: #1B263B;
-    border: 1px solid #2d3a4f;
+    background: var(--oem-panel-bg, #0A0F18);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 6px;
     padding: 8px;
     margin-bottom: 8px;
@@ -637,7 +637,7 @@ onUnmounted(async () => {
       .device-name {
         font-size: 12px;
         font-weight: 600;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
       }
 
       .device-badges {
@@ -653,8 +653,8 @@ onUnmounted(async () => {
           padding: 2px 5px;
 
           &.on {
-            color: #0D1B2A;
-            background: #4CC9F0;
+            color: var(--oem-app-bg, #05070C);
+            background: var(--oem-primary, #3B82F6);
           }
         }
       }
@@ -666,7 +666,7 @@ onUnmounted(async () => {
       gap: 6px;
 
       .preview-cell {
-        background: #0D1B2A;
+        background: var(--oem-app-bg, #05070C);
         border-radius: 4px;
         min-height: 72px;
         display: flex;
@@ -699,21 +699,21 @@ onUnmounted(async () => {
     .stat {
       flex: 1;
       text-align: center;
-      background: #1B263B;
+      background: var(--oem-panel-bg, #0A0F18);
       border-radius: 6px;
       padding: 6px 2px;
 
       .stat-label {
         display: block;
         font-size: 10px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         margin-bottom: 2px;
       }
 
       .stat-value {
         font-size: 12px;
         font-weight: 600;
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
         font-family: 'Courier New', monospace;
       }
     }

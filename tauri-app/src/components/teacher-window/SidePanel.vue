@@ -1,63 +1,69 @@
 <template>
   <div class="side-panel">
-    <!-- 快捷操作按钮（统一图标风格） -->
+    <!-- 快捷操作按钮（两行布局） -->
     <div class="quick-actions">
-      <button
-        class="quick-action-btn"
-        :class="{ 'streaming-active': isStreaming }"
-        :title="isStreaming ? '停止直播' : '开始直播'"
-        @click="handleToggleStream"
-      >
-        <el-icon v-if="!isStreaming">
-          <VideoCamera />
-        </el-icon>
-        <span v-if="!isStreaming">开始直播</span>
-        <span
-          v-else
-          class="streaming-timer"
-        >🔴 {{ streamDurationText }}</span>
-      </button>
-      <button
-        class="quick-action-btn"
-        :class="{ 'streaming-active': isRecording }"
-        :disabled="isRecording"
-        :title="isRecording ? `录制中 ${canvasRecordTime}` : '开始录制'"
-        @click="handleStartRecording"
-      >
-        <el-icon><VideoCamera /></el-icon>
-        <span v-if="!isRecording">开始录制</span>
-        <span
-          v-else
-          class="streaming-timer"
-        >🔴 {{ canvasRecordTime }}</span>
-      </button>
-      <button
-        class="quick-action-btn"
-        :disabled="!isRecording"
-        :title="isRecordingPaused ? '恢复录制' : '暂停录制'"
-        @click="handlePauseRecording"
-      >
-        <el-icon><VideoPause /></el-icon>
-        <span>{{ isRecordingPaused ? '恢复录制' : '暂停录制' }}</span>
-      </button>
-      <button
-        class="quick-action-btn"
-        :disabled="!isRecording"
-        title="停止录制"
-        @click="handleStopRecording"
-      >
-        <el-icon><VideoPlay /></el-icon>
-        <span>停止录制</span>
-      </button>
-      <button
-        class="quick-action-btn"
-        :class="{ 'streaming-active': isPreviewRecording }"
-        :title="isPreviewRecording ? '停止信号源录制' : '信号源录制'"
-        @click="handleTogglePreviewRecording"
-      >
-        <el-icon><VideoCamera /></el-icon>
-        <span>{{ isPreviewRecording ? `🔴 ${previewRecordTime}` : '信号源录制' }}</span>
-      </button>
+      <!-- 第一行：直播 + 录制控制 -->
+      <div class="quick-action-row">
+        <button
+          class="quick-action-btn"
+          :class="{ 'streaming-active': isStreaming }"
+          :title="isStreaming ? '停止直播' : '开始直播'"
+          @click="handleToggleStream"
+        >
+          <el-icon v-if="!isStreaming">
+            <VideoCamera />
+          </el-icon>
+          <span v-if="!isStreaming">开始直播</span>
+          <span
+            v-else
+            class="streaming-timer"
+          >🔴 {{ streamDurationText }}</span>
+        </button>
+        <button
+          class="quick-action-btn"
+          :class="{ 'streaming-active': isRecording }"
+          :disabled="isRecording"
+          :title="isRecording ? `录制中 ${canvasRecordTime}` : '开始录制'"
+          @click="handleStartRecording"
+        >
+          <el-icon><VideoCamera /></el-icon>
+          <span v-if="!isRecording">开始录制</span>
+          <span
+            v-else
+            class="streaming-timer"
+          >🔴 {{ canvasRecordTime }}</span>
+        </button>
+        <button
+          class="quick-action-btn"
+          :disabled="!isRecording"
+          :title="isRecordingPaused ? '恢复录制' : '暂停录制'"
+          @click="handlePauseRecording"
+        >
+          <el-icon><VideoPause /></el-icon>
+          <span>{{ isRecordingPaused ? '恢复录制' : '暂停录制' }}</span>
+        </button>
+      </div>
+      <!-- 第二行：停止 + 通道录制 -->
+      <div class="quick-action-row">
+        <button
+          class="quick-action-btn"
+          :disabled="!isRecording"
+          title="停止录制"
+          @click="handleStopRecording"
+        >
+          <el-icon><VideoPlay /></el-icon>
+          <span>停止录制</span>
+        </button>
+        <button
+          class="quick-action-btn"
+          :class="{ 'streaming-active': isPreviewRecording }"
+          :title="isPreviewRecording ? '停止通道录制' : '通道录制'"
+          @click="handleTogglePreviewRecording"
+        >
+          <el-icon><VideoCamera /></el-icon>
+          <span>{{ isPreviewRecording ? `🔴 ${previewRecordTime}` : '通道录制' }}</span>
+        </button>
+      </div>
     </div>
 
     <!-- 功能标签网格（所有功能统一风格） -->
@@ -142,6 +148,37 @@
       >
         <Setting class="tab-icon" />
         <span class="tab-label">设置</span>
+      </button>
+
+      <!-- 批注按钮 -->
+      <button
+        class="tab-icon-btn annotation-btn"
+        :class="{ active: props.isAnnotationEnabled }"
+        title="批注"
+        @click="toggleAnnotation"
+      >
+        <EditPen class="tab-icon" />
+        <span class="tab-label">{{ props.isAnnotationEnabled ? '标注中' : '批注' }}</span>
+      </button>
+
+      <!-- 录制管理按钮 -->
+      <button
+        class="tab-icon-btn recording-btn"
+        title="录制管理"
+        @click="openRecordingManager"
+      >
+        <FolderOpened class="tab-icon" />
+        <span class="tab-label">录制管理</span>
+      </button>
+
+      <!-- 考试管理按钮 -->
+      <button
+        class="tab-icon-btn exam-btn"
+        title="考试管理"
+        @click="openExamManagement"
+      >
+        <Document class="tab-icon" />
+        <span class="tab-label">考试管理</span>
       </button>
     </div>
 
@@ -237,7 +274,8 @@
         :video-previews="videoPreviews"
         :canvas-source-map="canvasSourceMap"
       />
-      <AiGesturePanel v-if="activeTab === 'ai-gesture'" />
+      <!-- AI手势面板已改为弹窗 -->
+      <AiGestureDialog v-model="showAiGestureDialog" />
       <VirtualOutputPanel v-if="activeTab === 'virtual-output'" />
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
       <!-- 接收端已改为弹窗显示，不再在侧边栏显示 -->
@@ -250,17 +288,6 @@
         v-if="activeTab === 'aidTools'"
         ref="aidToolsRef"
       />
-      <!-- 信号源管理面板 - 使用插槽接收父组件内容 -->
-      <div
-        v-if="activeTab === 'sources'"
-        class="sources-panel"
-      >
-        <!-- 🆕 使用独立的信号源管理快捷入口组件 -->
-        <SourceManagementShortcut
-          @show-add-source="$emit('show-add-source')"
-          @rename="$emit('rename-source', $event)"
-        />
-      </div>
     </div>
 
     <!-- 智能分析弹窗 -->
@@ -298,7 +325,7 @@
       class="receivers-management-dialog"
       destroy-on-close
     >
-      <ReceiversPanel />
+      <ReceiversPanel @open-assignment-panel="handleOpenAssignmentPanel" />
     </el-dialog>
   </div>
 </template>
@@ -307,8 +334,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRouter } from 'vue-router';
-import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis, Setting, Phone } from '@/components/icons';
-import { Location } from '@element-plus/icons-vue';
+import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis, Setting, Phone, EditPen, FolderOpened, Location } from '@/components/icons';
 import { useSourceStore } from '@/stores/sourceStore';
 import { useMediaStore } from '@/stores/mediaStore';
 import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
@@ -316,7 +342,7 @@ import SubtitlePanel from './panels/SubtitlePanel.vue';
 import WebPanel from './panels/WebPanel.vue';
 import LayoutPanel from './panels/LayoutPanel.vue';
 import AudioPanel from './panels/AudioPanel.vue'
-import SourceManagementShortcut from './common/SourceManagementShortcut.vue';
+
 import ScreenSharePanel from './panels/ScreenSharePanel.vue';
 import MediaFilesPanel from './panels/MediaFilesPanel.vue';
 import DocumentsPanel from './panels/DocumentsPanel.vue';
@@ -325,7 +351,7 @@ import AidToolsPanel from './panels/AidToolsPanel.vue';
 import VideoMeetingWindow from '@/components/VideoMeetingWindow.vue';
 import PtzControlPanel from '@/components/PtzControlPanel.vue';
 import AiSourceSwitchPanel from './panels/AiSourceSwitchPanel.vue';
-import AiGesturePanel from './panels/AiGesturePanel.vue';
+import AiGestureDialog from './dialogs/AiGestureDialog.vue';
 import ReceiversPanel from './panels/ReceiversPanel.vue';
 import VirtualOutputPanel from './panels/VirtualOutputPanel.vue';
 import QaAssistantPanel from './panels/QaAssistantPanel.vue';
@@ -384,7 +410,8 @@ const emit = defineEmits([
   'rename-scene',
   'duplicate-scene',
   'toggle-annotation',
-  'open-settings'
+  'open-settings',
+  'open-assignment-panel'
 ]);
 
 const activeTab = ref('mediaFiles');
@@ -397,6 +424,9 @@ const showVisionDialog = ref(false);
 
 // 接收端管理弹窗
 const showReceiversDialog = ref(false);
+
+// AI手势弹窗
+const showAiGestureDialog = ref(false);
 
 // 高级功能面板：作为内容区里的一个普通面板，与其它功能互斥（同一位置只展示一个）
 const isPremiumActive = computed(() => activeTab.value === 'premium');
@@ -432,6 +462,7 @@ const memoryTotal = ref('15G');
 // 录制和直播状态
 const isRecording = ref(false);
 const isRecordingPaused = ref(false);
+
 
 // 🆕 直播状态 - 从 store 读取
 const liveStreamingStore = useLiveStreamingStore()
@@ -507,6 +538,11 @@ const handleTogglePreviewRecording = () => {
   emit('toggle-preview-recording')
 };
 
+const handleOpenAssignmentPanel = () => {
+  emit('open-assignment-panel')
+};
+
+
 // 打点标记 - 在录制过程中记录时间戳
 const handleAddMarker = () => {
   if (!isRecording.value) {
@@ -529,6 +565,9 @@ const handleTabClick = (tab) => {
     } else if (tab.name === 'receivers') {
       // 打开接收端管理弹窗
       showReceiversDialog.value = true
+    } else if (tab.name === 'ai-gesture') {
+      // 打开AI手势弹窗
+      showAiGestureDialog.value = true
     } else {
       // 触发添加信号源对话框（包含网络摄像机扫描功能）
       console.log('[SidePanel] 触发 show-add-source-dialog 事件')
@@ -582,6 +621,16 @@ const openSettings = () => {
   emit('open-settings')
 }
 
+// 打开录制管理对话框
+const openRecordingManager = () => {
+  window.dispatchEvent(new CustomEvent('open-recording-manager'))
+}
+
+// 打开考试管理对话框
+const openExamManagement = () => {
+  window.dispatchEvent(new CustomEvent('open-exam-management'))
+}
+
 // 🎯 切换到桌面模式：隐藏教师端，显示桌面批注窗口 + 悬浮工具栏
 const switchToDesktop = async () => {
   try {
@@ -589,8 +638,6 @@ const switchToDesktop = async () => {
 
     console.log('[SidePanel] 进入桌面批注模式..., isRecording=', isRecording.value)
 
-    // 调用 Rust 命令：隐藏主窗口、显示批注窗口和工具栏
-    // 如果正在录制，Rust 端会自动启动桌面全屏录制
     await invoke('enter_annotation_mode', {
       isRecording: isRecording.value
     })
@@ -599,7 +646,6 @@ const switchToDesktop = async () => {
   } catch (error) {
     console.error('[SidePanel] 切换桌面失败:', error)
     ElMessage.error('切换桌面失败: ' + (error?.message || error))
-    // 错误时确保主窗口可见
     try {
       const { invoke } = await import('@tauri-apps/api/core')
       await invoke('exit_annotation_mode')
@@ -656,9 +702,9 @@ const advancedTabs = [
   { name: 'audio', label: '音频', icon: Microphone },
   { name: 'ai-voice', label: 'AI语音', icon: Microphone },
   { name: 'ai-source-switch', label: '智能切换', icon: Connection },
-  { name: 'ai-gesture', label: 'AI手势', icon: DataAnalysis },
+  { name: 'ai-gesture', label: 'AI手势', icon: DataAnalysis, action: 'dialog' },
   { name: 'virtual-output', label: '虚拟输出', icon: VideoCamera },
-  { name: 'screenShare', label: '屏幕共享', icon: Monitor },
+
   { name: 'mobileControl', label: '移动操控', icon: Phone },
   { name: 'mediaFiles', label: '媒体文件', icon: Film },
   { name: 'receivers', label: '接收端', icon: VideoCamera, action: 'dialog' },
@@ -675,19 +721,19 @@ const advancedTabs = [
 const tabs = [...basicTabs, ...advancedTabs];
 
 // 生命周期
-onMounted(() => {
-  // 初始化系统状态
-  updateSystemStatus()
 
-  // 每3秒更新一次系统状态
+
+onMounted(async () => {
+  updateSystemStatus()
   systemMonitorInterval = setInterval(updateSystemStatus, 3000)
+
 });
 
 onUnmounted(() => {
-  // 清理定时器
   if (systemMonitorInterval) {
     clearInterval(systemMonitorInterval)
   }
+
 });
 </script>
 
@@ -697,41 +743,49 @@ onUnmounted(() => {
   min-width: 360px;
   max-width: 450px;
   height: 100%; // 🎯 确保侧边栏完全填充父容器高度
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  border-left: 1px solid #2D3A4F;
+  border-left: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px 0 0 8px;
   box-shadow: -4px 0 20px rgba(0, 0, 0, 0.2);
 
   /* 快捷操作按钮 */
   .quick-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 4px;
     padding: 8px 12px;
-    border-bottom: 1px solid #2d3a4f;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
     flex-shrink: 0;
-    justify-content: center;
+
+    .quick-action-row {
+      display: flex;
+      gap: 4px;
+      justify-content: center;
+    }
 
     .quick-action-btn {
       display: flex;
       align-items: center;
+      justify-content: center;
+      flex: 1;
       gap: 4px;
-      padding: 6px 10px;
+      padding: 10px 14px;
       border: none;
-      background: #0F2035;
-      color: #E0E1DD;
+      background: var(--oem-panel-bg-2, #0E1522);
+      color: var(--oem-text, #D6DFE9);
       border-radius: 6px;
       cursor: pointer;
       transition: all 0.2s;
-      font-size: 12px;
+      font-size: 14px;
       font-family: inherit;
       white-space: nowrap;
+      min-height: 44px;
 
-      &:hover:not(:disabled) {
-        background: #415A77;
+      &:hover:not(:disabled), &:active:not(:disabled) {
+        background: var(--oem-hover, #16202E);
         transform: translateY(-2px);
       }
 
@@ -750,19 +804,6 @@ onUnmounted(() => {
         }
       }
 
-      &.marker-btn {
-        background: #F59E0B;
-        color: #fff;
-
-        &:hover:not(:disabled) {
-          background: #D97706;
-        }
-
-        &:disabled {
-          background: #0F2035;
-          color: #778DA9;
-        }
-      }
 
       .streaming-timer {
         font-family: 'Courier New', monospace;
@@ -782,7 +823,7 @@ onUnmounted(() => {
     grid-template-columns: repeat(5, 1fr);
     gap: 6px;
     padding: 8px 10px;
-    border-bottom: 1px solid #2d3a4f;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
     flex-shrink: 0;
 
     .tab-icon-btn {
@@ -792,8 +833,8 @@ onUnmounted(() => {
       justify-content: center;
       padding: 6px 4px;
       border: none;
-      background: #0D1B2A;
-      color: #E0E1DD;
+      background: var(--oem-canvas-bg, #05070C);
+      color: var(--oem-text, #D6DFE9);
       border-radius: 6px;
       cursor: pointer;
       transition: all 0.2s;
@@ -802,13 +843,13 @@ onUnmounted(() => {
       font-family: inherit;
 
       &:hover {
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
         transform: translateY(-2px);
       }
 
       &.active {
-        background: #4CC9F0;
-        color: #0D1B2A;
+        background: var(--oem-primary, #3B82F6);
+        color: var(--oem-app-bg, #05070C);
         font-weight: 600;
       }
 
@@ -842,6 +883,29 @@ onUnmounted(() => {
         background: #D97706;
       }
     }
+
+    /* 批注按钮样式 */
+    .tab-icon-btn.annotation-btn {
+      &.active {
+        background: rgba(59, 130, 246, 0.2);
+        border-color: rgba(59, 130, 246, 0.5);
+        color: var(--oem-primary, #3B82F6);
+      }
+    }
+
+    /* 录制管理按钮样式 */
+    .tab-icon-btn.recording-btn {
+      &:hover {
+        background: var(--oem-hover, #16202E);
+      }
+    }
+
+    /* 考试管理按钮样式 */
+    .tab-icon-btn.exam-btn {
+      &:hover {
+        background: var(--oem-hover, #16202E);
+      }
+    }
   }
 
   @keyframes slideDown {
@@ -857,7 +921,7 @@ onUnmounted(() => {
 
   .tab-divider {
     height: 1px;
-    background: #2d3a4f;
+    background: var(--oem-border, #1B2432);
     flex-shrink: 0;
   }
 
@@ -875,7 +939,7 @@ onUnmounted(() => {
       min-height: 0;
       display: flex;
       flex-direction: column;
-      overflow-y: auto;
+      overflow: hidden;
 
       // 确保面板内容正确占满父容器
       &.layout-panel,
@@ -907,14 +971,14 @@ onUnmounted(() => {
       .video-wrapper {
         flex: 1;
         min-height: 0;
-        overflow-y: auto;
+        overflow: hidden;
       }
 
       // 子面板的内部滚动区域
       & .panel-content {
         flex: 1;
         min-height: 0;
-        overflow-y: auto;
+        overflow: hidden;
       }
     }
 
@@ -933,8 +997,8 @@ onUnmounted(() => {
         justify-content: center;
         padding: 8px 4px;
         border: none;
-        background: #0D1B2A;
-        color: #E0E1DD;
+        background: var(--oem-canvas-bg, #05070C);
+        color: var(--oem-text, #D6DFE9);
         border-radius: 6px;
         cursor: pointer;
         transition: all 0.2s;
@@ -942,7 +1006,7 @@ onUnmounted(() => {
         font-family: inherit;
 
         &:hover {
-          background: #415A77;
+          background: var(--oem-hover, #16202E);
           transform: translateY(-2px);
         }
 
@@ -962,7 +1026,7 @@ onUnmounted(() => {
 
     // 🎯 修复：确保滚动容器样式一致
     &::-webkit-scrollbar {
-      width: 6px;
+      width: 12px;
     }
 
     &::-webkit-scrollbar-track {
@@ -989,12 +1053,12 @@ onUnmounted(() => {
   .dialog-title {
     font-size: 18px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 
   .dialog-subtitle {
     font-size: 12px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 }
 
@@ -1007,7 +1071,7 @@ onUnmounted(() => {
 
 :deep(.vision-analysis-dialog) {
   .el-dialog {
-    background: #0D1B2A;
+    background: var(--oem-canvas-bg, #05070C);
     border-radius: 12px;
     overflow: hidden;
   }
@@ -1015,8 +1079,8 @@ onUnmounted(() => {
   .el-dialog__header {
     padding: 16px 20px;
     margin: 0;
-    background: #1A2A3A;
-    border-bottom: 1px solid #2d3a4f;
+    background: var(--oem-border, #1B2432);
+    border-bottom: 1px solid var(--oem-border, #1B2432);
   }
 
   .el-dialog__body {
@@ -1030,11 +1094,11 @@ onUnmounted(() => {
     right: 20px;
 
     .el-dialog__close {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 18px;
 
       &:hover {
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
       }
     }
   }

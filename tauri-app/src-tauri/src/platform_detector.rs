@@ -138,8 +138,13 @@ pub fn check_gpu_acceleration() -> bool {
 fn windows_version() -> Result<String, String> {
     use std::process::Command;
 
-    let output = Command::new("powershell")
-        .args(&["-Command", "(Get-WmiObject Win32_OperatingSystem).Caption"])
+    let mut cmd = Command::new("powershell");
+    cmd.args(&["-Command", "(Get-WmiObject Win32_OperatingSystem).Caption"]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("Failed to get Windows version: {}", e))?;
 
@@ -158,12 +163,16 @@ fn has_windows_touch_capability() -> bool {
     use std::process::Command;
 
     // 通过 PowerShell 检查触摸设备
-    let output = Command::new("powershell")
-        .args(&[
+    let mut cmd = Command::new("powershell");
+    cmd.args(&[
             "-Command",
             "Get-PnpDevice -Class 'HIDClass' | Where-Object {$_.FriendlyName -like '*Touch*'} | Measure-Object | Select-Object -ExpandProperty Count"
-        ])
-        .output();
+        ]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd.output();
 
     match output {
         Ok(output) => {
@@ -182,9 +191,13 @@ fn has_windows_touch_capability() -> bool {
 fn windows_device_model() -> String {
     use std::process::Command;
 
-    let output = Command::new("powershell")
-        .args(&["-Command", "(Get-WmiObject Win32_ComputerSystem).Model"])
-        .output();
+    let mut cmd = Command::new("powershell");
+    cmd.args(&["-Command", "(Get-WmiObject Win32_ComputerSystem).Model"]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd.output();
 
     match output {
         Ok(output) => {
@@ -277,20 +290,28 @@ fn check_windows_gpu_encoders() -> bool {
     use std::process::Command;
 
     // 检查 NVIDIA NVENC
-    let nvidia = Command::new("nvidia-smi").output().is_ok();
+    let mut nvidia_cmd = Command::new("nvidia-smi");
+    {
+        use std::os::windows::process::CommandExt;
+        nvidia_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let nvidia = nvidia_cmd.output().is_ok();
 
     if nvidia {
         return true;
     }
 
     // 检查 Intel QuickSync
-    let intel = Command::new("powershell")
-        .args(&[
+    let mut intel_cmd = Command::new("powershell");
+    intel_cmd.args(&[
             "-Command",
             "Get-CimInstance Win32_VideoController | Where-Object {$_.Name -like '*Intel*'}",
-        ])
-        .output()
-        .is_ok();
+        ]);
+    {
+        use std::os::windows::process::CommandExt;
+        intel_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let intel = intel_cmd.output().is_ok();
 
     intel
 }

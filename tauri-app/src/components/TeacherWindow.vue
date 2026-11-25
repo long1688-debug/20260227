@@ -1,5 +1,8 @@
 <template>
-  <div class="teacher-window" :class="{ 'license-pending': !licenseVerified }">
+  <div
+    class="teacher-window"
+    :class="{ 'license-pending': !licenseVerified }"
+  >
     <!-- 许可证验证 -->
     <LicenseGuard
       v-if="!licenseVerified"
@@ -9,29 +12,24 @@
     />
 
     <!-- 主教师界面 -->
-    <div
-      v-else
-      class="app-shell"
-    >
-      <!-- 标题栏 -->
-      <TitleBar>
-        <template #toolbar>
-          <!-- 🆕 使用独立的视频操作工具栏组件 -->
-          <VideoOperationToolbar
-            :is-annotation-enabled="isAnnotationEnabled"
-            @enable-annotation="enableAnnotationForAll"
-            @disable-annotation="disableAnnotation"
-          />
+    <template v-else>
+      <DefaultLayout>
+        <!-- 标题栏 -->
+        <template #titlebar>
+          <TitleBar>
+            <template #toolbar>
+              <!-- 🆕 使用独立的视频操作工具栏组件 -->
+              <VideoOperationToolbar
+                :is-annotation-enabled="isAnnotationEnabled"
+                @enable-annotation="enableAnnotationForAll"
+                @disable-annotation="disableAnnotation"
+              />
+            </template>
+          </TitleBar>
         </template>
-      </TitleBar>
 
-      <!-- 主内容区 -->
-      <div class="main-content-wrapper">
-        <!-- 左侧内容区（视频 + 预览栏） -->
-        <div class="content-area">
-          <div class="main-content">
-            <!-- 视频区域 -->
-            <div class="video-area">
+        <!-- 视频区域 -->
+        <template #canvas>
               <!-- 🆕 渲染引擎主画布（覆盖模式） -->
               <div
                 v-if="useRenderEngine"
@@ -134,6 +132,7 @@
                 @set-pip-ref="handleSetPipRef"
                 @clear-cell="handleClearCell"
                 @show-properties="handleShowSourceProperties"
+                @distribute="handleDistributeSource"
               />
 
               <!-- 全局批注画布（覆盖整个视频区域，通过 annotationStore 控制显隐） -->
@@ -142,6 +141,9 @@
                 @annotation-end="handleAnnotationEnd"
               />
 
+              <!-- 🆕 实时字幕叠加层（画布底部居中，双语显示，随录制帧一同写入视频） -->
+              <GlobalSubtitle />
+
               <!-- 💡 全局覆盖层组件（显示在视频区域内） -->
               <TimerOverlay />
               <CountdownOverlay />
@@ -149,74 +151,32 @@
               <SpotlightOverlay />
               <CastQrcodeOverlay />
 
-              <!-- 🆕 实时字幕显示条（Whisper 语音识别） -->
-              <div
-                v-if="isVideoSubtitleRunning || videoSubtitleLoading"
-                class="video-subtitle-bar"
-              >
-                <div
-                  v-if="videoSubtitleLoading"
-                  class="subtitle-loading"
-                >
-                  <el-icon class="is-loading">
-                    <Loading />
-                  </el-icon>
-                  <span>正在加载语音识别模型...</span>
-                </div>
-                <div
-                  v-else
-                  class="subtitle-text"
-                >
-                  {{ videoSubtitleText || '正在聆听...' }}
-                </div>
-              </div>
-
               <!-- 🎯 打点标记画面提示层（canvas 实现：既显示在画面上，也会被区域流合成进录制） -->
               <canvas
                 ref="markerToastCanvasRef"
                 class="marker-toast-canvas"
                 aria-hidden="true"
               />
-            </div>
+        </template>
 
-            <!-- 信号源预览栏（固定在内容区底部） -->
-            <div class="global-preview-bar">
-              <SourcePreviewBar
-                ref="sourcePreviewBarRef"
-                @rename-source="handleOpenRenameSource"
-                @remove-source="handleRemoveSource"
-                @drag-start="handleDragStart"
-                @drag-end="handleDragEnd"
-                @mouse-down="processMouseDown"
-                @touch-start="processTouchStart"
-                @preview-recording-change="handlePreviewRecordingChange"
-                @seeked="handlePreviewSeeked"
-                @edit-mindmap="handleEditMindmap"
-              />
-            </div>
-
-            <!-- 🎯 思维导图编辑弹窗（双击源预览栏思维导图项触发） -->
-            <el-dialog
-              v-model="mindmapEditDialog.visible"
-              :title="mindmapEditDialog.title"
-              fullscreen
-              :close-on-click-modal="false"
-              destroy-on-close
-              append-to-body
-              class="mindmap-edit-dialog"
-              @close="onMindmapEditClose"
-            >
-              <MindMapEditor
-                v-if="mindmapEditDialog.visible"
-                :initial-data="mindmapEditDialog.data"
-                style="height: calc(100vh - 55px)"
-                @save="handleMindmapSave"
-              />
-            </el-dialog>
-          </div>
-        </div>
+        <!-- 信号源预览栏 -->
+        <template #preview>
+          <SourcePreviewBar
+            ref="sourcePreviewBarRef"
+            @rename-source="handleOpenRenameSource"
+            @remove-source="handleRemoveSource"
+            @drag-start="handleDragStart"
+            @drag-end="handleDragEnd"
+            @mouse-down="processMouseDown"
+            @touch-start="processTouchStart"
+            @preview-recording-change="handlePreviewRecordingChange"
+            @seeked="handlePreviewSeeked"
+            @edit-mindmap="handleEditMindmap"
+          />
+        </template>
 
         <!-- 右侧边栏（拉通到最底部） -->
+        <template #sidepanel>
         <SidePanel
           ref="sidePanelRef"
           :is-preview-recording="isPreviewRecording"
@@ -245,6 +205,8 @@
           @show-add-source="handleShowAddSourceDialog"
           @toggle-annotation="enableAnnotationForAll"
           @open-settings="showSettingsDialog = true"
+          @open-assignment-panel="showAssignmentPanel = true"
+          @open-multi-site-panel="showMultiSitePanel = true"
         >
           <template #layout>
             <div class="panel-header">
@@ -263,25 +225,40 @@
 
           <!-- 🎯 信号源管理面板（已移除，点击信号源按钮直接弹出添加对话框） -->
           <template #sources>
-            <div style="padding: 20px; text-align: center; color: #778DA9;">
+            <div style="padding: 20px; text-align: center; color: var(--oem-text-dim, #7D8DA1);">
               请通过"信号源"按钮弹出管理对话框
             </div>
           </template>
 
           <!-- 🎯 媒体文件面板 -->
           <template #mediaFiles>
-            <div style="padding: 20px; text-align: center; color: #778DA9;">
+            <div style="padding: 20px; text-align: center; color: var(--oem-text-dim, #7D8DA1);">
               媒体文件功能已整合到右侧面板
             </div>
           </template>
         </SidePanel>
-
-        <!-- AI语音助手组件 - 已隐藏 -->
-
-        <!-- 🎤 Whisper 语音输入和实时字幕 -->
-      </div>
+        </template>
+      </DefaultLayout>
 
       <!-- 全局对话框和组件 -->
+      <!-- 🎯 思维导图编辑弹窗（双击源预览栏思维导图项触发） -->
+      <el-dialog
+        v-model="mindmapEditDialog.visible"
+        :title="mindmapEditDialog.title"
+        fullscreen
+        :close-on-click-modal="false"
+        destroy-on-close
+        append-to-body
+        class="mindmap-edit-dialog"
+        @close="onMindmapEditClose"
+      >
+        <MindMapEditor
+          v-if="mindmapEditDialog.visible"
+          :initial-data="mindmapEditDialog.data"
+          style="height: calc(100vh - 55px)"
+          @save="handleMindmapSave"
+        />
+      </el-dialog>
       <RecordingManagerDialog
         v-model="showRecordingDialog"
         :recordings="recordings"
@@ -291,6 +268,34 @@
         @export-recording="exportRecording"
         @delete-recording="deleteRecordingFromComposable"
       />
+      <el-dialog
+        v-model="showAssignmentPanel"
+        title=""
+        width="520px"
+        :close-on-click-modal="true"
+        class="assignment-dialog"
+        :z-index="2000"
+        append-to-body
+        :show-close="false"
+      >
+        <SourceReceiverAssignmentPanel
+          @close="showAssignmentPanel = false"
+        />
+      </el-dialog>
+      <el-dialog
+        v-model="showMultiSitePanel"
+        title=""
+        width="520px"
+        :close-on-click-modal="true"
+        class="multi-site-dialog"
+        :z-index="2000"
+        append-to-body
+        :show-close="false"
+      >
+        <MultiSiteInteractionPanel
+          @close="showMultiSitePanel = false"
+        />
+      </el-dialog>
       <el-dialog
         v-model="showExamManagementDialog"
         :fullscreen="isExamManagementMaximized"
@@ -361,18 +366,55 @@
         @delete-source="handleDeleteSource"
         @update-network-camera="handleUpdateNetworkCamera"
       />
+      <DistributeDialog
+        v-model="showDistributeDialog"
+        :source="distributeSource"
+      />
+      <el-dialog
+        v-model="showSourceProperties"
+        title="信号源属性"
+        width="560px"
+      >
+        <el-form
+          v-if="editingSource"
+          :model="editingSource"
+          label-width="90px"
+        >
+          <el-form-item label="名称">
+            <el-input v-model="editingSource.name" />
+          </el-form-item>
+          <el-form-item label="类型">
+            <el-input v-model="editingSource.type" disabled />
+          </el-form-item>
+          <el-form-item label="视频流 URL">
+            <el-input v-model="editingSource.streamUrl" placeholder="RTSP / RTMP / HTTP 流地址" />
+          </el-form-item>
+          <el-form-item label="ONVIF URL">
+            <el-input v-model="editingSource.onvifUrl" placeholder="http://192.168.1.64/onvif/device_service" />
+          </el-form-item>
+          <el-form-item label="用户名">
+            <el-input v-model="editingSource.username" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="editingSource.password" type="password" show-password />
+          </el-form-item>
+          <el-form-item label="通道">
+            <el-input-number v-model="editingSource.channel" :min="0" :max="64" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="showSourceProperties = false">取消</el-button>
+          <el-button
+            type="primary"
+            @click="saveSourceProperties"
+          >保存并连接</el-button>
+        </template>
+      </el-dialog>
       <ScreenShareDialog
         v-model="showScreenShareDialog"
         @start="handleScreenShareStart"
       />
 
-      <!-- 虚拟抠像对话框 -->
-      <ChromakeyDialog
-        v-model="showChromakeyDialog"
-        @save="handleChromakeySave"
-        @ai-toggle="handleAiToggle"
-        @chromakey-toggle="handleChromakeyToggle"
-      />
 
       <!-- AI抠像 + 虚拟背景对话框（完整版：含背景类型选择/图片/视频/模糊/纯色 + 录制） -->
       <VirtualBackgroundDialog
@@ -477,7 +519,7 @@
       >
         <el-icon><Download /></el-icon>
       </el-button> -->
-    </div>
+    </template>
   </div>
 </template>
 
@@ -486,7 +528,7 @@ import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch, onErr
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ElMessage } from 'element-plus'
-import { Close, FullScreen, Loading, ScaleToOriginal } from '@element-plus/icons-vue'
+import { Close, FullScreen, ScaleToOriginal } from '@element-plus/icons-vue'
 import { useTrainingStore } from '@/stores/trainingStore'
 import TitleBar from './TitleBar.vue'
 import { audioMixer } from '@/utils/audioMixer'
@@ -502,6 +544,7 @@ import GlobalNotifications from './teacher-window/common/GlobalNotifications.vue
 import TeleportedWindows from './teacher-window/common/TeleportedWindows.vue'
 import VideoGrid from './teacher-window/video/VideoGrid.vue'
 import AnnotationCanvas from './teacher-window/video/AnnotationCanvas.vue'
+import GlobalSubtitle from './teacher-window/video/GlobalSubtitle.vue'
 import SourcePreviewBar from './teacher-window/layout/SourcePreviewBar.vue'
 import TimerOverlay from './teacher-window/overlays/TimerOverlay.vue'
 import CountdownOverlay from './teacher-window/overlays/CountdownOverlay.vue'
@@ -510,14 +553,18 @@ import SpotlightOverlay from './teacher-window/overlays/SpotlightOverlay.vue'
 import CastQrcodeOverlay from './teacher-window/overlays/CastQrcodeOverlay.vue'
 import SidePanel from './teacher-window/SidePanel.vue'
 import RecordingManagerDialog from './teacher-window/dialogs/RecordingManagerDialog.vue'
+import SourceReceiverAssignmentPanel from './teacher-window/panels/SourceReceiverAssignmentPanel.vue'
+import DefaultLayout from '@/layouts'
+import MultiSiteInteractionPanel from './teacher-window/panels/MultiSiteInteractionPanel.vue'
 import ExamManagementPanel from './ExamManagementPanel.vue'
 import SettingsDialog from './teacher-window/dialogs/SettingsDialog.vue'
 import SubtitleManagerDialog from './teacher-window/dialogs/SubtitleManagerDialog.vue'
 import AddSourceDialog from './teacher-window/dialogs/AddSourceDialog.vue'
+import DistributeDialog from './teacher-window/dialogs/DistributeDialog.vue'
 // 🎯 预留功能组件（多机位、VR录制、色键抠像、视频转字幕）
 import MulticamDialog from './teacher-window/dialogs/MulticamDialog.vue'
 import VrRecordingDialog from './teacher-window/dialogs/VrRecordingDialog.vue'
-import ChromakeyDialog from './teacher-window/dialogs/ChromakeyDialog.vue'
+
 import VirtualBackgroundDialog from './teacher-window/dialogs/VirtualBackgroundDialog.vue'
 import VideoToSubtitleDialog from './teacher-window/dialogs/VideoToSubtitleDialog.vue'
 // 🆕 许可证验证组件
@@ -553,13 +600,14 @@ import { usePtzStore } from '@/composables/usePtzStore'
 import { useGlobalRecording } from '@/composables/useGlobalRecording'
 // 🎯 打点标记管理
 import { useRecordingMarkers } from '@/composables/useRecordingMarkers'
-// 🆕 离线语音识别服务（Whisper Web Worker）
-import { OfflineStreamRecognitionService } from '@/services/offlineSpeechRecognition'
+// 🎯 实时字幕（全局单例：Whisper 语音识别 + 大模型翻译）
+import { useRealtimeSubtitle } from '@/composables/useRealtimeSubtitle'
 
 // ============================================
 // Pinia Stores - 状态管理
 // ============================================
 import { useStudentStore, useTaskStore, useVisionStore, useSourceStore, useReceiverStore } from '@/stores'
+import { useMultiSiteStore } from '@/stores/multiSiteStore'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useAnnotationStore } from '@/stores/annotationStore'
 import { useSubtitleStore } from '@/stores/subtitleStore'
@@ -597,6 +645,7 @@ const liveStreamingStore = useLiveStreamingStore()
 const mediaStore = useMediaStore()
 const videoSourceManager = useVideoSourceManager()
 const receiverStore = useReceiverStore()
+const multiSiteStore = useMultiSiteStore()
 
 // ============================================
 // 🆕 教师端连接 Node.js 服务器 WebSocket
@@ -611,7 +660,7 @@ const connectToNodeServer = async () => {
     try {
       const { getServiceUrl } = await import('../utils/networkConfig.js')
       const url = await getServiceUrl('websocket')
-      if (url) wsBase = url
+      if (url) {wsBase = url}
     } catch (e) {
       console.warn('[教师端] 读取WebSocket配置失败，使用默认地址:', e?.message)
     }
@@ -889,6 +938,9 @@ const globalRecording = useGlobalRecording()
 // 🎯 打点标记管理
 const recordingMarkers = useRecordingMarkers()
 
+// 🎯 实时字幕（全局单例：语音识别 + 翻译）
+const realtimeSubtitle = useRealtimeSubtitle()
+
 // ============================================
 // 初始化 Pinia Stores
 // ============================================
@@ -999,7 +1051,7 @@ const handlePipDrop = (event) => {
     if (source) {
       setCanvasSource(1, source.id)
       togglePip(true)
-      ElMessage.success(`已将 "${source.name}" 设置为画中画`)
+
     }
   } catch (error) {
     console.error('[TeacherWindow] 画中画拖放失败:', error)
@@ -1058,7 +1110,6 @@ const handleDropSource = ({ source, slotIndex, position }) => {
     saveToStorage()
   }
 
-  ElMessage.success(`已将 "${source.name}" 添加到画布 ${slotIndex}`)
 }
 
 // 🎯 处理右键菜单清空格子
@@ -1071,25 +1122,46 @@ const handleClearCell = (index) => {
   }
 }
 
-// 🎯 处理右键菜单显示属性
-const handleShowSourceProperties = async (source) => {
-  console.log('[TeacherWindow] 显示信号源属性:', source?.id)
-  if (!source) return
-  const { ElMessageBox } = await import('element-plus')
-  const fields = []
-  for (const [key, value] of Object.entries(source)) {
-    if (typeof value === 'function') continue
-    let display
-    if (value == null) display = '无'
-    else if (typeof value === 'object') display = JSON.stringify(value).slice(0, 200)
-    else display = String(value)
-    fields.push(`${key}：${display}`)
+// 🎯 处理右键菜单显示属性（可编辑，保存后触发信号源重连）
+const handleShowSourceProperties = (source) => {
+  if (!source) {return}
+  editingSource.value = {
+    id: source.id,
+    name: source.name || '',
+    type: source.type || '',
+    streamUrl: source.streamUrl || source.url || '',
+    onvifUrl: source.onvifUrl || '',
+    username: source.username || '',
+    password: source.password || '',
+    channel: source.channel ?? 0
   }
-  const info = fields.length > 0 ? fields.join('\n') : '无属性'
-  ElMessageBox.alert(info, `信号源属性 - ${source.name || source.id || ''}`, {
-    confirmButtonText: '关闭',
-    customClass: 'source-properties-dialog'
-  }).catch(() => {})
+  showSourceProperties.value = true
+}
+
+const saveSourceProperties = () => {
+  const form = editingSource.value
+  if (!form) {return}
+  if (!form.name.trim()) {
+    ElMessage.warning('信号源名称不能为空')
+    return
+  }
+  handleUpdateNetworkCamera({
+    id: form.id,
+    name: form.name.trim(),
+    streamUrl: form.streamUrl.trim(),
+    onvifUrl: form.onvifUrl.trim(),
+    username: form.username.trim(),
+    password: form.password,
+    channel: form.channel
+  })
+  showSourceProperties.value = false
+  ElMessage.success('信号源属性已保存，正在重新连接')
+}
+
+// 🎯 右键菜单发起视频分发
+const handleDistributeSource = (source) => {
+  distributeSource.value = source || null
+  showDistributeDialog.value = true
 }
 
 // 🎯 处理 VideoGrid 的 HTML5 拖拽放置事件
@@ -1152,7 +1224,6 @@ const handleVideoGridDrop = (event, index) => {
       saveToStorage()
     }
 
-    ElMessage.success(`已将 "${source.name}" 添加到画布 ${index}`)
   } catch (error) {
     console.error('[TeacherWindow] 处理VideoGrid拖拽放置失败:', error)
     ElMessage.error('拖拽失败: ' + error.message)
@@ -1414,7 +1485,7 @@ watch(currentLayout, (newLayout, oldLayout) => {
 // 高级录制功能对话框
 const showMulticamDialog = ref(false)
 const showVrDialog = ref(false)
-const showChromakeyDialog = ref(false)
+
 const showVirtualBackgroundDialog = ref(false)
 
 // 视频会议窗口
@@ -1455,6 +1526,11 @@ const showSubtitleDialog = ref(false)
 const showExamManagementDialog = ref(false)
 const isExamManagementMaximized = ref(false)
 const showAddSourceDialog = ref(false)
+const showDistributeDialog = ref(false)
+const distributeSource = ref(null)
+/** 信号源属性编辑对话框 */
+const showSourceProperties = ref(false)
+const editingSource = ref(null)
 const showRenameSourceDialog = ref(false)
 const renameSourceTarget = ref(null)
 const showSubtitleEditDialog = ref(false)
@@ -1545,14 +1621,8 @@ const activeSubtitleTab = ref('list')
 const exportFormat = ref('srt')
 const exporting = ref(false)
 const exportPreview = ref('')
-const subtitleLanguage = ref('zh')
-const subtitleModel = ref('tiny')
 const selectedVideoIndex = ref(-1)
 const previewVideos = ref([])
-const isVideoSubtitleRunning = ref(false)
-const videoSubtitleText = ref('')
-const videoSubtitleLoading = ref(false)
-let videoSubtitleService = null
 
 // 网络质量详情
 const currentNetworkDetail = ref(null)
@@ -1564,9 +1634,6 @@ const sidePanelRef = ref(null)
 // 多机位会话ID
 const multicamSessionId = ref('default')
 
-// ASR 运行状态
-const isASRRunning = ref(false)
-
 // 全局批注相关（通过 annotationStore 统一管理）
 const isAnnotationEnabled = computed(() => annotationStore.enabled)
 
@@ -1577,6 +1644,29 @@ const isPreviewRecording = ref(false)   // 预览区域录制状态
 const sourcePreviewBarRef = ref(null)   // SourcePreviewBar 组件引用
 const previewRecordTime = computed(() => sourcePreviewBarRef.value?.previewRecordTime || '00:00:00')
 const canvasRecordTime = computed(() => globalRecording.recordingTime.value || '00:00:00')
+
+// 录制控制面板
+// 互动录制状态
+const isInteractiveRecording = ref(false)
+const interactiveRecordTime = ref('00:00:00')
+const multiSiteSessions = computed(() => multiSiteStore.activeSessions)
+
+// 互动录制处理函数
+const handleStartInteractiveRecording = () => {
+  isInteractiveRecording.value = true
+  handleStartRecording()
+  console.log('[TeacherWindow] 互动录制已启动')
+}
+
+const handleStopInteractiveRecording = () => {
+  isInteractiveRecording.value = false
+  handleStopRecording()
+  console.log('[TeacherWindow] 互动录制已停止')
+}
+
+// 画面投屏分配面板
+const showAssignmentPanel = ref(false)
+const showMultiSitePanel = ref(false)
 
 // ============================================
 // 暴露全局方法供子组件调用
@@ -1611,12 +1701,10 @@ const onLicenseFailed = (error) => {
   ElMessage.error('许可证验证失败，请检查许可证服务器状态')
 }
 
-// 🎯 30 分钟试用到期：弹出提示框 → 直接结束试用（退出应用）
+// 🎯 30 分钟试用到期：弹出不可关闭的模态遮罩锁定界面，用户须手动关闭应用再打开才能继续试用
 // 说明：开始试用后 LicenseGuard 组件会被卸载（v-if="!licenseVerified"），
 // 它内部的 watch(expired) 不会再触发，所以试用到期必须在常驻的 TeacherWindow 里处理；
 // useTrial 的模块级回调（setTrialExpiredHandler）会在到期瞬间通知这里。
-const TRIAL_EXIT_DELAY = 10 // 提示框展示秒数，超时未操作则自动退出
-let trialExitTimer = null
 let trialExpiryHandled = false
 
 const handleTrialExpired = async () => {
@@ -1624,39 +1712,30 @@ const handleTrialExpired = async () => {
   if (trialExpiryHandled) {return}
   trialExpiryHandled = true
 
-  console.warn(`[TeacherWindow] ${TRIAL_MINUTES} 分钟试用已到期，准备退出应用`)
+  console.warn(`[TeacherWindow] ${TRIAL_MINUTES} 分钟试用已到期，锁定界面`)
 
   try {
     const { ElMessageBox } = await import('element-plus')
 
-    // 兜底：用户不做任何操作也要"直接退出"
-    trialExitTimer = setTimeout(() => {
-      trialExitTimer = null
-      ElMessageBox.close()
-    }, TRIAL_EXIT_DELAY * 1000)
-
-    // 模态提示框：遮挡主界面，到期后无法继续操作
+    // 不可关闭的模态遮罩：遮挡主界面，到期后无法继续任何操作
+    // 用户只能点击"关闭应用"按钮退出，或用窗口关闭按钮/Alt+F4 关闭
     await ElMessageBox.alert(
-      `您的 ${TRIAL_MINUTES} 分钟试用时间已到，请激活许可证后再使用。\n应用将在 ${TRIAL_EXIT_DELAY} 秒后自动退出。`,
+      `您的 ${TRIAL_MINUTES} 分钟试用时间已到。\n\n请关闭应用后重新打开以继续试用，或激活正式许可证后长期使用。`,
       '试用时间到',
       {
         type: 'warning',
-        confirmButtonText: '立即退出',
+        confirmButtonText: '关闭应用',
         showClose: false,
         closeOnClickModal: false,
         closeOnPressEscape: false
       }
     )
+    // 用户点击"关闭应用"按钮
+    await exitApplication()
   } catch (error) {
-    // 自动超时关闭或用户点击按钮都会走到这里，属于正常流程
+    // 用户用窗口关闭按钮/Alt+F4 关闭应用时会走到这里
     console.log('[TeacherWindow] 试用到期提示框已关闭')
   }
-
-  if (trialExitTimer) {
-    clearTimeout(trialExitTimer)
-    trialExitTimer = null
-  }
-  await exitApplication()
 }
 
 const onTrialExpired = () => {
@@ -1721,57 +1800,20 @@ const refreshAllCameras = async () => {
 const enableAnnotationForAll = () => {
   const newState = !annotationStore.enabled
   annotationStore.setEnabled(newState)
-  if (newState) {
-    ElMessage.success('已启用全局批注')
-  } else {
-    ElMessage.info('已关闭全局批注')
-  }
 }
 
 const disableAnnotation = () => {
   annotationStore.setEnabled(false)
-  ElMessage.info('已关闭全局批注')
 }
 
 // 启动 ASR (语音识别转字幕)
+// 统一走全局实时字幕：识别结果写入 subtitleStore，由 GlobalSubtitle 渲染，
+// 并同步叠加进录制帧，避免多套识别服务重复占用麦克风
 const startASRForAll = async () => {
   try {
-    if (isASRRunning.value) {
-      if (speechRecognition && speechRecognition.stop) {
-        speechRecognition.stop()
-      }
-      isASRRunning.value = false
-      ElMessage.info('已停止语音识别')
-    } else {
-      // 设置识别结果回调，将结果更新到字幕显示
-      if (speechRecognition) {
-        speechRecognition.onResult = (result) => {
-          const text = result.final || result.interim || ''
-          if (text) {
-            currentSubtitleText.value = text
-            globalSubtitle.value = text
-            subtitleVisible.value = true
-            // 如果有最终结果，添加到字幕列表
-            if (result.isFinal && result.final) {
-              subtitleStore.addSubtitle({
-                text: result.final,
-                startTime: new Date().toISOString(),
-                source: 'asr'
-              })
-            }
-          }
-        }
-        speechRecognition.onError = (error) => {
-          console.error('[ASR] 语音识别错误:', error)
-          ElMessage.warning('语音识别错误: ' + (error.message || '未知错误'))
-        }
-        await speechRecognition.start()
-      }
-      isASRRunning.value = true
-      ElMessage.success('已启动语音识别')
-    }
+    await realtimeSubtitle.toggleRealtimeSubtitle()
   } catch (error) {
-    console.error('启动/停止 ASR 失败:', error)
+    console.error('[TeacherWindow] 切换语音识别失败:', error)
     ElMessage.error('操作失败')
   }
 }
@@ -1806,7 +1848,7 @@ const resolveVideoDisplayArea = () => {
 }
 
 // 一键录制（工具栏/语音命令 — 只启动画布录制）
-const handleStartAllCanvasRecording = async () => {
+const handleStartAllCanvasRecording = async (source = 'manual') => {
   try {
     console.log('[录制] 工具栏触发画布录制')
     const canvasElement = resolveVideoDisplayArea()
@@ -1817,7 +1859,7 @@ const handleStartAllCanvasRecording = async () => {
       fontSize: recordingConfig.watermarkFontSize,
       color: recordingConfig.watermarkColor
     } : null
-    const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig })
+    const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig, source })
     if (!started) {return}
     isRecording.value = true
     isRecordingPaused.value = false
@@ -1849,14 +1891,14 @@ const handleStartAllCanvasRecording = async () => {
 }
 
 // 暂停画布录制（工具栏按钮 - 仅控制画布）
-const handlePauseAllCanvasRecording = async () => {
+const handlePauseAllCanvasRecording = async (source = 'manual') => {
   try {
     console.log('[录制] 工具栏触发暂停/恢复画布录制')
     if (globalRecording.isPaused.value) {
-      await globalRecording.resumeRecording()
+      await globalRecording.resumeRecording(source)
       isRecordingPaused.value = false
     } else {
-      await globalRecording.pauseRecording()
+      await globalRecording.pauseRecording(source)
       isRecordingPaused.value = true
     }
     if (sidePanelRef.value) {
@@ -2139,7 +2181,7 @@ const handleStartStream = async (opts = {}) => {
 
     // 检查是否已在直播或正处于启动中，避免重复注册事件导致流被重复创建
     if (liveStreamingStore.isStreaming || isStartingStream) {
-      if (!opts.silent) ElMessage.warning('当前已在直播中')
+      if (!opts.silent) {ElMessage.warning('当前已在直播中')}
       return
     }
 
@@ -2223,7 +2265,7 @@ const handleStartStream = async (opts = {}) => {
     }
   } catch (error) {
     console.error('[TeacherWindow] 开始直播失败', error)
-    if (!opts.silent) ElMessage.error('开始直播失败: ' + (error.message || error))
+    if (!opts.silent) {ElMessage.error('开始直播失败: ' + (error.message || error))}
   } finally {
     isStartingStream = false
   }
@@ -2258,7 +2300,7 @@ const handleStartRecording = async () => {
       fontSize: recordingConfig.watermarkFontSize,
       color: recordingConfig.watermarkColor
     } : null
-    const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig })
+    const started = await globalRecording.startRecording(canvasElement, { watermark: watermarkConfig, source: 'manual' })
     if (!started) {return}
 
     // 🎯 同步状态到工具栏和侧面板
@@ -2304,13 +2346,13 @@ const handlePauseRecording = async (paused) => {
   try {
     console.log('[录制] SidePanel 触发暂停/恢复录制:', paused)
     if (paused) {
-      await globalRecording.pauseRecording()
+      await globalRecording.pauseRecording('manual')
       isRecordingPaused.value = true
       if (sidePanelRef.value) {
         sidePanelRef.value.setRecordingState(true, true)
       }
     } else {
-      await globalRecording.resumeRecording()
+      await globalRecording.resumeRecording('manual')
       isRecordingPaused.value = false
       if (sidePanelRef.value) {
         sidePanelRef.value.setRecordingState(true, false)
@@ -2801,70 +2843,14 @@ const exportToTXT = () => {
 // 视频转字幕功能
 // ============================================
 
-// 切换视频字幕识别
+// 切换实时字幕（统一走全局实时字幕，字幕写入 subtitleStore 由 GlobalSubtitle 渲染，
+// 并与录制帧叠加逻辑共用同一份数据，避免两套识别服务抢占麦克风）
 const toggleVideoSubtitle = async () => {
   try {
-    if (isVideoSubtitleRunning.value) {
-      // 停止识别
-      if (videoSubtitleService) {
-        videoSubtitleService.stopStream()
-        videoSubtitleService.destroy()
-        videoSubtitleService = null
-      }
-      isVideoSubtitleRunning.value = false
-      videoSubtitleText.value = ''
-      ElMessage.success('已停止视频字幕识别')
-    } else {
-      // 开始识别 - 使用离线 Whisper 语音识别
-      videoSubtitleLoading.value = true
-      ElMessage.info('正在加载 Whisper 语音识别模型，请稍候...')
-
-      videoSubtitleService = new OfflineStreamRecognitionService({
-        lang: subtitleLanguage.value || 'zh',
-        model: subtitleModel.value || 'tiny',
-        onResult: (result) => {
-          if (result.final) {
-            videoSubtitleText.value = result.final
-          }
-        },
-        onError: (err) => {
-          console.error('[TeacherWindow] 字幕识别错误:', err)
-          ElMessage.error('字幕识别错误: ' + (err.message || '未知错误'))
-          isVideoSubtitleRunning.value = false
-          videoSubtitleLoading.value = false
-        },
-        onEnd: () => {
-          console.log('[TeacherWindow] 字幕识别已结束')
-        },
-        onProgress: (progress) => {
-          if (progress.status === 'loading') {
-            videoSubtitleLoading.value = true
-          }
-        }
-      })
-
-      // 初始化模型（首次需要下载/加载，可能较慢）
-      await videoSubtitleService.init()
-
-      // 开始监听麦克风并识别
-      const started = await videoSubtitleService.startStream()
-      if (started) {
-        isVideoSubtitleRunning.value = true
-        videoSubtitleLoading.value = false
-        ElMessage.success('已开始视频字幕识别')
-      } else {
-        throw new Error('启动音频流失败')
-      }
-    }
+    await realtimeSubtitle.toggleRealtimeSubtitle()
   } catch (error) {
-    console.error('[TeacherWindow] 视频字幕识别失败:', error)
-    ElMessage.error('操作失败: ' + error.message)
-    isVideoSubtitleRunning.value = false
-    videoSubtitleLoading.value = false
-    if (videoSubtitleService) {
-      videoSubtitleService.destroy()
-      videoSubtitleService = null
-    }
+    console.error('[TeacherWindow] 切换实时字幕失败:', error)
+    ElMessage.error('操作失败: ' + (error?.message || String(error)))
   }
 }
 
@@ -3147,7 +3133,7 @@ const handleSceneChange = async (newSceneId) => {
     }
 
     saveToStorage()
-    ElMessage.success(`已切换到 ${newScene.name}`)
+
 
     // 通知 AiGesturePanel 场景已切换，需要重新查找视频元素
     window.dispatchEvent(new CustomEvent('ai-gesture-scene-switched'))
@@ -3163,7 +3149,7 @@ const handleSceneChange = async (newSceneId) => {
 const handleAddScene = ({ templateId, name }) => {
   const id = addScene(templateId, name)
   handleSceneChange(id)
-  ElMessage.success(`已创建场景: ${name}`)
+
 }
 
 // 删除场景
@@ -3184,7 +3170,7 @@ const handleRemoveScene = async (sceneId) => {
 
   // 执行删除
   if (removeScene(sceneId)) {
-    ElMessage.success('场景已删除')
+
     saveToStorage()
   }
 }
@@ -3200,8 +3186,7 @@ const handleRenameScene = ({ sceneId, name }) => {
 const handleDuplicateScene = async (sceneId) => {
   const newId = duplicateScene(sceneId)
   if (newId) {
-    const scene = scenes.find(s => s.id === sceneId)
-    ElMessage.success(`已复制场景: ${scene?.name} 副本`)
+
     // 切换到新复制的场景
     await handleSceneChange(newId)
     saveToStorage()
@@ -4591,61 +4576,6 @@ const handleVrStart = async ({ config }) => {
   }
 }
 
-// 处理虚拟抠像配置保存
-const handleChromakeySave = (config) => {
-  Object.assign(chromakeyConfig, config)
-
-  if (config.mode === 'ai') {
-    recordingConfig.enableChromakey = config.enabled
-    recordingConfig.aiKeyingEnabled = config.enabled
-    recordingConfig.aiKeyingModel = config.model
-    recordingConfig.aiKeyingFps = config.fps
-  } else {
-    recordingConfig.enableChromakey = config.enabled
-    recordingConfig.chromakeyColor = config.color
-    recordingConfig.chromakeySimilarity = config.similarity
-    recordingConfig.chromakeyBlend = config.blend
-  }
-
-  console.log('虚拟抠像配置已保存', chromakeyConfig)
-}
-
-const handleAiToggle = ({ enabled, model, fps }) => {
-  console.log('[TeacherWindow] AI 抠像实时切换:', enabled, model, fps)
-  recordingConfig.aiKeyingEnabled = enabled
-  recordingConfig.aiKeyingModel = model
-  recordingConfig.aiKeyingFps = fps
-  // 通过 sourceStore 通知 LocalCameraContent 切换抠像
-  sourceStore.triggerAiKeyingToggle({ enabled, model, fps })
-
-  // 同时控制渲染引擎中的摄像头源
-  if (renderEngineRef.value) {
-    if (enabled) {
-      renderEngineRef.value.enableAIKeying({ fps, model });
-    } else {
-      renderEngineRef.value.disableSegmentation();
-    }
-  }
-}
-
-const handleChromakeyToggle = ({ enabled, color, similarity, blend, background_image }) => {
-  console.log('[TeacherWindow] 绿幕抠像实时切换:', enabled, color, similarity, blend, background_image)
-  recordingConfig.enableChromakey = enabled
-  recordingConfig.chromakeyColor = color
-  recordingConfig.chromakeySimilarity = similarity
-  recordingConfig.chromakeyBlend = blend
-  // 通过 sourceStore 通知 LocalCameraContent 切换绿幕抠像
-  sourceStore.triggerChromakeyToggle({ enabled, color, similarity, blend, background_image })
-
-  // 同时控制渲染引擎中的摄像头源
-  if (renderEngineRef.value) {
-    if (enabled) {
-      renderEngineRef.value.enableChromakey({ color, similarity, blend, background_image });
-    } else {
-      renderEngineRef.value.disableSegmentation();
-    }
-  }
-}
 
 // 处理 VirtualBackgroundDialog 应用配置（对话框内部已通过 sourceStore.triggerAiKeyingToggle/triggerChromakeyToggle 通知各组件）
 const handleVirtualBackgroundApply = (config) => {
@@ -5223,7 +5153,7 @@ const handleAddToPreview = (source) => {
 
     // 🎯 用户需求：摄像头先添加到预览区域，由用户手动拖曳到画布
     // 不自动映射到画布格子，保持用户控制
-    ElMessage.success(`信号源 "${source.name}" 已添加到预览区域，可拖曳到画布格子`)
+
   } catch (error) {
     console.error('[TeacherWindow] 添加到预览失败:', error)
     ElMessage.error('添加到预览区域失败')
@@ -5262,7 +5192,6 @@ const handleRemoveFromPreview = (sourceId) => {
     sourceStore.updateSource(sourceId, { addedToPreview: false })
     console.log(`[TeacherWindow] 已设置 addedToPreview = false: ${source.name}`)
 
-    ElMessage.success(`已从预览区域移除 "${source.name}"，信号源列表保留`)
   } catch (error) {
     console.error('[TeacherWindow] 从预览移除失败:', error)
     ElMessage.error('移除失败')
@@ -5303,7 +5232,6 @@ const handleDeleteSource = (sourceId) => {
     // 从 sourceStore 中移除
     sourceStore.removeSource(sourceId)
 
-    ElMessage.success(`已删除信号源 "${source.name}"`)
   } catch (error) {
     console.error('[TeacherWindow] 删除信号源失败:', error)
     ElMessage.error('删除信号源失败')
@@ -5318,12 +5246,17 @@ const handleSubmitNewSource = async (formData) => {
     // 生成唯一ID
     const sourceId = 'source_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9)
 
+    // 名称兜底：表单未传名称时按类型/地址生成，并保证不与已有信号源重名
+    const hasName = !!(formData.name && formData.name.trim())
+    let sourceName = hasName ? formData.name.trim() : buildDefaultSourceName(formData)
+    sourceName = buildUniqueSourceName(sourceName, formData.type)
+
     // 根据类型创建源对象
     const newSource = {
       id: sourceId,
-      name: formData.name || `新信号源_${sourceId.slice(-6)}`,
+      name: sourceName,
       type: formData.type,
-      status: 'online',
+      status: formData.type === 'networkCamera' ? 'offline' : 'online',
       addedToPreview: true,  // 🎯 标记为自动添加到预览区域
       createdAt: new Date().toISOString()
     }
@@ -5422,6 +5355,84 @@ const handleSubmitNewSource = async (formData) => {
 function cleanUrl(url) {
   if (!url) {return url}
   return url.trim().replace(/^`\s*/, '').replace(/\s*`$/, '')
+}
+
+/**
+ * 生成默认信号源名称（表单未填名称时使用）
+ */
+function buildDefaultSourceName(formData) {
+  if (formData.type === 'networkCamera') {
+    const url = formData.onvifUrl || formData.streamUrl || ''
+    const ipMatch = url.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/)
+    const ipTail = ipMatch ? ipMatch[1].split('.').pop() : ''
+    return ipTail ? `网络摄像机_${ipTail}` : '网络摄像机'
+  }
+  if (formData.type === 'localDevice') {
+    const labels = { camera: 'USB摄像头', captureCard: '采集卡', scanner: '高拍仪' }
+    const label = labels[formData.deviceCategory] || '本地设备'
+    const device = formData.deviceCategory === 'camera'
+      ? localDevices.value.find(d => d.deviceId === formData.deviceId)
+      : (formData.deviceCategory === 'captureCard'
+        ? captureDevicesList.value.find(d => d.id === formData.deviceId)
+        : scannerDevicesList.value.find(d => d.id === formData.deviceId))
+    const deviceName = device?.label || device?.name
+    return deviceName ? `${label}_${deviceName}` : label
+  }
+  return '新信号源'
+}
+
+/**
+ * 保证信号源名称在同类型中唯一：重名时追加 (2)(3)...
+ */
+function buildUniqueSourceName(baseName, type) {
+  const base = (baseName || '').trim() || '新信号源'
+  const taken = (name) => sourceStore.sources.some(s => s.type === type && (s.name || '').trim() === name)
+  if (!taken(base)) {return base}
+  for (let i = 2; i < 1000; i++) {
+    const candidate = `${base} (${i})`
+    if (!taken(candidate)) {return candidate}
+  }
+  return `${base} (${Date.now() % 10000})`
+}
+
+/**
+ * 🎯 加载持久化的网络摄像机（从 SQLite 恢复）
+ */
+async function loadPersistedCameras() {
+  try {
+    const { getAllCameras } = await import('@/services/cameraDatabaseApi.js')
+    const cameras = await getAllCameras()
+    if (!cameras || cameras.length === 0) {
+      console.log('[TeacherWindow] 无持久化网络摄像机')
+      return
+    }
+    for (const camera of cameras) {
+      const source = {
+        id: camera.id,
+        name: camera.name,
+        type: 'networkCamera',
+        protocol: camera.protocol || 'rtsp',
+        streamUrl: camera.stream_url || '',
+        onvifUrl: camera.onvif_url || '',
+        needAuth: !!camera.need_auth,
+        username: camera.username || '',
+        password: camera.password || '',
+        resolution: camera.resolution || '1920x1080',
+        status: camera.status || 'offline',
+        connectionStatus: 'disconnected',
+        loading: false,
+        addedToPreview: false,
+        createdAt: camera.created_at || new Date().toISOString()
+      }
+      const urlToParse = source.onvifUrl || source.streamUrl || ''
+      const ipMatch = urlToParse.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/)
+      if (ipMatch) {source.address = ipMatch[1]}
+      sourceStore.addSource(source, { forceAdd: true })
+    }
+    console.log(`[TeacherWindow] ✅ 已加载 ${cameras.length} 个持久化网络摄像机`)
+  } catch (e) {
+    console.warn('[TeacherWindow] 加载持久化摄像机失败:', e)
+  }
 }
 
 /**
@@ -5647,6 +5658,9 @@ async function startBackgroundNetworkCameraConnection(sourceId, formData) {
     source.connectionStatus = 'connected'
     source.loading = false
     source.mediaUrls = mediaUrlsStr || rtspUrl
+
+    // 🎯 连接成功后持久化最终 RTSP 地址到 SQLite
+    sourceStore.persistCamera(sourceId)
 
     const streamInfo = mediaUrls.length > 1 ? `${mediaUrls.length}个码流` : 'ONVIF协议'
     ElMessage.success(`网络摄像机连接成功 (${streamInfo})`)
@@ -5900,7 +5914,6 @@ const handleRemoveSource = (source) => {
     sourceStore.removeSourceFromPreview(source.id)
     console.log('[TeacherWindow] 已从 store 移除预览信号源:', source.id)
 
-    ElMessage.success(`已从预览移除 "${source.name}"${clonedSources.length > 0 ? `，画布中 ${clonedSources.length} 个副本已同步删除` : ''}`)
   } catch (error) {
     console.error('[TeacherWindow] 删除信号源失败:', error)
     ElMessage.error('删除信号源失败')
@@ -6017,12 +6030,15 @@ function handleVoiceStopStream() {
   handleStopStream()
 }
 
-function handleVoiceStartRecording() {
-  handleStartAllCanvasRecording()
+function handleVoiceStartRecording(event) {
+  // AI 手势模块通过 detail.source 声明归属，其余（语音助手）按语音控制处理
+  const source = event?.detail?.source === 'ai-gesture' ? 'gesture' : 'voice'
+  handleStartAllCanvasRecording(source)
 }
 
-function handleVoicePauseRecording() {
-  handlePauseAllCanvasRecording()
+function handleVoicePauseRecording(event) {
+  const source = event?.detail?.source === 'ai-gesture' ? 'gesture' : 'voice'
+  handlePauseAllCanvasRecording(source)
 }
 
 function handleVoiceStopRecording() {
@@ -6046,7 +6062,7 @@ function handleVoiceReturnTeaching() {
 
 function handleVoiceQuickRecord() {
   if (!isRecording.value) {
-    handleStartAllCanvasRecording()
+    handleStartAllCanvasRecording('voice')
   }
 }
 
@@ -6178,6 +6194,9 @@ onMounted(() => {
   // 🎯 加载设备列表（异步）
   loadCaptureDevices()
   loadLocalCameraDevices()
+
+  // 🎯 加载持久化的网络摄像机（从 SQLite 恢复）
+  loadPersistedCameras()
 
   // 🎯 初始化默认视频源 - 已禁用，不再自动添加任何源
   // initializeDefaultVideoSources()
@@ -6362,12 +6381,6 @@ onUnmounted(() => {
   if (speechRecognition && speechRecognition.stop) {
     speechRecognition.stop()
   }
-  // 🆕 清理视频字幕识别服务
-  if (videoSubtitleService) {
-    videoSubtitleService.stopStream()
-    videoSubtitleService.destroy()
-    videoSubtitleService = null
-  }
   if (screenShareStream.value) {
     stopScreenShare()
   }
@@ -6432,6 +6445,8 @@ async function initWhisperModelManager() {
 
 /**
  * 处理 Whisper 语音识别结果
+ * 统一写入 subtitleStore，由 GlobalSubtitle 渲染并同步进录制帧，
+ * 不再维护组件内的独立字幕变量，避免出现两套字幕数据
  */
 async function handleVoiceRecognized(data) {
   console.log('[TeacherWindow] 🎤 语音识别结果:', data)
@@ -6442,18 +6457,9 @@ async function handleVoiceRecognized(data) {
     return
   }
 
-  // 1. 更新全局字幕
-  globalSubtitle.value = text
-  subtitleVisible.value = true
+  subtitleStore.setRealtimeSubtitle(text)
 
-  // 5秒后自动清除字幕
-  setTimeout(() => {
-    if (globalSubtitle.value === text) {
-      globalSubtitle.value = ''
-    }
-  }, 5000)
-
-  // 2. 尝试执行语音命令
+  // 尝试执行语音命令
   executeVoiceCommand(text)
 }
 
@@ -6478,7 +6484,7 @@ function executeVoiceCommand(text) {
   // 录制控制
   if (lowerText.includes('开始录制') || lowerText.includes('start recording')) {
     console.log('[TeacherWindow] ✅ 执行: 开始录制')
-    handleStartAllCanvasRecording()
+    handleStartAllCanvasRecording('voice')
     ElMessage.success('已开始录制')
     return
   }
@@ -6492,7 +6498,7 @@ function executeVoiceCommand(text) {
 
   if (lowerText.includes('暂停录制') || lowerText.includes('pause recording')) {
     console.log('[TeacherWindow] ✅ 执行: 暂停录制')
-    handlePauseAllCanvasRecording()
+    handlePauseAllCanvasRecording('voice')
     ElMessage.info('已暂停录制')
     return
   }
@@ -6645,21 +6651,13 @@ onUnmounted(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #0A101A;
+  background: var(--oem-app-bg, #05070C);
   color: #FFFFFF;
   overflow: hidden;
 }
 
 .teacher-window.license-pending {
   background: transparent;
-}
-
-.app-shell {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .exam-dialog-header {
@@ -6671,7 +6669,7 @@ onUnmounted(() => {
 }
 
 .exam-dialog-title {
-  color: #e0e1dd;
+  color: var(--oem-text, #D6DFE9);
   font-size: 14px;
   font-weight: 600;
 }
@@ -6683,13 +6681,13 @@ onUnmounted(() => {
 
   :deep(.el-button) {
     color: #9baec2;
-    padding: 2px;
-    width: 24px;
-    height: 24px;
+    padding: 4px;
+    width: 44px;
+    height: 44px;
 
-    &:hover {
-      color: #4cc9f0;
-      background: #1b263b;
+    &:hover, &:active {
+      color: var(--oem-primary, #3B82F6);
+      background: var(--oem-panel-bg, #0A0F18);
     }
   }
 }
@@ -6711,9 +6709,9 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  color: #e0e1dd;
-  background: #1b263b;
-  border: 1px solid #2d3a4f;
+  color: var(--oem-text, #D6DFE9);
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
@@ -6722,8 +6720,8 @@ onUnmounted(() => {
 :global(.el-dialog.exam-management-dialog .el-dialog__header) {
   margin: 0 !important;
   padding: 4px 12px !important;
-  background: #0a1525;
-  border-bottom: 1px solid #2d3a4f;
+  background: var(--oem-app-bg, #05070C);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
   min-height: 28px !important;
   height: 28px !important;
 }
@@ -6734,58 +6732,7 @@ onUnmounted(() => {
   min-height: 0;
   padding: 16px 20px 20px;
   overflow: hidden;
-  background: #1b263b;
-}
-
-// 主内容区包装器（水平布局：左侧内容区 + 右侧边栏）
-.main-content-wrapper {
-  flex: 1;
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  overflow: hidden;
-  min-height: 0;
-  height: 100%;
-}
-
-// 左侧内容区（视频 + 预览栏）
-// 左侧内容区（视频 + 预览栏）
-.left-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  min-height: 0;
-}
-
-// 左侧内容区（视频 + 预览栏）
-.content-area {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  min-height: 0;
-}
-
-.main-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  min-height: 0;  /* 允许 flex 子元素收缩 */
-}
-.video-area {
-  flex: 1;
-  position: relative;
-  overflow: hidden;
-  min-height: 0;  /* 允许 flex 子元素收缩 */
-  border: 1px solid #2D3A4F;
-  border-radius: 8px;
-  margin: 8px;
-  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.4);
+  background: var(--oem-panel-bg, #0A0F18);
 }
 
 // 🎯 打点标记画面提示层
@@ -6802,57 +6749,6 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-// 🆕 实时字幕显示条
-.video-subtitle-bar {
-  position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 80%;
-  z-index: 100;
-  pointer-events: none;
-
-  .subtitle-loading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: rgba(0, 0, 0, 0.75);
-    color: #fff;
-    padding: 10px 20px;
-    border-radius: 8px;
-    font-size: 14px;
-  }
-
-  .subtitle-text {
-    background: rgba(0, 0, 0, 0.75);
-    color: #fff;
-    padding: 10px 24px;
-    border-radius: 8px;
-    font-size: 18px;
-    line-height: 1.6;
-    text-align: center;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
-  }
-}
-
-// 🆕 全局预览栏（固定在内容区底部）
-.global-preview-bar {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  min-height: 160px;
-  max-height: 260px;
-  background: #0D1B2A;
-  border: 1px solid #2D3A4F;
-  border-radius: 8px;
-  margin: 0 8px 8px 8px;
-  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.3);
-  overflow: hidden;
-
-  // 🎯 确保预览栏底部有足够的安全距离，避免被任务栏遮挡
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
 // 🆕 渲染引擎覆盖层样式
 .render-overlay {
   position: absolute;
@@ -6860,7 +6756,7 @@ onUnmounted(() => {
   left: 0;
   width: 100%;
   height: 100%;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   z-index: 50;
 }
 
@@ -6878,15 +6774,15 @@ onUnmounted(() => {
 }
 
 .tool-btn {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(52, 152, 219, 0.8);
   border: none;
   border-radius: 8px;
-  font-size: 18px;
+  font-size: 22px;
   cursor: pointer;
   transition: all 0.3s ease;
 
@@ -6947,26 +6843,27 @@ onUnmounted(() => {
   .action-btn {
     display: flex;
     align-items: center;
-    gap: 3px;
-    padding: 5px 8px;
+    gap: 4px;
+    padding: 10px 14px;
     border: none;
-    background: #0F2035;
-    color: #E0E1DD;
+    background: var(--oem-panel-bg-2, #0E1522);
+    color: var(--oem-text, #D6DFE9);
     border-radius: 6px;
     cursor: pointer;
     transition: all 0.2s;
-    font-size: 12px;
+    font-size: 14px;
     font-family: inherit;
     white-space: nowrap;
+    min-height: 44px;
 
     &:hover {
-      background: #415A77;
+      background: var(--oem-hover, #16202E);
       transform: translateY(-2px);
     }
 
     &.active {
-      background: #4CC9F0;
-      color: #0D1B2A;
+      background: var(--oem-primary, #3B82F6);
+      color: var(--oem-app-bg, #05070C);
       font-weight: 600;
     }
 
@@ -6997,10 +6894,10 @@ onUnmounted(() => {
 .section-title {
   font-size: 13px;
   font-weight: 600;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   margin-bottom: 10px;
   padding-left: 5px;
-  border-left: 3px solid #4CC9F0;
+  border-left: 3px solid var(--oem-primary, #3B82F6);
 }
 
 .layout-grid {

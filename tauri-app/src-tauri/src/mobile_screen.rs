@@ -197,10 +197,16 @@ fn find_adb() -> Result<String, String> {
 /// 执行 ADB 命令，返回 stdout 或错误
 async fn run_adb_command(args: &[&str]) -> Result<String, String> {
     let adb_path = find_adb()?;
-    let output = Command::new(&adb_path)
-        .args(args)
+    let mut cmd = Command::new(&adb_path);
+    cmd.args(args)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .await
         .map_err(|e| {
@@ -307,10 +313,16 @@ async fn start_wifi_capture_impl(
 
     // 3. 启动 ADB 子进程
     let adb_path = find_adb()?;
-    let mut adb_child = Command::new(&adb_path)
-        .args(&adb_args)
+    let mut adb_cmd = Command::new(&adb_path);
+    adb_cmd.args(&adb_args)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+
+        adb_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut adb_child = adb_cmd
         .spawn()
         .map_err(|e| {
             let adb_path_display = if adb_path == "adb" { "adb (系统 PATH)" } else { &adb_path };
@@ -334,8 +346,14 @@ async fn start_wifi_capture_impl(
     let _gst_launch_path = gst_utils::find_gst_launch()
         .map_err(|e| format!("GStreamer 未安装或未找到: {}。请安装 GStreamer 后重试", e))?;
 
-    let mut gst_child = gst_utils::build_gst_command_async(&gst_pipeline_args)
-        .map_err(|e| format!("构建 GStreamer 命令失败: {}", e))?
+    let mut gst_cmd = gst_utils::build_gst_command_async(&gst_pipeline_args)
+        .map_err(|e| format!("构建 GStreamer 命令失败: {}", e))?;
+    #[cfg(target_os = "windows")]
+    {
+
+        gst_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut gst_child = gst_cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -796,9 +814,14 @@ pub async fn scan_network_devices(
 
 /// 获取本机所有 IP 地址（过滤掉回环和 IPv6 link-local）
 fn get_local_ip_addresses() -> Vec<String> {
-    let output = std::process::Command::new("ipconfig")
-        .stdout(Stdio::piped())
-        .output();
+    let mut cmd = std::process::Command::new("ipconfig");
+    cmd.stdout(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd.output();
 
     let mut ips = Vec::new();
 

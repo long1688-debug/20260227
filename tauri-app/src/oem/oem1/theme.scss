@@ -1,0 +1,29 @@
+// OEM 主题变量：oem1（墨绿 · 西式现代字体栈）
+:root {
+  --oem-primary: #34d399;
+  --oem-app-bg: #0c211c;
+  --oem-canvas-bg: #123029;
+  --oem-preview-bg: #123029;
+  --oem-panel-bg: #16473b;
+  --oem-panel-bg-2: #113a2f;
+  --oem-hover: #24564a;
+  --oem-border: #2f6d5f;
+  --oem-text: #e6fff7;
+  --oem-text-dim: #7fd6c4;
+
+  --bg-primary: #123029;
+  --bg-secondary: #16473b;
+  --bg-tertiary: #113a2f;
+  --color-primary: #34d399;
+  --border-color: #2f6d5f;
+  --text-primary: #e6fff7;
+  --text-secondary: #7fd6c4;
+  --text-regular: #b9ece0;
+
+  /* 字体：偏西式（英文 Segoe UI 优先） */
+  --oem-font: 'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+}
+
+body {
+  font-family: var(--oem-font);
+}

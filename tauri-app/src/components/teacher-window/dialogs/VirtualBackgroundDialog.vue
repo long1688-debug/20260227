@@ -3,12 +3,10 @@
     v-model="visible"
     title="AI抠像 & 虚拟背景"
     width="750px"
-    top="2vh"
     :close-on-click-modal="false"
     class="virtual-bg-dialog"
     :z-index="2000"
     append-to-body
-    @close="handleClose"
   >
     <!-- 步骤1: 抠像模式 -->
     <div class="section">
@@ -885,34 +883,32 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .virtual-bg-dialog {
-  .el-dialog__body {
-    padding: 16px 20px;
+    padding: 12px 16px;
     max-height: 70vh;
-    overflow-y: auto;
+    overflow: hidden;
   }
-}
 
 .section {
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 
   .section-title {
-    margin: 0 0 12px 0;
-    font-size: 15px;
+    margin: 0 0 8px 0;
+    font-size: 13px;
     font-weight: 600;
-    color: #303133;
+    color: var(--oem-text, #D6DFE9);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
 }
 
 .radio-content {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 
   small {
-    color: #909399;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 11px;
     margin-left: 4px;
   }
@@ -936,7 +932,7 @@ onUnmounted(() => {
 
   .model-tip {
     font-size: 12px;
-    color: #909399;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 }
 
@@ -952,7 +948,8 @@ onUnmounted(() => {
 .bg-settings {
   margin-top: 12px;
   padding: 12px;
-  background: #f5f7fa;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
 
   .el-form-item {
@@ -962,7 +959,7 @@ onUnmounted(() => {
 
 .slider-val {
   font-size: 12px;
-  color: #909399;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-left: 8px;
 }
 
@@ -973,8 +970,8 @@ onUnmounted(() => {
   margin-top: 8px;
 
   .color-swatch {
-    width: 28px;
-    height: 28px;
+    width: 44px;
+    height: 44px;
     border-radius: 6px;
     cursor: pointer;
     border: 2px solid transparent;
@@ -985,8 +982,8 @@ onUnmounted(() => {
     }
 
     &.active {
-      border-color: #409eff;
-      box-shadow: 0 0 6px rgba(64, 158, 255, 0.4);
+      border-color: var(--oem-primary, #3B82F6);
+      box-shadow: 0 0 6px rgba(59, 130, 246, 0.4);
     }
   }
 }
@@ -1008,7 +1005,7 @@ onUnmounted(() => {
     max-width: 100%;
     max-height: 180px;
     border-radius: 8px;
-    border: 1px solid #ebeef5;
+    border: 1px solid var(--oem-border, #1B2432);
   }
 }
 
@@ -1022,7 +1019,7 @@ onUnmounted(() => {
     display: flex;
     gap: 16px;
     font-size: 13px;
-    color: #606266;
+    color: var(--oem-text, #D6DFE9);
 
     .record-time {
       font-weight: 600;
@@ -1032,11 +1029,11 @@ onUnmounted(() => {
     }
 
     .record-size {
-      color: #909399;
+      color: var(--oem-text-dim, #7D8DA1);
     }
 
     .record-format {
-      color: #909399;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
     }
   }

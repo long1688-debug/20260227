@@ -133,7 +133,7 @@ async function buildEnd(name, builder) {
 
   if (code === 0) {
     log(builder.label, `构建成功 (${t()})`, builder.color)
-    log(builder.label, `安装包位置: src-tauri/target/release/bundle/nsis/`, builder.color)
+    log(builder.label, `安装包位置: target/release/bundle/nsis/`, builder.color)
   } else {
     log(builder.label, `构建失败 (code=${code}, ${t()})`, builder.color)
   }
@@ -192,7 +192,7 @@ async function main() {
   if (allOk) {
     console.log()
     console.log('\x1b[32m所有安装包已生成到:\x1b[0m')
-    console.log('  src-tauri/target/release/bundle/nsis/')
+    console.log('  target/release/bundle/nsis/')
     console.log()
   }
 

@@ -266,7 +266,9 @@
       class="exam-overlay exam-submitted-overlay"
     >
       <div class="exam-submitted-card">
-        <div class="exam-submitted-icon">🎉</div>
+        <div class="exam-submitted-icon">
+          🎉
+        </div>
         <h2>成绩已提交</h2>
         <p class="exam-submitted-name">
           {{ myExamStudent?.name || '' }}（{{ myExamStudent?.studentNo || '' }}）
@@ -488,13 +490,13 @@
                 <div class="form-actions">
                   <el-button
                     type="primary"
-                    :loading="connecting"
+                    :loading="connecting || isDiscovering"
                     size="default"
                     class="connect-btn"
                     @click="handleConnect"
                   >
-                    <span class="btn-icon">{{ isConnected ? '🔌' : '🔗' }}</span>
-                    {{ isConnected ? '断开连接' : '连接服务器' }}
+                    <span class="btn-icon">{{ isDiscovering ? '📡' : (isConnected ? '🔌' : '🔗') }}</span>
+                    {{ isDiscovering ? '搜索教师端...' : (isConnected ? '断开连接' : '连接服务器') }}
                   </el-button>
                 </div>
               </el-form>
@@ -757,7 +759,6 @@
             <div class="panel-body">
               <el-table
                 :data="records"
-                stripe
                 style="width: 100%"
                 class="records-table"
               >
@@ -1556,6 +1557,90 @@ const connection = reactive({
   password: ''
 });
 
+const isDiscovering = ref(false);
+let discoveryTimeout = null;
+let discoveryUnlisten = null;
+
+const loadConnectionConfig = () => {
+  try {
+    const saved = localStorage.getItem('student_connection_config');
+    if (saved) {
+      const cfg = JSON.parse(saved);
+      if (cfg.serverIP) { connection.serverIP = cfg.serverIP; }
+      if (cfg.serverPort) { connection.serverPort = cfg.serverPort; }
+      if (cfg.studentId) { connection.studentId = cfg.studentId; }
+      if (cfg.password) { connection.password = cfg.password; }
+      console.log('[学生端] 已加载保存的连接配置:', cfg.serverIP + ':' + cfg.serverPort);
+    }
+  } catch (e) {
+    console.warn('[学生端] 加载连接配置失败:', e);
+  }
+};
+
+const saveConnectionConfig = () => {
+  try {
+    localStorage.setItem('student_connection_config', JSON.stringify({
+      serverIP: connection.serverIP,
+      serverPort: connection.serverPort,
+      studentId: connection.studentId,
+      password: connection.password
+    }));
+  } catch (e) {
+    console.warn('[学生端] 保存连接配置失败:', e);
+  }
+};
+
+const startDiscovery = async () => {
+  if (isDiscovering.value) { return; }
+  isDiscovering.value = true;
+  console.log('[学生端] 启动自动发现教师端...');
+
+  try {
+    if (window.__TAURI__) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const { listen } = await import('@tauri-apps/api/event');
+
+      await invoke('start_auto_discovery');
+
+      let resolved = false;
+      discoveryUnlisten = await listen('server-discovered', (event) => {
+        const data = event.payload;
+        if (data && data.ip && !resolved) {
+          resolved = true;
+          console.log(`[学生端] 自动发现教师端: ${data.ip}:${data.port}`);
+          connection.serverIP = data.ip;
+          connection.serverPort = String(data.port || 8082);
+          saveConnectionConfig();
+          invoke('stop_auto_discovery').catch(() => {});
+          if (discoveryUnlisten) { discoveryUnlisten(); discoveryUnlisten = null; }
+          if (discoveryTimeout) { clearTimeout(discoveryTimeout); discoveryTimeout = null; }
+          isDiscovering.value = false;
+          ElMessage.success(`已发现并连接教师端: ${data.ip}:${data.port || 8082}`);
+          handleConnect();
+        }
+      });
+
+      discoveryTimeout = setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          console.log('[学生端] 自动发现超时，使用已保存配置连接');
+          isDiscovering.value = false;
+          invoke('stop_auto_discovery').catch(() => {});
+          if (discoveryUnlisten) { discoveryUnlisten(); discoveryUnlisten = null; }
+          handleConnect();
+        }
+      }, 10000);
+    } else {
+      isDiscovering.value = false;
+      handleConnect();
+    }
+  } catch (e) {
+    console.warn('[学生端] 自动发现失败:', e);
+    isDiscovering.value = false;
+    handleConnect();
+  }
+};
+
 const menuItems = [
   { key: 'connect', label: '连接', icon: '🔌' },
   { key: 'remote', label: '远程设置', icon: '🖥️' },
@@ -1887,6 +1972,9 @@ const handleConnect = async () => {
     // 🎯 启动信令 WebSocket（监听教师端直播开始/停止）
     connectToSignalingServer();
 
+    // 保存连接配置，下次启动自动填充
+    saveConnectionConfig();
+
     ElMessage.success('连接成功');
     connecting.value = false;
   } catch (error) {
@@ -1899,11 +1987,18 @@ const handleConnect = async () => {
 
 // 从后端加载当前学生信息、任务、聊天记录、学习记录
 // API 不可用时保持空状态（不注入任何模拟数据）
-const loadStudentData = async () => {
+const loadStudentData = async (studentId) => {
+  // 优先使用显式传入的 studentId（URL query / 连接配置），
+  // 无 id 时不发请求——否则后端会返回占位的「当前学生」假数据。
+  const sid = studentId || connection.studentId
+  if (!sid) {
+    console.debug('[Student] 未指定 studentId，跳过学生数据加载')
+    return
+  }
+  const sidQuery = `?studentId=${encodeURIComponent(sid)}`
   // 学生基本信息
-  const meQuery = connection.studentId ? `?studentId=${encodeURIComponent(connection.studentId)}` : ''
   try {
-    const res = await apiService.get('/api/students/me' + meQuery)
+    const res = await apiService.get('/api/students/me' + sidQuery)
     const data = res?.data || res || {}
     if (data && typeof data === 'object') {
       Object.assign(studentInfo, data)
@@ -1916,7 +2011,6 @@ const loadStudentData = async () => {
   }
 
   // 任务 / 聊天记录 / 学习记录
-  const sidQuery = connection.studentId ? `?studentId=${encodeURIComponent(connection.studentId)}` : ''
   await Promise.all([
     (async () => {
       try {
@@ -1949,8 +2043,13 @@ const loadStudentData = async () => {
 }
 
 onMounted(() => {
-  // 从后端加载学生数据（失败时保持空状态）
-  loadStudentData()
+  // 加载保存的连接配置
+  loadConnectionConfig();
+
+  // URL ?studentId=... 优先（教师端跳转/二维码场景），其次用保存的连接配置
+  const queryStudentId = new URLSearchParams(window.location.search).get('studentId')
+  if (queryStudentId) {connection.studentId = queryStudentId}
+  void loadStudentData(queryStudentId)
 
   // 拉取当前考试会话状态（教师端可能已开考）
   syncExamSession()
@@ -1958,14 +2057,16 @@ onMounted(() => {
   // 🎯 未开考默认：全屏置顶接收教师直播画面（开考后由 watch(examMode) 退出）
   enterFullscreenPin();
 
-  // 🎯 监听 WebSocket 广播的直播流状态变化
-  connectToSignalingServer();
+  // 🎯 自动发现教师端并自动连接（发现成功或超时后调用 handleConnect）
+  startDiscovery();
 
   return () => {
     stopRecordingTimer('live');
     stopRecordingTimer('camera');
     stopConnectionTimer();
     disconnectFromSignalingServer();
+    if (discoveryTimeout) { clearTimeout(discoveryTimeout); }
+    if (discoveryUnlisten) { discoveryUnlisten(); }
   };
 });
 
@@ -2116,7 +2217,7 @@ const disconnectFromSignalingServer = () => {
 .student-window {
   width: 100vw;
   height: 100vh;
-  background: #0A101A;
+  background: var(--oem-app-bg, #05070C);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2124,17 +2225,17 @@ const disconnectFromSignalingServer = () => {
 
 .title-bar {
   height: 48px;
-  background: #0a1525;
+  background: var(--oem-panel-bg, #0A0F18);
   backdrop-filter: blur(20px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 24px;
   -webkit-app-region: drag;
-  border-bottom: 1px solid #2d3a4f;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   .title {
-    color: #fff;
+    color: var(--oem-text, #D6DFE9);
     font-size: 15px;
     font-weight: 600;
     display: flex;
@@ -2155,20 +2256,20 @@ const disconnectFromSignalingServer = () => {
       width: 36px;
       height: 36px;
       border: none;
-      background: rgba(255, 255, 255, 0.1);
-      color: #fff;
+      background: var(--oem-hover, #16202E);
+      color: var(--oem-text, #D6DFE9);
       border-radius: 8px;
       cursor: pointer;
       font-size: 18px;
       transition: all 0.2s;
 
       &:hover {
-        background: rgba(233, 69, 96, 0.8);
+        background: var(--oem-text-dim, #7D8DA1);
         transform: scale(1.05);
       }
 
       &.close:hover {
-        background: rgba(233, 69, 96, 1);
+        background: #EF4444;
       }
     }
   }
@@ -2182,16 +2283,16 @@ const disconnectFromSignalingServer = () => {
 
 .sidebar {
   width: 220px;
-  background: #0a1525;
+  background: var(--oem-panel-bg, #0A0F18);
   backdrop-filter: blur(20px);
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #2d3a4f;
+  border-right: 1px solid var(--oem-border, #1B2432);
 
   .logo-section {
     padding: 30px 20px;
     text-align: center;
-    border-bottom: 1px solid #2d3a4f;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
 
     .logo {
       font-size: 56px;
@@ -2199,7 +2300,7 @@ const disconnectFromSignalingServer = () => {
     }
 
     .logo-text {
-      color: #fff;
+      color: var(--oem-text, #D6DFE9);
       font-size: 18px;
       font-weight: 600;
     }
@@ -2219,7 +2320,7 @@ const disconnectFromSignalingServer = () => {
       gap: 14px;
       border: none;
       background: transparent;
-      color: rgba(255, 255, 255, 0.6);
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 15px;
       cursor: pointer;
       border-radius: 10px;
@@ -2227,15 +2328,15 @@ const disconnectFromSignalingServer = () => {
       font-weight: 500;
 
       &:hover {
-        background: rgba(255, 255, 255, 0.1);
-        color: #fff;
+        background: var(--oem-hover, #16202E);
+        color: var(--oem-text, #D6DFE9);
         transform: translateX(5px);
       }
 
       &.active {
-        background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
+        background: var(--oem-primary, #3B82F6);
         color: #fff;
-        box-shadow: 0 4px 15px rgba(233, 69, 96, 0.4);
+        box-shadow: 0 4px 15px rgba(59, 130, 246, 0.35);
 
         .icon {
           transform: scale(1.1);
@@ -2256,15 +2357,15 @@ const disconnectFromSignalingServer = () => {
 
   .user-info {
     padding: 20px;
-    background: rgba(15, 52, 96, 0.5);
+    background: var(--oem-panel-bg-2, #0E1522);
     display: flex;
     align-items: center;
     gap: 14px;
-    border-top: 1px solid #2d3a4f;
+    border-top: 1px solid var(--oem-border, #1B2432);
 
     .avatar {
       font-size: 42px;
-      background: rgba(255, 255, 255, 0.1);
+      background: var(--oem-hover, #16202E);
       border-radius: 50%;
       width: 56px;
       height: 56px;
@@ -2277,14 +2378,14 @@ const disconnectFromSignalingServer = () => {
       flex: 1;
 
       .name {
-        color: #fff;
+        color: var(--oem-text, #D6DFE9);
         font-size: 15px;
         font-weight: 600;
         margin-bottom: 4px;
       }
 
       .id {
-        color: rgba(255, 255, 255, 0.5);
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 13px;
       }
     }
@@ -2312,7 +2413,7 @@ const disconnectFromSignalingServer = () => {
     width: 100%;
     max-width: 1100px;
     height: calc(100% - 70px); // 预留 70px 给按钮
-    background: #000;
+    background: var(--oem-canvas-bg, #060A10);
     border-radius: 14px;
     position: relative;
     overflow: visible;
@@ -2399,12 +2500,12 @@ const disconnectFromSignalingServer = () => {
           .control-btn-group {
             display: flex;
             gap: 10px;
-            background: rgba(0, 0, 0, 0.8);
+            background: var(--oem-panel-bg, #0A0F18);
             padding: 8px 14px;
             border-radius: 50px;
             backdrop-filter: blur(20px);
             box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-            border: 1px solid #2d3a4f;
+            border: 1px solid var(--oem-border, #1B2432);
 
             .control-btn-round {
               display: flex;
@@ -2413,16 +2514,17 @@ const disconnectFromSignalingServer = () => {
               justify-content: center;
               gap: 4px;
               padding: 6px 10px;
-              border: 2px solid rgba(255, 255, 255, 0.2);
-              background: rgba(255, 255, 255, 0.1);
-              color: #fff;
+              border: 2px solid var(--oem-border, #1B2432);
+              background: var(--oem-hover, #16202E);
+              color: var(--oem-text, #D6DFE9);
               border-radius: 10px;
               cursor: pointer;
               transition: all 0.3s;
               min-width: 60px;
 
               &:hover {
-                background: rgba(255, 255, 255, 0.2);
+                background: var(--oem-panel-bg-2, #0E1522);
+                border-color: var(--oem-primary, #3B82F6);
                 transform: translateY(-2px);
                 box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
               }
@@ -2438,9 +2540,9 @@ const disconnectFromSignalingServer = () => {
               }
 
               &.hand-btn.raised {
-                border-color: #4cc9f0;
-                background: rgba(233, 69, 96, 0.35);
-                box-shadow: 0 0 15px rgba(233, 69, 96, 0.3);
+                border-color: var(--oem-primary, #3B82F6);
+                background: rgba(59, 130, 246, 0.25);
+                box-shadow: 0 0 15px rgba(59, 130, 246, 0.3);
 
                 .btn-icon {
                   animation: wave 1.5s infinite;
@@ -2456,7 +2558,7 @@ const disconnectFromSignalingServer = () => {
 
               .btn-label {
                 font-size: 10px;
-                color: rgba(255, 255, 255, 0.95);
+                color: var(--oem-text-dim, #7D8DA1);
                 font-weight: 500;
                 white-space: nowrap;
                 text-align: center;
@@ -2472,9 +2574,9 @@ const disconnectFromSignalingServer = () => {
 .panel-section {
   flex: 1;
   min-height: 0;
-  background: rgba(22, 33, 62, 0.95);
+  background: var(--oem-panel-bg, #0A0F18);
   backdrop-filter: blur(20px);
-  border-top: 1px solid #2d3a4f;
+  border-top: 1px solid var(--oem-border, #1B2432);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -2489,7 +2591,7 @@ const disconnectFromSignalingServer = () => {
     .panel-header {
       flex-shrink: 0; // 防止头部被压缩
       padding: 12px 20px;
-      border-bottom: 1px solid #2d3a4f;
+      border-bottom: 1px solid var(--oem-border, #1B2432);
       display: flex;
       align-items: center;
       gap: 12px;
@@ -2499,7 +2601,7 @@ const disconnectFromSignalingServer = () => {
       }
 
       h2 {
-        color: #fff;
+        color: var(--oem-text, #D6DFE9);
         font-size: 18px;
         font-weight: 600;
         margin: 0;
@@ -2517,12 +2619,16 @@ const disconnectFromSignalingServer = () => {
       }
 
       &::-webkit-scrollbar-thumb {
-        background: rgba(233, 69, 96, 0.5);
+        background: var(--oem-border, #1B2432);
         border-radius: 3px;
       }
 
+      &::-webkit-scrollbar-thumb:hover {
+        background: var(--oem-hover, #16202E);
+      }
+
       &::-webkit-scrollbar-track {
-        background: #1b263b;
+        background: var(--oem-app-bg, #05070C);
       }
     }
   }
@@ -2543,25 +2649,25 @@ const disconnectFromSignalingServer = () => {
         }
 
         :deep(.el-form-item__label) {
-          color: rgba(255, 255, 255, 0.7);
+          color: var(--oem-text-dim, #7D8DA1);
           font-size: 12px;
           margin-bottom: 4px !important;
         }
 
         :deep(.el-input__wrapper) {
-          background: #1b263b;
-          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: var(--oem-app-bg, #05070C);
+          border: 1px solid var(--oem-border, #1B2432);
           border-radius: 8px;
           padding: 6px 10px;
 
           .el-input__inner {
-            color: #fff;
+            color: var(--oem-text, #D6DFE9);
             font-size: 13px;
           }
 
           &:focus-within {
-            border-color: #4cc9f0;
-            box-shadow: 0 0 0 2px rgba(233, 69, 96, 0.2);
+            border-color: var(--oem-primary, #3B82F6);
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
           }
         }
       }
@@ -2575,14 +2681,14 @@ const disconnectFromSignalingServer = () => {
           height: 38px;
           font-size: 14px;
           font-weight: 600;
-          background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
+          background: var(--oem-primary, #3B82F6);
           border: none;
           border-radius: 10px;
-          box-shadow: 0 6px 16px rgba(233, 69, 96, 0.4);
+          box-shadow: 0 6px 16px rgba(59, 130, 246, 0.3);
 
           &:hover {
             transform: translateY(-2px);
-            box-shadow: 0 8px 24px rgba(233, 69, 96, 0.5);
+            box-shadow: 0 8px 24px rgba(59, 130, 246, 0.4);
           }
 
           .btn-icon {
@@ -2601,14 +2707,14 @@ const disconnectFromSignalingServer = () => {
       gap: 12px;
 
       .task-card {
-        background: #1b263b;
-        border: 1px solid #2d3a4f;
+        background: var(--oem-panel-bg-2, #0E1522);
+        border: 1px solid var(--oem-border, #1B2432);
         border-radius: 10px;
         padding: 14px;
         transition: all 0.3s;
 
         &:hover {
-          background: rgba(255, 255, 255, 0.08);
+          background: var(--oem-hover, #16202E);
           transform: translateY(-2px);
           box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
         }
@@ -2630,14 +2736,14 @@ const disconnectFromSignalingServer = () => {
 
           .task-title {
             flex: 1;
-            color: #fff;
+            color: var(--oem-text, #D6DFE9);
             font-size: 14px;
             font-weight: 600;
           }
         }
 
         .task-desc {
-          color: rgba(255, 255, 255, 0.6);
+          color: var(--oem-text-dim, #7D8DA1);
           font-size: 13px;
           margin-bottom: 12px;
           line-height: 1.4;
@@ -2688,8 +2794,12 @@ const disconnectFromSignalingServer = () => {
       }
 
       &::-webkit-scrollbar-thumb {
-        background: rgba(233, 69, 96, 0.5);
+        background: var(--oem-border, #1B2432);
         border-radius: 3px;
+      }
+
+      &::-webkit-scrollbar-thumb:hover {
+        background: var(--oem-hover, #16202E);
       }
 
       .chat-message {
@@ -2702,7 +2812,7 @@ const disconnectFromSignalingServer = () => {
           flex-direction: row-reverse;
 
           .message-body {
-            background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
+            background: var(--oem-primary, #3B82F6);
           }
 
           .message-header {
@@ -2714,7 +2824,7 @@ const disconnectFromSignalingServer = () => {
           align-self: flex-start;
 
           .message-body {
-            background: rgba(255, 255, 255, 0.1);
+            background: var(--oem-hover, #16202E);
           }
         }
 
@@ -2722,7 +2832,7 @@ const disconnectFromSignalingServer = () => {
           font-size: 28px;
           width: 36px;
           height: 36px;
-          background: rgba(255, 255, 255, 0.1);
+          background: var(--oem-hover, #16202E);
           border-radius: 50%;
           display: flex;
           align-items: center;
@@ -2743,19 +2853,19 @@ const disconnectFromSignalingServer = () => {
             margin-bottom: 4px;
 
             .message-sender {
-              color: rgba(255, 255, 255, 0.8);
+              color: var(--oem-text, #D6DFE9);
               font-size: 12px;
               font-weight: 600;
             }
 
             .message-time {
-              color: rgba(255, 255, 255, 0.4);
+              color: var(--oem-text-dim, #7D8DA1);
               font-size: 10px;
             }
           }
 
           .message-content {
-            color: #fff;
+            color: var(--oem-text, #D6DFE9);
             font-size: 13px;
             line-height: 1.4;
             word-break: break-word;
@@ -2767,23 +2877,23 @@ const disconnectFromSignalingServer = () => {
     .chat-input-area {
       margin-top: 10px;
       padding-top: 10px;
-      border-top: 1px solid #2d3a4f;
+      border-top: 1px solid var(--oem-border, #1B2432);
       flex-shrink: 0;
 
       .message-input {
         :deep(.el-input__wrapper) {
-          background: #1b263b;
-          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: var(--oem-app-bg, #05070C);
+          border: 1px solid var(--oem-border, #1B2432);
           border-radius: 8px;
           padding: 6px 10px;
 
           .el-input__inner {
-            color: #fff;
+            color: var(--oem-text, #D6DFE9);
             font-size: 13px;
           }
 
           .el-input-group__append {
-            background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
+            background: var(--oem-primary, #3B82F6);
             border: none;
             color: #fff;
             font-weight: 600;
@@ -2791,7 +2901,7 @@ const disconnectFromSignalingServer = () => {
             padding: 8px 14px;
 
             &:hover {
-              background: linear-gradient(135deg, #00b4d8 0%, #4cc9f0 100%);
+              background: var(--oem-primary, #3B82F6);
             }
           }
         }
@@ -2806,11 +2916,11 @@ const disconnectFromSignalingServer = () => {
       :deep(.el-table) {
         background: transparent;
         --el-table-tr-bg-color: transparent;
-        --el-table-header-bg-color: rgba(255, 255, 255, 0.05);
-        --el-table-text-color: rgba(255, 255, 255, 0.8);
-        --el-table-header-text-color: rgba(255, 255, 255, 0.6);
-        --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.05);
-        --el-table-border-color: #2d3a4f;
+        --el-table-header-bg-color: var(--oem-panel-bg-2, #0E1522);
+        --el-table-text-color: var(--oem-text, #D6DFE9);
+        --el-table-header-text-color: var(--oem-text-dim, #7D8DA1);
+        --el-table-row-hover-bg-color: var(--oem-hover, #16202E);
+        --el-table-border-color: var(--oem-border, #1B2432);
         font-size: 13px;
       }
 
@@ -2830,14 +2940,14 @@ const disconnectFromSignalingServer = () => {
       gap: 16px;
 
       .setting-card {
-        background: #1b263b;
-        border: 1px solid #2d3a4f;
+        background: var(--oem-panel-bg-2, #0E1522);
+        border: 1px solid var(--oem-border, #1B2432);
         border-radius: 12px;
         overflow: hidden;
         transition: all 0.3s;
 
         &:hover {
-          background: rgba(255, 255, 255, 0.08);
+          background: var(--oem-hover, #16202E);
         }
 
         .setting-header {
@@ -2850,7 +2960,7 @@ const disconnectFromSignalingServer = () => {
             font-size: 28px;
             width: 48px;
             height: 48px;
-            background: rgba(233, 69, 96, 0.2);
+            background: rgba(59, 130, 246, 0.15);
             border-radius: 10px;
             display: flex;
             align-items: center;
@@ -2861,14 +2971,14 @@ const disconnectFromSignalingServer = () => {
             flex: 1;
 
             .setting-title {
-              color: #fff;
+              color: var(--oem-text, #D6DFE9);
               font-size: 15px;
               font-weight: 600;
               margin-bottom: 2px;
             }
 
             .setting-desc {
-              color: rgba(255, 255, 255, 0.5);
+              color: var(--oem-text-dim, #7D8DA1);
               font-size: 12px;
             }
           }
@@ -2881,7 +2991,7 @@ const disconnectFromSignalingServer = () => {
 
         .setting-details {
           padding: 12px 16px;
-          background: rgba(0, 0, 0, 0.2);
+          background: var(--oem-app-bg, #05070C);
           display: flex;
           gap: 24px;
 
@@ -2891,12 +3001,12 @@ const disconnectFromSignalingServer = () => {
             gap: 4px;
 
             .detail-label {
-              color: rgba(255, 255, 255, 0.5);
+              color: var(--oem-text-dim, #7D8DA1);
               font-size: 12px;
             }
 
             .detail-value {
-              color: #fff;
+              color: var(--oem-text, #D6DFE9);
               font-size: 13px;
               font-weight: 500;
 
@@ -2925,7 +3035,7 @@ const disconnectFromSignalingServer = () => {
           }
 
           .status-title {
-            color: #fff;
+            color: var(--oem-text, #D6DFE9);
             font-size: 15px;
             font-weight: 600;
           }
@@ -2941,7 +3051,7 @@ const disconnectFromSignalingServer = () => {
             gap: 4px;
 
             .status-label {
-              color: rgba(255, 255, 255, 0.5);
+              color: var(--oem-text-dim, #7D8DA1);
               font-size: 12px;
             }
 
@@ -2963,7 +3073,7 @@ const disconnectFromSignalingServer = () => {
             }
 
             .status-value {
-              color: #fff;
+              color: var(--oem-text, #D6DFE9);
               font-size: 14px;
               font-weight: 600;
             }
@@ -3011,13 +3121,13 @@ const disconnectFromSignalingServer = () => {
 }
 
 .exam-login-overlay {
-  background: linear-gradient(135deg, rgba(15, 12, 41, 0.96) 0%, rgba(48, 43, 99, 0.96) 50%, rgba(36, 36, 62, 0.96) 100%);
+  background: var(--oem-app-bg, #05070C);
 
   .exam-login-card {
     width: 460px;
     max-width: calc(100vw - 48px);
-    background: #1b263b;
-    border: 1px solid #2d3a4f;
+    background: var(--oem-panel-bg, #0A0F18);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 20px;
     padding: 34px 36px 30px;
     backdrop-filter: blur(24px);
@@ -3034,19 +3144,19 @@ const disconnectFromSignalingServer = () => {
       }
 
       h2 {
-        color: #fff;
+        color: var(--oem-text, #D6DFE9);
         font-size: 22px;
         margin: 0 0 6px;
       }
 
       .exam-login-subject {
-        color: rgba(255, 255, 255, 0.65);
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 14px;
         margin: 0 0 8px;
       }
 
       .exam-login-tip {
-        color: rgba(255, 255, 255, 0.5);
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 13px;
         margin: 0;
       }
@@ -3058,7 +3168,7 @@ const disconnectFromSignalingServer = () => {
           margin-bottom: 18px;
 
           .el-form-item__label {
-            color: rgba(255, 255, 255, 0.8);
+            color: var(--oem-text, #D6DFE9);
           }
         }
 
@@ -3068,7 +3178,7 @@ const disconnectFromSignalingServer = () => {
           height: 44px;
           font-size: 16px;
           border-radius: 10px;
-          background: linear-gradient(135deg, #4cc9f0 0%, #00b4d8 100%);
+          background: var(--oem-primary, #3B82F6);
           border: none;
 
           &:hover {
@@ -3081,7 +3191,7 @@ const disconnectFromSignalingServer = () => {
 }
 
 .exam-run-overlay {
-  background: #0A101A;
+  background: var(--oem-app-bg, #05070C);
   flex-direction: column;
   align-items: stretch;
   justify-content: stretch;
@@ -3096,15 +3206,15 @@ const disconnectFromSignalingServer = () => {
     flex-wrap: wrap;
     gap: 10px;
     padding: 10px 16px;
-    background: rgba(15, 23, 42, 0.9);
-    border: 1px solid #2d3a4f;
+    background: var(--oem-panel-bg, #0A0F18);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 14px;
 
     .exam-run-title {
       display: flex;
       align-items: center;
       gap: 10px;
-      color: #fff;
+      color: var(--oem-text, #D6DFE9);
       font-size: 18px;
       font-weight: 600;
 
@@ -3121,7 +3231,7 @@ const disconnectFromSignalingServer = () => {
       display: flex;
       align-items: center;
       gap: 16px;
-      color: rgba(255, 255, 255, 0.75);
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 14px;
 
       .exam-run-meta-item {
@@ -3150,10 +3260,10 @@ const disconnectFromSignalingServer = () => {
       position: relative;
       display: flex;
       flex-direction: column;
-      background: #000;
+      background: var(--oem-canvas-bg, #060A10);
       border-radius: 14px;
       overflow: hidden;
-      border: 1px solid #2d3a4f;
+      border: 1px solid var(--oem-border, #1B2432);
 
       .exam-video {
         flex: 1;
@@ -3270,15 +3380,15 @@ const disconnectFromSignalingServer = () => {
       max-width: 460px;
       display: flex;
       flex-direction: column;
-      background: rgba(15, 23, 42, 0.75);
-      border: 1px solid #2d3a4f;
+      background: var(--oem-panel-bg-2, #0E1522);
+      border: 1px solid var(--oem-border, #1B2432);
       border-radius: 14px;
       padding: 14px;
       gap: 10px;
       overflow: hidden;
 
       .exam-steps-title {
-        color: #fff;
+        color: var(--oem-text, #D6DFE9);
         font-size: 16px;
         font-weight: 600;
       }
@@ -3297,14 +3407,14 @@ const disconnectFromSignalingServer = () => {
           gap: 10px;
           padding: 10px 12px;
           border-radius: 10px;
-          background: #1b263b;
-          border: 1px solid rgba(255, 255, 255, 0.08);
+          background: var(--oem-app-bg, #05070C);
+          border: 1px solid var(--oem-border, #1B2432);
           transition: all 0.2s;
 
           &.active {
-            background: rgba(76, 201, 240, 0.14);
-            border-color: rgba(76, 201, 240, 0.55);
-            box-shadow: 0 0 12px rgba(76, 201, 240, 0.15);
+            background: rgba(59, 130, 246, 0.14);
+            border-color: rgba(59, 130, 246, 0.55);
+            box-shadow: 0 0 12px rgba(59, 130, 246, 0.15);
           }
 
           &.done {
@@ -3312,7 +3422,7 @@ const disconnectFromSignalingServer = () => {
           }
 
           &.failed {
-            border-color: rgba(233, 69, 96, 0.5);
+            border-color: rgba(239, 68, 68, 0.5);
           }
 
           .exam-step-index {
@@ -3325,8 +3435,8 @@ const disconnectFromSignalingServer = () => {
             justify-content: center;
             font-size: 13px;
             font-weight: 600;
-            color: rgba(255, 255, 255, 0.75);
-            background: rgba(255, 255, 255, 0.1);
+            color: var(--oem-text-dim, #7D8DA1);
+            background: var(--oem-hover, #16202E);
           }
 
           &.done .exam-step-index {
@@ -3335,7 +3445,7 @@ const disconnectFromSignalingServer = () => {
           }
 
           &.failed .exam-step-index {
-            background: #e94560;
+            background: #ef4444;
             color: #fff;
           }
 
@@ -3344,13 +3454,13 @@ const disconnectFromSignalingServer = () => {
             min-width: 0;
 
             .exam-step-name {
-              color: #fff;
+              color: var(--oem-text, #D6DFE9);
               font-size: 14px;
               font-weight: 500;
             }
 
             .exam-step-desc {
-              color: rgba(255, 255, 255, 0.55);
+              color: var(--oem-text-dim, #7D8DA1);
               font-size: 12px;
               margin-top: 2px;
               overflow: hidden;
@@ -3368,8 +3478,8 @@ const disconnectFromSignalingServer = () => {
         overflow-y: auto;
         border-radius: 10px;
         padding: 10px;
-        background: rgba(233, 69, 96, 0.08);
-        border: 1px solid rgba(233, 69, 96, 0.25);
+        background: rgba(239, 68, 68, 0.08);
+        border: 1px solid rgba(239, 68, 68, 0.25);
 
         .exam-violations-title {
           color: #ffb3b3;
@@ -3386,7 +3496,7 @@ const disconnectFromSignalingServer = () => {
       }
 
       .exam-submit-area {
-        border-top: 1px solid #2d3a4f;
+        border-top: 1px solid var(--oem-border, #1B2432);
         padding-top: 12px;
 
         .exam-submit-btn {
@@ -3397,7 +3507,7 @@ const disconnectFromSignalingServer = () => {
         }
 
         .exam-submit-tip {
-          color: rgba(255, 255, 255, 0.45);
+          color: var(--oem-text-dim, #7D8DA1);
           font-size: 12px;
           text-align: center;
           margin: 8px 0 0;
@@ -3408,14 +3518,14 @@ const disconnectFromSignalingServer = () => {
 }
 
 .exam-submitted-overlay {
-  background: linear-gradient(135deg, rgba(15, 12, 41, 0.96) 0%, rgba(48, 43, 99, 0.96) 50%, rgba(36, 36, 62, 0.96) 100%);
+  background: var(--oem-app-bg, #05070C);
 
   .exam-submitted-card {
     width: 460px;
     max-width: calc(100vw - 48px);
     text-align: center;
-    background: #1b263b;
-    border: 1px solid #2d3a4f;
+    background: var(--oem-panel-bg, #0A0F18);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 20px;
     padding: 40px 36px;
     backdrop-filter: blur(24px);
@@ -3427,13 +3537,13 @@ const disconnectFromSignalingServer = () => {
     }
 
     h2 {
-      color: #fff;
+      color: var(--oem-text, #D6DFE9);
       font-size: 24px;
       margin: 0 0 8px;
     }
 
     .exam-submitted-name {
-      color: rgba(255, 255, 255, 0.65);
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 14px;
       margin: 0 0 20px;
     }
@@ -3452,7 +3562,7 @@ const disconnectFromSignalingServer = () => {
     }
 
     .exam-submitted-tip {
-      color: rgba(255, 255, 255, 0.55);
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 13px;
       margin: 22px 0 0;
     }
@@ -3464,10 +3574,10 @@ const disconnectFromSignalingServer = () => {
   position: relative;
   width: 100%;
   height: 400px;
-  background: #000;
+  background: var(--oem-canvas-bg, #060A10);
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid #2d3a4f;
+  border: 1px solid var(--oem-border, #1B2432);
 
   .camera-preview-video {
     width: 100%;
@@ -3481,9 +3591,9 @@ const disconnectFromSignalingServer = () => {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #9baec2;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 15px;
-    background: #0a1525;
+    background: var(--oem-app-bg, #05070C);
   }
 }
 
@@ -3494,7 +3604,7 @@ const disconnectFromSignalingServer = () => {
   margin-top: 14px;
 
   .camera-select-label {
-    color: #e0e1dd;
+    color: var(--oem-text, #D6DFE9);
     font-size: 14px;
     white-space: nowrap;
   }
@@ -3502,9 +3612,9 @@ const disconnectFromSignalingServer = () => {
 
 /* ==================== 全局对话框深色主题（与教师端统一） ==================== */
 :global(.el-dialog) {
-  color: #e0e1dd;
-  background: #1b263b;
-  border: 1px solid #2d3a4f;
+  color: var(--oem-text, #D6DFE9);
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
@@ -3512,31 +3622,31 @@ const disconnectFromSignalingServer = () => {
 :global(.el-dialog__header) {
   margin: 0 !important;
   padding: 12px 16px !important;
-  background: #0a1525;
-  border-bottom: 1px solid #2d3a4f;
+  background: var(--oem-app-bg, #05070C);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 :global(.el-dialog__title) {
-  color: #e0e1dd !important;
+  color: var(--oem-text, #D6DFE9) !important;
   font-size: 15px;
   font-weight: 600;
 }
 
 :global(.el-dialog__body) {
   padding: 16px 20px 20px !important;
-  color: #e0e1dd;
+  color: var(--oem-text, #D6DFE9);
 }
 
 :global(.el-dialog__footer) {
   padding: 10px 16px 16px !important;
-  border-top: 1px solid #2d3a4f;
+  border-top: 1px solid var(--oem-border, #1B2432);
 }
 
 :global(.el-dialog__headerbtn .el-dialog__close) {
-  color: #9baec2 !important;
+  color: var(--oem-text-dim, #7D8DA1) !important;
 }
 
 :global(.el-dialog__headerbtn:hover .el-dialog__close) {
-  color: #4cc9f0 !important;
+  color: var(--oem-primary, #3B82F6) !important;
 }
 </style>

@@ -3,12 +3,9 @@
     v-model="visible"
     title="VR/360° 视频录制设置"
     width="700px"
-    top="3vh"
     :close-on-click-modal="false"
     class="vr-dialog-wrapper"
     :z-index="2000"
-    append-to-body
-    @close="handleClose"
   >
     <el-form
       :model="config"
@@ -26,7 +23,7 @@
           >
             <div>
               <div>双镜头 Fisheye</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 Insta360 ONE X/X2/X3, GoPro MAX
               </div>
             </div>
@@ -37,7 +34,7 @@
           >
             <div>
               <div>单镜头 Fisheye</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 Ricoh Theta Z1, Samsung Gear 360
               </div>
             </div>
@@ -48,7 +45,7 @@
           >
             <div>
               <div>全景直出</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 已转换为全景格式的视频
               </div>
             </div>
@@ -84,7 +81,7 @@
           >
             <div>
               <div>等距柱状投影 (Equirectangular)</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 最常用，兼容性最好，2:1比例
               </div>
             </div>
@@ -95,7 +92,7 @@
           >
             <div>
               <div>立方体贴图 (Cubemap)</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 用于特定VR应用
               </div>
             </div>
@@ -127,7 +124,7 @@
           >
             <div>
               <div>单眼 (Mono)</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 普通360°视频
               </div>
             </div>
@@ -138,7 +135,7 @@
           >
             <div>
               <div>立体 (Stereo)</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 左右眼分别录制，VR头显显示
               </div>
             </div>
@@ -188,7 +185,7 @@
           >
             <div>
               <div>h264_nvenc (NVIDIA)</div>
-              <div style="font-size: 12px; color: #778DA9">
+              <div style="font-size: 12px; color: var(--oem-text-dim, #7D8DA1)">
                 推荐：高性能GPU编码
               </div>
             </div>
@@ -385,29 +382,29 @@ const handleClose = () => {
 // 🎯 弹窗包装类样式
 .vr-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 20px;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 8px 12px;
     @include custom-scrollbar;
   }
 }
 
 .preview-info {
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
-  padding: 15px;
+  padding: 10px;
 }
 
 .preview-info h4 {
-  margin: 0 0 12px 0;
-  font-size: 14px;
-  color: #E0E1DD;
+  margin: 0 0 8px 0;
+  font-size: 13px;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .info-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  gap: 6px;
 }
 
 .info-item {
@@ -417,18 +414,18 @@ const handleClose = () => {
 
 .info-label {
   font-size: 13px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .info-value {
   font-size: 13px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-weight: 500;
 }
 
 .form-tip {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-top: 4px;
   line-height: 1.5;
 }

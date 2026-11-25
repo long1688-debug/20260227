@@ -1,4 +1,13 @@
 import { defineStore } from 'pinia'
+import { readFile, writeFile, mkdir } from '@tauri-apps/plugin-fs'
+import { appDataDir, join } from '@tauri-apps/api/path'
+
+async function getAnnotationsFilePath() {
+  const baseDir = await appDataDir()
+  const dataDir = await join(baseDir, 'data')
+  await mkdir(dataDir, { recursive: true }).catch(() => { })
+  return await join(dataDir, 'annotations.json')
+}
 
 export const useAnnotationStore = defineStore('annotation', {
   state: () => ({
@@ -37,7 +46,7 @@ export const useAnnotationStore = defineStore('annotation', {
     // 开始绘制
     startStroke(point, color, size, tool) {
       const currentTool = tool || this.tool
-      
+
       // 对于形状工具，保存起始点
       if (['rectangle', 'ellipse', 'line', 'dashedLine', 'arrow'].includes(currentTool)) {
         this.startPoint = { x: point.x, y: point.y }
@@ -66,7 +75,7 @@ export const useAnnotationStore = defineStore('annotation', {
 
     // 继续绘制（移动鼠标）
     continueStroke(point) {
-      if (!this.currentStroke) {return}
+      if (!this.currentStroke) { return }
 
       const currentTool = this.currentStroke.type
 
@@ -88,6 +97,7 @@ export const useAnnotationStore = defineStore('annotation', {
         }
         this.currentStroke = null
         this.startPoint = null
+        this.saveToDisk()
       }
     },
 
@@ -104,22 +114,22 @@ export const useAnnotationStore = defineStore('annotation', {
             return distance > eraseRadius
           })
           return stroke.points.length > 0 ? stroke : null
-        } 
-          // 对于形状，检查起点或终点是否在擦除范围内
-          const startDist = stroke.startPoint ? Math.sqrt(
-            Math.pow(stroke.startPoint.x - point.x, 2) + Math.pow(stroke.startPoint.y - point.y, 2)
-          ) : Infinity
-          
-          const endDist = stroke.endPoint ? Math.sqrt(
-            Math.pow(stroke.endPoint.x - point.x, 2) + Math.pow(stroke.endPoint.y - point.y, 2)
-          ) : Infinity
-          
-          // 如果起点或终点在擦除范围内，删除整个形状
-          if (startDist < eraseRadius || endDist < eraseRadius) {
-            return null
-          }
-          return stroke
-        
+        }
+        // 对于形状，检查起点或终点是否在擦除范围内
+        const startDist = stroke.startPoint ? Math.sqrt(
+          Math.pow(stroke.startPoint.x - point.x, 2) + Math.pow(stroke.startPoint.y - point.y, 2)
+        ) : Infinity
+
+        const endDist = stroke.endPoint ? Math.sqrt(
+          Math.pow(stroke.endPoint.x - point.x, 2) + Math.pow(stroke.endPoint.y - point.y, 2)
+        ) : Infinity
+
+        // 如果起点或终点在擦除范围内，删除整个形状
+        if (startDist < eraseRadius || endDist < eraseRadius) {
+          return null
+        }
+        return stroke
+
       }).filter(stroke => stroke !== null && (stroke.points?.length > 0 || stroke.type !== 'pen' && stroke.type !== 'highlighter'))
     },
 
@@ -128,26 +138,47 @@ export const useAnnotationStore = defineStore('annotation', {
       this.strokes = []
       this.currentStroke = null
       this.startPoint = null
+      this.saveToDisk()
     },
 
     // 撤销最后一个操作
     undo() {
       if (this.strokes.length > 0) {
         this.strokes.pop()
+        this.saveToDisk()
       }
     },
 
-    // 保存到本地存储
-    saveToDisk() {
-      const data = JSON.stringify(this.strokes, null, 2)
-      localStorage.setItem('annotations', data)
+    // 保存到本地文件（${appDataDir}/data/annotations.json）
+    async saveToDisk() {
+      try {
+        const filePath = await getAnnotationsFilePath()
+        const text = JSON.stringify(this.strokes, null, 2)
+        await writeFile(filePath, new TextEncoder().encode(text))
+      } catch (e) {
+        console.warn('[AnnotationStore] 保存失败:', e)
+      }
     },
 
-    // 从本地存储加载
-    loadFromDisk() {
-      const data = localStorage.getItem('annotations')
-      if (data) {
-        this.strokes = JSON.parse(data)
+    // 从本地文件加载
+    async loadFromDisk() {
+      try {
+        const filePath = await getAnnotationsFilePath()
+        const bytes = await readFile(filePath)
+        const text = new TextDecoder().decode(bytes)
+        const data = JSON.parse(text)
+        if (Array.isArray(data)) {
+          this.strokes = data
+        }
+      } catch (e) {
+        // 文件不存在时尝试从旧 localStorage 迁移
+        try {
+          const old = localStorage.getItem('annotations')
+          if (old) {
+            this.strokes = JSON.parse(old)
+            this.saveToDisk()
+          }
+        } catch (_) { }
       }
     },
 
@@ -161,6 +192,7 @@ export const useAnnotationStore = defineStore('annotation', {
       this.strokes = strokes ? JSON.parse(JSON.stringify(strokes)) : []
       this.currentStroke = null
       this.startPoint = null
+      this.saveToDisk()
     }
   }
 })

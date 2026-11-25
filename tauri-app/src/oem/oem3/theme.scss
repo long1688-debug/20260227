@@ -1,0 +1,31 @@
+// OEM 主题变量：oem3（暖棕 · 黑体/工业感 + 少量加宽字距）
+:root {
+  --oem-primary: #f59e0b;
+  --oem-app-bg: #1f1509;
+  --oem-canvas-bg: #2a1d10;
+  --oem-preview-bg: #2a1d10;
+  --oem-panel-bg: #3a2814;
+  --oem-panel-bg-2: #2f2010;
+  --oem-hover: #5c452a;
+  --oem-border: #6b5030;
+  --oem-text: #fdf1dd;
+  --oem-text-dim: #d9b06a;
+
+  --bg-primary: #2a1d10;
+  --bg-secondary: #3a2814;
+  --bg-tertiary: #2f2010;
+  --color-primary: #f59e0b;
+  --border-color: #6b5030;
+  --text-primary: #fdf1dd;
+  --text-secondary: #d9b06a;
+  --text-regular: #efd7a6;
+
+  /* 字体：黑体/工业感，略加宽字距 */
+  --oem-font: 'SimHei', 'Microsoft YaHei', sans-serif;
+  --oem-letter-spacing: 0.5px;
+}
+
+body {
+  font-family: var(--oem-font);
+  letter-spacing: var(--oem-letter-spacing, normal);
+}

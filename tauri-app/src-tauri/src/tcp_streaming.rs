@@ -264,7 +264,7 @@ pub async fn start_tcp_live_streaming(
     {
         let streams = state.active_streams.read().unwrap_or_else(|e| e.into_inner());
         if streams.contains_key(&config.stream_id) {
-            return Ok(streams.get(&config.stream_id).unwrap().clone());
+            return Ok(streams.get(&config.stream_id).cloned().ok_or("stream_id 存在但获取失败")?);
         }
     }
 
@@ -292,7 +292,7 @@ pub async fn start_tcp_live_streaming(
     state
         .frames
         .write()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(config.stream_id.clone(), shared_frame.clone());
 
     // 3. 创建停止标志
@@ -300,7 +300,7 @@ pub async fn start_tcp_live_streaming(
     state
         .stop_flags
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(config.stream_id.clone(), stop_flag.clone());
 
     // 4. 创建连接计数器
@@ -308,7 +308,7 @@ pub async fn start_tcp_live_streaming(
     state
         .viewer_counters
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(config.stream_id.clone(), viewer_counter.clone());
 
     // 4.5 创建共享音频缓冲。音频走独立 GStreamer 管道（独立线程）：
@@ -658,7 +658,7 @@ fn get_screen_resolution() -> (u32, u32) {
     {
         use windows::Win32::Graphics::Gdi::{GetDeviceCaps, GetDC, HORZRES, VERTRES, ReleaseDC};
         use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
-        
+
         unsafe {
             let hwnd = GetDesktopWindow();
             let hdc = GetDC(hwnd);
@@ -670,7 +670,7 @@ fn get_screen_resolution() -> (u32, u32) {
             }
         }
     }
-    
+
     // 如果 Windows API 失败，尝试标准方式
     // 在 Linux 上可以用 xrandr 等方式
     #[cfg(unix)]
@@ -697,7 +697,7 @@ fn get_screen_resolution() -> (u32, u32) {
             }
         }
     }
-    
+
     // 最终回退
     (1920, 1080)
 }
@@ -804,7 +804,7 @@ fn run_gst_h264_pipeline(
         let videobox = gstreamer::ElementFactory::make("videobox")
             .build()
             .map_err(|e| format!("创建 videobox 失败: {}", e))?;
-        
+
         let (screen_width, screen_height) = get_screen_resolution();
         let right_crop = if screen_width > (crop_x as u32 + crop_width) {
             screen_width - (crop_x as u32 + crop_width)
@@ -816,7 +816,7 @@ fn run_gst_h264_pipeline(
         } else {
             0
         };
-        
+
         videobox.set_property("left", crop_x as i32);
         videobox.set_property("top", crop_y as i32);
         videobox.set_property("right", right_crop as i32);

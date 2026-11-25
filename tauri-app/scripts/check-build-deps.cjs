@@ -141,7 +141,6 @@ function main() {
   check('tauri-app/models/yolov8n.onnx', 'YOLOv8 目标检测模型');
   check('tauri-app/models/isnet_rmbg.onnx', 'ISNet 背景分割模型');
   check('tauri-app/models/ggml-base.bin', 'Whisper 语音识别模型');
-  check('tauri-app/models/person_reid_youtu_2021nov.onnx', '人员重识别模型');
   console.log();
 
   // 6. 工具文件
@@ -149,7 +148,6 @@ function main() {
   log(colors.blue, '─'.repeat(50));
   check('tauri-app/src-tauri/bin/ffmpeg.exe', 'FFmpeg 工具');
   check('tauri-app/src-tauri/bin/ffprobe.exe', 'FFprobe 工具');
-  check('tauri-app/src-tauri/bin/ollama.exe', 'Ollama AI 助手');
   check('diagnose.bat', '系统诊断脚本');
   check('auto-fix.bat', '一键修复脚本');
   check('QUICK_TROUBLESHOOTING.md', '故障排查指南');

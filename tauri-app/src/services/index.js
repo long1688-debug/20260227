@@ -5,6 +5,7 @@
 
 // WebRTC 服务
 export { default as webrtcService } from './webrtcService';
+export { default as tauriWebRTC } from './webrtcService';
 
 // 视觉分析服务
 export { default as tauriVision } from './tauriVisionService';  // Tauri 原生视觉服务

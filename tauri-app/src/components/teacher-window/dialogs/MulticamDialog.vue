@@ -3,12 +3,9 @@
     v-model="visible"
     title="多机位录制设置"
     width="800px"
-    top="3vh"
     :close-on-click-modal="false"
     class="multicam-dialog-wrapper"
     :z-index="2000"
-    append-to-body
-    @close="handleClose"
   >
     <el-form
       :model="config"
@@ -339,9 +336,9 @@ const handleClose = async () => {
 // 🎯 弹窗包装类样式
 .multicam-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 20px;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 8px 12px;
     @include custom-scrollbar;
   }
 }
@@ -349,21 +346,21 @@ const handleClose = async () => {
 .camera-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .camera-item {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
-  padding: 12px;
+  padding: 8px;
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 10px;
 
   &.active {
-    border-color: #4CC9F0;
-    background: rgba(76, 201, 240, 0.1);
+    border-color: var(--oem-primary, #3B82F6);
+    background: rgba(59, 130, 246, 0.1);
   }
 }
 
@@ -377,12 +374,12 @@ const handleClose = async () => {
 .camera-name {
   font-size: 14px;
   font-weight: 500;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .camera-device {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .camera-config {
@@ -397,18 +394,18 @@ const handleClose = async () => {
 
 .add-camera-btn {
   width: 100%;
-  border: 1px dashed #4CC9F0;
-  color: #4CC9F0;
+  border: 1px dashed var(--oem-primary, #3B82F6);
+  color: var(--oem-primary, #3B82F6);
 
   &:hover {
-    border-color: #4CC9F0;
-    background: rgba(76, 201, 240, 0.1);
+    border-color: var(--oem-primary, #3B82F6);
+    background: rgba(59, 130, 246, 0.1);
   }
 }
 
 .form-tip {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-top: 4px;
   line-height: 1.5;
 }

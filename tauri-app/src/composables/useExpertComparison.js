@@ -222,13 +222,13 @@ export function useExpertComparison() {
       return null
     }
 
-    const scores = comparisonHistory.map(h => h.deviation.overallScore)
+    const scores = comparisonHistory.value.map(h => h.deviation.overallScore)
     const avgScore = scores.reduce((a, b) => a + b, 0) / scores.length
     const maxScore = Math.max(...scores)
     const minScore = Math.min(...scores)
 
     const elapsed = Date.now() - comparisonStartTime.value
-    const stepsCompleted = new Set(comparisonHistory.map(h => h.stepIndex)).size
+    const stepsCompleted = new Set(comparisonHistory.value.map(h => h.stepIndex)).size
 
     return {
       avgScore: avgScore.toFixed(1),

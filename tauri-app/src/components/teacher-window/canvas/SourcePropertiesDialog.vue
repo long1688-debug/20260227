@@ -660,7 +660,7 @@ defineExpose({ open });
 
 .props-body {
   max-height: 62vh;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 4px 0;
 
   &::-webkit-scrollbar {

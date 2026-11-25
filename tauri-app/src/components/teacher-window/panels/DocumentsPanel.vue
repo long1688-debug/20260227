@@ -10,21 +10,21 @@
           size="small"
           @click="openBrowser"
         >
-          <el-icon><Reading /></el-icon> 浏览器
+          <el-icon><IconReading /></el-icon> 浏览器
         </el-button>
         <el-button
           type="primary"
           size="small"
           @click="openWhiteboard"
         >
-          <el-icon><Picture /></el-icon> 白板
+          <el-icon><IconPicture /></el-icon> 白板
         </el-button>
         <el-button
           type="primary"
           size="small"
           @click="handleAddDocument"
         >
-          <el-icon><Plus /></el-icon> 添加文档
+          <el-icon><IconPlus /></el-icon> 添加文档
         </el-button>
       </div>
     </div>
@@ -94,7 +94,7 @@
 
         <div class="tip-section">
           <el-icon class="tip-icon">
-            <InfoFilled />
+            <IconInfoFilled />
           </el-icon>
           <p class="tip-text">
             添加的文档将出现在"信号源"标签中,可拖拽到预览区域使用
@@ -274,15 +274,15 @@
 import { ref, computed, nextTick, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  Document,
-  Files,
-  Reading,
-  Picture,
-  Plus,
-  Delete,
-  InfoFilled,
-  VideoPlay
-} from '@element-plus/icons-vue'
+  Reading as IconReading,
+  Picture as IconPicture,
+  Plus as IconPlus,
+  InfoFilled as IconInfoFilled,
+  Document as IconDocument,
+  Files as IconFiles,
+  Delete as IconDelete,
+  VideoPlay as IconVideoPlay
+} from '@/components/icons'
 import { useSourceStore } from '@/stores/sourceStore'
 import { useVideoSync } from '@/composables/useVideoSync'
 import { createBlobUrl } from '@/utils/videoSource'
@@ -351,7 +351,7 @@ const initWhiteboard = () => {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = 'white';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  
+
   // 设置画笔样式
   ctx.strokeStyle = currentColor.value;
   ctx.lineWidth = brushSize.value;
@@ -422,7 +422,7 @@ const undoWhiteboard = () => {
 const handleToggleBroadcast = () => {
   isBroadcasting.value = !isBroadcasting.value
   ElMessage.success(isBroadcasting.value ? '白板直播已开始' : '白板直播已停止')
-  
+
   // 如果需要将白板推流到学生端，可以在这里添加 eventBus 发送逻辑
   // eventBus.emit(EventTypes.WHITEBOARD_BROADCAST, { isBroadcasting: isBroadcasting.value })
 }
@@ -441,37 +441,37 @@ const documentSources = computed(() => {
 const getDocumentIcon = (type) => {
   const iconMap = {
     // PDF
-    'pdf': Reading,
+    'pdf': IconReading,
 
     // Microsoft Word / WPS Writer
-    'word': Document,
-    'doc': Document,
-    'docx': Document,
-    'wps': Document,  // WPS 文字
-    'wpt': Document,  // WPS 文字模板
-    'odt': Document,  // OpenDocument
+    'word': IconDocument,
+    'doc': IconDocument,
+    'docx': IconDocument,
+    'wps': IconDocument,  // WPS 文字
+    'wpt': IconDocument,  // WPS 文字模板
+    'odt': IconDocument,  // OpenDocument
 
     // Microsoft Excel / WPS Spreadsheets
-    'excel': Files,
-    'xls': Files,
-    'xlsx': Files,
-    'et': Files,      // WPS 表格
-    'ett': Files,     // WPS 表格模板
+    'excel': IconFiles,
+    'xls': IconFiles,
+    'xlsx': IconFiles,
+    'et': IconFiles,      // WPS 表格
+    'ett': IconFiles,     // WPS 表格模板
 
     // Microsoft PowerPoint / WPS Presentation
-    'ppt': Files,
-    'pptx': Files,
-    'dps': Files,     // WPS 演示
-    'dpt': Files,     // WPS 演示模板
+    'ppt': IconFiles,
+    'pptx': IconFiles,
+    'dps': IconFiles,     // WPS 演示
+    'dpt': IconFiles,     // WPS 演示模板
 
     // 其他
-    'txt': Document,
-    'rtf': Document,
-    'document': Document,
-    'webpage': Reading,
-    'mindmap': Files
+    'txt': IconDocument,
+    'rtf': IconDocument,
+    'document': IconDocument,
+    'webpage': IconReading,
+    'mindmap': IconFiles
   }
-  return iconMap[type] || Document
+  return iconMap[type] || IconDocument
 }
 
 /**
@@ -718,12 +718,12 @@ const handleRemove = async (source) => {
 .documents-panel {
   display: flex;
   flex-direction: column;
-  color: #E0E1DD;
-  background: #0D1B2A;
+  color: var(--oem-text, #D6DFE9);
+  background: var(--oem-app-bg, #05070C);
   flex: 1;
   min-height: 0;
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .panel-header {
@@ -731,20 +731,35 @@ const handleRemove = async (source) => {
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  border-bottom: 1px solid #1A2A3A;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   .panel-title {
     font-size: 16px;
     font-weight: 600;
     margin: 0;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
 .panel-content {
   flex: 1;
   padding: 16px;
-  overflow-y: auto;
+  overflow: auto; // 允许滚动
+  min-height: 0;
+
+  // 滚动条样式
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+  }
 }
 
 .quick-add-section {
@@ -756,7 +771,7 @@ const handleRemove = async (source) => {
 
   .hint-text {
     font-size: 14px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     margin: 0;
   }
 
@@ -774,7 +789,7 @@ const handleRemove = async (source) => {
   .info-title {
     font-size: 14px;
     font-weight: 500;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     margin-bottom: 12px;
     text-align: center;
   }
@@ -789,10 +804,10 @@ const handleRemove = async (source) => {
     .category-title {
       font-size: 13px;
       font-weight: 600;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       margin-bottom: 8px;
       padding-left: 4px;
-      border-left: 3px solid #4CC9F0;
+      border-left: 3px solid var(--oem-primary, #3B82F6);
     }
   }
 
@@ -804,16 +819,16 @@ const handleRemove = async (source) => {
 
     .format-item {
       padding: 6px 12px;
-      background: rgba(76, 201, 240, 0.1);
-      border: 1px solid rgba(76, 201, 240, 0.3);
+      background: rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(59, 130, 246, 0.3);
       border-radius: 4px;
       font-size: 13px;
-      color: #4CC9F0;
+      color: var(--oem-primary, #3B82F6);
       transition: all 0.2s ease;
 
       &:hover {
         transform: translateY(-2px);
-        box-shadow: 0 2px 8px rgba(76, 201, 240, 0.2);
+        box-shadow: 0 2px 8px rgba(59, 130, 246, 0.2);
       }
 
       &.recommended {
@@ -832,7 +847,7 @@ const handleRemove = async (source) => {
   .format-hint {
     margin-top: 16px;
     font-size: 12px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     text-align: center;
     line-height: 1.6;
   }
@@ -844,19 +859,19 @@ const handleRemove = async (source) => {
   gap: 8px;
   padding: 12px 16px;
   background: rgba(144, 147, 153, 0.1);
-  border-left: 3px solid #909399;
+  border-left: 3px solid var(--oem-border, #1B2432);
   border-radius: 4px;
   max-width: 400px;
 
   .tip-icon {
-    color: #909399;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 16px;
     flex-shrink: 0;
   }
 
   .tip-text {
     font-size: 13px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     margin: 0;
     line-height: 1.5;
   }
@@ -873,14 +888,14 @@ const handleRemove = async (source) => {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
   transition: all 0.2s ease;
 
   &:hover {
-    border-color: #4CC9F0;
-    box-shadow: 0 2px 8px rgba(76, 201, 240, 0.2);
+    border-color: var(--oem-primary, #3B82F6);
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.2);
   }
 
   .document-icon {
@@ -890,9 +905,9 @@ const handleRemove = async (source) => {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(76, 201, 240, 0.1);
+    background: rgba(59, 130, 246, 0.1);
     border-radius: 4px;
-    color: #4CC9F0;
+    color: var(--oem-primary, #3B82F6);
   }
 
   .document-info {
@@ -902,7 +917,7 @@ const handleRemove = async (source) => {
     .document-name {
       font-size: 14px;
       font-weight: 500;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       margin-bottom: 6px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -916,7 +931,7 @@ const handleRemove = async (source) => {
 
       .file-size {
         font-size: 12px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
   }
@@ -935,13 +950,13 @@ const handleRemove = async (source) => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
 }
 
 .whiteboard-toolbar {
   padding: 10px;
-  background: #0F2035;
-  border-bottom: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
   display: flex;
   align-items: center;
 }

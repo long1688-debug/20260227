@@ -249,15 +249,15 @@ onUnmounted(() => {
   position: absolute;
   right: -10px;
   bottom: -10px;
-  width: 24px;
-  height: 24px;
+  width: 44px;
+  height: 44px;
   background: rgba(255, 215, 0, 0.8);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-  color: #1B263B;
+  font-size: 16px;
+  color: var(--oem-panel-bg, #0A0F18);
   cursor: nwse-resize;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   user-select: none;
@@ -272,10 +272,11 @@ onUnmounted(() => {
   color: white;
   cursor: pointer;
   font-size: 14px;
-  padding: 6px 12px;
+  padding: 10px 16px;
   border-radius: 6px;
   pointer-events: auto;
   transition: all 0.2s;
+  min-height: 44px;
 }
 
 .spotlight-close:hover {
@@ -298,33 +299,33 @@ onUnmounted(() => {
 }
 
 .control-label {
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-size: 12px;
 }
 
 .size-slider {
   width: 120px;
-  height: 6px;
+  height: 8px;
   -webkit-appearance: none;
   appearance: none;
   background: #2E3A4E;
-  border-radius: 3px;
+  border-radius: 4px;
   outline: none;
 }
 
 .size-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   background: #FFD700;
   border-radius: 50%;
   cursor: pointer;
 }
 
 .size-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   background: #FFD700;
   border-radius: 50%;
   cursor: pointer;

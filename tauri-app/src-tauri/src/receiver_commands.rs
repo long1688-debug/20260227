@@ -258,9 +258,7 @@ pub fn create_receiver_main_window<R: Runtime>(
     .transparent(false)
     .visible(true)
     .focused(true)
-    .additional_browser_args(
-        "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required",
-    )
+    .additional_browser_args(ADDITIONAL_BROWSER_ARGS)
     .build()?;
 
     // 设置前端路由到接收端画面页面
@@ -338,8 +336,12 @@ impl ReceiverState {
 
 // ==================== 桌面悬浮工具栏 & 批注模式 ====================
 
+// WebView2 要求同一进程内所有 WebView 使用相同的额外浏览器参数，
+// 否则后续 WebView 创建会失败（HRESULT 0x8007139F / "没有注册类"）。
+// 这里必须与 tauri.conf.json 中 main / annotation / toolbar 三个窗口的
+// additionalBrowserArgs 完全一致，改动时需同步修改。
 const ADDITIONAL_BROWSER_ARGS: &str =
-    "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required";
+    "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding";
 
 /// 读取上次保存的工具栏位置（拖动后持久化，需求3）
 pub fn load_toolbar_position<R: Runtime>(app_handle: &AppHandle<R>) -> Option<(f64, f64)> {
@@ -366,7 +368,13 @@ fn create_toolbar_window<R: Runtime>(
         return Ok(win);
     }
 
-    // fallback：动态创建
+    build_toolbar_window(app_handle)
+}
+
+/// 直接创建工具栏窗口（不检查是否已存在，供"句柄失效后重建"使用）
+fn build_toolbar_window<R: Runtime>(
+    app_handle: &AppHandle<R>,
+) -> Result<tauri::WebviewWindow<R>, Box<dyn std::error::Error>> {
     let (pos_x, pos_y) = load_toolbar_position(app_handle).unwrap_or((100.0, 100.0));
 
     let win = WebviewWindowBuilder::new(
@@ -378,7 +386,8 @@ fn create_toolbar_window<R: Runtime>(
     // inner_size 默认使用逻辑像素，与 tauri.conf.json 保持一致
     .inner_size(150.0, 150.0)
     .min_inner_size(88.0, 88.0)
-    .max_inner_size(1000.0, 120.0)
+    // 收缩态 150x150、展开态 841x88，高度上限必须 >= 150，否则收缩态会被压扁
+    .max_inner_size(1000.0, 160.0)
     .position(pos_x, pos_y)
     .decorations(false)
     .transparent(true)
@@ -389,9 +398,7 @@ fn create_toolbar_window<R: Runtime>(
     .minimizable(false)
     .shadow(false)
     .visible(false)
-    .additional_browser_args(
-        "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required",
-    )
+    .additional_browser_args(ADDITIONAL_BROWSER_ARGS)
     .build()?;
 
     Ok(win)
@@ -462,32 +469,138 @@ impl DesktopRecordingState {
 /// 显示 Vue3 工具栏窗口（现有 WebView2 路径）
 pub fn show_toolbar_vue_internal<R: Runtime>(app_handle: &AppHandle<R>) {
     if let Some(toolbar) = app_handle.get_webview_window("toolbar") {
-        let _ = toolbar.show();
-        let handle = app_handle.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if let Some(tb) = handle.get_webview_window("toolbar") {
-                let _ = tb.set_size(tauri::LogicalSize::new(150.0, 150.0));
-                let _ = tb.set_always_on_top(true);
-                let _ = tb.set_focus();
-                let _ = tb.emit("toolbar-shown", ());
-                println!("[桌面工具栏] 工具栏窗口已显示并设置为收缩态 150x150 (逻辑像素)");
-            }
-        });
-    } else {
-        match create_toolbar_window(app_handle) {
-            Ok(win) => {
-                let _ = win.show();
-                let _ = win.set_always_on_top(true);
-                let _ = win.set_focus();
-                let _ = win.emit("toolbar-shown", ());
-                println!("[桌面工具栏] 工具栏窗口已动态创建并显示");
-            }
-            Err(e) => {
-                eprintln!("[桌面工具栏] 创建工具栏窗口失败: {}", e);
-            }
+        show_existing_toolbar(&toolbar, app_handle);
+        return;
+    }
+
+    match create_toolbar_window(app_handle) {
+        Ok(win) => show_existing_toolbar(&win, app_handle),
+        Err(e) => {
+            eprintln!("[桌面工具栏] 创建工具栏窗口失败: {}", e);
         }
     }
+}
+
+/// 显示已存在的工具栏窗口：置顶、定位到屏幕内、通知前端重置为收缩态
+fn show_existing_toolbar<R: Runtime>(toolbar: &tauri::WebviewWindow<R>, app_handle: &AppHandle<R>) {
+    let _ = toolbar.unminimize();
+    if let Err(e) = toolbar.show() {
+        eprintln!("[桌面工具栏] 显示工具栏窗口失败: {}", e);
+    }
+    let handle = app_handle.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        if let Some(tb) = handle.get_webview_window("toolbar") {
+            let _ = tb.unminimize();
+            let _ = tb.set_size(tauri::LogicalSize::new(150.0, 150.0));
+
+            // 位置越界（换过显示器、上次拖到屏幕外）时移回屏幕，
+            // 否则窗口 show() 成功了但用户看不到。
+            if let Ok(pos) = tb.outer_position() {
+                let monitor = tb
+                    .current_monitor()
+                    .ok()
+                    .flatten()
+                    .or_else(|| handle.primary_monitor().ok().flatten());
+                if let Some(monitor) = monitor {
+                    let mpos = monitor.position();
+                    let msize = monitor.size();
+                    let scale = monitor.scale_factor();
+                    let w = (150.0 * scale) as i32;
+                    let h = (150.0 * scale) as i32;
+                    let visible = pos.x + w > mpos.x + 24
+                        && pos.y + h > mpos.y + 24
+                        && pos.x < mpos.x + msize.width as i32 - 24
+                        && pos.y < mpos.y + msize.height as i32 - 24;
+                    if !visible {
+                        let nx = (mpos.x + (msize.width as i32 - w) / 2).max(mpos.x);
+                        let ny = (mpos.y + msize.height as i32 - h - 120).max(mpos.y);
+                        let _ = tb.set_position(tauri::PhysicalPosition::new(nx, ny));
+                        println!("[桌面工具栏] 工具栏位置越界，已移回屏幕内: ({}, {})", nx, ny);
+                    }
+                }
+            }
+
+            // 重新置顶一次，确保盖在批注层/其他置顶窗口之上
+            let _ = tb.set_always_on_top(false);
+            let _ = tb.set_always_on_top(true);
+            let _ = tb.set_focus();
+            let _ = tb.emit("toolbar-shown", ());
+
+            let visible_now = match tb.is_visible() {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("[桌面工具栏] 读取工具栏可见状态失败: {}", e);
+                    false
+                }
+            };
+
+            if visible_now {
+                println!("[桌面工具栏] 工具栏窗口已显示并设置为收缩态 150x150 (逻辑像素)");
+                return;
+            }
+
+            // 可能是 WebView2 首次初始化较慢导致的短暂不可用，先延迟复查，
+            // 复查仍不可见再销毁重建，避免误杀正在初始化的窗口。
+            eprintln!("[桌面工具栏] 工具栏显示后暂不可见，开始延迟复查");
+            let mut visible_after_retry = false;
+            for _ in 0..2 {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                visible_after_retry = match handle.get_webview_window("toolbar") {
+                    Some(tb) => tb.is_visible().unwrap_or(false),
+                    None => false,
+                };
+                if visible_after_retry {
+                    break;
+                }
+            }
+            if visible_after_retry {
+                println!("[桌面工具栏] 复查通过，工具栏窗口已就绪");
+            } else {
+                eprintln!("[桌面工具栏] 复查仍不可见，开始重建工具栏窗口");
+                recreate_toolbar_window(&handle);
+            }
+        } else {
+            eprintln!("[桌面工具栏] 工具栏窗口不存在（show 之后）");
+        }
+    });
+}
+
+/// 销毁失效的工具栏窗口并重新创建
+///
+/// 在后台线程里执行：先 destroy 旧窗口，等事件循环清理完 label 映射后再 build，
+/// 避免同 label 冲突；首次重建失败会再重试一次。
+fn recreate_toolbar_window<R: Runtime>(app_handle: &AppHandle<R>) {
+    let app = app_handle.clone();
+    std::thread::spawn(move || {
+        if let Some(toolbar) = app.get_webview_window("toolbar") {
+            if let Err(e) = toolbar.destroy() {
+                eprintln!("[桌面工具栏] 销毁失效工具栏窗口失败: {}", e);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+
+        let mut last_err = None;
+        for attempt in 1..=2 {
+            match build_toolbar_window(&app) {
+                Ok(win) => {
+                    let _ = win.show();
+                    let _ = win.set_always_on_top(true);
+                    let _ = win.set_focus();
+                    let _ = win.emit("toolbar-shown", ());
+                    println!("[桌面工具栏] 工具栏窗口已重建并显示（第 {} 次）", attempt);
+                    return;
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+            }
+        }
+        if let Some(e) = last_err {
+            eprintln!("[桌面工具栏] 重建工具栏窗口失败: {}", e);
+        }
+    });
 }
 
 /// 销毁当前工具栏窗口
@@ -525,6 +638,7 @@ pub fn enter_annotation_mode<R: Runtime>(
     // 2. 创建批注层（默认隐藏状态，鼠标穿透回桌面）
     // 注意顺序：先创建/隐藏批注层，最后再显示工具栏，
     // 这样工具栏最后 set_always_on_top，确保层级始终高于批注层
+    // 批注层创建失败不阻断工具栏显示：至少保证用户能看到悬浮工具栏并能退出桌面模式
     match create_annotation_window(&app_handle) {
         Ok(annot) => {
             let _ = annot.set_always_on_top(true);
@@ -533,8 +647,10 @@ pub fn enter_annotation_mode<R: Runtime>(
             println!("[桌面工具栏] 批注层已创建并隐藏（鼠标穿透）");
         }
         Err(e) => {
-            eprintln!("[桌面工具栏] 创建批注层失败: {}", e);
-            return Err(format!("创建批注层失败: {}", e));
+            eprintln!(
+                "[桌面工具栏] 创建批注层失败: {}（继续显示工具栏，批注功能暂不可用）",
+                e
+            );
         }
     }
 
@@ -626,6 +742,9 @@ pub fn exit_annotation_mode<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), 
         let _ = main_win.set_always_on_top(true);
         println!("[桌面工具栏] 主窗口已恢复");
     }
+
+    // 5. 通知前端：已退出桌面批注模式
+    let _ = app_handle.emit("annotation-mode-exited", ());
 
     Ok(())
 }

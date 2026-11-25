@@ -39,10 +39,13 @@
                   全部
                 </el-radio-button>
                 <el-radio-button label="main">
-                  画布录制
+                  导播录制
+                </el-radio-button>
+                <el-radio-button label="interactive">
+                  互动录制
                 </el-radio-button>
                 <el-radio-button label="preview">
-                  信号源录制
+                  通道录制
                 </el-radio-button>
               </el-radio-group>
               <!-- 二维码分享 -->
@@ -67,36 +70,37 @@
         <el-table
           :data="filteredRecordings"
           style="width: 100%"
-          max-height="500"
+          max-height="200"
+          size="small"
         >
           <el-table-column
             prop="name"
             label="文件名"
-            min-width="200"
+            min-width="150"
           />
           <el-table-column
             prop="context"
             label="录制类型"
-            width="110"
+            width="80"
           >
             <template #default="{ row }">
               <el-tag
                 :type="row.context === 'main' ? 'primary' : 'success'"
-                size="small"
+                size="mini"
               >
-                {{ row.context === 'main' ? '画布录制' : '信号源录制' }}
+                {{ row.context === 'main' ? '导播' : row.context === 'interactive' ? '互动' : '通道' }}
               </el-tag>
             </template>
           </el-table-column>
           <el-table-column
             prop="type"
             label="信号源"
-            width="100"
+            width="70"
           >
             <template #default="{ row }">
               <el-tag
                 :type="getSourceTypeTag(row.type)"
-                size="small"
+                size="mini"
               >
                 {{ getSourceTypeLabel(row.type) }}
               </el-tag>
@@ -105,46 +109,45 @@
           <el-table-column
             prop="canvas"
             label="画布"
-            width="80"
+            width="60"
           />
           <el-table-column
             prop="duration"
             label="时长"
-            width="100"
+            width="70"
           />
           <el-table-column
             prop="size"
-            label="文件大小"
-            width="100"
+            label="大小"
+            width="70"
           />
           <el-table-column
             prop="createTime"
             label="创建时间"
-            width="180"
+            width="120"
           />
           <el-table-column
             label="操作"
-            fixed="right"
-            width="200"
+            width="150"
           >
             <template #default="{ row }">
               <el-button
                 type="primary"
-                size="small"
+                size="mini"
                 @click="handlePlayRecording(row)"
               >
                 回放
               </el-button>
               <el-button
                 type="success"
-                size="small"
+                size="mini"
                 @click="handleExportRecording(row)"
               >
                 导出
               </el-button>
               <el-button
                 type="danger"
-                size="small"
+                size="mini"
                 @click="handleDeleteRecording(row)"
               >
                 删除
@@ -264,7 +267,7 @@ const filteredRecordings = computed(() => {
 
 function getSourceTypeTag(type) {
   const option = SOURCE_TYPE_OPTIONS.find(opt => opt.value === type);
-  return option?.tag || '';
+  return option?.tag || undefined;
 }
 
 function getSourceTypeLabel(type) {
@@ -372,13 +375,11 @@ watch(() => props.modelValue, async (newVal) => {
 }
 
 .recording-dialog-wrapper {
-  :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 0;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 5px 8px;
     @include custom-scrollbar;
   }
-}
 
 .dialog-header {
   display: flex;
@@ -387,14 +388,14 @@ watch(() => props.modelValue, async (newVal) => {
   width: 100%;
 
   .dialog-title {
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
 .recording-dialog-content {
-  padding: 20px;
+  padding: 12px;
 }
 
 .card-header {
@@ -416,20 +417,20 @@ watch(() => props.modelValue, async (newVal) => {
     .qr-tip {
       font-size: 16px;
       font-weight: 600;
-      color: #303133;
+      color: var(--oem-text, #D6DFE9);
       margin: 0 0 8px 0;
     }
 
     .qr-path {
       font-size: 12px;
-      color: #909399;
+      color: var(--oem-text-dim, #7D8DA1);
       margin: 0 0 4px 0;
       word-break: break-all;
     }
 
     .qr-count {
       font-size: 14px;
-      color: #606266;
+      color: var(--oem-text, #D6DFE9);
       margin: 0;
     }
   }

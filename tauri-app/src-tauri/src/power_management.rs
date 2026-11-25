@@ -201,9 +201,13 @@ pub fn send_power_command_via_ws(
 pub fn execute_local_shutdown() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        Command::new("shutdown")
-            .args(&["/s", "/f", "/t", "0"])
-            .output()
+        let mut cmd = Command::new("shutdown");
+        cmd.args(&["/s", "/f", "/t", "0"]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        cmd.output()
             .map_err(|e| format!("执行关机命令失败: {}", e))?;
     }
 
@@ -231,9 +235,13 @@ pub fn execute_local_shutdown() -> Result<(), String> {
 pub fn execute_local_restart() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        Command::new("shutdown")
-            .args(&["/r", "/f", "/t", "0"])
-            .output()
+        let mut cmd = Command::new("shutdown");
+        cmd.args(&["/r", "/f", "/t", "0"]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        cmd.output()
             .map_err(|e| format!("执行重启命令失败: {}", e))?;
     }
 
@@ -261,9 +269,13 @@ pub fn execute_local_restart() -> Result<(), String> {
 pub fn execute_local_sleep() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        Command::new("shutdown")
-            .args(&["/h"])
-            .output()
+        let mut cmd = Command::new("shutdown");
+        cmd.args(&["/h"]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        cmd.output()
             .map_err(|e| format!("执行休眠命令失败: {}", e))?;
     }
 

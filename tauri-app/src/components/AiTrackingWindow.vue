@@ -155,9 +155,10 @@ onMounted(() => {
   width: 900px;
   max-width: 90vw;
   max-height: 85vh;
-  background: #1a1a2e;
-  border-radius: 16px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  background: var(--oem-app-bg, #05070C);
+  border: 1px solid var(--oem-border, #1B2432);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -169,36 +170,38 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 16px 24px;
-  background: linear-gradient(135deg, #16213e 0%, #0f3460 100%);
-  border-bottom: 1px solid #3a3a4a;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 .title-section h1 {
   margin: 0;
-  color: #fff;
-  font-size: 20px;
+  color: var(--oem-text, #D6DFE9);
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .subtitle {
   margin: 4px 0 0;
-  color: #888;
-  font-size: 13px;
+  color: var(--oem-text-dim, #7D8DA1);
+  font-size: 12px;
 }
 
 .close-btn {
   width: 32px;
   height: 32px;
-  border: none;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: transparent;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .close-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--oem-hover, #16202E);
+  color: var(--oem-text, #D6DFE9);
 }
 
 .window-content {
@@ -216,14 +219,15 @@ onMounted(() => {
 .device-panel {
   flex: 1;
   padding: 20px;
-  border-left: 1px solid #3a3a4a;
-  background: #1e1e2e;
+  border-left: 1px solid var(--oem-border, #1B2432);
+  background: var(--oem-panel-bg, #0A0F18);
 }
 
 .device-panel h3 {
   margin: 0 0 16px;
-  color: #aaa;
+  color: var(--oem-text, #D6DFE9);
   font-size: 14px;
+  font-weight: 600;
 }
 
 .device-list {
@@ -237,18 +241,21 @@ onMounted(() => {
   align-items: center;
   gap: 12px;
   padding: 12px;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
-  background: #2a2a3e;
+  background: var(--oem-panel-bg-2, #0E1522);
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .device-item:hover {
-  background: #3a3a4e;
+  background: var(--oem-hover, #16202E);
+  border-color: var(--oem-primary, #3B82F6);
 }
 
 .device-item.active {
-  background: #3b82f6;
+  background: rgba(59, 130, 246, 0.15);
+  border-color: var(--oem-primary, #3B82F6);
 }
 
 .device-icon {
@@ -260,17 +267,17 @@ onMounted(() => {
 }
 
 .device-name {
-  color: #fff;
+  color: var(--oem-text, #D6DFE9);
   font-size: 13px;
 }
 
 .device-type {
-  color: #888;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 11px;
 }
 
 .selected-indicator {
-  color: #fff;
+  color: var(--oem-primary, #3B82F6);
   font-weight: bold;
 }
 </style>

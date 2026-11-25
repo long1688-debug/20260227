@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 use chrono::Utc;
@@ -45,17 +45,225 @@ pub struct ScanResult {
     pub scan_duration_ms: u64,
 }
 
+/// 🎯 设备缓存结构体
+/// 用于缓存已发现的摄像机设备，避免重复扫描
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CameraCache {
+    pub cameras: Vec<DiscoveredCamera>,
+    pub cached_at: u64,  // 缓存时间戳
+    pub expires_at: u64, // 过期时间戳
+}
+
+impl CameraCache {
+    /// 创建新的缓存（默认有效期30分钟）
+    pub fn new(cameras: Vec<DiscoveredCamera>) -> Self {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        CameraCache {
+            cameras,
+            cached_at: now,
+            expires_at: now + 1800, // 30分钟过期
+        }
+    }
+
+    /// 检查缓存是否过期
+    pub fn is_expired(&self) -> bool {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        now > self.expires_at
+    }
+
+    /// 检查缓存是否有效（未过期且非空）
+    pub fn is_valid(&self) -> bool {
+        !self.is_expired() && !self.cameras.is_empty()
+    }
+
+    /// 获取缓存中的设备（只返回在线的设备）
+    pub fn get_online_cameras(&self) -> Vec<DiscoveredCamera> {
+        // 这里可以添加在线验证逻辑
+        self.cameras.clone()
+    }
+}
+
 const ONVIF_MULTICAST_ADDR: &str = "239.255.255.250";
 const ONVIF_MULTICAST_PORT: u16 = 3702;
 
 // 常见摄像机端口（ONVIF端口2000优先，确保ONVIF设备能被正确识别）
-const COMMON_CAMERA_PORTS: &[u16] = &[2000, 80, 554, 8000, 8080, 8899, 37777, 37778];
+// 🚀 优化：减少端口数量，提高扫描速度
+// 只保留最常用的端口：2000(ONVIF)、80(HTTP)、554(RTSP)
+const COMMON_CAMERA_PORTS: &[u16] = &[2000, 80, 554];
 
 pub struct CameraDiscovery;
+
+/// 🎯 扫描策略枚举
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum ScanStrategy {
+    /// 快速模式：仅使用 ONVIF 多播发现（2-3秒）
+    Fast,
+    /// 平衡模式：ONVIF + 子网扫描（5-8秒）
+    Balanced,
+    /// 完整模式：ONVIF + 子网扫描 + 跨网段扫描（10-15秒）
+    Thorough,
+    /// 缓存优先：先检查缓存，缓存过期再扫描
+    CacheFirst,
+}
 
 impl CameraDiscovery {
     pub fn new() -> Self {
         CameraDiscovery
+    }
+
+    /// 🎯 智能扫描：根据策略选择扫描方式
+    pub async fn smart_discover(&self, strategy: ScanStrategy, timeout_secs: u64) -> ScanResult {
+        match strategy {
+            ScanStrategy::Fast => self.fast_discover(timeout_secs).await,
+            ScanStrategy::Balanced => self.discover_all(timeout_secs).await,
+            ScanStrategy::Thorough => self.thorough_discover(timeout_secs).await,
+            ScanStrategy::CacheFirst => self.cache_first_discover(timeout_secs).await,
+        }
+    }
+
+    /// 快速扫描：仅使用 ONVIF 多播发现
+    async fn fast_discover(&self, timeout_secs: u64) -> ScanResult {
+        let start = std::time::Instant::now();
+        log::info!("开始快速扫描（仅ONVIF多播发现）...");
+
+        let cameras = self.discover_onvif(timeout_secs).await;
+        let duration = start.elapsed().as_millis();
+
+        log::info!("快速扫描完成，共发现 {} 个设备，耗时 {}ms", cameras.len(), duration);
+
+        ScanResult {
+            cameras,
+            scan_duration_ms: duration as u64,
+        }
+    }
+
+    /// 完整扫描：ONVIF + 子网扫描 + 跨网段扫描
+    async fn thorough_discover(&self, timeout_secs: u64) -> ScanResult {
+        let start = std::time::Instant::now();
+        log::info!("开始完整扫描（ONVIF + 子网 + 跨网段）...");
+
+        // 🎯 只使用ONVIF协议和子网扫描，删除厂商私有协议
+        // 所有支持ONVIF标准的摄像机都能被发现，无需区分厂商
+        let onvif_future = self.discover_onvif(timeout_secs);
+        let subnet_scan_future = self.scan_local_subnet(timeout_secs);
+        let cross_subnet_scan_future = self.scan_configured_subnets(timeout_secs);
+
+        let (onvif_result, subnet_result, cross_subnet_result) =
+            tokio::join!(onvif_future, subnet_scan_future, cross_subnet_scan_future);
+
+        //  合并结果并去重 - ONVIF协议优先
+        let mut cameras = Vec::new();
+        let mut seen: HashMap<String, bool> = HashMap::new();
+
+        // 优先添加ONVIF发现的设备
+        for camera in onvif_result.into_iter() {
+            let ip_only = if let Some(pos) = camera.address.rfind(':') {
+                camera.address[..pos].to_string()
+            } else {
+                camera.address.clone()
+            };
+
+            if !seen.contains_key(&ip_only) {
+                seen.insert(ip_only, true);
+                cameras.push(camera);
+            }
+        }
+
+        // 然后添加子网扫描发现的设备（去重）
+        for camera in subnet_result {
+            let ip_only = if let Some(pos) = camera.address.rfind(':') {
+                camera.address[..pos].to_string()
+            } else {
+                camera.address.clone()
+            };
+
+            if !seen.contains_key(&ip_only) {
+                seen.insert(ip_only, true);
+                cameras.push(camera);
+            }
+        }
+
+        // 🎯 添加跨网段扫描发现的设备（去重）
+        for camera in cross_subnet_result {
+            let ip_only = if let Some(pos) = camera.address.rfind(':') {
+                camera.address[..pos].to_string()
+            } else {
+                camera.address.clone()
+            };
+
+            if !seen.contains_key(&ip_only) {
+                seen.insert(ip_only, true);
+                cameras.push(camera);
+            }
+        }
+
+        let duration = start.elapsed().as_millis();
+
+        log::info!("完整扫描完成，共发现 {} 个设备，耗时 {}ms", cameras.len(), duration);
+
+        ScanResult {
+            cameras,
+            scan_duration_ms: duration as u64,
+        }
+    }
+
+    /// 缓存优先扫描：先检查缓存，缓存过期再扫描
+    async fn cache_first_discover(&self, timeout_secs: u64) -> ScanResult {
+        // 🎯 检查缓存文件是否存在
+        if let Ok(cache_file) = self.get_cache_file_path() {
+            if let Ok(content) = std::fs::read_to_string(&cache_file) {
+                if let Ok(cache) = serde_json::from_str::<CameraCache>(&content) {
+                    if cache.is_valid() {
+                        log::info!("使用缓存数据，共 {} 个设备", cache.cameras.len());
+                        let duration = std::time::Instant::now().elapsed().as_millis();
+                        return ScanResult {
+                            cameras: cache.cameras,
+                            scan_duration_ms: duration as u64,
+                        };
+                    } else {
+                        log::info!("缓存已过期，重新扫描...");
+                    }
+                }
+            }
+        }
+
+        // 缓存不存在或已过期，执行扫描
+        let result = self.discover_all(timeout_secs).await;
+
+        // 保存扫描结果到缓存
+        if let Err(e) = self.save_cache(&result.cameras) {
+            log::warn!("保存缓存失败: {}", e);
+        }
+
+        result
+    }
+
+    /// 获取缓存文件路径
+    pub fn get_cache_file_path(&self) -> Result<String, String> {
+        let app_data_dir = dirs::data_dir()
+            .ok_or_else(|| "无法获取应用数据目录".to_string())?;
+        let cache_dir = app_data_dir.join("camera_discovery");
+        std::fs::create_dir_all(&cache_dir)
+            .map_err(|e| format!("创建缓存目录失败: {}", e))?;
+        Ok(cache_dir.join("camera_cache.json").to_string_lossy().to_string())
+    }
+
+    /// 保存扫描结果到缓存
+    pub fn save_cache(&self, cameras: &[DiscoveredCamera]) -> Result<(), String> {
+        let cache = CameraCache::new(cameras.to_vec());
+        let cache_file = self.get_cache_file_path()?;
+        let content = serde_json::to_string_pretty(&cache)
+            .map_err(|e| format!("序列化缓存失败: {}", e))?;
+        std::fs::write(&cache_file, content)
+            .map_err(|e| format!("写入缓存文件失败: {}", e))?;
+        log::info!("缓存已保存到: {}", cache_file);
+        Ok(())
     }
 
     pub async fn discover_all(&self, timeout_secs: u64) -> ScanResult {
@@ -134,9 +342,9 @@ impl CameraDiscovery {
         // ONVIF WS-Discovery Probe 消息
         let probe_message = r#"<?xml version="1.0" encoding="UTF-8"?>
 <e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope"
-            xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing"
-            xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"
-            xmlns:dn="http://www.onvif.org/ver10/network/wsdl">
+    xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing"
+    xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"
+    xmlns:dn="http://www.onvif.org/ver10/network/wsdl">
     <e:Header>
         <w:MessageID>uuid:{}</w:MessageID>
         <w:To e:mustUnderstand="true">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To>
@@ -153,63 +361,110 @@ impl CameraDiscovery {
         use std::time::Duration;
         use uuid::Uuid;
 
+        // 🎯 关键优化：获取所有网络接口，为每个接口创建 socket
+        // 参考代码（eb4）的做法：确保多播消息能发送到所有网络
+        let local_addresses = match enumerate_local_addresses() {
+            Ok(addrs) => addrs,
+            Err(e) => {
+                log::error!("获取本地网络地址失败: {}", e);
+                return cameras;
+            }
+        };
+
+        log::info!("检测到 {} 个网络接口，将发送 ONVIF Probe 到每个接口", local_addresses.len());
+
         // 生成唯一的 MessageID
         let message_id = Uuid::new_v4().to_string();
         let probe_xml = probe_message.replace("{}", &message_id);
         let probe_bytes = probe_xml.as_bytes();
 
-        // 创建 UDP socket 并设置多播
-        let socket = match UdpSocket::bind("0.0.0.0:0") {
-            Ok(s) => s,
-            Err(e) => {
-                log::error!("创建 UDP socket 失败: {}", e);
-                return cameras;
-            }
-        };
-
-        socket.set_broadcast(true).ok();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(timeout_secs)))
-            .ok();
-
-        // 发送 Probe 消息到 ONVIF 多播地址
+        // 🎯 关键优化：为每个网络接口创建 socket 并发送 Probe
+        // 这样确保多播消息能通过所有网络接口发送
+        let mut sockets = Vec::new();
         let multicast_addr = format!("{}:{}", ONVIF_MULTICAST_ADDR, ONVIF_MULTICAST_PORT);
 
-        if let Err(e) = socket.send_to(probe_bytes, &multicast_addr) {
-            log::error!("发送 ONVIF Probe 失败: {}", e);
+        for local_addr in &local_addresses {
+            match UdpSocket::bind(format!("{}:0", local_addr)) {
+                Ok(socket) => {
+                    if let Err(e) = socket.set_broadcast(true) {
+                        log::warn!("设置广播失败 ({}): {}", local_addr, e);
+                        continue;
+                    }
+                    if let Err(e) = socket.set_read_timeout(Some(Duration::from_secs(timeout_secs))) {
+                        log::warn!("设置读取超时失败 ({}): {}", local_addr, e);
+                        continue;
+                    }
+
+                    // 发送 Probe 消息到 ONVIF 多播地址
+                    match socket.send_to(probe_bytes, &multicast_addr) {
+                        Ok(_) => {
+                            log::info!("ONVIF Probe 已发送到接口 {} ({})", local_addr, multicast_addr);
+                            sockets.push(socket);
+                        }
+                        Err(e) => {
+                            log::warn!("发送 ONVIF Probe 失败 ({}): {}", local_addr, e);
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::warn!("创建 socket 失败 ({}): {}", local_addr, e);
+                }
+            }
+        }
+
+        if sockets.is_empty() {
+            log::error!("无法创建任何 socket 用于 ONVIF 发现");
             return cameras;
         }
 
-        log::info!("ONVIF Probe 已发送到 {}", multicast_addr);
-
-        // 接收响应
+        // 🎯 关键优化：从所有 socket 接收响应
+        // 参考代码（eb4）使用 select 等待所有 socket 的响应
         let mut buffer = [0u8; 8192];
         let start_time = std::time::Instant::now();
         let timeout_duration = Duration::from_secs(timeout_secs);
 
+        // 使用 select 等待所有 socket 的响应
         while start_time.elapsed() < timeout_duration {
-            match socket.recv_from(&mut buffer) {
-                Ok((size, addr)) => {
-                    let response = String::from_utf8_lossy(&buffer[..size]);
+            use std::collections::HashSet;
+            let mut processed_addresses = HashSet::new();
 
-                    // 解析响应中的设备信息
-                    if let Some(device_info) = parse_onvif_response(&response, &addr.to_string()) {
-                        // 去重检查
-                        if !cameras.iter().any(|c| c.address == device_info.address) {
-                            log::info!(
-                                "发现 ONVIF 设备: {} ({})",
-                                device_info.address,
-                                device_info.name.as_deref().unwrap_or("Unknown")
-                            );
-                            cameras.push(device_info);
+            for socket in &sockets {
+                match socket.recv_from(&mut buffer) {
+                    Ok((size, addr)) => {
+                        // 避免重复处理同一地址的响应
+                        if processed_addresses.contains(&addr) {
+                            continue;
+                        }
+                        processed_addresses.insert(addr);
+
+                        let response = String::from_utf8_lossy(&buffer[..size]);
+
+                        // 解析响应中的设备信息
+                        if let Some(device_info) = parse_onvif_response(&response, &addr.to_string()) {
+                            // 去重检查
+                            if !cameras.iter().any(|c| c.address == device_info.address) {
+                                log::info!(
+                                    "发现 ONVIF 设备: {} ({})",
+                                    device_info.address,
+                                    device_info.name.as_deref().unwrap_or("Unknown")
+                                );
+                                cameras.push(device_info);
+                            }
                         }
                     }
-                }
-                Err(_) => {
-                    // 超时或错误，继续等待
-                    break;
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        // 非阻塞读取，没有数据可用
+                        continue;
+                    }
+                    Err(_) => {
+                        // 超时或错误，继续等待
+                        break;
+                    }
                 }
             }
+
+            // 短暂休眠，避免 CPU 占用过高
+            std::thread::sleep(Duration::from_millis(10));
         }
 
         log::info!("ONVIF 发现完成，共发现 {} 个设备", cameras.len());
@@ -1469,7 +1724,15 @@ pub fn get_local_ip() -> Option<String> {
     // Windows: 优先选择 WLAN（无线网卡）IP，if_addrs 在 Windows 返回 GUID 无法按名字识别无线网卡
     #[cfg(target_os = "windows")]
     if let Some(ip) = get_wlan_ip_windows() {
-        log::debug!("[get_local_ip] 选择WLAN IP: {}", ip);
+        static LAST_LOGGED_WLAN_IP: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+            std::sync::OnceLock::new();
+        let last_logged_ip = LAST_LOGGED_WLAN_IP.get_or_init(|| std::sync::Mutex::new(None));
+        if let Ok(mut last_ip) = last_logged_ip.lock() {
+            if last_ip.as_deref() != Some(ip.as_str()) {
+                log::debug!("[get_local_ip] 选择WLAN IP: {}", ip);
+                *last_ip = Some(ip.clone());
+            }
+        }
         return Some(ip);
     }
 
@@ -1542,10 +1805,13 @@ pub fn get_local_ip() -> Option<String> {
 #[cfg(target_os = "windows")]
 fn get_wlan_ip_windows() -> Option<String> {
     let ps = "Get-NetAdapter | Where-Object {$_.Status -eq 'Up' -and ($_.InterfaceType -eq 71 -or $_.PhysicalMediaType -eq 'Native 802.11' -or $_.Name -match 'WLAN|Wi-Fi|无线')} | ForEach-Object { (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress } | Select-Object -First 1";
-    let output = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
-        .output()
-        .ok()?;
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", ps]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd.output().ok()?;
     let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if s.is_empty() || !s.contains('.') {
         None
@@ -1692,4 +1958,45 @@ impl DiscoveredCamera {
         }
         self
     }
+}
+
+/// 🎯 枚举所有本地网络接口的 IP 地址
+/// 参考代码（eb4）的实现：为每个网络接口发送 ONVIF Probe
+fn enumerate_local_addresses() -> Result<Vec<String>, String> {
+    use if_addrs::get_if_addrs;
+
+    let interfaces = get_if_addrs()
+        .map_err(|e| format!("获取网络接口失败: {}", e))?;
+
+    let mut addresses = Vec::new();
+
+    for iface in interfaces {
+        // 跳过回环接口
+        if iface.is_loopback() {
+            continue;
+        }
+
+        // 只处理 IPv4 地址
+        if let std::net::IpAddr::V4(ip) = iface.ip() {
+            // 跳过常见的虚拟网卡和特殊地址
+            let octets = ip.octets();
+            if octets[0] == 127 {
+                continue; // 回环
+            }
+            if octets[0] == 169 && octets[1] == 254 {
+                continue; // link-local
+            }
+            if octets[0] == 172 && octets[1] >= 17 && octets[1] <= 31 {
+                continue; // docker/内部虚拟网段
+            }
+
+            addresses.push(ip.to_string());
+        }
+    }
+
+    if addresses.is_empty() {
+        log::warn!("未找到有效的网络接口地址");
+    }
+
+    Ok(addresses)
 }

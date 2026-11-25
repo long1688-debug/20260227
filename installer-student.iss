@@ -41,6 +41,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 AlwaysShowDirOnReadyPage=yes
 DisableProgramGroupPage=yes
+; ---- 安装/卸载时自动关闭正在运行的应用 ----
+CloseApplications=yes
 
 [Languages]
 Name: "SimpChinese"; MessagesFile:"F:\20260227\ChineseSimplified.isl"
@@ -60,15 +62,13 @@ Name: "{app}\models"
 [Files]
 ; ---- 共享运行时 DLL (158 个, 含 GStreamer 核心 + DirectML + 编解码器) ----
 ; 关键运行时 DLL - 必须安装
-Source: "tauri-app\target\release\*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "tauri-app\target\release\*.dll"; DestDir: "{app}"; Excludes: "DirectML.dll;onnxruntime_providers_cuda.dll;onnxruntime_providers_shared.dll;onnxruntime_providers_tensorrt.dll;onnxruntime_providers_nv_tensorrt_rtx.dll;MRCamera.dll;MediaCoreX.dll;VCAM_x64.dll;VCAM_x86.dll;libavserver_MT.dll"; Flags: ignoreversion
 ; ---- GStreamer 插件 ----
 Source: "tauri-app\target\release\lib\gstreamer-1.0\*"; DestDir: "{app}\lib\gstreamer-1.0"; Flags: ignoreversion recursesubdirs
 ; ---- 学生端主程序 ----
 Source: "tauri-app\target\release\training-teaching-student.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: skipifsourcedoesntexist ignoreversion
 ; ---- 前端产物 ----
-Source: "tauri-app\dist\student\*"; DestDir: "{app}\dist\student"; Flags: ignoreversion recursesubdirs
-; ---- Whisper 语音模型 (学生端需要语音识别) ----
-Source: "tauri-app\models\ggml-base.bin"; DestDir: "{app}\models"; Flags: skipifsourcedoesntexist ignoreversion
+Source: "tauri-app\dist\student\*"; DestDir: "{app}\dist\student"; Excludes: "models\*;ort\*;mediapipe\*;mobile-app.html;desktop-overlay.html;annotation.css"; Flags: ignoreversion recursesubdirs
 ; ---- VC++ Runtime ----
 Source: "tauri-app\src-tauri\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 ; ---- 诊断工具 ----
@@ -88,6 +88,9 @@ Root: HKLM; Subkey: "Software\{#MyAppName}"; ValueType: string; ValueName: "Inst
 Root: HKLM; Subkey: "Software\{#MyAppName}"; ValueType: string; ValueName: "Version"; ValueData: "2.0.0"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: """{app}\{#MyAppExeName}"" --autostart"; Flags: uninsdeletevalue; Tasks: autostartapp
 
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+
 [Code]
 function NeedInstallVCRedist: Boolean;
 begin
@@ -99,10 +102,25 @@ var
   WebView2Key: String;
 begin
   Result := True;
-  if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-463b-9f27-9e9e8b9e9e9e}', 'pv', WebView2Key) then
+  // 检查多个可能的 WebView2 安装位置
+  if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', WebView2Key) then
     Exit;
-  if RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-463b-9f27-9e9e8b9e9e9e}', 'pv', WebView2Key) then
+  if RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', WebView2Key) then
     Exit;
-  if MsgBox('未检测到 WebView2 Runtime，学生端需要此组件才能运行。' #13#10 '是否继续安装？', mbConfirmation, MB_YESNO) = IDNO then
+  // 也检查用户级安装
+  if RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', WebView2Key) then
+    Exit;
+  if MsgBox('未检测到 WebView2 Runtime，学生端需要此组件才能运行。' #13#10 #13#10 +
+            'WebView2 是 Microsoft Edge 浏览器的核心组件，' #13#10 +
+            '用于运行应用程序的内嵌网页界面。' #13#10 #13#10 +
+            '是否继续安装？点击"是"将使用系统内置的 Edge 组件。', mbConfirmation, MB_YESNO) = IDNO then
     Result := False;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+    Exec('taskkill', '/F /IM TrainingTeachingSystem-Student.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;

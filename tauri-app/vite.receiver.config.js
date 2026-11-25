@@ -23,6 +23,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@oem': path.resolve(__dirname, './src/oem', process.env.VITE_OEM || 'default'),
     },
     modules: [
       path.resolve(__dirname, '../node_modules'),

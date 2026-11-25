@@ -3,7 +3,7 @@
 
 import { create } from 'zustand';
 import { CellConfig, LAYOUT_INDICES, LayoutIndex } from '../types/layout';
-import { initLayout, createFreeCell, snapToGrid } from '../utils/layoutEngine';
+import { initLayout, createFreeCell, snapToGrid, LAYOUT_REGISTRY } from '../utils/layoutEngine';
 
 // 每个布局的独立状态
 interface LayoutStateSnapshot {
@@ -314,7 +314,6 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
 // 选择器：获取当前布局定义
 export const useCurrentLayout = () => {
   const currentIndex = useLayoutStore(state => state.currentIndex);
-  const { LAYOUT_REGISTRY } = require('../utils/layoutEngine');
   return LAYOUT_REGISTRY[currentIndex];
 };
 

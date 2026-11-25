@@ -221,7 +221,6 @@
               :show-labels="poseConfig.showLabels"
             />
           </div>
-
         </div>
 
         <!-- 视频控制栏 -->
@@ -303,9 +302,28 @@
             >
               {{ examStartBtnText }}
             </button>
+
+            <button
+              v-if="currentMode === 'detection' && isDetecting"
+              :class="['control-btn', isAnnotating ? 'danger' : 'primary']"
+              @click="toggleAnnotation"
+            >
+              {{ isAnnotating ? '✗ 退出标注' : '✎ 标注反馈' }}
+            </button>
           </div>
         </div>
       </div>
+
+      <FeedbackToolbar
+        v-if="isAnnotating && currentMode === 'detection'"
+        :visible="isAnnotating"
+        :detections="detections"
+        :image-data="currentImageData"
+        :mode="currentMode"
+        :model-version="visionStore.detectionMode || 'local'"
+        :selected-index="selectedDetectionIndex"
+        @start-select="() => {}"
+      />
 
       <!-- 右侧：控制面板 -->
       <div class="control-panel">
@@ -440,6 +458,8 @@
               <span>最低: {{ Math.min(...focusHistory).toFixed(1) }}%</span>
             </div>
           </div>
+
+          <TrainingPanel />
         </div>
 
         <!-- 🧍 姿态分析模式 -->
@@ -907,12 +927,21 @@
 
                 <!-- SOP子标签页 -->
                 <el-tabs v-model="sopSubTab">
-                  <el-tab-pane label="📋 SOP管理" name="management">
+                  <el-tab-pane
+                    label="📋 SOP管理"
+                    name="management"
+                  >
                     <SOPManagement @use-sop="handleUseSOP" />
                   </el-tab-pane>
 
-                  <el-tab-pane label="▶️ SOP执行" name="execution">
-                    <div v-if="!selectedSOPForExam" class="empty-sop-state">
+                  <el-tab-pane
+                    label="▶️ SOP执行"
+                    name="execution"
+                  >
+                    <div
+                      v-if="!selectedSOPForExam"
+                      class="empty-sop-state"
+                    >
                       <p>请先在SOP管理中选择一个SOP</p>
                     </div>
                     <SOPExecutionPanel
@@ -924,41 +953,86 @@
                     />
                   </el-tab-pane>
 
-                  <el-tab-pane label="📊 评分结果" name="sop-results">
+                  <el-tab-pane
+                    label="📊 评分结果"
+                    name="sop-results"
+                  >
                     <div class="sop-results-panel">
-                      <div v-if="sopResults.length === 0" class="empty-results">
+                      <div
+                        v-if="sopResults.length === 0"
+                        class="empty-results"
+                      >
                         <p>暂无SOP评分结果</p>
                       </div>
-                      <el-table v-else :data="sopResults" size="small">
-                        <el-table-column prop="sopName" label="SOP名称" width="200" />
-                        <el-table-column prop="timestamp" label="时间" width="180" />
-                        <el-table-column prop="totalScore" label="总分" width="100">
+                      <el-table
+                        v-else
+                        :data="sopResults"
+                        size="small"
+                      >
+                        <el-table-column
+                          prop="sopName"
+                          label="SOP名称"
+                          width="200"
+                        />
+                        <el-table-column
+                          prop="timestamp"
+                          label="时间"
+                          width="180"
+                        />
+                        <el-table-column
+                          prop="totalScore"
+                          label="总分"
+                          width="100"
+                        >
                           <template #default="{ row }">
                             <span :class="['score-value', { high: row.totalScore >= 90, mid: row.totalScore >= 60 && row.totalScore < 90, low: row.totalScore < 60 }]">
                               {{ row.totalScore.toFixed(1) }}分
                             </span>
                           </template>
                         </el-table-column>
-                        <el-table-column prop="vetoTriggered" label="否决" width="80">
+                        <el-table-column
+                          prop="vetoTriggered"
+                          label="否决"
+                          width="80"
+                        >
                           <template #default="{ row }">
-                            <el-tag :type="row.vetoTriggered ? 'danger' : 'success'" size="small">
+                            <el-tag
+                              :type="row.vetoTriggered ? 'danger' : 'success'"
+                              size="small"
+                            >
                               {{ row.vetoTriggered ? '是' : '否' }}
                             </el-tag>
                           </template>
                         </el-table-column>
-                        <el-table-column prop="needsReview" label="需复核" width="80">
+                        <el-table-column
+                          prop="needsReview"
+                          label="需复核"
+                          width="80"
+                        >
                           <template #default="{ row }">
-                            <el-tag :type="row.needsReview ? 'warning' : 'success'" size="small">
+                            <el-tag
+                              :type="row.needsReview ? 'warning' : 'success'"
+                              size="small"
+                            >
                               {{ row.needsReview ? '是' : '否' }}
                             </el-tag>
                           </template>
                         </el-table-column>
-                        <el-table-column label="操作" width="150">
+                        <el-table-column
+                          label="操作"
+                          width="150"
+                        >
                           <template #default="{ row }">
-                            <button class="small-btn" @click="viewSOPResultDetail(row)">
+                            <button
+                              class="small-btn"
+                              @click="viewSOPResultDetail(row)"
+                            >
                               详情
                             </button>
-                            <button class="small-btn" @click="exportSOPResult(row)">
+                            <button
+                              class="small-btn"
+                              @click="exportSOPResult(row)"
+                            >
                               导出
                             </button>
                           </template>
@@ -1255,6 +1329,106 @@
       </template>
     </el-dialog>
 
+    <!-- 新建任务对话框 -->
+    <el-dialog
+      v-model="showCreateTaskDialog"
+      title="新建任务"
+      width="520px"
+    >
+      <el-form
+        :model="newTask"
+        label-width="90px"
+      >
+        <el-form-item label="任务名称">
+          <el-input
+            v-model="newTask.name"
+            placeholder="请输入任务名称"
+          />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input
+            v-model="newTask.description"
+            type="textarea"
+            :rows="3"
+            placeholder="任务要求与说明"
+          />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select
+            v-model="newTask.type"
+            placeholder="请选择"
+          >
+            <el-option
+              v-for="t in ['实操', '理论', '考核']"
+              :key="t"
+              :label="t"
+              :value="t"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="截止日期">
+          <el-input
+            v-model="newTask.deadline"
+            placeholder="如 2026-12-31"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showCreateTaskDialog = false">取消</el-button>
+        <el-button
+          type="primary"
+          @click="createTask"
+        >创建</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 新建实训对话框 -->
+    <el-dialog
+      v-model="showCreateTrainingDialog"
+      title="新建实训"
+      width="520px"
+    >
+      <el-form
+        :model="newTraining"
+        label-width="90px"
+      >
+        <el-form-item label="实训名称">
+          <el-input
+            v-model="newTraining.name"
+            placeholder="请输入实训名称"
+          />
+        </el-form-item>
+        <el-form-item label="关联任务">
+          <el-select
+            v-model="newTraining.taskId"
+            placeholder="请选择任务（可选）"
+            clearable
+          >
+            <el-option
+              v-for="task in taskList"
+              :key="task.id"
+              :label="task.name"
+              :value="task.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="参与学生">
+          <el-input-number
+            v-model="newTraining.studentCount"
+            :min="0"
+            :max="200"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showCreateTrainingDialog = false">取消</el-button>
+        <el-button
+          type="primary"
+          @click="createTraining"
+        >创建</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 视频预览对话框 -->
     <el-dialog
       v-model="showVideoPreviewDialog"
@@ -1369,6 +1543,9 @@ import SOPManagement from '@/components/SOPManagement.vue'
 import SOPExecutionPanel from '@/components/SOPExecutionPanel.vue'
 import { SOPStateMachine } from '@/services/sopStateMachine'
 import { SOPScoringEngine } from '@/services/sopScoringEngine'
+import FeedbackToolbar from '@/components/FeedbackToolbar.vue'
+import TrainingPanel from '@/components/TrainingPanel.vue'
+import { useFeedbackStore } from '@/stores/feedbackStore'
 
 const props = defineProps({
   // 外部传入的摄像头流（来自主界面信号源）
@@ -1447,6 +1624,37 @@ const handleResize = () => {
 // 检测配置（YOLO 模型状态通过 visionStore 获取）
 const isDetecting = ref(false)
 const detections = ref([])
+
+const feedbackStore = useFeedbackStore()
+const isAnnotating = ref(false)
+const currentImageData = ref(null)
+const selectedDetectionIndex = ref(-1)
+
+function captureCurrentFrame() {
+  const videoEl = sourceVideo.value
+  if (!videoEl || videoEl.videoWidth === 0) {return null}
+  const canvas = document.createElement('canvas')
+  canvas.width = videoEl.videoWidth
+  canvas.height = videoEl.videoHeight
+  canvas.getContext('2d').drawImage(videoEl, 0, 0)
+  return {
+    base64: canvas.toDataURL('image/jpeg', 0.8),
+    width: canvas.width,
+    height: canvas.height,
+  }
+}
+
+function toggleAnnotation() {
+  isAnnotating.value = !isAnnotating.value
+  if (isAnnotating.value) {
+    feedbackStore.loadFromLocalStorage()
+  }
+}
+
+function onDetectionClick(index) {
+  selectedDetectionIndex.value = index
+}
+
 const detectionConfig = reactive({
   detectObjects: true,
   detectFaces: true,
@@ -1651,6 +1859,19 @@ const newExam = reactive({
 const newStudent = reactive({
   name: '',
   id: ''
+})
+
+const newTask = reactive({
+  name: '',
+  description: '',
+  type: '实操',
+  deadline: ''
+})
+
+const newTraining = reactive({
+  name: '',
+  taskId: null,
+  studentCount: 0
 })
 
 // 占位文本
@@ -2792,6 +3013,11 @@ const startDetection = async () => {
     // 绘制检测结果到 overlay canvas
     drawDetections()
 
+    // 标注模式：捕获当前帧供 FeedbackToolbar 使用
+    if (isAnnotating.value) {
+      currentImageData.value = captureCurrentFrame()
+    }
+
     // 调度下一帧
     if (isDetecting.value) {
       animationId = requestAnimationFrame(detectFrame)
@@ -3271,7 +3497,7 @@ const editTask = async (task) => {
     Object.assign(task, data)
     ElMessage.success('任务已更新')
   } catch (e) {
-    if (e === 'cancel' || e?.action === 'cancel') return
+    if (e === 'cancel' || e?.action === 'cancel') {return}
     console.error('[VisionAnalysis] 编辑任务失败:', e)
     ElMessage.error('编辑任务失败')
   }
@@ -3302,11 +3528,52 @@ const deleteTask = async (task) => {
   try {
     await apiService.delete(`/api/tasks/${task.id}`)
     const idx = taskList.value.findIndex(t => t.id === task.id)
-    if (idx >= 0) taskList.value.splice(idx, 1)
+    if (idx >= 0) {taskList.value.splice(idx, 1)}
     ElMessage.success('任务已删除')
   } catch (e) {
     console.error('[VisionAnalysis] 删除任务失败:', e)
     ElMessage.error('删除任务失败')
+  }
+}
+
+const createTask = async () => {
+  if (!newTask.name.trim()) {ElMessage.warning('任务名称不能为空'); return}
+  try {
+    const res = await apiService.post('/api/tasks', {
+      name: newTask.name.trim(),
+      description: newTask.description.trim(),
+      type: newTask.type,
+      deadline: newTask.deadline,
+      status: 'draft'
+    })
+    const task = res?.data || res
+    if (task && task.id) {taskList.value.unshift(task)}
+    showCreateTaskDialog.value = false
+    Object.assign(newTask, { name: '', description: '', type: '实操', deadline: '' })
+    ElMessage.success('任务已创建')
+  } catch (e) {
+    console.error('[VisionAnalysis] 创建任务失败:', e)
+    ElMessage.error('创建任务失败')
+  }
+}
+
+const createTraining = async () => {
+  if (!newTraining.name.trim()) {ElMessage.warning('实训名称不能为空'); return}
+  try {
+    const res = await apiService.post('/api/trainings', {
+      name: newTraining.name.trim(),
+      taskId: newTraining.taskId || null,
+      studentCount: newTraining.studentCount,
+      progress: 0
+    })
+    const training = res?.data || res
+    if (training && training.id) {trainingList.value.unshift(training)}
+    showCreateTrainingDialog.value = false
+    Object.assign(newTraining, { name: '', taskId: null, studentCount: 0 })
+    ElMessage.success('实训已创建')
+  } catch (e) {
+    console.error('[VisionAnalysis] 创建实训失败:', e)
+    ElMessage.error('创建实训失败')
   }
 }
 
@@ -3636,7 +3903,7 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   z-index: 1000;
   display: flex;
   flex-direction: column;
@@ -3648,8 +3915,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 15px 20px;
-  background: #1A2A3A;
-  border-bottom: 1px solid #2d3a4f;
+  background: var(--oem-border, #1B2432);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   .title-section {
     .main-title {
@@ -3661,7 +3928,7 @@ onUnmounted(() => {
 
     .subtitle {
       font-size: 12px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 
@@ -3677,7 +3944,7 @@ onUnmounted(() => {
       background: transparent;
       border: 1px solid transparent;
       border-radius: 20px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       cursor: pointer;
       transition: all 0.3s;
 
@@ -3713,9 +3980,9 @@ onUnmounted(() => {
       align-items: center;
       justify-content: center;
       background: transparent;
-      border: 1px solid #2d3a4f;
+      border: 1px solid var(--oem-border, #1B2432);
       border-radius: 6px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       cursor: pointer;
       transition: all 0.3s;
 
@@ -3835,7 +4102,7 @@ onUnmounted(() => {
 
       .placeholder-content {
         text-align: center;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
 
         .placeholder-icon {
           font-size: 64px;
@@ -3859,14 +4126,14 @@ onUnmounted(() => {
 
       .focus-label {
         font-size: 12px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         margin-bottom: 5px;
       }
 
       .focus-bar {
         width: 100px;
         height: 6px;
-        background: #2d3a4f;
+        background: var(--oem-border, #1B2432);
         border-radius: 3px;
         overflow: hidden;
 
@@ -3927,7 +4194,7 @@ onUnmounted(() => {
     align-items: center;
     margin-top: 15px;
     padding: 15px;
-    background: #1A2A3A;
+    background: var(--oem-border, #1B2432);
     border-radius: 12px;
 
     .source-selector {
@@ -3937,9 +4204,9 @@ onUnmounted(() => {
       .source-btn {
         padding: 8px 16px;
         background: transparent;
-        border: 1px solid #2d3a4f;
+        border: 1px solid var(--oem-border, #1B2432);
         border-radius: 20px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         cursor: pointer;
         transition: all 0.3s;
 
@@ -3966,7 +4233,7 @@ onUnmounted(() => {
         align-items: center;
         gap: 6px;
         font-size: 11px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         padding: 4px 10px;
         border-radius: 12px;
         background: rgba(255,255,255,0.05);
@@ -3984,7 +4251,7 @@ onUnmounted(() => {
           &.ready { background: #67C23A; }
           &.loading { background: #E6A23C; animation: pulse 1s infinite; }
           &.error { background: #F56C6C; }
-          &.idle { background: #778DA9; }
+          &.idle { background: var(--oem-text-dim, #7D8DA1); }
         }
       }
 
@@ -4021,8 +4288,8 @@ onUnmounted(() => {
 // 控制面板
 .control-panel {
   width: 450px;
-  background: #141f2e;
-  border-left: 1px solid #2d3a4f;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-left: 1px solid var(--oem-border, #1B2432);
   overflow-y: auto;
 
   .panel-section {
@@ -4038,7 +4305,7 @@ onUnmounted(() => {
     h3 {
       font-size: 14px;
       font-weight: 600;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       margin: 0;
     }
   }
@@ -4051,7 +4318,7 @@ onUnmounted(() => {
   .config-label {
     display: block;
     font-size: 12px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     margin-bottom: 8px;
   }
 
@@ -4065,7 +4332,7 @@ onUnmounted(() => {
       align-items: center;
       gap: 6px;
       font-size: 13px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       cursor: pointer;
 
       input {
@@ -4100,7 +4367,7 @@ onUnmounted(() => {
     }
 
     .det-confidence {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 }
@@ -4108,7 +4375,7 @@ onUnmounted(() => {
 .empty-results {
   padding: 30px;
   text-align: center;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 // 专注度分析
@@ -4138,7 +4405,7 @@ onUnmounted(() => {
     display: flex;
     justify-content: space-between;
     font-size: 12px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 }
 
@@ -4192,7 +4459,7 @@ onUnmounted(() => {
         margin: 4px 0;
         font-size: 11px;
         line-height: 1.35;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
 
       .exam-deadline {
@@ -4209,9 +4476,9 @@ onUnmounted(() => {
       .exam-btn {
         padding: 5px 12px;
         background: transparent;
-        border: 1px solid #2d3a4f;
+        border: 1px solid var(--oem-border, #1B2432);
         border-radius: 4px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 12px;
         cursor: pointer;
 
@@ -4237,9 +4504,9 @@ onUnmounted(() => {
     width: 100%;
     padding: 12px;
     background: transparent;
-    border: 1px dashed #2d3a4f;
+    border: 1px dashed var(--oem-border, #1B2432);
     border-radius: 8px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     cursor: pointer;
 
     &:hover {
@@ -4298,7 +4565,7 @@ onUnmounted(() => {
     p {
       margin: 4px 0;
       font-size: 12px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 
@@ -4313,7 +4580,7 @@ onUnmounted(() => {
 
 .task-desc {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin: 8px 0;
 }
 
@@ -4322,14 +4589,14 @@ onUnmounted(() => {
   display: flex;
   gap: 15px;
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-bottom: 10px;
 }
 
 // 视频上传
 .upload-dropzone {
   padding: 30px;
-  border: 2px dashed #2d3a4f;
+  border: 2px dashed var(--oem-border, #1B2432);
   border-radius: 12px;
   text-align: center;
   margin-bottom: 20px;
@@ -4342,7 +4609,7 @@ onUnmounted(() => {
 
   p {
     margin: 5px 0;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 
   .upload-hint {
@@ -4396,7 +4663,7 @@ onUnmounted(() => {
 
     .stat-label {
       font-size: 12px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 }
@@ -4413,9 +4680,9 @@ onUnmounted(() => {
 .small-btn {
   padding: 4px 10px;
   background: transparent;
-  border: 1px solid #2d3a4f;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 11px;
   cursor: pointer;
 
@@ -4461,7 +4728,7 @@ onUnmounted(() => {
 
       .score-total {
         font-size: 16px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
   }
@@ -4471,7 +4738,7 @@ onUnmounted(() => {
 
     h4 {
       margin-bottom: 10px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
 
     .step-result {
@@ -4497,7 +4764,7 @@ onUnmounted(() => {
 
       .step-name {
         flex: 1;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
       }
 
       .step-score {
@@ -4512,14 +4779,14 @@ onUnmounted(() => {
 
     h4 {
       margin-bottom: 10px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
 
     p {
       padding: 12px;
       background: rgba(255, 255, 255, 0.05);
       border-radius: 6px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 }
@@ -4540,11 +4807,11 @@ onUnmounted(() => {
 }
 
 ::v-deep(.el-tabs__nav-wrap::after) {
-  background: #2d3a4f;
+  background: var(--oem-border, #1B2432);
 }
 
 ::v-deep(.el-tabs__item) {
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 13px;
 
   &.is-active {
@@ -4559,17 +4826,17 @@ onUnmounted(() => {
 ::v-deep(.el-table) {
   --el-table-bg-color: transparent;
   --el-table-tr-bg-color: transparent;
-  --el-table-header-bg-color: #1A2A3A;
-  --el-table-border-color: #2d3a4f;
-  --el-table-text-color: #E0E1DD;
+  --el-table-header-bg-color: var(--oem-border, #1B2432);
+  --el-table-border-color: var(--oem-border, #1B2432);
+  --el-table-text-color: var(--oem-text, #D6DFE9);
 }
 
 ::v-deep(.el-dialog) {
-  --el-dialog-bg-color: #1A2A3A;
+  --el-dialog-bg-color: var(--oem-border, #1B2432);
 }
 
 ::v-deep(.el-input__wrapper) {
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
 }
 
 .preview-video {
@@ -4600,7 +4867,7 @@ onUnmounted(() => {
 
     p {
       margin: 4px 0;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
 
     .alarm-time {
@@ -4619,7 +4886,7 @@ onUnmounted(() => {
     align-items: center;
     gap: 8px;
     padding: 8px;
-    background: #0F2035;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: 4px;
     margin-bottom: 4px;
 
@@ -4630,12 +4897,12 @@ onUnmounted(() => {
     .alarm-type {
       flex: 1;
       font-size: 12px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
 
     .alarm-time {
       font-size: 11px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 }
@@ -4703,9 +4970,9 @@ onUnmounted(() => {
   .clear-log-btn {
     padding: 2px 10px;
     background: transparent;
-    border: 1px solid #2d3a4f;
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 10px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 11px;
     cursor: pointer;
     transition: all 0.2s;
@@ -4733,14 +5000,14 @@ onUnmounted(() => {
       font-size: 12px;
 
       .log-time {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         font-family: monospace;
         font-size: 11px;
         flex-shrink: 0;
       }
 
       .log-objects {
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -4761,7 +5028,7 @@ onUnmounted(() => {
     align-items: center;
     justify-content: center;
     background: rgba(255, 255, 255, 0.05);
-    border: 1px solid #2d3a4f;
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 8px;
     font-size: 16px;
     cursor: pointer;
@@ -4940,7 +5207,7 @@ onUnmounted(() => {
     align-items: center;
     justify-content: center;
     padding: 60px 20px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     text-align: center;
 
     p {
@@ -4955,7 +5222,7 @@ onUnmounted(() => {
     .empty-results {
       text-align: center;
       padding: 40px;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
 }

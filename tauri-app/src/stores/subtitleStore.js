@@ -12,7 +12,7 @@ async function getSubtitlesFilePath() {
   const baseDir = await appDataDir()
   const dataDir = await join(baseDir, 'data')
   // 确保目录存在（已存在时忽略错误）
-  await mkdir(dataDir, { recursive: true }).catch(() => {})
+  await mkdir(dataDir, { recursive: true }).catch(() => { })
   return await join(dataDir, 'subtitles.json')
 }
 
@@ -51,12 +51,43 @@ export const useSubtitleStore = defineStore('subtitle', {
     showSubtitles: true,
     // 实时字幕相关状态
     isRealtimeSubtitleEnabled: false,
-    realtimeSubtitleText: ''
+    realtimeSubtitleText: '',
+    // 实时字幕译文（由本地大模型翻译得到）
+    realtimeTranslatedText: '',
+    // 翻译开关与目标语言
+    translationEnabled: false,
+    targetLanguage: '英语',
+    // 是否显示原文（关闭后仅显示译文）
+    showOriginalText: true
   }),
 
   getters: {
     hasSubtitles: (state) => state.subtitles.length > 0,
-    subtitleCount: (state) => state.subtitles.length
+    subtitleCount: (state) => state.subtitles.length,
+    // 当前应展示的原文字幕
+    displayOriginal: (state) => {
+      if (state.isRealtimeSubtitleEnabled && state.realtimeSubtitleText) {
+        return state.realtimeSubtitleText
+      }
+      return state.currentSubtitle
+    },
+    // 当前应展示的译文字幕（仅翻译开关打开时有效）
+    displayTranslated: (state) => {
+      if (!state.translationEnabled) { return '' }
+      return state.realtimeTranslatedText
+    },
+    // 是否只显示译文
+    onlyTranslation: (state) => state.translationEnabled && !state.showOriginalText,
+    // 是否有可显示的字幕内容
+    hasDisplayText: (state) => {
+      const original = state.isRealtimeSubtitleEnabled && state.realtimeSubtitleText
+        ? state.realtimeSubtitleText
+        : state.currentSubtitle
+      if (state.translationEnabled && !state.showOriginalText) {
+        return !!(state.realtimeTranslatedText || original)
+      }
+      return !!original
+    }
   },
 
   actions: {
@@ -80,6 +111,62 @@ export const useSubtitleStore = defineStore('subtitle', {
 
     updateCurrentSubtitle(text) {
       this.currentSubtitle = text;
+    },
+
+    /**
+     * 设置实时字幕原文（语音识别结果）
+     * 双语模式下原文变化即清空旧译文，避免译文与原文错位；
+     * 仅显示译文模式下保留上一句译文，避免字幕闪断
+     */
+    setRealtimeSubtitle(text) {
+      const next = text || ''
+      if (next !== this.realtimeSubtitleText && this.showOriginalText) {
+        this.realtimeTranslatedText = ''
+      }
+      this.realtimeSubtitleText = next
+    },
+
+    /**
+     * 设置实时字幕译文
+     */
+    setRealtimeTranslation(text) {
+      this.realtimeTranslatedText = text || ''
+    },
+
+    /**
+     * 清空实时字幕（原文 + 译文）
+     */
+    clearRealtimeSubtitle() {
+      this.realtimeSubtitleText = ''
+      this.realtimeTranslatedText = ''
+    },
+
+    /**
+     * 开启/关闭字幕翻译
+     */
+    setTranslationEnabled(enabled) {
+      this.translationEnabled = !!enabled
+      if (!this.translationEnabled) {
+        this.realtimeTranslatedText = ''
+      }
+    },
+
+    /**
+     * 设置翻译目标语言
+     */
+    setTargetLanguage(lang) {
+      if (!lang) { return }
+      if (lang !== this.targetLanguage) {
+        this.targetLanguage = lang
+        this.realtimeTranslatedText = ''
+      }
+    },
+
+    /**
+     * 设置是否显示原文（关闭后仅显示译文）
+     */
+    setShowOriginalText(show) {
+      this.showOriginalText = !!show
     },
 
     syncSubtitle(currentTime) {

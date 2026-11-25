@@ -45,7 +45,7 @@ function log(tag, msg) {
     Student: '\x1b[36m',  // cyan
     ServerUI: '\x1b[34m', // blue
     License: '\x1b[35m',  // magenta
-    Server:  '\x1b[33m',  // yellow
+    Server: '\x1b[33m',  // yellow
   }
   const c = colors[tag] || '\x1b[37m'
   console.log(`${c}[${tag}]\x1b[0m ${msg}`)
@@ -119,7 +119,7 @@ async function buildTeacher() {
 
   if (code === 0) {
     log('Teacher', `构建成功 (${t()})`)
-    log('Teacher', `安装包位置: src-tauri/target/release/bundle/`)
+    log('Teacher', `安装包位置: target/release/bundle/nsis/`)
   } else {
     log('Teacher', `构建失败 (code=${code}, ${t()})`)
   }
@@ -140,7 +140,7 @@ async function buildStudent() {
 
   if (code === 0) {
     log('Student', `构建成功 (${t()})`)
-    log('Student', `安装包位置: src-tauri/target/release/bundle/`)
+    log('Student', `安装包位置: target/release/bundle/nsis/`)
   } else {
     log('Student', `构建失败 (code=${code}, ${t()})`)
   }
@@ -161,7 +161,7 @@ async function buildServerUI() {
 
   if (code === 0) {
     log('ServerUI', `构建成功 (${t()})`)
-    log('ServerUI', `安装包位置: src-tauri/target/release/bundle/`)
+    log('ServerUI', `安装包位置: target/release/bundle/nsis/`)
   } else {
     log('ServerUI', `构建失败 (code=${code}, ${t()})`)
   }
@@ -182,7 +182,7 @@ async function buildLicense() {
 
   if (code === 0) {
     log('License', `构建成功 (${t()})`)
-    log('License', `安装包位置: src-tauri/target/release/bundle/`)
+    log('License', `安装包位置: target/release/bundle/nsis/`)
   } else {
     log('License', `构建失败 (code=${code}, ${t()})`)
   }

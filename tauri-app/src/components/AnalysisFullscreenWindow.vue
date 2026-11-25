@@ -121,7 +121,7 @@ const handleToggleBroadcast = async () => {
     span {
       font-size: 16px;
       font-weight: 600;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
   }
 
@@ -152,7 +152,7 @@ const handleToggleBroadcast = async () => {
   .placeholder-text {
     font-size: 24px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     margin-bottom: 10px;
   }
 

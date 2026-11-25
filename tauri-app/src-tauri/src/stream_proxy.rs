@@ -294,7 +294,7 @@ async fn add_stream_proxy(
     {
         let streams = state.active_streams.lock().await;
         if streams.contains_key(stream_id) {
-            return Ok(streams.get(stream_id).unwrap().clone());
+            return Ok(streams.get(stream_id).cloned().ok_or("stream_id 存在但获取失败")?);
         }
     }
 
@@ -607,7 +607,7 @@ pub async fn proxy_webrtc_push(
     {
         let streams = state.active_streams.lock().await;
         if streams.contains_key(&stream_id) {
-            return Ok(streams.get(&stream_id).unwrap().clone());
+            return Ok(streams.get(&stream_id).cloned().ok_or("stream_id 存在但获取失败")?);
         }
     }
 
@@ -712,7 +712,7 @@ pub async fn proxy_local_camera(
     {
         let streams = state.active_streams.lock().await;
         if streams.contains_key(&stream_id) {
-            return Ok(streams.get(&stream_id).unwrap().clone());
+            return Ok(streams.get(&stream_id).cloned().ok_or("stream_id 存在但获取失败")?);
         }
     }
 
@@ -951,7 +951,7 @@ pub async fn proxy_teacher_window_capture(
     {
         let streams = state.active_streams.lock().await;
         if streams.contains_key(&stream_id) {
-            return Ok(streams.get(&stream_id).unwrap().clone());
+            return Ok(streams.get(&stream_id).cloned().ok_or("stream_id 存在但获取失败")?);
         }
     }
 
@@ -1152,7 +1152,7 @@ pub async fn proxy_mobile_screen(
     {
         let streams = state.active_streams.lock().await;
         if streams.contains_key(&stream_id) {
-            return Ok(streams.get(&stream_id).unwrap().clone());
+            return Ok(streams.get(&stream_id).cloned().ok_or("stream_id 存在但获取失败")?);
         }
     }
 

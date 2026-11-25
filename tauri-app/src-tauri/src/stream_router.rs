@@ -17,6 +17,7 @@ pub enum StreamType {
     Rtmp,          // ZLMediaKit RTMP/FLV
     WebRTC,        // ZLMediaKit WebRTC
     MobileScreen,  // 手机投屏 (WSS 8443)
+    RegionWebRTC,  // 区域直播（前端区域流合成 + WebRTC 推流）
 }
 
 /// 统一流媒体请求
@@ -223,6 +224,37 @@ pub async fn start_stream(
                 message: "WebRTC 信令已就绪".to_string(),
             })
         }
+        "region_webrtc" => {
+            // 区域直播：前端区域流合成 + WebRTC 推流到 ZLMediaKit
+            // 后端只需创建流元信息，实际推流由前端完成
+            let meta = crate::stream_proxy::proxy_webrtc_push(
+                app_handle,
+                stream_id.clone(),
+                Some(crate::stream_proxy::WebRTCPushOptions {
+                    app: Some("live".to_string()),
+                    enable_audio: cfg.enable_audio,
+                    enable_video: Some(true),
+                    timeout_sec: None,
+                }),
+            ).await?;
+
+            Ok(StreamResponse {
+                success: true,
+                stream_type: "region_webrtc".to_string(),
+                stream_id: Some(meta.id),
+                stream_url: Some(meta.source_url.clone()),
+                tcp_url: None,
+                mjpeg_url: None,
+                flv_url: Some(meta.flv_url.clone()),
+                ws_flv_url: Some(meta.ws_flv_url.clone()),
+                webrtc_url: Some(meta.webrtc_url.clone()),
+                viewer_count: Some(0),
+                started_at: Some(meta.created_at),
+                teacher_ip: None,
+                port: None,
+                message: "区域直播已就绪，等待前端推流".to_string(),
+            })
+        }
         _ => Err(format!("不支持的流媒体类型: {}", stream_type)),
     }
 }
@@ -310,6 +342,28 @@ pub async fn stop_stream(
                 port: None,
                 message: "WebRTC 信令已停止".to_string(),
             })
+        }
+        "region_webrtc" => {
+            // 区域直播：前端推流，后端只需清理流元信息
+            match crate::stream_proxy::stop_stream_proxy(app_handle, sid.clone()).await {
+                Ok(_) => Ok(StreamResponse {
+                    success: true,
+                    stream_type: "region_webrtc".to_string(),
+                    stream_id: Some(sid),
+                    stream_url: None,
+                    tcp_url: None,
+                    mjpeg_url: None,
+                    flv_url: None,
+                    ws_flv_url: None,
+                    webrtc_url: None,
+                    viewer_count: None,
+                    started_at: None,
+                    teacher_ip: None,
+                    port: None,
+                    message: "区域直播已停止".to_string(),
+                }),
+                Err(e) => Err(format!("停止区域直播失败: {}", e)),
+            }
         }
         _ => Err(format!("不支持的流媒体类型: {}", stream_type)),
     }

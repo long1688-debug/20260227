@@ -3,6 +3,18 @@
     id="app"
     class="app"
   >
+    <!-- 启动加载动画（Vue 挂载前由 HTML 原生显示，挂载后由 appReady 控制） -->
+    <div
+      v-if="!appReady"
+      class="startup-loading"
+    >
+      <div class="loading-content">
+        <div class="logo">实训教学系统</div>
+        <div class="spinner" />
+        <div class="hint">正在加载...</div>
+      </div>
+    </div>
+
     <!-- 加载状态指示器（仅 Tauri 模式下显示后端等待状态） -->
     <div
       v-if="backendLoading"
@@ -31,12 +43,20 @@ import {
   getDeviceInfo,
   DeviceType
 } from '@/utils/device';
+import { useRoleStore } from '@/stores/roleStore';
 
 const backendLoading = ref(false);
+// 悬浮工具栏 / 桌面批注等辅助窗口不显示主应用的启动加载层，
+// 否则 150x150 的透明工具栏窗口会被这层不透明遮罩盖住，看起来像"没有显示"
+const isAuxWindow = /#\/(toolbar|desktop-overlay)/.test(window.location.hash);
+const appReady = ref(isAuxWindow);
 
 onMounted(async () => {
   console.log('App mounted');
 
+  // 初始化角色状态（从 Rust 后端获取当前角色）
+  const roleStore = useRoleStore();
+  await roleStore.initFromBackend();
 
   // 初始化设备检测（必须在应用挂载前完成）
   initDeviceDetection();
@@ -61,6 +81,9 @@ onMounted(async () => {
     console.log('Running in browser environment');
     window.__RUNTIME_ENV__ = 'browser';
   }
+
+  // 应用加载完成，隐藏启动加载动画
+  appReady.value = true;
 });
 
 /**
@@ -246,7 +269,7 @@ html, body, #app {
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  background: #1a1a2e;
+  background: var(--oem-app-bg, #05070C);
 }
 
 .app {
@@ -294,6 +317,49 @@ body {
   background: rgba(255, 255, 255, 0.3);
 }
 
+/* 启动加载动画 */
+.startup-loading {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--oem-app-bg, #05070C);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+
+  .loading-content {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .logo {
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--oem-primary, #3B82F6);
+    letter-spacing: 2px;
+  }
+
+  .spinner {
+    width: 48px;
+    height: 48px;
+    border: 4px solid rgba(59, 130, 246, 0.15);
+    border-top-color: var(--oem-primary, #3B82F6);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  .hint {
+    font-size: 14px;
+    color: #909399;
+  }
+}
+
 /* 后端加载状态 */
 .backend-loading {
   position: fixed;
@@ -301,7 +367,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(26, 26, 46, 0.95);
+  background: rgba(5, 7, 12, 0.95);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -322,8 +388,8 @@ body {
     width: 40px;
     height: 40px;
     margin: 0 auto;
-    border: 3px solid rgba(64, 158, 255, 0.2);
-    border-top-color: #409eff;
+    border: 3px solid rgba(59, 130, 246, 0.2);
+    border-top-color: var(--oem-primary, #3B82F6);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }

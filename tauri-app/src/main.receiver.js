@@ -8,6 +8,7 @@ import 'element-plus/dist/index.css';
 import './styles/dark-theme-overrides.scss';
 import './styles/dialog-dark-theme.scss';
 import './styles/main.scss';
+import '@oem/theme.scss';
 
 const app = createApp(App);
 const pinia = createPinia();

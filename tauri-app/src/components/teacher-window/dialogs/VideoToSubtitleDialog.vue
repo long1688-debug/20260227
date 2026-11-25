@@ -3,11 +3,9 @@
     v-model="visible"
     title="视频转字幕"
     width="600px"
-    top="3vh"
     :close-on-click-modal="false"
     class="video-subtitle-dialog-wrapper"
     :z-index="2000"
-    append-to-body
   >
     <div class="video-to-subtitle-dialog">
       <el-alert
@@ -296,26 +294,27 @@ const handleClose = () => {
 // 🎯 弹窗包装类样式
 .video-subtitle-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 20px;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 8px 12px;
     @include custom-scrollbar;
   }
 }
 
 .video-to-subtitle-dialog {
   .video-list {
-    margin-bottom: 20px;
+    margin-bottom: 12px;
 
     h4 {
-      margin-bottom: 10px;
+      margin-bottom: 6px;
       color: #fff;
+      font-size: 13px;
     }
 
     :deep(.el-radio-group) {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
     }
   }
 

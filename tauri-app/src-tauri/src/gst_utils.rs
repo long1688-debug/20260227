@@ -104,11 +104,16 @@ fn find_gst_tool(tool_name: &str) -> Result<PathBuf, String> {
 /// 检查 GStreamer 元素是否可用
 pub fn element_exists(element_name: &str) -> bool {
     if let Ok(inspect) = find_gst_inspect() {
-        Command::new(inspect)
-            .arg(element_name)
+        let mut cmd = Command::new(inspect);
+        cmd.arg(element_name)
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
+            .stderr(Stdio::null());
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        cmd.status()
             .map(|s| s.success())
             .unwrap_or(false)
     } else {
@@ -140,6 +145,11 @@ pub fn build_gst_command_async(pipeline_args: &[String]) -> Result<tokio::proces
 pub fn spawn_pipeline(pipeline_args: &[String]) -> Result<Child, String> {
     let mut cmd = build_gst_command(pipeline_args)?;
     println!("[GStreamer] 管道: gst-launch-1.0 -e {}", pipeline_args.join(" "));
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -195,6 +205,11 @@ pub fn graceful_stop(child: &mut Child) {
 pub fn spawn_pipeline_async(pipeline_args: &[String]) -> Result<tokio::process::Child, String> {
     let mut cmd = build_gst_command_async(pipeline_args)?;
     println!("[GStreamer] 管道: gst-launch-1.0 -e {}", pipeline_args.join(" "));
+    #[cfg(target_os = "windows")]
+    {
+
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     cmd.stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -222,6 +237,11 @@ pub fn spawn_pipeline_async_with_stdout(
 ) -> Result<tokio::process::Child, String> {
     let mut cmd = build_gst_command_async(pipeline_args)?;
     println!("[GStreamer] 管道(stdout): gst-launch-1.0 -e {}", pipeline_args.join(" "));
+    #[cfg(target_os = "windows")]
+    {
+
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     cmd.stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -338,7 +358,7 @@ pub fn build_h264_rtmp_pipeline(
 }
 
 /// 构建 RTSP → MJPEG 管道（输出到 stdout，供 HTTP multipart 流使用）
-/// 
+///
 /// 注意：此管道会进行完整解码和重新编码，内存占用较高。
 /// 对于多路并发场景，建议使用 build_rtsp_passthrough_pipeline。
 pub fn build_rtsp_mjpeg_pipeline(rtsp_url: &str, jpeg_quality: u32) -> Vec<String> {
@@ -375,12 +395,12 @@ pub fn build_rtsp_mjpeg_pipeline(rtsp_url: &str, jpeg_quality: u32) -> Vec<Strin
 }
 
 /// 构建 RTSP → H.264 透传管道（输出原始 H.264 数据到 stdout）
-/// 
+///
 /// 内存优化关键策略：
 /// - 跳过 avdec_h264 解码（避免将压缩帧解码为巨大的 RGB/YUV 原始帧）
 /// - 跳过 videoconvert/videoscale 转换（避免额外的 Buffer 分配）
 /// - 全程保持 H.264 压缩状态，内存占用极低
-/// 
+///
 /// 适用场景：前端使用 mpegts.js / flv.js 等播放器直接播放 H.264 流
 pub fn build_rtsp_passthrough_pipeline(rtsp_url: &str) -> Vec<String> {
     vec![
@@ -404,7 +424,7 @@ pub fn build_rtsp_passthrough_pipeline(rtsp_url: &str) -> Vec<String> {
 }
 
 /// 构建 RTSP → FLV 透传管道（输出 FLV 封装流到 stdout）
-/// 
+///
 /// 适用于前端使用 flv.js 播放器，提供更好的兼容性和流控制
 pub fn build_rtsp_flv_pipeline(rtsp_url: &str) -> Vec<String> {
     vec![

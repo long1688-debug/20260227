@@ -119,10 +119,6 @@ const emit = defineEmits([
 const isRecording = ref(false)
 const isRecordingPaused = ref(false)
 
-// 保留此函数以防其他地方引用
-const refreshAllCameras = () => {
-  ElMessage.info('刷新所有摄像头')
-}
 
 const handleRecordingCommand = (command) => {
   if (command === 'multicam') {
@@ -142,12 +138,6 @@ const enableAnnotationForAll = () => {
   ElMessage.info('启用批注模式')
 }
 
-// 注意: 这些函数仅用于本地状态显示,实际录制由 TeacherWindow 处理
-const startAllCanvasRecording = () => {
-  isRecording.value = true
-  isRecordingPaused.value = false
-  ElMessage.success('开始录制所有画布')
-}
 
 const pauseAllCanvasRecording = () => {
   isRecordingPaused.value = !isRecordingPaused.value
@@ -167,12 +157,12 @@ const stopAllCanvasRecording = () => {
 <style lang="scss" scoped>
 .video-header {
   height: 50px;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   display: flex;
   align-items: center;
   padding: 0 15px;
   flex-shrink: 0;
-  border-bottom: 1px solid #1A2A3A;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 .video-actions {
@@ -184,26 +174,27 @@ const stopAllCanvasRecording = () => {
   .action-btn {
     display: flex;
     align-items: center;
-    gap: 3px;
-    padding: 5px 8px;
+    gap: 4px;
+    padding: 10px 14px;
     border: none;
-    background: #0F2035;
-    color: #E0E1DD;
+    background: var(--oem-panel-bg-2, #0E1522);
+    color: var(--oem-text, #D6DFE9);
     border-radius: 6px;
     cursor: pointer;
     transition: all 0.2s;
-    font-size: 12px;
+    font-size: 14px;
     font-family: inherit;
     white-space: nowrap;
+    min-height: 44px;
 
-    &:hover {
-      background: #415A77;
+    &:hover, &:active {
+      background: var(--oem-hover, #16202E);
       transform: translateY(-2px);
     }
 
     &.active {
-      background: #4CC9F0;
-      color: #0D1B2A;
+      background: var(--oem-primary, #3B82F6);
+      color: var(--oem-app-bg, #05070C);
       font-weight: 600;
     }
 

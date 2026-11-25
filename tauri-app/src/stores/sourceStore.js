@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { normalizeDiscoveredCamera, normalizeStoreSource, isSameCamera } from '@/types/camera.js'
+import { saveCameraConfig, deleteCameraConfig } from '@/services/cameraDatabaseApi.js'
 
 export const useSourceStore = defineStore('source', {
   state: () => ({
@@ -27,7 +28,7 @@ export const useSourceStore = defineStore('source', {
   getters: {
     // 按类型获取信号源
     cameraSources: (state) => state.sources.filter(s =>
-      ['localDevice', 'localCamera', 'networkCamera', 'captureCard', 'documentScanner', 'mrCamera', 'remoteCamera', 'mobileCamera'].includes(s.type)
+      ['localDevice', 'localCamera', 'networkCamera', 'captureCard', 'documentScanner'].includes(s.type)
     ),
     videoSources: (state) => state.sources.filter(s =>
       ['localVideo', 'networkStream'].includes(s.type)
@@ -114,6 +115,9 @@ export const useSourceStore = defineStore('source', {
         }
         this.sources = uniqueSources;
         console.log(`[SourceStore] 去重后剩余 ${this.sources.length} 个信号源`);
+
+        // 🎯 迁移：修正历史的同类型重名信号源，自动追加 (2)(3) 区分
+        this.dedupeSourceNames();
       } catch (error) {
         console.warn('[SourceStore] 本地加载失败:', error);
         this.sources = [];
@@ -127,6 +131,50 @@ export const useSourceStore = defineStore('source', {
       });
 
       console.log('[SourceStore] 已初始化信号源列表');
+    },
+
+    // 修正同类型重名信号源：保留第一个原名，后续依次追加 (2)(3)...
+    dedupeSourceNames() {
+      const usedNames = new Map();
+      let renamedCount = 0;
+
+      this.sources = this.sources.map(source => {
+        const type = source.type;
+        if (!usedNames.has(type)) { usedNames.set(type, new Set()); }
+        const used = usedNames.get(type);
+        const baseName = (source.name || '').trim() || '未命名信号源';
+
+        if (!used.has(baseName)) {
+          used.add(baseName);
+          return source;
+        }
+
+        let uniqueName = baseName;
+        for (let i = 2; i < 1000; i++) {
+          const candidate = `${baseName} (${i})`;
+          if (!used.has(candidate)) {
+            uniqueName = candidate;
+            break;
+          }
+        }
+        used.add(uniqueName);
+        renamedCount++;
+
+        return { ...source, name: uniqueName };
+      });
+
+      if (renamedCount > 0) {
+        console.log(`[SourceStore] 已重命名 ${renamedCount} 个重名信号源`);
+        this.sources
+          .filter(s => s.type === 'networkCamera')
+          .forEach(s => this.persistCamera(s.id));
+        try {
+          const persistable = this.sources.map(({ stream, ...rest }) => rest);
+          localStorage.setItem('sources', JSON.stringify(persistable));
+        } catch (e) {
+          console.warn('[SourceStore] 保存重命名结果失败:', e);
+        }
+      }
     },
 
     // 添加信号源
@@ -154,14 +202,14 @@ export const useSourceStore = defineStore('source', {
       const existingDevice = !options.forceAdd ? this.sources.find(s => {
         // 本地摄像头类设备：按 deviceId 去重，忽略 type 差异
         if (isLocalCameraType && ['camera', 'usb', 'localCamera', 'localDevice'].includes(s.type)) {
-          if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) {return true;}
+          if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) { return true; }
           //  fallback：同名同设备也视为重复
-          if (s.name === processedSource.name) {return true;}
+          if (s.name === processedSource.name) { return true; }
           return false;
         }
         // 其他类型保持原有严格匹配
-        if (s.type !== processedSource.type) {return false;}
-        if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) {return true;}
+        if (s.type !== processedSource.type) { return false; }
+        if (hasDeviceId && (s.deviceId === hasDeviceId || s.properties?.deviceId === hasDeviceId)) { return true; }
         if (processedSource.type === 'networkCamera') {
           return isSameCamera(s, processedSource) || (cameraAddress && (s.address === cameraAddress || s.rtspUrl === cameraAddress || s.onvifUrl === cameraAddress));
         }
@@ -198,7 +246,7 @@ export const useSourceStore = defineStore('source', {
       };
 
       // 添加到信号源列表
-      this.sources.push(newSource);
+      this.sources.push(newSource)
 
       // 初始化信号源状态
       this.sourcePreviewStatus[newSource.id] = newSource.addedToPreview ?? false;
@@ -209,8 +257,38 @@ export const useSourceStore = defineStore('source', {
         this.sourceConfigs[newSource.id] = source.config;
       }
 
+      // 🎯 持久化网络摄像机到 SQLite
+      if (newSource.type === 'networkCamera') {
+        this.persistCamera(newSource.id)
+      }
+
       console.log(`[SourceStore] 已添加信号源: ${newSource.name} (${newSource.type})`);
       return newSource;
+    },
+
+    // 🎯 持久化网络摄像机配置到后端 SQLite
+    async persistCamera(id) {
+      const source = this.sources.find(s => s.id === id)
+      if (!source || source.type !== 'networkCamera') { return }
+      try {
+        const camera = {
+          id: source.id,
+          name: source.name || '',
+          protocol: source.protocol || 'rtsp',
+          stream_url: source.streamUrl || source.rtspUrl || '',
+          onvif_url: source.onvifUrl || null,
+          need_auth: !!source.needAuth,
+          username: source.username || null,
+          password: source.password || null,
+          resolution: source.resolution || null,
+          status: source.connectionStatus === 'connected' ? 'online' : 'offline',
+          created_at: source.createdAt || new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        }
+        await saveCameraConfig(camera)
+      } catch (e) {
+        console.warn('[SourceStore] 摄像机持久化失败:', e)
+      }
     },
 
     // 🎯 阶段5新增：统一添加发现的摄像机
@@ -278,6 +356,11 @@ export const useSourceStore = defineStore('source', {
       // 从列表中移除
       this.sources = this.sources.filter(s => s.id !== id);
 
+      // 🎯 持久化删除网络摄像机
+      if (source.type === 'networkCamera') {
+        deleteCameraConfig(id).catch(e => console.warn('[SourceStore] 删除摄像机持久化失败:', e))
+      }
+
       // 如果删除的是当前选中的信号源，清除选择
       if (this.selectedSource?.id === id) {
         this.selectedSource = null;
@@ -307,6 +390,11 @@ export const useSourceStore = defineStore('source', {
       // 如果更新了配置，保存到配置对象
       if (updates.config) {
         this.sourceConfigs[id] = updates.config;
+      }
+
+      // 🎯 持久化网络摄像机更新（如连接成功后 streamUrl 变化）
+      if (updatedSource.type === 'networkCamera') {
+        this.persistCamera(id)
       }
 
       // 🎯 同步更新 sourcePreviewStatus（如果更新了 addedToPreview）
@@ -372,12 +460,9 @@ export const useSourceStore = defineStore('source', {
 
     // 设置信号源流状态
     setSourceStreamStatus(id, status) {
-      if (this.sourceStreamStatus[id] !== undefined) {
-        this.sourceStreamStatus[id] = status;
-        console.log(`[SourceStore] 已更新信号源流状态: ${id} -> ${status}`);
-        return true;
-      }
-      return false;
+      this.sourceStreamStatus[id] = status;
+      console.log(`[SourceStore] 已更新信号源流状态: ${id} -> ${status}`);
+      return true;
     },
 
     // 获取信号源配置

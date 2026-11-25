@@ -426,7 +426,7 @@ function handleImport(e) {
 .pose-rule-editor {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 13px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .rule-editor-header h3 {
@@ -480,8 +480,8 @@ function handleImport(e) {
   width: 100%;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
-  background: #0D1B2A;
-  color: #E0E1DD;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
 }
 
 .rule-name-input,
@@ -547,8 +547,8 @@ function handleImport(e) {
   flex: 1;
   padding: 10px;
   border-radius: 8px;
-  background: #0D1B2A;
-  color: #E0E1DD;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
 }
 
 .keypoint-selectors {
@@ -610,7 +610,7 @@ function handleImport(e) {
   font-weight: 700;
   min-width: 40px;
   text-align: right;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .threshold-unit {
@@ -704,7 +704,7 @@ button {
   border-radius: 8px;
   padding: 8px 14px;
   background: rgba(255, 255, 255, 0.04);
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-size: 12px;
   transition: all 0.15s ease;
 }

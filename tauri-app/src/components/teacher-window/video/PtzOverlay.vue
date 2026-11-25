@@ -403,10 +403,10 @@ watch(() => props.visible, (val) => {
 .ptz-panel {
   position: relative;
   background: rgba(13, 27, 42, 0.95);
-  border: 1px solid rgba(76, 201, 240, 0.3);
+  border: 1px solid rgba(59, 130, 246, 0.3);
   border-radius: 16px;
   padding: 20px 24px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 60px rgba(76, 201, 240, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 60px rgba(59, 130, 246, 0.1);
   backdrop-filter: blur(12px);
   display: flex;
   flex-direction: column;
@@ -438,12 +438,12 @@ watch(() => props.visible, (val) => {
   .ptz-title {
     font-size: 15px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 
   .ptz-device-name {
     font-size: 12px;
-    color: #4CC9F0;
+    color: var(--oem-primary, #3B82F6);
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -451,13 +451,13 @@ watch(() => props.visible, (val) => {
   }
 
   .ptz-close-btn {
-    width: 28px;
-    height: 28px;
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.08);
     color: #94A3B8;
-    font-size: 14px;
+    font-size: 18px;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -488,10 +488,10 @@ watch(() => props.visible, (val) => {
 .dpad-btn {
   width: 56px;
   height: 56px;
-  border: 1px solid rgba(76, 201, 240, 0.25);
+  border: 1px solid rgba(59, 130, 246, 0.25);
   border-radius: 12px;
-  background: rgba(76, 201, 240, 0.08);
-  color: #4CC9F0;
+  background: rgba(59, 130, 246, 0.08);
+  color: var(--oem-primary, #3B82F6);
   font-size: 20px;
   cursor: pointer;
   display: flex;
@@ -502,24 +502,24 @@ watch(() => props.visible, (val) => {
   -webkit-user-select: none;
 
   &:hover {
-    background: rgba(76, 201, 240, 0.2);
-    border-color: rgba(76, 201, 240, 0.5);
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(59, 130, 246, 0.5);
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(76, 201, 240, 0.15);
+    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
   }
 
   &:active {
-    background: rgba(76, 201, 240, 0.35);
+    background: rgba(59, 130, 246, 0.35);
     transform: scale(0.95);
-    box-shadow: 0 0 16px rgba(76, 201, 240, 0.3);
+    box-shadow: 0 0 16px rgba(59, 130, 246, 0.3);
   }
 
   &.corner {
     width: 44px;
     height: 44px;
     font-size: 16px;
-    border-color: rgba(76, 201, 240, 0.15);
-    background: rgba(76, 201, 240, 0.05);
+    border-color: rgba(59, 130, 246, 0.15);
+    background: rgba(59, 130, 246, 0.05);
   }
 
   &.center-btn {
@@ -553,13 +553,13 @@ watch(() => props.visible, (val) => {
 }
 
 .zoom-btn {
-  width: 48px;
-  height: 40px;
+  width: 56px;
+  height: 48px;
   border: 1px solid rgba(16, 185, 129, 0.3);
   border-radius: 10px;
   background: rgba(16, 185, 129, 0.08);
   color: #10B981;
-  font-size: 16px;
+  font-size: 18px;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -610,12 +610,13 @@ watch(() => props.visible, (val) => {
 }
 
 .action-btn {
-  padding: 8px 14px;
+  padding: 10px 16px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.05);
   color: #94A3B8;
-  font-size: 12px;
+  font-size: 14px;
+  min-height: 44px;
   font-weight: 500;
   cursor: pointer;
   display: flex;
@@ -627,7 +628,7 @@ watch(() => props.visible, (val) => {
   &:hover {
     background: rgba(255, 255, 255, 0.1);
     border-color: rgba(255, 255, 255, 0.2);
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     transform: translateY(-1px);
   }
 

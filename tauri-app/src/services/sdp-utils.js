@@ -55,4 +55,4 @@ function validateSdp(sdpText) {
   }
 }
 
-module.exports = { sanitizeSdp, validateSdp };
+export { sanitizeSdp, validateSdp };

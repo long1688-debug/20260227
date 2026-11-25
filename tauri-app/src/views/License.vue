@@ -6,9 +6,24 @@
         LicenseService 控制台
       </div>
       <div class="window-controls">
-        <button class="control-btn" @click="minimize">－</button>
-        <button class="control-btn" @click="maximize">□</button>
-        <button class="control-btn close" @click="closeWindow">×</button>
+        <button
+          class="control-btn"
+          @click="minimize"
+        >
+          －
+        </button>
+        <button
+          class="control-btn"
+          @click="maximize"
+        >
+          □
+        </button>
+        <button
+          class="control-btn close"
+          @click="closeWindow"
+        >
+          ×
+        </button>
       </div>
     </div>
 
@@ -18,51 +33,107 @@
       <div class="left-panel">
         <!-- 查询签发记录 -->
         <div class="panel-card">
-          <div class="panel-title">签发记录</div>
+          <div class="panel-title">
+            签发记录
+          </div>
           <div class="query-form">
             <div class="query-row">
               <div class="query-item query-item-wide">
                 <label>关键字</label>
-                <input v-model="queryForm.keyword" class="query-input" placeholder="机器码 / 授权码 / 学校 / 备注" @keyup.enter="runQuery">
+                <input
+                  v-model="queryForm.keyword"
+                  class="query-input"
+                  placeholder="机器码 / 授权码 / 学校 / 备注"
+                  @keyup.enter="runQuery"
+                >
               </div>
               <div class="query-item">
                 <label>类型</label>
-                <select v-model="queryForm.type" class="query-select">
-                  <option value="">全部</option>
-                  <option value="permanent">永久</option>
-                  <option value="temporary">临时</option>
-                  <option value="trial">试用</option>
+                <select
+                  v-model="queryForm.type"
+                  class="query-select"
+                >
+                  <option value="">
+                    全部
+                  </option>
+                  <option value="permanent">
+                    永久
+                  </option>
+                  <option value="temporary">
+                    临时
+                  </option>
+                  <option value="trial">
+                    试用
+                  </option>
                 </select>
               </div>
               <div class="query-item">
                 <label>动作</label>
-                <select v-model="queryForm.action" class="query-select">
-                  <option value="">全部</option>
-                  <option value="issue">签发</option>
-                  <option value="bind">绑定</option>
-                  <option value="activate">激活</option>
+                <select
+                  v-model="queryForm.action"
+                  class="query-select"
+                >
+                  <option value="">
+                    全部
+                  </option>
+                  <option value="issue">
+                    签发
+                  </option>
+                  <option value="bind">
+                    绑定
+                  </option>
+                  <option value="activate">
+                    激活
+                  </option>
                 </select>
               </div>
               <div class="query-item">
                 <label>产品</label>
-                <select v-model="queryForm.product" class="query-select">
-                  <option value="">全部</option>
-                  <option value="teacher">教师端</option>
-                  <option value="vms">视频管理系统</option>
-                  <option value="none">通用</option>
+                <select
+                  v-model="queryForm.product"
+                  class="query-select"
+                >
+                  <option value="">
+                    全部
+                  </option>
+                  <option value="teacher">
+                    教师端
+                  </option>
+                  <option value="vms">
+                    视频管理系统
+                  </option>
+                  <option value="none">
+                    通用
+                  </option>
                 </select>
               </div>
               <div class="query-item query-actions">
-                <button class="btn-query" :disabled="recordsLoading" @click="loadRecords">
+                <button
+                  class="btn-query"
+                  :disabled="recordsLoading"
+                  @click="loadRecords"
+                >
                   {{ recordsLoading ? '加载中...' : '查询' }}
                 </button>
               </div>
             </div>
             <!-- 分页 -->
             <div class="pagination">
-              <button class="btn-page" :disabled="currentPage <= 1" @click="currentPage--">上一页</button>
+              <button
+                class="btn-page"
+                :disabled="currentPage <= 1"
+                @click="currentPage--"
+              >
+                上一页
+              </button>
               <span class="page-info">第 {{ currentPage }} 页 / 共 {{ filteredRecords.length }} 条</span>
-              <button class="btn-page" :disabled="currentPage >= totalPages" @click="currentPage++">下一页</button>
+              <button
+                class="btn-page"
+                :disabled="currentPage >= totalPages"
+                @click="currentPage++"
+              >
+                下一页
+              </button>
             </div>
           </div>
         </div>
@@ -73,11 +144,13 @@
             <thead>
               <tr>
                 <th>时间</th>
+                <th>激活时间</th>
                 <th>动作</th>
                 <th>类型</th>
                 <th>产品</th>
                 <th>到期</th>
                 <th>目标机器码</th>
+                <th>MAC地址</th>
                 <th>学校</th>
                 <th>授权码</th>
                 <th>密钥</th>
@@ -86,39 +159,94 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in paginatedRecords" :key="item.id">
+              <tr
+                v-for="item in paginatedRecords"
+                :key="item.id"
+              >
                 <td>{{ formatTime(item.time) }}</td>
+                <td>{{ item.activatedAt ? formatTime(item.activatedAt) : '-' }}</td>
                 <td>
-                  <span class="action-tag" :class="`action-${item.action}`">
+                  <span
+                    class="action-tag"
+                    :class="`action-${item.action}`"
+                  >
                     {{ actionText(item.action) }}
                   </span>
                 </td>
                 <td>{{ typeText(item.licenseType) }}</td>
                 <td>{{ productText(item.product) }}</td>
-                <td>{{ item.licenseType === 'permanent' ? '永久' : (item.expiryDate ? formatTime(item.expiryDate) : '-') }}</td>
-                <td class="code-cell">{{ item.machineId || (item.action === 'issue' ? '未绑定' : '-') }}</td>
+                <td>{{ item.licenseType === 'permanent'
+                    ? '永久'
+                    : (item.expiryDate ? formatTime(item.expiryDate) : '-')
+                  }}</td>
+                <td class="code-cell">
+                  {{ item.machineId || (item.action === 'issue' ? '未绑定' : '-') }}
+                </td>
+                <td class="code-cell">
+                  {{ item.macAddress || '-' }}
+                </td>
                 <td>{{ item.school || '-' }}</td>
-                <td class="code-cell code-ellipsis" :title="item.code || item.codePrefix">
+                <td
+                  class="code-cell code-ellipsis"
+                  :title="item.code || item.codePrefix"
+                >
                   {{ shortCode(item) }}
                 </td>
                 <td>{{ item.keyId || '-' }}</td>
                 <td>
-                  <span class="status-tag" :class="`tag-${item.result}`">{{ resultText(item.result) }}</span>
+                  <span
+                    class="status-tag"
+                    :class="`tag-${item.result}`"
+                  >{{ resultText(item.result) }}</span>
                 </td>
                 <td>
                   <div class="row-actions">
-                    <button class="btn-edit" :disabled="!item.code" :title="item.code ? '复制完整授权码' : '仅存有码前缀，无法复制'"
-                            @click="copyRecordCode(item)">复制</button>
-                    <button class="btn-edit" title="编辑学校名称/备注"
-                            @click="openEdit(item)">编辑</button>
+                    <button
+                      class="btn-edit"
+                      :disabled="!item.code"
+                      :title="item.code ? '复制完整授权码' : '仅存有码前缀，无法复制'"
+                      @click="copyRecordCode(item)"
+                    >
+                      复制
+                    </button>
+                    <button
+                      class="btn-edit"
+                      :disabled="!item.code"
+                      :title="item.code ? '导出离线激活文件' : '仅存有码前缀，无法导出'"
+                      @click="exportRecordLic(item)"
+                    >
+                      导出
+                    </button>
+                    <button
+                      class="btn-edit"
+                      title="编辑学校名称/备注"
+                      @click="openEdit(item)"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      class="btn-edit btn-delete"
+                      title="删除该签发记录"
+                      @click="deleteRecord(item)"
+                    >
+                      删除
+                    </button>
                   </div>
                 </td>
               </tr>
               <tr v-if="recordsError">
-                <td colspan="11" class="empty-row">{{ recordsError }}</td>
+                <td
+                  colspan="13"
+                  class="empty-row"
+                >
+                  {{ recordsError }}
+                </td>
               </tr>
               <tr v-else-if="filteredRecords.length === 0">
-                <td colspan="11" class="empty-row">
+                <td
+                  colspan="13"
+                  class="empty-row"
+                >
                   {{ recordsLoading ? '加载中...' : '暂无签发记录，点击右侧「创建授权」签发第一张授权码' }}
                 </td>
               </tr>
@@ -130,126 +258,330 @@
       <!-- 右侧：新增授权面板 -->
       <div class="right-panel">
         <div class="panel-card">
-          <div class="panel-title">新增授权</div>
+          <div class="panel-title">
+            新增授权
+          </div>
           <div class="form-panel">
             <div class="form-row">
               <label class="form-label">授权类型</label>
-              <select v-model="issueForm.licenseType" class="form-input">
-                <option value="permanent">永久（无到期时间）</option>
-                <option value="temporary">临时</option>
-                <option value="trial">试用</option>
+              <select
+                v-model="issueForm.licenseType"
+                class="form-input"
+              >
+                <option value="permanent">
+                  永久（无到期时间）
+                </option>
+                <option value="temporary">
+                  临时
+                </option>
+                <option value="trial">
+                  试用
+                </option>
               </select>
             </div>
             <div class="form-row">
               <label class="form-label">适用产品</label>
-              <select v-model="issueForm.product" class="form-input">
-                <option value="teacher">教师端</option>
-                <option value="vms">视频管理系统</option>
-                <option value="">通用（不限产品）</option>
+              <select
+                v-model="issueForm.product"
+                class="form-input"
+              >
+                <option value="teacher">
+                  教师端
+                </option>
+                <option value="vms">
+                  视频管理系统
+                </option>
+                <option value="">
+                  通用（不限产品）
+                </option>
               </select>
             </div>
             <div class="form-row">
               <label class="form-label">生成数量</label>
-              <input v-model.number="issueForm.count" type="number" min="1" max="100" class="form-input" placeholder="默认 1 张，最多 100 张">
+              <input
+                v-model.number="issueForm.count"
+                type="number"
+                min="1"
+                max="100"
+                class="form-input"
+                placeholder="默认 1 张，最多 100 张"
+              >
             </div>
             <div class="form-row">
               <label class="form-label">到期时间</label>
-              <input v-model="issueForm.expiryDate" type="datetime-local" class="form-input" :disabled="isPermanent">
+              <input
+                v-model="issueForm.expiryDate"
+                type="datetime-local"
+                class="form-input"
+                :disabled="isPermanent"
+              >
             </div>
             <div class="form-row">
               <label class="form-label">学校名称</label>
-              <input v-model="issueForm.schoolName" class="form-input" placeholder="选填，记录在签发记录中">
+              <input
+                v-model="issueForm.schoolName"
+                class="form-input"
+                placeholder="选填，记录在签发记录中"
+              >
             </div>
             <div class="form-row">
               <label class="form-label">接收容量</label>
-              <input v-model="issueForm.receiverCap" class="form-input" placeholder="选填">
+              <input
+                v-model="issueForm.receiverCap"
+                class="form-input"
+                placeholder="选填"
+              >
             </div>
             <div class="form-row">
               <label class="form-label">主控容量</label>
-              <input v-model="issueForm.masterCap" class="form-input" placeholder="选填">
+              <input
+                v-model="issueForm.masterCap"
+                class="form-input"
+                placeholder="选填"
+              >
             </div>
             <div class="form-row">
               <label class="form-label">备注</label>
-              <input v-model="issueForm.remark" class="form-input" placeholder="选填，记录在签发记录中">
+              <input
+                v-model="issueForm.remark"
+                class="form-input"
+                placeholder="选填，记录在签发记录中"
+              >
             </div>
             <div class="form-row">
               <label class="form-label">目标机器码</label>
-              <input v-model="issueForm.machineId" class="form-input" placeholder="选填：留空即未绑定码">
-              <button class="btn-mini" type="button" @click="issueForm.machineId = machineCode">本机</button>
+              <input
+                v-model="issueForm.machineId"
+                class="form-input"
+                placeholder="选填：留空即未绑定码"
+              >
+              <button
+                class="btn-mini"
+                type="button"
+                @click="issueForm.machineId = machineCode"
+              >
+                本机
+              </button>
             </div>
             <div class="form-row">
               <label class="form-label">密钥ID</label>
-              <input v-model="issueForm.keyId" class="form-input" placeholder="密钥ID">
+              <input
+                v-model="issueForm.keyId"
+                class="form-input"
+                placeholder="密钥ID"
+              >
             </div>
             <p class="form-hint">
               💡 机器码留空即可批量生成；目标机联网激活时自动绑定到该机器，绑定结果回传到左侧签发记录
             </p>
             <div class="form-actions">
-              <button class="btn-create" :disabled="issuing" @click="issueSignedCode">
+              <button
+                class="btn-create"
+                :disabled="issuing"
+                @click="issueSignedCode"
+              >
                 {{ issuing ? '创建中...' : `创建授权 × ${issueForm.count || 1}` }}
               </button>
             </div>
             <!-- 已签发结果 -->
-            <div v-if="issuedCodes.length" class="issued-result">
+            <div
+              v-if="issuedCodes.length"
+              class="issued-result"
+            >
               <p>已签发 {{ issuedCodes.length }} 张授权码：</p>
-              <textarea readonly rows="6" class="code-textarea">{{ issuedCodes.join('\n') }}</textarea>
-              <button class="btn-copy" @click="copyIssuedCodes">复制全部</button>
+              <textarea
+                readonly
+                rows="6"
+                class="code-textarea"
+                :value="issuedCodes.join('\n')"
+              />
+              <div class="issued-actions">
+                <button
+                  class="btn-copy"
+                  @click="copyIssuedCodes"
+                >
+                  复制全部
+                </button>
+                <button
+                  class="btn-copy"
+                  @click="exportLicFiles"
+                >
+                  导出离线激活文件(.lic)
+                </button>
+              </div>
+              <p class="lic-hint">
+                💡 导出的 .lic 文件可在目标机教师端「导入授权文件」处离线激活
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 离线授权工具 -->
+        <div class="panel-card">
+          <div class="panel-title">
+            离线授权（绑定机器）
+          </div>
+          <div class="form-panel">
+            <div class="form-row">
+              <label class="form-label">目标机器码</label>
+              <input
+                v-model="offlineMachineId"
+                class="form-input"
+                placeholder="粘贴目标机教师端显示的机器码"
+              >
+            </div>
+            <div class="form-row">
+              <label class="form-label">授权类型</label>
+              <select
+                v-model="offlineLicenseType"
+                class="form-input"
+              >
+                <option value="temporary">
+                  临时
+                </option>
+                <option value="trial">
+                  试用
+                </option>
+                <option value="permanent">
+                  永久（无到期时间）
+                </option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label class="form-label">有效期(天)</label>
+              <input
+                v-model.number="offlineExpiryDays"
+                type="number"
+                class="form-input"
+                placeholder="365"
+                :disabled="offlineIsPermanent"
+              >
+            </div>
+            <p class="form-hint">
+              💡 签发绑定目标机器的授权码并导出 .lic 文件。该 .lic 仅在指定机器上可激活，其他电脑无法使用
+            </p>
+            <div class="form-actions">
+              <button
+                class="btn-create"
+                :disabled="!offlineMachineId.trim() || offlineIssuing"
+                @click="issueOfflineLic"
+              >
+                {{ offlineIssuing ? '签发中...' : '签发并导出 .lic' }}
+              </button>
             </div>
           </div>
         </div>
 
         <!-- 当前机器信息 -->
         <div class="panel-card">
-          <div class="panel-title">本机信息</div>
+          <div class="panel-title">
+            本机信息
+          </div>
           <div class="machine-info">
             <div class="info-row">
               <span class="info-label">机器码</span>
               <code class="info-value">{{ machineCode || '加载中...' }}</code>
-              <button class="btn-copy-small" @click="copyMachineCode">复制</button>
+              <button
+                class="btn-copy-small"
+                @click="copyMachineCode"
+              >
+                复制
+              </button>
             </div>
-            <p class="info-hint">💡 机器码用于签发授权时绑定目标设备</p>
+            <p class="info-hint">
+              💡 机器码用于签发授权时绑定目标设备
+            </p>
           </div>
         </div>
 
         <!-- 许可证服务器状态 -->
         <div class="panel-card">
-          <div class="panel-title">许可证服务器</div>
+          <div class="panel-title">
+            许可证服务器
+          </div>
           <div class="server-info">
             <div class="server-row">
-              <span class="status-dot" :class="serverStatusClass"></span>
+              <span
+                class="status-dot"
+                :class="serverStatusClass"
+              />
               <span class="status-text">{{ serverStatusText }}</span>
             </div>
             <div class="server-input-row">
-              <input v-model="serverAddress" class="server-input" placeholder="服务器地址（如 http://localhost:8083）" @change="checkLicenseServer" @keyup.enter="checkLicenseServer">
-              <button class="btn-refresh" @click="checkLicenseServer">刷新</button>
+              <input
+                v-model="serverAddress"
+                class="server-input"
+                placeholder="服务器地址（如 http://localhost:8083）"
+                @change="checkLicenseServer"
+                @keyup.enter="checkLicenseServer"
+              >
+              <button
+                class="btn-refresh"
+                @click="checkLicenseServer"
+              >
+                刷新
+              </button>
             </div>
-            <p class="server-hint">💡 签发与记录查询均需该服务器在线（默认 http://localhost:8083）</p>
+            <p class="server-hint">
+              💡 签发与记录查询均需该服务器在线（默认 http://localhost:8083）
+            </p>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 编辑签发记录（目标机注册后补充学校名称等业务信息） -->
-    <div v-if="editingRecord" class="modal-mask" @click.self="closeEdit">
+    <div
+      v-if="editingRecord"
+      class="modal-mask"
+      @click.self="closeEdit"
+    >
       <div class="modal-card">
-        <div class="panel-title">编辑签发记录</div>
+        <div class="panel-title">
+          编辑签发记录
+        </div>
         <div class="form-panel">
           <p class="modal-meta">
             {{ formatTime(editingRecord.time) }} · {{ actionText(editingRecord.action) }}
-            <span class="code-cell" :title="editingRecord.code || editingRecord.codePrefix">{{ shortCode(editingRecord) }}</span>
+            <span
+              class="code-cell"
+              :title="editingRecord.code || editingRecord.codePrefix"
+            >{{ shortCode(editingRecord) }}</span>
           </p>
           <div class="form-row">
             <label class="form-label">学校名称</label>
-            <input v-model="editForm.school" class="form-input" placeholder="目标机注册后填写学校名称" @keyup.enter="saveEdit">
+            <input
+              v-model="editForm.school"
+              class="form-input"
+              placeholder="目标机注册后填写学校名称"
+              @keyup.enter="saveEdit"
+            >
           </div>
           <div class="form-row">
             <label class="form-label">备注</label>
-            <input v-model="editForm.remark" class="form-input" placeholder="选填" @keyup.enter="saveEdit">
+            <input
+              v-model="editForm.remark"
+              class="form-input"
+              placeholder="选填"
+              @keyup.enter="saveEdit"
+            >
           </div>
-          <p class="form-hint">💡 仅更新签发记录中的业务信息，不影响授权码本身与签名</p>
+          <p class="form-hint">
+            💡 仅更新签发记录中的业务信息，不影响授权码本身与签名
+          </p>
           <div class="form-actions modal-actions">
-            <button class="btn-mini" type="button" @click="closeEdit">取消</button>
-            <button class="btn-save" :disabled="editSaving" @click="saveEdit">
+            <button
+              class="btn-mini"
+              type="button"
+              @click="closeEdit"
+            >
+              取消
+            </button>
+            <button
+              class="btn-save"
+              :disabled="editSaving"
+              @click="saveEdit"
+            >
               {{ editSaving ? '保存中...' : '保存' }}
             </button>
           </div>
@@ -313,6 +645,8 @@ const recordsError = ref('')
 // 签发授权
 const issuing = ref(false)
 const issuedCodes = ref([])
+// 长签名码（导出 .lic 用），与 issuedCodes（展示用 SN）分离
+const issuedFullCodes = ref([])
 const isPermanent = computed(() => issueForm.value.licenseType === 'permanent')
 const issueForm = ref({
   licenseType: 'permanent',
@@ -334,17 +668,17 @@ const filteredRecords = computed(() => {
   const kw = queryForm.value.keyword.trim().toLowerCase()
   const { type, action, product } = queryForm.value
   return recordList.value.filter(r => {
-    if (type && r.licenseType !== type) return false
-    if (action && r.action !== action) return false
+    if (type && r.licenseType !== type) {return false}
+    if (action && r.action !== action) {return false}
     if (product) {
       // 'none' 表示通用码（审计里没有 product 字段）
       const rp = r.product || ''
-      if (product === 'none' ? rp !== '' : rp !== product) return false
+      if (product === 'none' ? rp !== '' : rp !== product) {return false}
     }
     if (kw) {
       const haystack = [r.machineId, r.code, r.codePrefix, r.school, r.remark, r.keyId, productText(r.product)]
         .filter(Boolean).join(' ').toLowerCase()
-      if (!haystack.includes(kw)) return false
+      if (!haystack.includes(kw)) {return false}
     }
     return true
   })
@@ -365,18 +699,11 @@ const maximize = () => maximizeWindow()
 const closeWindow = () => closeApp()
 
 onMounted(async () => {
-  // 若用户未手动配置过服务器地址，从统一配置（config/network.ini）更新默认地址
-  if (!localStorage.getItem(SERVER_ADDR_STORAGE_KEY)) {
-    try {
-      const { getServiceUrl } = await import('../utils/networkConfig.js')
-      const url = await getServiceUrl('license')
-      if (url) {
-        DEFAULT_AUTH_SERVER_URL = url
-        serverAddress.value = url
-      }
-    } catch (e) {
-      console.warn('[License] 读取授权服务器配置失败，使用默认地址:', e?.message)
-    }
+  // 授权端后端固定监听 127.0.0.1:8083，不从 networkConfig 读取（避免读到教师端网络配置）
+  const saved = localStorage.getItem(SERVER_ADDR_STORAGE_KEY)
+  if (!saved || !saved.includes('8083')) {
+    serverAddress.value = DEFAULT_AUTH_SERVER_URL
+    persistServerAddress()
   }
   await loadMachineCode()
   await checkLicenseServer()
@@ -417,9 +744,9 @@ function copyMachineCode() {
 }
 
 function formatTime(dateStr) {
-  if (!dateStr) return '-'
+  if (!dateStr) {return '-'}
   const d = new Date(dateStr)
-  if (isNaN(d.getTime())) return dateStr
+  if (isNaN(d.getTime())) {return dateStr}
   return d.toLocaleString('zh-CN', { hour12: false })
 }
 
@@ -435,6 +762,8 @@ function normalizeRecord(r) {
     product: r.product || '',
     expiryDate: r.expiry_date || '',
     machineId: r.target_machine_id || r.machineCode || '',
+    macAddress: r.mac_address || r.macAddress || '',
+    sn: r.sn || '',
     school: r.school_name || '',
     remark: r.remark || '',
     code: r.code || r.registrationCode || '',
@@ -461,8 +790,22 @@ async function loadRecords() {
       throw new Error(`HTTP ${response.status}（非 JSON 响应）`)
     }
     const data = await response.json()
-    if (!data.success) throw new Error(data.message || '服务端返回失败')
-    recordList.value = (data.data || []).map(normalizeRecord)
+    if (!data.success) {throw new Error(data.message || '服务端返回失败')}
+    // 构建激活时间映射：sn/code → 激活时间（activate/bind 记录的 timestamp）
+    const activateMap = new Map()
+    for (const r of (data.data || [])) {
+      if (r.action === 'activate' || r.action === 'bind') {
+        if (r.sn) {activateMap.set(`sn:${r.sn}`, r.timestamp)}
+        if (r.code) {activateMap.set(`code:${r.code}`, r.timestamp)}
+      }
+    }
+    recordList.value = (data.data || []).map(r => {
+      const rec = normalizeRecord(r)
+      rec.activatedAt = (rec.sn && activateMap.get(`sn:${rec.sn}`))
+        || (rec.code && activateMap.get(`code:${rec.code}`))
+        || ''
+      return rec
+    })
     currentPage.value = 1
   } catch (error) {
     recordList.value = []
@@ -484,8 +827,10 @@ const typeText = t => ({ permanent: '永久', temporary: '临时', trial: '试�
 const resultText = r => ({ success: '成功', failed: '失败', expired: '已过期' }[r] || r || '-')
 
 function shortCode(item) {
+  // 优先显示 SN（16 位短码），无 SN 回退到长码截断
+  if (item.sn) {return item.sn}
   const code = item.code || item.codePrefix
-  if (!code) return '-'
+  if (!code) {return '-'}
   return code.length > 28 ? `${code.slice(0, 28)}…` : code
 }
 
@@ -514,7 +859,7 @@ function closeEdit() {
 
 async function saveEdit() {
   const record = editingRecord.value
-  if (!record) return
+  if (!record) {return}
   const base = serverAddress.value.trim().replace(/\/+$/, '')
   if (!base) {
     alert('保存失败: 未配置许可证服务器地址，请先在右下角"许可证服务器"中填写')
@@ -532,9 +877,9 @@ async function saveEdit() {
       })
     })
     const contentType = response.headers.get('content-type') || ''
-    if (!contentType.includes('application/json')) throw new Error(`HTTP ${response.status}（非 JSON 响应）`)
+    if (!contentType.includes('application/json')) {throw new Error(`HTTP ${response.status}（非 JSON 响应）`)}
     const result = await response.json()
-    if (!response.ok || !result.success) throw new Error(result.message || '服务端返回失败')
+    if (!response.ok || !result.success) {throw new Error(result.message || '服务端返回失败')}
 
     const school = editForm.value.school.trim()
     const remark = editForm.value.remark.trim()
@@ -551,9 +896,40 @@ async function saveEdit() {
   }
 }
 
+async function deleteRecord(item) {
+  const desc = [
+    formatTime(item.time),
+    actionText(item.action),
+    typeText(item.licenseType),
+    item.school || '',
+    item.machineId ? `机器码:${item.machineId.slice(0, 16)}…` : '',
+    item.sn ? `SN:${item.sn}` : ''
+  ].filter(Boolean).join(' · ')
+  if (!confirm(`确定删除该签发记录？\n\n${desc}\n\n删除后该授权码(SN)将被释放，可重新签发。此操作不可撤销。`)) {return}
+  const base = serverAddress.value.trim().replace(/\/+$/, '')
+  if (!base) {
+    alert('删除失败: 未配置许可证服务器地址')
+    return
+  }
+  try {
+    const response = await fetch(`${base}/api/admin/activation-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: item.id })
+    })
+    const contentType = response.headers.get('content-type') || ''
+    if (!contentType.includes('application/json')) {throw new Error(`HTTP ${response.status}（非 JSON 响应）`)}
+    const result = await response.json()
+    if (!response.ok || !result.success) {throw new Error(result.message || '服务端返回失败')}
+    await loadRecords()
+  } catch (error) {
+    alert(`删除失败：${error.message}`)
+  }
+}
+
 // 服务端错误码 → 中文提示
 function issueErrorText(code) {
-  if (!code) return ''
+  if (!code) {return ''}
   const map = {
     INVALID_LICENSE_TYPE: '授权类型无效',
     INVALID_EXPIRY_DATE: '到期时间格式无效',
@@ -566,9 +942,98 @@ function issueErrorText(code) {
 }
 
 async function copyIssuedCodes() {
-  if (!issuedCodes.value.length) return
+  if (!issuedCodes.value.length) {return}
   await navigator.clipboard.writeText(issuedCodes.value.join('\n'))
   alert(`已复制 ${issuedCodes.value.length} 张授权码`)
+}
+
+async function exportLicFiles() {
+  if (!issuedFullCodes.value.length) {return}
+  for (const code of issuedFullCodes.value) {
+    await downloadLicFile(code)
+  }
+}
+
+async function downloadLicFile(code) {
+  const codeBytes = new TextEncoder().encode(code)
+  const encrypted = new Uint8Array(4 + codeBytes.length)
+  encrypted[0] = 0x54; encrypted[1] = 0x4C; encrypted[2] = 0x46; encrypted[3] = 0x31
+  for (let i = 0; i < codeBytes.length; i++) {encrypted[4 + i] = codeBytes[i] ^ 0xA5}
+  const defaultName = `license_${code.slice(0, 8)}.lic`
+  if (window.__TAURI__) {
+    const { save } = await import('@tauri-apps/plugin-dialog')
+    const { writeFile } = await import('@tauri-apps/plugin-fs')
+    const filePath = await save({ defaultPath: defaultName, filters: [{ name: 'License', extensions: ['lic'] }] })
+    if (!filePath) {return}
+    await writeFile(filePath, encrypted)
+  } else {
+    const blob = new Blob([encrypted], { type: 'application/octet-stream' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = defaultName
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
+}
+
+const offlineMachineId = ref('')
+const offlineLicenseType = ref('temporary')
+const offlineExpiryDays = ref(365)
+const offlineIssuing = ref(false)
+const offlineIsPermanent = computed(() => offlineLicenseType.value === 'permanent')
+
+async function issueOfflineLic() {
+  const machineId = offlineMachineId.value.trim()
+  if (!machineId) {return}
+  const base = serverAddress.value.trim().replace(/\/+$/, '')
+  if (!base) {
+    alert('请先配置许可证服务器地址')
+    return
+  }
+  offlineIssuing.value = true
+  try {
+    const expiryDate = new Date()
+    expiryDate.setDate(expiryDate.getDate() + (offlineExpiryDays.value || 365))
+    const body = {
+      license_type: offlineLicenseType.value,
+      max_devices: 1,
+      machine_id: machineId,
+      count: 1,
+      product: 'teacher'
+    }
+    if (!offlineIsPermanent.value) {
+      body.expiry_date = expiryDate.toISOString().slice(0, 10)
+    }
+    const resp = await fetch(`${base}/api/admin/issue-signed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await resp.json()
+    if (!data.success || !data.codes?.length) {
+      alert('签发失败: ' + (data.error || data.message || '未知错误'))
+      return
+    }
+    const code = data.codes[0].code
+    const sn = data.codes[0].sn || ''
+    await downloadLicFile(code)
+    alert(`✅ 签发成功并导出 .lic 文件\n\n授权码(SN): ${sn}\n该授权已绑定机器码: ${machineId.slice(0, 16)}...\n仅该机器可激活，其他电脑无法使用`)
+  } catch (e) {
+    alert('签发失败: ' + (e?.message || e))
+  } finally {
+    offlineIssuing.value = false
+  }
+}
+
+async function exportRecordLic(item) {
+  if (!item.code) {
+    alert('该记录只保存了码前缀，无法导出')
+    return
+  }
+  await downloadLicFile(item.code)
 }
 
 async function issueSignedCode() {
@@ -617,10 +1082,15 @@ async function issueSignedCode() {
 
     const result = await response.json()
     if (response.ok && result.success) {
-      const list = Array.isArray(result.codes) && result.codes.length
+      // 展示用 SN（16 位短码），导出 .lic 用长签名码
+      const snList = Array.isArray(result.codes) && result.codes.length
+        ? result.codes.map(c => c.sn || c.code)
+        : (result.sn ? [result.sn] : (result.code ? [result.code] : []))
+      const fullList = Array.isArray(result.codes) && result.codes.length
         ? result.codes.map(c => c.code)
         : (result.code ? [result.code] : [])
-      issuedCodes.value = list
+      issuedCodes.value = snList
+      issuedFullCodes.value = fullList
       await loadRecords()
     } else {
       alert('签发失败: ' + (issueErrorText(result.error) || `HTTP ${response.status}`))
@@ -636,16 +1106,16 @@ async function issueSignedCode() {
 </script>
 
 <style lang="scss" scoped>
-$bg-deep: #0D1B2A;
-$bg-mid: #1B263B;
-$bg-elevated: #141f2e;
-$bg-hover: #2d3a4f;
-$accent: #4CC9F0;
-$text-primary: #E0E1DD;
+$bg-deep: var(--oem-app-bg, #05070C);
+$bg-mid: var(--oem-panel-bg, #0A0F18);
+$bg-elevated: var(--oem-panel-bg-2, #0E1522);
+$bg-hover: var(--oem-border, #1B2432);
+$accent: var(--oem-primary, #3B82F6);
+$text-primary: var(--oem-text, #D6DFE9);
 $text-regular: #C9D1D9;
 $text-secondary: #8B949E;
 $text-muted: #6E7681;
-$border-default: #1A2A3A;
+$border-default: var(--oem-border, #1B2432);
 $border-light: #21262D;
 $success: #4ade80;
 $warning: #facc15;
@@ -667,7 +1137,7 @@ $radius-btn: 3px;
 // 标题栏
 .title-bar {
   height: 40px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -698,8 +1168,8 @@ $radius-btn: 3px;
     transition: all 0.2s;
 
     &:hover {
-      background: #1A2A3A;
-      color: #00BFFF;
+      background: var(--oem-border, #1B2432);
+      color: var(--oem-primary, #3B82F6);
     }
 
     &.close:hover {
@@ -920,7 +1390,7 @@ $radius-btn: 3px;
 
   &.tag-active,
   &.tag-used,
-  &.tag-success { background: rgba(76,201,240,0.15); color: $accent; }
+  &.tag-success { background: rgba(59, 130, 246, 0.15); color: $accent; }
   &.tag-failed,
   &.tag-revoked { background: rgba(239,68,68,0.15); color: $danger; }
   &.tag-expired { background: rgba(250,204,21,0.15); color: $warning; }
@@ -933,7 +1403,7 @@ $radius-btn: 3px;
   border-radius: 3px;
   font-size: 11px;
 
-  &.action-issue { background: rgba(76,201,240,0.15); color: $accent; }
+  &.action-issue { background: rgba(59, 130, 246, 0.15); color: $accent; }
   &.action-bind { background: rgba(163,230,53,0.15); color: #A3E635; }
   &.action-activate { background: rgba(250,204,21,0.15); color: $warning; }
 }
@@ -983,6 +1453,14 @@ $radius-btn: 3px;
   &:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+  }
+}
+
+.btn-delete {
+  &:hover:not(:disabled) {
+    border-color: $danger;
+    color: $danger;
+    background: rgba(239, 68, 68, 0.1);
   }
 }
 
@@ -1050,7 +1528,7 @@ $radius-btn: 3px;
   transition: all 0.2s;
 
   &:hover:not(:disabled) {
-    background: lighten(#4CC9F0, 8%);
+    background: #5B95F8;
   }
 
   &:disabled {
@@ -1126,7 +1604,7 @@ $radius-btn: 3px;
   transition: all 0.2s;
 
   &:hover:not(:disabled) {
-    background: lighten(#4CC9F0, 8%);
+    background: #5B95F8;
   }
 
   &:disabled {

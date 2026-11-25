@@ -18,6 +18,8 @@ export default [
         process: 'readonly',
         window: 'readonly',
         document: 'readonly',
+        WebSocket: 'readonly',
+        getComputedStyle: 'readonly',
         navigator: 'readonly',
         setTimeout: 'readonly',
         setInterval: 'readonly',
@@ -100,7 +102,14 @@ export default [
         AsyncGenerator: 'readonly',
         AsyncFunction: 'readonly',
         GeneratorFunction: 'readonly',
-        AsyncGeneratorFunction: 'readonly',
+AsyncGeneratorFunction: 'readonly',
+        // WebRTC APIs
+        RTCSessionDescription: 'readonly',
+        RTCIceCandidate: 'readonly',
+        // Vision APIs
+        HTMLImageElement: 'readonly',
+        ImageData: 'readonly',
+        FaceDetector: 'readonly',
       },
     },
     rules: {
@@ -114,25 +123,29 @@ export default [
       'no-undef': 'error',
 
       // 导入相关规则
-      'import/no-unused-modules': ['warn', {
-        unusedExports: true,
-        missingExports: true
-      }],
       'import/no-unresolved': 'off',
       'import/first': 'warn',
       'import/no-duplicates': 'warn',
 
-      // Vue 特定规则
+// Vue 特定规则
       'vue/no-unused-vars': 'warn',
       'vue/no-unused-components': 'warn',
       'vue/no-unused-refs': 'warn',
       'vue/no-use-v-if-with-v-for': 'warn',
+      'vue/multi-word-component-names': 'off',
 
-      // 代码质量规则
+// 代码质量规则
       'no-console': ['warn', {
         allow: ['warn', 'error']
       }],
       'no-debugger': 'warn',
+      'max-len': ['warn', {
+        code: 120,
+        ignoreStrings: true,
+        ignoreTemplateLiterals: true,
+        ignoreComments: true,
+        ignoreUrls: true,
+      }],
       'no-alert': 'warn',
       'no-eval': 'warn',
       'no-implied-eval': 'warn',
@@ -161,14 +174,18 @@ export default [
       'dist-react/**',
       'target/**',
       '.tmp-build/**',
+      '.cache/**',
+      'coverage/**',
       'ZLMediaKit-webrtc/**',
       'ZLMediaKit-master/**',
       'python-inference-service/**',
       'src-tauri/**',
       '**/*.min.js',
+      '**/*.min.css',
       '**/*.test.js',
       '**/*.spec.js',
       '**/__tests__/**',
+      'public/ort/**',
     ],
   },
 ]

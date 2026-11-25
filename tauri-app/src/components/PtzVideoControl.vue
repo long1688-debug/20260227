@@ -1146,7 +1146,7 @@ defineExpose({
   top: 10px;
   right: 10px;
   background: rgba(0, 0, 0, 0.7);
-  color: #4CC9F0;
+  color: var(--oem-primary, #3B82F6);
   padding: 4px 8px;
   border-radius: 4px;
   font-size: 11px;
@@ -1194,7 +1194,7 @@ defineExpose({
   display: inline-block;
   background: none;
   border: none;
-  color: #4CC9F0;
+  color: var(--oem-primary, #3B82F6);
   cursor: pointer;
   font-size: 14px;
   padding: 0 4px;
@@ -1214,7 +1214,7 @@ defineExpose({
   right: 10px;
   width: 260px;
   background: rgba(20, 25, 35, 0.96);
-  border: 1px solid rgba(76, 201, 240, 0.3);
+  border: 1px solid rgba(59, 130, 246, 0.3);
   border-radius: 8px;
   z-index: 50;
   font-size: 13px;
@@ -1229,7 +1229,7 @@ defineExpose({
   padding: 10px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   font-weight: 600;
-  color: #4CC9F0;
+  color: var(--oem-primary, #3B82F6);
 }
 
 .fov-close-btn {
@@ -1269,7 +1269,7 @@ defineExpose({
 .fov-value {
   font-size: 16px;
   font-weight: 600;
-  color: #4CC9F0;
+  color: var(--oem-primary, #3B82F6);
   font-family: monospace;
 }
 
@@ -1282,17 +1282,17 @@ defineExpose({
 .fov-action-btn {
   flex: 1;
   padding: 8px 10px;
-  border: 1px solid rgba(76, 201, 240, 0.4);
-  background: rgba(76, 201, 240, 0.1);
-  color: #4CC9F0;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--oem-primary, #3B82F6);
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
   transition: all 0.2s;
 }
 .fov-action-btn:hover:not(:disabled) {
-  background: rgba(76, 201, 240, 0.2);
-  border-color: rgba(76, 201, 240, 0.6);
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(59, 130, 246, 0.6);
 }
 .fov-action-btn:disabled {
   opacity: 0.4;
@@ -1359,15 +1359,15 @@ defineExpose({
 .fov-btn-ok {
   flex: 1;
   padding: 6px;
-  background: rgba(76, 201, 240, 0.2);
-  border: 1px solid rgba(76, 201, 240, 0.4);
-  color: #4CC9F0;
+  background: rgba(59, 130, 246, 0.2);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: var(--oem-primary, #3B82F6);
   border-radius: 3px;
   cursor: pointer;
   font-size: 12px;
 }
 .fov-btn-ok:hover {
-  background: rgba(76, 201, 240, 0.3);
+  background: rgba(59, 130, 246, 0.3);
 }
 .fov-btn-cancel {
   flex: 1;

@@ -62,6 +62,11 @@ if exist "dist" (
     rmdir /s /q "dist"
 )
 
+REM 启动 WebRTC 信令服务器（后台）
+echo [信令] 启动 WebRTC 信令服务器 (端口 8082)...
+start /b node docker/services/signaling-server.js
+timeout /t 2 >nul
+
 REM 启动 Tauri
 echo.
 echo ====================================

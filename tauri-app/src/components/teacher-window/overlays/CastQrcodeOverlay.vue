@@ -198,7 +198,7 @@ function clearAll() {
 .cast-panel {
   pointer-events: auto;
   background: rgba(27, 38, 59, 0.95);
-  border: 1px solid #415A77;
+  border: 1px solid var(--oem-hover, #16202E);
   border-radius: 12px;
   padding: 16px;
   min-width: 280px;
@@ -224,14 +224,14 @@ function clearAll() {
   flex: 1;
   font-size: 16px;
   font-weight: 600;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   margin-left: 8px;
 }
 
 .cast-close {
   background: none;
   border: none;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 18px;
   cursor: pointer;
   padding: 4px 8px;
@@ -240,7 +240,7 @@ function clearAll() {
 }
 
 .cast-close:hover {
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   background: rgba(255, 255, 255, 0.1);
 }
 
@@ -260,16 +260,16 @@ function clearAll() {
 
 .ip-label {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   white-space: nowrap;
 }
 
 .ip-select {
   flex: 1;
   background: rgba(27, 38, 59, 0.8);
-  border: 1px solid #415A77;
+  border: 1px solid var(--oem-hover, #16202E);
   border-radius: 4px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-size: 12px;
   padding: 4px 6px;
   outline: none;
@@ -306,7 +306,7 @@ function clearAll() {
 }
 
 .qrcode-placeholder {
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 14px;
 }
 
@@ -319,18 +319,18 @@ function clearAll() {
 
 .qrcode-label {
   font-size: 14px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .qrcode-id {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .no-qrcode {
   text-align: center;
   padding: 40px 20px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .no-qrcode p {
@@ -352,7 +352,7 @@ function clearAll() {
 
 .list-header span {
   font-size: 12px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .clear-btn {
@@ -397,7 +397,7 @@ function clearAll() {
 
 .qrcode-mini span {
   font-size: 13px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .cast-footer {
@@ -413,9 +413,9 @@ function clearAll() {
   gap: 6px;
   padding: 8px 16px;
   background: rgba(65, 90, 119, 0.5);
-  border: 1px solid #415A77;
+  border: 1px solid var(--oem-hover, #16202E);
   border-radius: 6px;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;

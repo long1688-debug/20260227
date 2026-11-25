@@ -285,9 +285,9 @@ const getVideoElementForSource = (sourceId) => {
         if (video.readyState >= 2 && video.videoWidth > 0) {
           console.log('[AiSourceSwitchPanel] ✅ 找到可用视频元素:', sourceId)
           return video
-        } 
+        }
           console.warn('[AiSourceSwitchPanel] video元素存在但状态不满足:', sourceId)
-        
+
       } else {
         console.warn('[AiSourceSwitchPanel] .video-item内没有video元素')
         // 列出item内所有元素标签
@@ -738,16 +738,16 @@ defineExpose({
 </script>
 
 <style lang="scss" scoped>
-$bg-panel: #181A20;
-$bg-row: #1E2128;
-$bg-row-hover: #252830;
-$text-primary: #E2E8F0;
-$text-secondary: #94A3B8;
-$text-hint: #64748B;
-$accent: #3B82F6;
+$bg-panel: var(--oem-panel-bg, #0A0F18);
+$bg-row: var(--oem-panel-bg-2, #0E1522);
+$bg-row-hover: var(--oem-hover, #16202E);
+$text-primary: var(--oem-text, #D6DFE9);
+$text-secondary: var(--oem-text-dim, #7D8DA1);
+$text-hint: var(--oem-text-dim, #7D8DA1);
+$accent: var(--oem-primary, #3B82F6);
 $accent-light: #60A5FA;
 $success: #10B981;
-$divider: #2A2E35;
+$divider: var(--oem-border, #1B2432);
 
 .ai-source-panel {
   height: 100%;
@@ -875,7 +875,7 @@ $divider: #2A2E35;
 
   .source-list {
     flex: 1;
-    overflow-y: auto;
+    overflow: hidden;
     min-height: 0;
     padding-right: 2px;
     display: flex;
@@ -1047,7 +1047,7 @@ $divider: #2A2E35;
 
   .log-list {
     max-height: 120px;
-    overflow-y: auto;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 2px;

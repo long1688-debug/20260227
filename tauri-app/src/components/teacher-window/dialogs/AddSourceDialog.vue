@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="添加信号源"
-    fullscreen
+    width="900px"
     :close-on-click-modal="false"
     class="add-source-dialog-wrapper"
     :z-index="2000"
@@ -29,8 +29,8 @@
             class="source-list-empty"
           >
             <el-empty
-              description="暂无信号源"
-              :image-size="60"
+              description="暂无信号源，请在下方添加"
+              :image-size="40"
             />
           </div>
           <div
@@ -56,9 +56,9 @@
                 <div class="source-item-status">
                   <span
                     class="status-dot"
-                    :class="{ online: source.status === 'online' }"
+                    :class="{ online: isSourceOnline(source) }"
                   />
-                  <span class="status-text">{{ source.status === 'online' ? '在线' : '离线' }}</span>
+                  <span class="status-text">{{ getSourceStatusLabel(source) }}</span>
                 </div>
               </div>
               <div class="source-item-actions">
@@ -120,10 +120,6 @@
             :key="group.name"
             class="source-type-group"
           >
-            <div class="group-title">
-              <span class="group-icon">{{ group.icon }}</span>
-              <span class="group-name">{{ group.name }}</span>
-            </div>
             <div class="group-items">
               <div
                 v-for="type in group.types"
@@ -138,7 +134,6 @@
             </div>
           </div>
         </div>
-
 
         <!-- 信号源表单 -->
         <div class="source-form-container">
@@ -466,32 +461,33 @@
                   </el-form-item>
                 </div>
 
-                <!-- 扫描结果表格 -->
-                <div
-                  v-if="discoveredCameras.length > 0"
-                  class="discovered-cameras-section"
-                >
-                  <div class="section-header">
-                    <span>找到 {{ discoveredCameras.length }} 台设备</span>
-                    <el-button
-                      size="small"
-                      @click="clearScanResults"
-                    >
-                      清空
-                    </el-button>
-                  </div>
-                  <div class="discovered-cameras-table">
-                    <el-table
-                      :data="discoveredCameras"
-                      border
-                      stripe
-                      highlight-current-row
-                      @row-click="selectDiscoveredCamera"
-                      @row-dblclick="handleDoubleClickCamera"
-                    >
+        <!-- 扫描结果表格 -->
+        <div
+          v-if="discoveredCameras.length > 0"
+          class="discovered-cameras-section"
+        >
+          <div class="section-header">
+            <span>找到 {{ discoveredCameras.length }} 台设备</span>
+            <el-button
+              size="small"
+              @click="clearScanResults"
+            >
+              清空
+            </el-button>
+          </div>
+          <div class="discovered-cameras-table">
+            <el-table
+              :data="discoveredCameras"
+              border
+              highlight-current-row
+              max-height="150"
+              size="small"
+              @row-click="selectDiscoveredCamera"
+              @row-dblclick="handleDoubleClickCamera"
+            >
                       <el-table-column
                         label="序号"
-                        width="60"
+                        width="50"
                       >
                         <template #default="{ $index }">
                           {{ $index + 1 }}
@@ -500,13 +496,14 @@
                       <el-table-column
                         label="IP地址"
                         prop="address"
+                        min-width="120"
                       >
                         <template #default="{ row }">
                           <el-input
                             v-if="editingCamera?.address === row.address"
                             ref="editInput"
                             v-model="editingCamera.address"
-                            size="small"
+                            size="mini"
                             @blur="saveCameraEdit"
                             @keyup.enter="saveCameraEdit"
                           />
@@ -516,7 +513,7 @@
                       <el-table-column
                         label="MAC地址"
                         prop="mac"
-                        width="180"
+                        width="140"
                       >
                         <template #default="{ row }">
                           {{ row.mac || '-' }}
@@ -525,7 +522,7 @@
                       <el-table-column
                         label="设备名称"
                         prop="name"
-                        width="150"
+                        width="120"
                       >
                         <template #default="{ row }">
                           {{ row.name || '未知设备' }}
@@ -534,7 +531,7 @@
                       <el-table-column
                         label="设备型号"
                         prop="model"
-                        width="150"
+                        width="120"
                       >
                         <template #default="{ row }">
                           {{ row.model || '-' }}
@@ -542,17 +539,17 @@
                       </el-table-column>
                       <el-table-column
                         label="协议类型"
-                        width="120"
+                        width="100"
                       >
                         <template #default="{ row }">
-                          <el-tag :type="getProtocolType(row)">
+                          <el-tag :type="getProtocolType(row)" size="mini">
                             {{ row.protocol || '未知' }}
                           </el-tag>
                         </template>
                       </el-table-column>
                       <el-table-column
                         label="端口"
-                        width="80"
+                        width="60"
                       >
                         <template #default="{ row }">
                           {{ row.port || '-' }}
@@ -560,18 +557,18 @@
                       </el-table-column>
                       <el-table-column
                         label="操作"
-                        width="200"
+                        width="140"
                       >
                         <template #default="{ row }">
                           <el-button
-                            size="small"
+                            size="mini"
                             @click.stop="openEditDialog(row)"
                           >
                             <el-icon><Edit /></el-icon> 编辑
                           </el-button>
                           <el-button
                             type="primary"
-                            size="small"
+                            size="mini"
                             @click.stop="confirmAddCamera(row)"
                           >
                             添加
@@ -845,775 +842,6 @@
                 </div> <!-- 关闭手动输入表单 -->
               </div> <!-- 关闭simple-scan-container -->
             </template>
-
-            <!-- MR摄像机 -->
-            <template v-else-if="form.type === 'mrCamera'">
-              <el-form-item
-                label="MR设备类型"
-                prop="mrType"
-              >
-                <el-select
-                  v-model="form.mrType"
-                  placeholder="请选择MR设备类型"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="Microsoft HoloLens"
-                    value="hololens"
-                  />
-                  <el-option
-                    label="Meta Quest"
-                    value="quest"
-                  />
-                  <el-option
-                    label="HTC Vive"
-                    value="vive"
-                  />
-                  <el-option
-                    label="自定义MR设备"
-                    value="custom"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="连接方式"
-                prop="connectionType"
-              >
-                <el-select
-                  v-model="form.connectionType"
-                  placeholder="请选择连接方式"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="WiFi无线"
-                    value="wifi"
-                  />
-                  <el-option
-                    label="USB有线"
-                    value="usb"
-                  />
-                  <el-option
-                    label="网络串流"
-                    value="stream"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                v-if="form.connectionType === 'stream'"
-                label="串流地址"
-                prop="streamUrl"
-              >
-                <el-input
-                  v-model="form.streamUrl"
-                  placeholder="MR设备串流地址"
-                />
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-
-            <!-- 远程桌面摄像头 -->
-            <template v-else-if="form.type === 'remoteCamera'">
-              <el-form-item
-                label="远程桌面ID"
-                prop="desktopId"
-              >
-                <el-input
-                  v-model="form.desktopId"
-                  placeholder="关联的远程桌面ID或地址"
-                />
-              </el-form-item>
-              <el-form-item
-                label="摄像头索引"
-                prop="cameraIndex"
-              >
-                <el-input-number
-                  v-model="form.cameraIndex"
-                  :min="0"
-                  :max="10"
-                  placeholder="远程摄像头索引"
-                />
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- 手机/平板摄像头 -->
-            <template v-else-if="form.type === 'mobileCamera'">
-              <el-form-item
-                label="连接方式"
-                prop="mobileConnection"
-              >
-                <el-select
-                  v-model="form.mobileConnection"
-                  placeholder="请选择连接方式"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="WiFi局域网"
-                    value="wifi"
-                  />
-                  <el-option
-                    label="USB数据线"
-                    value="usb"
-                  />
-                  <el-option
-                    label="二维码扫码"
-                    value="qrcode"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                v-if="form.mobileConnection === 'wifi'"
-                label="设备IP地址"
-                prop="mobileIp"
-              >
-                <el-input
-                  v-model="form.mobileIp"
-                  placeholder="例如：192.168.1.100"
-                />
-              </el-form-item>
-              <el-form-item
-                v-if="form.mobileConnection === 'usb'"
-                label="ADB端口"
-                prop="adbPort"
-              >
-                <el-input
-                  v-model="form.adbPort"
-                  placeholder="默认5555"
-                />
-              </el-form-item>
-              <el-form-item
-                label="摄像头方向"
-                prop="cameraDirection"
-              >
-                <el-select
-                  v-model="form.cameraDirection"
-                  placeholder="请选择摄像头"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="前置摄像头"
-                    value="front"
-                  />
-                  <el-option
-                    label="后置摄像头"
-                    value="back"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- 手机/平板桌面投屏 -->
-            <template v-else-if="form.type === 'mobileScreen'">
-              <el-alert
-                title="手机/平板投屏说明"
-                type="info"
-                :closable="false"
-                class="mb-3"
-              >
-                <p>当前仅支持 WiFi 局域网投屏方式：</p>
-                <ul style="margin: 8px 0; padding-left: 20px;">
-                  <li><strong>WiFi局域网：</strong>手机和电脑在同一局域网，通过 ADB 无线调试连接</li>
-                  <li><strong>USB数据线 / 二维码：</strong>暂不可用，后续版本支持</li>
-                </ul>
-              </el-alert>
-
-              <el-form-item
-                label="连接方式"
-                prop="mobileConnection"
-              >
-                <el-select
-                  v-model="form.mobileConnection"
-                  placeholder="请选择连接方式"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="WiFi局域网"
-                    value="wifi"
-                  >
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                      <span>📶 WiFi局域网</span>
-                      <el-tag
-                        size="small"
-                        type="success"
-                      >
-                        推荐
-                      </el-tag>
-                    </div>
-                  </el-option>
-                  <el-option
-                    label="USB数据线(暂不可用)"
-                    value="usb"
-                    disabled
-                  >
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                      <span>🔌 USB数据线</span>
-                      <el-tag
-                        size="small"
-                        type="info"
-                      >
-                        暂不可用
-                      </el-tag>
-                    </div>
-                  </el-option>
-                  <el-option
-                    label="二维码扫码"
-                    value="qrcode"
-                  >
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                      <span>📱 二维码扫码</span>
-                      <el-tag
-                        size="small"
-                        type="success"
-                      >
-                        推荐
-                      </el-tag>
-                    </div>
-                  </el-option>
-                </el-select>
-              </el-form-item>
-
-              <el-form-item
-                v-if="form.mobileConnection === 'wifi'"
-                label="设备IP地址"
-                prop="mobileIp"
-              >
-                <el-input
-                  v-model="form.mobileIp"
-                  placeholder="例如：192.168.1.100"
-                >
-                  <template #append>
-                    <el-button
-                      :loading="detectingIp"
-                      @click="autoDetectMobileIp"
-                    >
-                      <el-icon><Search /></el-icon> 自动检测
-                    </el-button>
-                  </template>
-                </el-input>
-                <div class="form-tip text-sm text-gray-500 mt-1">
-                  提示：在手机投屏App中查看IP地址，或点击"自动检测"按钮
-                </div>
-              </el-form-item>
-
-              <el-form-item
-                v-if="form.mobileConnection === 'usb'"
-                label="ADB端口"
-                prop="adbPort"
-              >
-                <el-input
-                  v-model="form.adbPort"
-                  placeholder="默认5555"
-                />
-                <div class="form-tip text-sm text-gray-500 mt-1">
-                  提示：确保手机已开启开发者选项和USB调试
-                </div>
-              </el-form-item>
-
-              <el-form-item
-                v-if="form.mobileConnection === 'qrcode'"
-                label="扫码投屏"
-              >
-                <div class="qrcode-status">
-                  <el-button
-                    type="primary"
-                    :loading="generatingCastQr"
-                    @click="generateCastQrCode"
-                  >
-                    📱 生成投屏二维码
-                  </el-button>
-                  <div
-                    v-if="castQrCodeUrl"
-                    class="qrcode-display mt-2"
-                  >
-                    <img
-                      :src="castQrCodeUrl"
-                      alt="投屏二维码"
-                      style="max-width: 200px; border-radius: 8px;"
-                    >
-                    <p class="text-sm text-gray-500 mt-1">
-                      请用手机浏览器扫描此二维码开始投屏
-                    </p>
-                    <p class="text-xs text-gray-400">
-                      无需安装应用，手机浏览器直接共享屏幕
-                    </p>
-                  </div>
-                  <div
-                    v-else
-                    class="text-sm text-gray-500 mt-2"
-                  >
-                    点击按钮生成二维码，手机扫码后即可投屏到教室
-                  </div>
-                </div>
-              </el-form-item>
-
-              <el-form-item
-                label="分辨率"
-                prop="resolution"
-              >
-                <el-select
-                  v-model="form.resolution"
-                  placeholder="请选择分辨率"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="1280x720 (720p)"
-                    value="1280x720"
-                  />
-                  <el-option
-                    label="1920x1080 (1080p)"
-                    value="1920x1080"
-                  />
-                  <el-option
-                    label="960x540 (540p 低带宽)"
-                    value="960x540"
-                  />
-                </el-select>
-              </el-form-item>
-
-              <el-form-item
-                label="帧率"
-                prop="frameRate"
-              >
-                <el-select
-                  v-model="form.frameRate"
-                  placeholder="请选择帧率"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="60 fps"
-                    :value="60"
-                  />
-                  <el-option
-                    label="30 fps"
-                    :value="30"
-                  />
-                  <el-option
-                    label="15 fps"
-                    :value="15"
-                  />
-                </el-select>
-              </el-form-item>
-
-              <el-form-item
-                label="音频"
-                prop="captureAudio"
-              >
-                <el-switch v-model="form.captureAudio" /> 捕获系统音频
-              </el-form-item>
-
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- 网络串流 -->
-            <template v-else-if="form.type === 'networkStream'">
-              <el-form-item
-                label="流媒体协议"
-                prop="protocol"
-              >
-                <el-select
-                  v-model="form.protocol"
-                  placeholder="请选择协议"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="RTMP"
-                    value="rtmp"
-                  />
-                  <el-option
-                    label="RTSP"
-                    value="rtsp"
-                  />
-                  <el-option
-                    label="HLS (m3u8)"
-                    value="hls"
-                  />
-                  <el-option
-                    label="HTTP-FLV"
-                    value="http-flv"
-                  />
-                  <el-option
-                    label="WebSocket-FLV"
-                    value="ws-flv"
-                  />
-                  <el-option
-                    label="SRT"
-                    value="srt"
-                  />
-                  <el-option
-                    label="WebRTC"
-                    value="webrtc"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="流媒体地址"
-                prop="streamUrl"
-              >
-                <el-input
-                  v-model="form.streamUrl"
-                  placeholder="例如：rtmp://live.example.com/stream/key"
-                />
-              </el-form-item>
-              <el-form-item
-                label="缓冲时间(ms)"
-                prop="bufferTime"
-              >
-                <el-input-number
-                  v-model="form.bufferTime"
-                  :min="0"
-                  :max="5000"
-                  :step="100"
-                />
-              </el-form-item>
-              <el-form-item
-                label="认证"
-                prop="needAuth"
-              >
-                <el-checkbox v-model="form.needAuth">
-                  需要认证
-                </el-checkbox>
-              </el-form-item>
-              <el-form-item
-                v-if="form.needAuth"
-                label="Token/密钥"
-                prop="authToken"
-              >
-                <el-input
-                  v-model="form.authToken"
-                  type="password"
-                  placeholder="请输入认证Token"
-                  show-password
-                />
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- 本地视频 -->
-            <template v-else-if="form.type === 'localVideo'">
-              <el-form-item
-                label="选择视频文件"
-                prop="filePath"
-              >
-                <el-input
-                  v-model="form.filePath"
-                  placeholder="请选择视频文件"
-                >
-                  <template #append>
-                    <el-button @click="handleSelectVideoFile">
-                      选择文件
-                    </el-button>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <el-form-item
-                label="循环播放"
-                prop="loop"
-              >
-                <el-switch v-model="form.loop" />
-              </el-form-item>
-              <el-form-item
-                label="自动播放"
-                prop="autoPlay"
-              >
-                <el-switch v-model="form.autoPlay" />
-              </el-form-item>
-              <el-form-item
-                label="静音播放"
-                prop="muted"
-              >
-                <el-switch v-model="form.muted" />
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- 屏幕共享 -->
-            <template v-else-if="form.type === 'remoteDesktop'">
-              <el-form-item
-                label="共享方式"
-                prop="shareMode"
-              >
-                <el-select
-                  v-model="form.shareMode"
-                  placeholder="请选择共享方式"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="整个屏幕"
-                    value="screen"
-                  />
-                  <el-option
-                    label="应用程序窗口"
-                    value="window"
-                  />
-                  <el-option
-                    label="浏览器标签页"
-                    value="browser"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="分辨率"
-                prop="resolution"
-              >
-                <el-select
-                  v-model="form.resolution"
-                  placeholder="请选择分辨率"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="1920x1080"
-                    value="1920x1080"
-                  />
-                  <el-option
-                    label="1280x720"
-                    value="1280x720"
-                  />
-                  <el-option
-                    label="3840x2160"
-                    value="3840x2160"
-                  />
-                  <el-option
-                    label="原分辨率"
-                    value="original"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="帧率"
-                prop="frameRate"
-              >
-                <el-select
-                  v-model="form.frameRate"
-                  placeholder="请选择帧率"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="60 fps"
-                    :value="60"
-                  />
-                  <el-option
-                    label="30 fps"
-                    :value="30"
-                  />
-                  <el-option
-                    label="15 fps"
-                    :value="15"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="音频"
-                prop="captureAudio"
-              >
-                <el-switch v-model="form.captureAudio" /> 捕获系统音频
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- PPT课件 -->
-            <template v-else-if="form.type === 'ppt'">
-              <el-form-item
-                label="选择PPT文件"
-                prop="filePath"
-              >
-                <el-input
-                  v-model="form.filePath"
-                  placeholder="请选择PPT文件"
-                >
-                  <template #append>
-                    <el-button @click="handleSelectPPTFile">
-                      选择文件
-                    </el-button>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <el-form-item
-                label="显示模式"
-                prop="displayMode"
-              >
-                <el-select
-                  v-model="form.displayMode"
-                  placeholder="请选择显示模式"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="幻灯片模式"
-                    value="slideshow"
-                  />
-                  <el-option
-                    label="大纲模式"
-                    value="outline"
-                  />
-                  <el-option
-                    label="阅读模式"
-                    value="reading"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="自动播放"
-                prop="autoPlay"
-              >
-                <el-switch v-model="form.autoPlay" />
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- Word文档 -->
-            <template v-else-if="form.type === 'word'">
-              <el-form-item
-                label="选择Word文件"
-                prop="filePath"
-              >
-                <el-input
-                  v-model="form.filePath"
-                  placeholder="请选择Word文件"
-                >
-                  <template #append>
-                    <el-button @click="handleSelectWordFile">
-                      选择文件
-                    </el-button>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <el-form-item
-                label="显示模式"
-                prop="displayMode"
-              >
-                <el-select
-                  v-model="form.displayMode"
-                  placeholder="请选择显示模式"
-                  style="width: 100%"
-                >
-                  <el-option
-                    label="页面视图"
-                    value="print"
-                  />
-                  <el-option
-                    label="阅读视图"
-                    value="web"
-                  />
-                  <el-option
-                    label="大纲视图"
-                    value="outline"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item
-                label="缩放"
-                prop="zoom"
-              >
-                <el-slider
-                  v-model="form.zoom"
-                  :min="50"
-                  :max="200"
-                  :step="25"
-                />
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
-
-            <!-- PDF文档 -->
-            <template v-else-if="form.type === 'pdf'">
-              <el-form-item
-                label="选择文档文件"
-                prop="filePath"
-              >
-                <el-input
-                  v-model="form.filePath"
-                  placeholder="请选择文档文件（支持Word/Excel/PPT/PDF等格式）"
-                >
-                  <template #append>
-                    <el-button @click="handleSelectPdfFile">
-                      选择文件
-                    </el-button>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <el-form-item
-                label="信号源名称"
-                prop="name"
-              >
-                <el-input
-                  v-model="form.name"
-                  placeholder="留空则自动生成"
-                />
-              </el-form-item>
-            </template>
           </el-form>
         </div>
       </div>
@@ -1623,8 +851,9 @@
     <el-dialog
       v-model="showEditDialog"
       title="编辑摄像机"
-      width="500px"
+      width="700px"
       :close-on-click-modal="false"
+      class="add-source-dialog-wrapper"
     >
       <el-form
         :model="editingCameraData"
@@ -1665,6 +894,13 @@
           label="流地址"
           prop="streamUrl"
         >
+          <!-- 🎯 流地址类型选择 -->
+          <div v-if="editingCameraData.protocol === 'onvif'" class="stream-url-type-selector">
+            <el-radio-group v-model="streamUrlType">
+              <el-radio label="onvif">ONVIF 设备服务地址</el-radio>
+              <el-radio label="rtsp">RTSP 流地址</el-radio>
+            </el-radio-group>
+          </div>
           <el-input
             v-model="editingCameraData.streamUrl"
             :placeholder="getStreamUrlPlaceholder"
@@ -1716,18 +952,276 @@
             />
           </el-form-item>
         </template>
+
+        <!-- 🎯 新增：摄像机参数设置 -->
+        <el-divider>摄像机参数设置</el-divider>
+
+        <!-- 测试连接按钮 -->
+        <el-form-item>
+          <el-button
+            type="success"
+            size="small"
+            :loading="testingCameraConnection"
+            @click="testCameraConnection"
+          >
+            <el-icon><VideoPlay /></el-icon>
+            {{ testingCameraConnection ? '测试中...' : '测试连接' }}
+          </el-button>
+          <el-button
+            type="primary"
+            size="small"
+            :disabled="!editingCameraData.address"
+            @click="applyCameraParams"
+          >
+            <el-icon><Setting /></el-icon>
+            应用参数到摄像机
+          </el-button>
+          <span
+            v-if="connectionTestResult"
+            class="text-xs"
+            :style="{
+              color: connectionTestResult.success ? '#67c23a' : '#f56c6c'
+            }"
+          >
+            {{ connectionTestResult.message }}
+          </span>
+        </el-form-item>
+
+        <el-form-item
+          label="分辨率"
+          prop="resolution"
+        >
+          <el-select
+            v-model="editingCameraData.resolution"
+            placeholder="自动"
+            style="width: 100%"
+            clearable
+          >
+            <el-option
+              label="自动"
+              value=""
+            />
+            <el-option
+              label="720P (1280×720)"
+              value="1280x720"
+            />
+            <el-option
+              label="1080P (1920×1080)"
+              value="1920x1080"
+            />
+            <el-option
+              label="2K (2560×1440)"
+              value="2560x1440"
+            />
+            <el-option
+              label="4K (3840×2160)"
+              value="3840x2160"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          label="码率"
+          prop="bitrate"
+        >
+          <el-select
+            v-model="editingCameraData.bitrate"
+            placeholder="自动"
+            style="width: 100%"
+            clearable
+          >
+            <el-option
+              label="自动"
+              value=""
+            />
+            <el-option
+              label="128Kbps"
+              value="128"
+            />
+            <el-option
+              label="256Kbps"
+              value="256"
+            />
+            <el-option
+              label="512Kbps"
+              value="512"
+            />
+            <el-option
+              label="1Mbps"
+              value="1024"
+            />
+            <el-option
+              label="2Mbps"
+              value="2048"
+            />
+            <el-option
+              label="4Mbps"
+              value="4096"
+            />
+            <el-option
+              label="8Mbps"
+              value="8192"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          label="帧率"
+          prop="frameRate"
+        >
+          <el-select
+            v-model="editingCameraData.frameRate"
+            placeholder="自动"
+            style="width: 100%"
+            clearable
+          >
+            <el-option
+              label="自动"
+              value=""
+            />
+            <el-option
+              label="15 FPS"
+              value="15"
+            />
+            <el-option
+              label="20 FPS"
+              value="20"
+            />
+            <el-option
+              label="25 FPS"
+              value="25"
+            />
+            <el-option
+              label="30 FPS"
+              value="30"
+            />
+            <el-option
+              label="60 FPS"
+              value="60"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          label="码流类型"
+          prop="streamType"
+        >
+          <el-select
+            v-model="editingCameraData.streamType"
+            placeholder="主码流"
+            style="width: 100%"
+            clearable
+          >
+            <el-option
+              label="主码流（高清）"
+              value="main"
+            />
+            <el-option
+              label="子码流（标清）"
+              value="sub"
+            />
+            <el-option
+              label="第三码流"
+              value="third"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          label="视频编码"
+          prop="videoCodec"
+        >
+          <el-select
+            v-model="editingCameraData.videoCodec"
+            placeholder="自动"
+            style="width: 100%"
+            clearable
+          >
+            <el-option
+              label="自动"
+              value=""
+            />
+            <el-option
+              label="H.264"
+              value="H.264"
+            />
+            <el-option
+              label="H.265"
+              value="H.265"
+            />
+            <el-option
+              label="MJPEG"
+              value="MJPEG"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          label="音频"
+          prop="audioEnable"
+        >
+          <el-switch
+            v-model="editingCameraData.audioEnable"
+          />
+        </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="closeEditDialog">
-          取消
+
+      <!-- 🎯 ONVIF 设备信息区域 -->
+      <el-divider v-if="editingCameraData.protocol === 'onvif'">ONVIF 设备信息</el-divider>
+      <div v-if="editingCameraData.protocol === 'onvif'" class="onvif-device-section">
+        <el-button
+          type="success"
+          size="small"
+          :loading="fetchingDeviceInfo"
+          @click="fetchOnvifDeviceInfo"
+        >
+          <el-icon><Search /></el-icon>
+          获取摄像机参数
         </el-button>
         <el-button
-          type="primary"
-          @click="saveCameraChanges"
+          type="warning"
+          size="small"
+          :loading="applyingDeviceInfo"
+          @click="applyOnvifDeviceInfo"
+          :disabled="!editingCameraData.deviceInfo"
         >
-          保存
+          <el-icon><Setting /></el-icon>
+          应用参数到摄像机
         </el-button>
-      </template>
+
+        <!-- 设备信息显示 -->
+        <div v-if="editingCameraData.deviceInfo" class="device-info-card">
+          <el-card shadow="hover">
+            <template #header>
+              <div class="card-header">
+                <span>📷 设备信息</span>
+                <el-tag type="success" size="small">已获取</el-tag>
+              </div>
+            </template>
+            <el-descriptions :column="2" border>
+              <el-descriptions-item label="制造商">
+                {{ editingCameraData.deviceInfo.manufacturer || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="型号">
+                {{ editingCameraData.deviceInfo.model || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="固件版本">
+                {{ editingCameraData.deviceInfo.firmware_version || '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="序列号">
+                {{ editingCameraData.deviceInfo.serial_number || '-' }}
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-card>
+        </div>
+
+        <!-- 提示信息 -->
+        <el-alert
+          v-if="!editingCameraData.deviceInfo && !fetchingDeviceInfo"
+          type="info"
+          :closable="false"
+          show-icon
+        >
+          <template #default>
+            点击"获取摄像机参数"按钮，通过 ONVIF 协议获取摄像机的真实参数（分辨率、码率、帧率等）
+          </template>
+        </el-alert>
+      </div>
     </el-dialog>
 
     <!-- 🎯 ONVIF 检测结果对话框 -->
@@ -1918,14 +1412,14 @@
 
           <el-table
             :data="onvifDetectionResult.service_tests"
-            max-height="400"
-            stripe
+            max-height="200"
             style="width: 100%"
+            size="small"
           >
             <el-table-column
               prop="path"
               label="路径"
-              min-width="200"
+              min-width="150"
             >
               <template #default="{ row }">
                 <code class="text-xs">{{ row.path }}</code>
@@ -1934,10 +1428,10 @@
             <el-table-column
               prop="protocol"
               label="协议"
-              width="80"
+              width="60"
             >
               <template #default="{ row }">
-                <el-tag size="small">
+                <el-tag size="mini">
                   {{ row.protocol }}
                 </el-tag>
               </template>
@@ -1945,13 +1439,13 @@
             <el-table-column
               prop="status"
               label="状态"
-              width="100"
+              width="80"
             >
               <template #default="{ row }">
                 <el-tag
                   :type="row.status === 'success' ? 'success' :
                     row.status === 'timeout' ? 'warning' : 'danger'"
-                  size="small"
+                  size="mini"
                 >
                   {{ row.status === 'success' ? '成功' : row.status === 'timeout' ? '超时' : '失败' }}
                 </el-tag>
@@ -1960,7 +1454,7 @@
             <el-table-column
               prop="status_code"
               label="状态码"
-              width="100"
+              width="80"
             >
               <template #default="{ row }">
                 <span
@@ -1976,7 +1470,7 @@
             <el-table-column
               prop="response_time_ms"
               label="响应时间"
-              width="120"
+              width="100"
             >
               <template #default="{ row }">
                 <span class="text-sm">{{ row.response_time_ms }}ms</span>
@@ -1985,12 +1479,12 @@
             <el-table-column
               prop="is_device_service"
               label="类型"
-              width="120"
+              width="100"
             >
               <template #default="{ row }">
                 <el-tag
                   :type="row.is_device_service ? 'primary' : 'success'"
-                  size="small"
+                  size="mini"
                 >
                   {{ row.is_device_service ? '设备服务' : '媒体服务' }}
                 </el-tag>
@@ -1999,7 +1493,7 @@
             <el-table-column
               prop="error_message"
               label="错误信息"
-              min-width="150"
+              min-width="120"
             >
               <template #default="{ row }">
                 <span
@@ -2085,10 +1579,13 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { Refresh, VideoPlay, VideoPause, Edit, Delete, Warning, Search, InfoFilled, DocumentCopy, Grid } from '@element-plus/icons-vue';
+import { Refresh, VideoPlay, VideoPause, Edit, Delete, Warning, Search, InfoFilled, DocumentCopy, Grid, Setting } from '@element-plus/icons-vue';
 import { SOURCE_TYPE_OPTIONS, SOURCE_TYPE_GROUPS, getSourceTypeIcon, getSourceTypeLabel, getSourceTypeTag } from '@/constants/sourceTypes';
 import { ElMessage } from 'element-plus';
 import { normalizeDiscoveredCamera } from '@/types/camera.js';
+import { useSourceStore } from '@/stores/sourceStore';
+
+const sourceStore = useSourceStore();
 
 // ==================== Props & Emits ====================
 
@@ -2135,6 +1632,34 @@ function cleanUrl(url) {
 }
 
 /**
+ * 判断信号源是否真实在线
+ * 网络摄像机的 status 在创建时就被写成 online，不能作为在线依据，
+ * 必须以 connectionStatus / 流状态为准
+ */
+function isSourceOnline(source) {
+  if (!source) {return false;}
+  if (source.type === 'networkCamera') {
+    if (source.connectionStatus) {
+      return source.connectionStatus === 'connected' && !source.loading;
+    }
+    const streamStatus = sourceStore.sourceStreamStatus[source.id];
+    return streamStatus === 'connected';
+  }
+  return source.status === 'online';
+}
+
+/**
+ * 信号源状态文案：离线 / 连接中 / 在线 / 连接失败
+ */
+function getSourceStatusLabel(source) {
+  if (source?.type === 'networkCamera' && source.connectionStatus) {
+    if (source.loading || source.connectionStatus === 'connecting') {return '连接中';}
+    if (source.connectionStatus === 'failed') {return '连接失败';}
+  }
+  return isSourceOnline(source) ? '在线' : '离线';
+}
+
+/**
  * 🎯 阶段2新增：根据摄像机设备信息智能推荐RTSP URL
  * @param {Object} camera - 标准化后的 CameraDevice
  * @returns {string} 推荐的RTSP URL
@@ -2155,9 +1680,9 @@ function getSuggestedRtspUrl(camera) {
     return `rtsp://${ip}:${port}/axis-media/media.amp`;
   } else if (port === 8899) {
     return `rtsp://${ip}:554/cam/realmonitor?channel=1&subtype=0`;
-  } 
+  }
     return `rtsp://${ip}:${port}/h264/ch1/main/av_stream`;
-  
+
 }
 
 // ==================== State ====================
@@ -2180,7 +1705,6 @@ const scanError = ref('');
 const editingCamera = ref(null);
 const scanMode = ref('manual_input'); // 扫描模式：auto_scan | all_interfaces | advanced_search | manual_input
 const testingStream = ref(false); // RTSP流测试状态
-const detectingIp = ref(false); // IP自动检测状态
 const qrCodeUrl = ref(''); // 二维码URL
 const showManualInput = ref(false); // 是否显示手动输入表单
 const lastProtocol = ref(''); // 记录上次选择的协议，用于避免重复提示
@@ -2191,48 +1715,183 @@ const detectingOnvifServices = ref(false); // ONVIF服务检测状态
 const showOnvifDetectionResult = ref(false); // 显示ONVIF检测结果对话框
 const onvifDetectionResult = ref(null); // ONVIF检测结果
 
+// 扫描进度相关状态
+const scanProgress = ref(0); // 扫描进度 (0-100)
+const scanStatus = ref(''); // 扫描状态描述
+
+// 扫描策略选择
+const scanStrategy = ref('cache_first'); // 默认缓存优先
+const scanStrategies = [
+  { value: 'fast', label: '快速模式', description: '仅ONVIF多播发现（2-3秒）' },
+  { value: 'balanced', label: '平衡模式', description: 'ONVIF + 子网扫描（5-8秒）' },
+  { value: 'thorough', label: '完整模式', description: 'ONVIF + 子网 + 跨网段（10-15秒）' },
+  { value: 'cache_first', label: '缓存优先', description: '先检查缓存，过期再扫描' }
+];
+
+// 扫描历史记录
+const scanHistory = ref([]);
+
 // 跨网段扫描配置
 const crossSubnetList = ref('');
 
-// 一键快速扫描
+// 一键快速扫描 - 优化版：支持多种扫描策略
 async function handleQuickScan() {
   if (isScanning.value) {return;}
 
   isScanning.value = true;
   scanError.value = '';
   discoveredCameras.value = [];
+  scanProgress.value = 0;
+  scanStatus.value = '正在发现设备...';
+
+  const startTime = Date.now();
 
   try {
     const { invoke } = await import('@tauri-apps/api/core');
 
-    let result;
+    let result = [];
 
-    // 🎯 根据扫描模式选择不同的扫描方法
-    if (scanMode.value === 'cross_subnet') {
-      // 跨网段扫描
-      console.log('[摄像机扫描] 开始跨网段扫描...');
-      const subnets = parseSubnetList(crossSubnetList.value);
+    // 🎯 根据选择的扫描策略执行扫描
+    switch (scanStrategy.value) {
+      case 'fast':
+        // 快速模式：仅使用 ONVIF 多播发现
+        console.log('[摄像机扫描] 快速模式：ONVIF多播发现...');
+        scanStatus.value = '正在通过ONVIF协议快速发现设备...';
+        scanProgress.value = 10;
+        result = await invoke('discover_onvif', { timeoutSecs: 3 });
+        scanProgress.value = 100;
+        break;
 
-      if (subnets.length === 0) {
-        ElMessage.warning('请输入至少一个目标网段');
-        isScanning.value = false;
-        return;
-      }
+      case 'balanced':
+        // 平衡模式：ONVIF + 子网扫描
+        console.log('[摄像机扫描] 平衡模式：ONVIF + 子网扫描...');
+        scanStatus.value = '正在通过ONVIF协议发现设备...';
+        scanProgress.value = 10;
 
-      ElMessage.info({
-        message: `正在扫描 ${subnets.length} 个网段...`,
-        duration: 3000
-      });
+        try {
+          const onvifResult = await invoke('discover_onvif', { timeoutSecs: 3 });
+          if (onvifResult && onvifResult.length > 0) {
+            console.log(`[摄像机扫描] ONVIF发现成功，找到 ${onvifResult.length} 个设备`);
+            result = onvifResult;
+            scanProgress.value = 50;
+          }
+        } catch (onvifError) {
+          console.warn('[摄像机扫描] ONVIF发现失败:', onvifError);
+        }
 
-      // 🚀 优化：减少超时时间，提高扫描速度
-      result = await invoke('scan_specific_subnets', {
-        subnets,
-        timeoutSecs: 3  // 从8秒降低到3秒，加快扫描速度
-      });
-    } else {
-      // 自动扫描（多网卡扫描）
-      console.log('[摄像机扫描] 开始多网卡扫描...');
-      result = await invoke('scan_all_network_interfaces', { timeoutSecs: 8 });
+        if (result.length === 0) {
+          scanStatus.value = '正在扫描本地子网...';
+          scanProgress.value = 60;
+          result = await invoke('scan_all_network_interfaces', { timeoutSecs: 8 });
+        }
+        scanProgress.value = 100;
+        break;
+
+      case 'thorough':
+        // 完整模式：ONVIF + 子网扫描 + 跨网段扫描
+        console.log('[摄像机扫描] 完整模式：ONVIF + 子网 + 跨网段...');
+        scanStatus.value = '正在通过ONVIF协议发现设备...';
+        scanProgress.value = 10;
+
+        try {
+          const onvifResult = await invoke('discover_onvif', { timeoutSecs: 3 });
+          if (onvifResult && onvifResult.length > 0) {
+            console.log(`[摄像机扫描] ONVIF发现成功，找到 ${onvifResult.length} 个设备`);
+            result = onvifResult;
+            scanProgress.value = 30;
+          }
+        } catch (onvifError) {
+          console.warn('[摄像机扫描] ONVIF发现失败:', onvifError);
+        }
+
+        if (result.length === 0) {
+          scanStatus.value = '正在扫描本地子网...';
+          scanProgress.value = 40;
+          result = await invoke('scan_all_network_interfaces', { timeoutSecs: 10 });
+          scanProgress.value = 70;
+        }
+
+        if (result.length === 0 && scanMode.value === 'cross_subnet') {
+          const subnets = parseSubnetList(crossSubnetList.value);
+          if (subnets.length > 0) {
+            scanStatus.value = `正在扫描 ${subnets.length} 个网段...`;
+            scanProgress.value = 80;
+            result = await invoke('scan_specific_subnets', {
+              subnets,
+              timeoutSecs: 5
+            });
+          }
+        }
+        scanProgress.value = 100;
+        break;
+
+      case 'cache_first':
+      default:
+        // 缓存优先：先检查缓存，过期再扫描
+        console.log('[摄像机扫描] 缓存优先模式...');
+        scanStatus.value = '正在检查缓存...';
+        scanProgress.value = 10;
+
+        try {
+          // 先尝试使用缓存
+          const cachedResult = await invoke('get_cached_cameras');
+          if (cachedResult && cachedResult.length > 0) {
+            console.log('[摄像机扫描] 使用缓存数据');
+            result = cachedResult;
+            scanProgress.value = 100;
+            scanStatus.value = '使用缓存数据';
+          } else {
+            // 缓存为空，执行扫描
+            scanStatus.value = '缓存为空，正在扫描...';
+            scanProgress.value = 30;
+
+            // 阶段1：ONVIF 多播发现
+            try {
+              const onvifResult = await invoke('discover_onvif', { timeoutSecs: 3 });
+              if (onvifResult && onvifResult.length > 0) {
+                console.log(`[摄像机扫描] ONVIF发现成功，找到 ${onvifResult.length} 个设备`);
+                result = onvifResult;
+                scanProgress.value = 60;
+              }
+            } catch (onvifError) {
+              console.warn('[摄像机扫描] ONVIF发现失败:', onvifError);
+            }
+
+            // 阶段2：如果ONVIF没找到设备，使用子网扫描
+            if (result.length === 0) {
+              scanStatus.value = '正在扫描本地子网...';
+              scanProgress.value = 70;
+              result = await invoke('scan_all_network_interfaces', { timeoutSecs: 10 });
+            }
+
+            // 保存到缓存
+            if (result.length > 0) {
+              await invoke('save_cameras_cache', { cameras: result });
+            }
+
+            scanProgress.value = 100;
+          }
+        } catch (cacheError) {
+          console.warn('[摄像机扫描] 缓存检查失败:', cacheError);
+          // 缓存失败，降级到完整扫描
+          scanStatus.value = '缓存检查失败，正在扫描...';
+          scanProgress.value = 20;
+
+          const onvifResult = await invoke('discover_onvif', { timeoutSecs: 3 });
+          if (onvifResult && onvifResult.length > 0) {
+            result = onvifResult;
+            scanProgress.value = 50;
+          }
+
+          if (result.length === 0) {
+            scanStatus.value = '正在扫描本地子网...';
+            scanProgress.value = 60;
+            result = await invoke('scan_all_network_interfaces', { timeoutSecs: 10 });
+          }
+
+          scanProgress.value = 100;
+        }
+        break;
     }
 
     // 🎯 统一标准化：无论哪种扫描方式，都使用 normalizeDiscoveredCamera
@@ -2242,17 +1901,51 @@ async function handleQuickScan() {
       defaultPassword: 'admin'
     }));
 
+    const duration = Math.round((Date.now() - startTime) / 1000);
+
+    // 🎯 添加扫描历史记录
+    scanHistory.value.unshift({
+      timestamp: new Date().toLocaleString(),
+      strategy: scanStrategies.find(s => s.value === scanStrategy.value)?.label || '未知',
+      duration: duration,
+      count: discoveredCameras.value.length,
+      success: discoveredCameras.value.length > 0
+    });
+
+    // 只保留最近10条记录
+    if (scanHistory.value.length > 10) {
+      scanHistory.value = scanHistory.value.slice(0, 10);
+    }
+
+    scanStatus.value = `扫描完成，耗时 ${duration} 秒`;
+
     if (discoveredCameras.value.length === 0) {
       ElMessage.warning('未发现摄像机设备，请检查网络连接或手动添加');
     } else {
-      ElMessage.success(`发现 ${discoveredCameras.value.length} 台摄像机`);
+      ElMessage.success(`发现 ${discoveredCameras.value.length} 台摄像机，耗时 ${duration} 秒`);
     }
   } catch (error) {
     console.error('[摄像机扫描] 失败:', error);
-    scanError.value = '扫描失败，请检查网络连接';
-    ElMessage.error('扫描失败：' + error);
+    const rawMessage = String(error ?? '');
+    let friendlyMessage = '扫描失败，请检查网络连接或手动输入摄像机地址';
+
+    if (rawMessage.includes('not found')) {
+      friendlyMessage = '扫描服务不可用，请重启应用后重试，或手动输入摄像机地址';
+    } else if (rawMessage.includes('timeout') || rawMessage.includes('超时')) {
+      friendlyMessage = '扫描超时，请检查网络连接或缩小扫描范围';
+    } else if (rawMessage.includes('permission') || rawMessage.includes('denied')) {
+      friendlyMessage = '网络扫描权限不足，请以管理员身份运行应用';
+    }
+
+    scanError.value = friendlyMessage;
+    ElMessage.error(friendlyMessage);
   } finally {
     isScanning.value = false;
+    // 2秒后重置进度
+    setTimeout(() => {
+      scanProgress.value = 0;
+      scanStatus.value = '';
+    }, 2000);
   }
 }
 
@@ -2261,6 +1954,110 @@ function clearScanResults() {
   discoveredCameras.value = [];
   selectedCamera.value = null;
   editingCamera.value = null;
+}
+
+// 🎯 快速连接：直接连接已发现的摄像机（无需重新扫描）
+async function quickConnectCamera(camera) {
+  if (!camera) {
+    ElMessage.warning('请选择一个摄像机');
+    return;
+  }
+
+  console.log('[摄像机管理] 快速连接摄像机:', camera.address);
+
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+
+    // 验证摄像机是否在线
+    const isOnline = await invoke('test_camera_connection', {
+      address: camera.address,
+      port: camera.port || 554,
+      username: camera.username || 'admin',
+      password: camera.password || 'admin'
+    });
+
+    if (isOnline) {
+      // 直接添加到信号源列表
+      const source = {
+        name: camera.name || `摄像机_${camera.address}`,
+        type: 'networkCamera',
+        protocol: camera.protocol || 'rtsp',
+        streamUrl: camera.rtsp_url || `rtsp://${camera.address}:554/live/0`,
+        cameraIp: camera.address,
+        needAuth: !!(camera.username && camera.password),
+        username: camera.username || 'admin',
+        password: camera.password || 'admin',
+        onvifUrl: camera.onvif_url || `http://${camera.address}:2000/onvif/device_service`,
+        onvifPort: camera.port || 2000
+      };
+
+      // 触发添加信号源事件
+      window.dispatchEvent(new CustomEvent('add-source', { detail: source }));
+      ElMessage.success(`已添加摄像机: ${camera.address}`);
+    } else {
+      ElMessage.warning(`摄像机 ${camera.address} 不在线，请检查网络连接`);
+    }
+  } catch (error) {
+    console.error('[摄像机管理] 快速连接失败:', error);
+    ElMessage.error('连接失败：' + error);
+  }
+}
+
+// 🎯 批量快速连接所有已发现的摄像机
+async function quickConnectAll() {
+  if (discoveredCameras.value.length === 0) {
+    ElMessage.warning('请先扫描发现摄像机');
+    return;
+  }
+
+  console.log('[摄像机管理] 批量快速连接所有摄像机...');
+
+  let successCount = 0;
+  let failCount = 0;
+
+  for (const camera of discoveredCameras.value) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+
+      const isOnline = await invoke('test_camera_connection', {
+        address: camera.address,
+        port: camera.port || 554,
+        username: camera.username || 'admin',
+        password: camera.password || 'admin'
+      });
+
+      if (isOnline) {
+        const source = {
+          name: camera.name || `摄像机_${camera.address}`,
+          type: 'networkCamera',
+          protocol: camera.protocol || 'rtsp',
+          streamUrl: camera.rtsp_url || `rtsp://${camera.address}:554/live/0`,
+          cameraIp: camera.address,
+          needAuth: !!(camera.username && camera.password),
+          username: camera.username || 'admin',
+          password: camera.password || 'admin',
+          onvifUrl: camera.onvif_url || `http://${camera.address}:2000/onvif/device_service`,
+          onvifPort: camera.port || 2000
+        };
+
+        window.dispatchEvent(new CustomEvent('add-source', { detail: source }));
+        successCount++;
+      } else {
+        failCount++;
+      }
+    } catch (error) {
+      console.error(`[摄像机管理] 连接 ${camera.address} 失败:`, error);
+      failCount++;
+    }
+  }
+
+  ElMessage.success(`批量连接完成：成功 ${successCount} 个，失败 ${failCount} 个`);
+}
+
+// 🎯 清除扫描历史
+function clearScanHistory() {
+  scanHistory.value = [];
+  ElMessage.info('已清除扫描历史');
 }
 
 // 解析用户输入的网段列表
@@ -2347,7 +2144,14 @@ const editingCameraData = ref({
   protocol: 'rtsp',
   needAuth: false,
   username: '',
-  password: ''
+  password: '',
+  // 🎯 新增：摄像机参数
+  resolution: '',      // 分辨率：1280x720, 1920x1080, 2560x1440, 3840x2160
+  bitrate: '',         // 码率：128, 256, 512, 1024, 2048, 4096, 8192 (Kbps)
+  frameRate: '',       // 帧率：15, 20, 25, 30, 60 (FPS)
+  streamType: 'main',  // 码流类型：main, sub, third
+  videoCodec: '',      // 视频编码：H.264, H.265, MJPEG
+  audioEnable: false   // 是否启用音频
 });
 
 // 🎯 监听 edit-network-camera 事件（从 TeacherWindow 触发，ONVIF解析失败后自动打开编辑）
@@ -2414,13 +2218,39 @@ function openEditDialog(row) {
   const protocol = row.protocol || 'rtsp';
   let streamUrl = row.streamUrl || '';
 
-  // 如果没有流地址，根据协议生成模板
-  if (!streamUrl && row.address) {
-    const template = protocolUrlTemplates[protocol];
-    if (template) {
-      streamUrl = template.replace('{ip}', row.address);
+  // 🎯 优化：根据现有流地址判断应该选择哪种类型
+  let selectedStreamUrlType = 'onvif';
+  if (streamUrl) {
+    if (streamUrl.includes('/onvif/device_service') || streamUrl.startsWith('http://')) {
+      selectedStreamUrlType = 'onvif';
+    } else {
+      selectedStreamUrlType = 'rtsp';
     }
   }
+
+  // 🎯 优化：如果协议是 ONVIF，优先使用 ONVIF 设备服务地址作为流地址
+  if (!streamUrl && row.address) {
+    if (protocol === 'onvif') {
+      // ONVIF 协议：默认使用 ONVIF 设备服务地址
+      streamUrl = `http://${row.address}:2000/onvif/device_service`;
+      selectedStreamUrlType = 'onvif';
+    } else {
+      const template = protocolUrlTemplates[protocol];
+      if (template) {
+        streamUrl = template.replace('{ip}', row.address);
+        selectedStreamUrlType = 'rtsp';
+      }
+    }
+  }
+
+  // 🎯 优化：如果 row 中已经有 onvifUrl，优先使用它
+  if (row.onvifUrl && protocol === 'onvif') {
+    streamUrl = row.onvifUrl;
+    selectedStreamUrlType = 'onvif';
+  }
+
+  // 设置流地址类型
+  streamUrlType.value = selectedStreamUrlType;
 
   editingCameraData.value = {
     originalAddress: row.address || '',
@@ -2429,7 +2259,17 @@ function openEditDialog(row) {
     protocol: protocol,
     needAuth: row.needAuth || (protocol === 'onvif'),
     username: row.username || '',
-    password: row.password || ''
+    password: row.password || '',
+    // 🎯 初始化摄像机参数（从 row 中获取，如果存在）
+    resolution: row.resolution || '',
+    bitrate: row.bitrate || '',
+    frameRate: row.frameRate || '',
+    streamType: row.streamType || 'main',
+    videoCodec: row.videoCodec || '',
+    audioEnable: row.audioEnable || false,
+    // 🎯 新增：ONVIF 设备信息
+    deviceInfo: row.deviceInfo || null,
+    onvifUrl: row.onvifUrl || ''
   };
   showEditDialog.value = true;
 }
@@ -2444,19 +2284,160 @@ function closeEditDialog() {
     protocol: 'rtsp',
     needAuth: false,
     username: '',
-    password: ''
+    password: '',
+    // 🎯 重置摄像机参数
+    resolution: '',
+    bitrate: '',
+    frameRate: '',
+    streamType: 'main',
+    videoCodec: '',
+    audioEnable: false,
+    // 🎯 重置 ONVIF 设备信息
+    deviceInfo: null,
+    onvifUrl: ''
   };
+  fetchingDeviceInfo.value = false;
+  applyingDeviceInfo.value = false;
+}
+
+// 🎯 获取 ONVIF 设备信息状态
+const fetchingDeviceInfo = ref(false);
+const applyingDeviceInfo = ref(false);
+
+// 🎯 流地址类型：onvif 或 rtsp
+const streamUrlType = ref('onvif');
+
+// 🎯 获取 ONVIF 设备信息
+async function fetchOnvifDeviceInfo() {
+  if (editingCameraData.value.protocol !== 'onvif') {
+    ElMessage.warning('请先选择 ONVIF 协议');
+    return;
+  }
+
+  if (!editingCameraData.value.address) {
+    ElMessage.error('请输入摄像机 IP 地址');
+    return;
+  }
+
+  fetchingDeviceInfo.value = true;
+
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+
+    // 调用后端 ONVIF 设备信息获取
+    const deviceInfo = await invoke('get_onvif_device_info', {
+      ip: editingCameraData.value.address,
+      port: Number(editingCameraData.value.onvifUrl ? new URL(editingCameraData.value.onvifUrl).port : 2000),
+      username: editingCameraData.value.username,
+      password: editingCameraData.value.password
+    });
+
+    if (deviceInfo) {
+      editingCameraData.value.deviceInfo = deviceInfo;
+      editingCameraData.value.onvifUrl = editingCameraData.value.onvifUrl || 
+        `http://${editingCameraData.value.address}:2000/onvif/device_service`;
+
+      // 🎯 自动填充从设备获取的参数
+      if (deviceInfo.resolution) {
+        editingCameraData.value.resolution = deviceInfo.resolution;
+      }
+      if (deviceInfo.frameRate) {
+        editingCameraData.value.frameRate = deviceInfo.frameRate.toString();
+      }
+      if (deviceInfo.videoCodec) {
+        editingCameraData.value.videoCodec = deviceInfo.videoCodec;
+      }
+
+      ElMessage.success('设备信息获取成功');
+      console.log('[摄像机管理] ONVIF 设备信息:', deviceInfo);
+    } else {
+      ElMessage.warning('无法获取设备信息，请检查网络连接和认证信息');
+    }
+  } catch (error) {
+    console.error('[摄像机管理] 获取 ONVIF 设备信息失败:', error);
+    ElMessage.error('获取设备信息失败: ' + error);
+  } finally {
+    fetchingDeviceInfo.value = false;
+  }
+}
+
+// 🎯 应用参数到 ONVIF 设备
+async function applyOnvifDeviceInfo() {
+  if (editingCameraData.value.protocol !== 'onvif') {
+    ElMessage.warning('请先选择 ONVIF 协议');
+    return;
+  }
+
+  if (!editingCameraData.value.deviceInfo) {
+    ElMessage.warning('请先获取设备信息');
+    return;
+  }
+
+  applyingDeviceInfo.value = true;
+
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+
+    // 调用后端 ONVIF 参数设置
+    const result = await invoke('set_onvif_device_params', {
+      address: editingCameraData.value.address,
+      port: Number(editingCameraData.value.onvifUrl ? new URL(editingCameraData.value.onvifUrl).port : 2000),
+      username: editingCameraData.value.username,
+      password: editingCameraData.value.password,
+      params: {
+        resolution: editingCameraData.value.resolution,
+        bitrate: editingCameraData.value.bitrate,
+        frameRate: editingCameraData.value.frameRate,
+        streamType: editingCameraData.value.streamType,
+        videoCodec: editingCameraData.value.videoCodec,
+        audioEnable: editingCameraData.value.audioEnable
+      }
+    });
+
+    if (result.success) {
+      ElMessage.success('参数已应用到摄像机');
+      console.log('[摄像机管理] 参数已应用到摄像机:', result);
+    } else {
+      ElMessage.warning('参数应用失败: ' + result.message);
+    }
+  } catch (error) {
+    console.error('[摄像机管理] 应用参数到 ONVIF 设备失败:', error);
+    ElMessage.error('参数应用失败: ' + error);
+  } finally {
+    applyingDeviceInfo.value = false;
+  }
 }
 
 // 处理IP地址变化，自动更新流地址模板
 function handleIpChange() {
   if (editingCameraData.value.address && !editingCameraData.value.streamUrl) {
-    const template = protocolUrlTemplates[editingCameraData.value.protocol];
-    if (template) {
-      editingCameraData.value.streamUrl = template.replace('{ip}', editingCameraData.value.address);
+    if (editingCameraData.value.protocol === 'onvif' && streamUrlType.value === 'onvif') {
+      // ONVIF 协议，使用 ONVIF 设备服务地址
+      editingCameraData.value.streamUrl = `http://${editingCameraData.value.address}:2000/onvif/device_service`;
+    } else {
+      const template = protocolUrlTemplates[editingCameraData.value.protocol];
+      if (template) {
+        editingCameraData.value.streamUrl = template.replace('{ip}', editingCameraData.value.address);
+      }
     }
   }
 }
+
+// 🎯 监听流地址类型变化，自动更新流地址
+watch(streamUrlType, (newType, oldType) => {
+  if (editingCameraData.value.protocol === 'onvif' && editingCameraData.value.address) {
+    if (newType === 'onvif') {
+      // 切换到 ONVIF 设备服务地址
+      editingCameraData.value.streamUrl = `http://${editingCameraData.value.address}:2000/onvif/device_service`;
+    } else {
+      // 切换到 RTSP 流地址
+      const template = protocolUrlTemplates['rtsp'];
+      if (template) {
+        editingCameraData.value.streamUrl = template.replace('{ip}', editingCameraData.value.address);
+      }
+    }
+  }
+});
 
 // 处理协议变化，更新流地址模板
 watch(() => editingCameraData.value.protocol, (newProtocol, oldProtocol) => {
@@ -2503,7 +2484,17 @@ function saveCameraChanges() {
         : editingSource.value.onvifUrl,
       needAuth: editingCameraData.value.needAuth,
       username: editingCameraData.value.username,
-      password: editingCameraData.value.password
+      password: editingCameraData.value.password,
+      // 🎯 保存摄像机参数
+      resolution: editingCameraData.value.resolution,
+      bitrate: editingCameraData.value.bitrate,
+      frameRate: editingCameraData.value.frameRate,
+      streamType: editingCameraData.value.streamType,
+      videoCodec: editingCameraData.value.videoCodec,
+      audioEnable: editingCameraData.value.audioEnable,
+      // 🎯 保存 ONVIF 设备信息
+      deviceInfo: editingCameraData.value.deviceInfo,
+      onvifUrl: editingCameraData.value.onvifUrl
     };
 
     emit('update-network-camera', updatedSource);
@@ -2523,7 +2514,17 @@ function saveCameraChanges() {
     // 使用新地址更新摄像机
     const updatedCamera = {
       ...discoveredCameras.value[index],
-      ...editingCameraData.value
+      ...editingCameraData.value,
+      // 🎯 保存摄像机参数
+      resolution: editingCameraData.value.resolution,
+      bitrate: editingCameraData.value.bitrate,
+      frameRate: editingCameraData.value.frameRate,
+      streamType: editingCameraData.value.streamType,
+      videoCodec: editingCameraData.value.videoCodec,
+      audioEnable: editingCameraData.value.audioEnable,
+      // 🎯 保存 ONVIF 设备信息
+      deviceInfo: editingCameraData.value.deviceInfo,
+      onvifUrl: editingCameraData.value.onvifUrl
     };
     // 如果地址改变了，需要从新地址的角度更新（但这里我们是更新整个列表，所以保持原样）
     discoveredCameras.value[index] = updatedCamera;
@@ -2539,14 +2540,34 @@ function saveCameraChanges() {
       discoveredCameras.value[newIndex] = {
         ...discoveredCameras.value[newIndex],
         ...editingCameraData.value,
-        originalAddress: editingCameraData.value.address
+        originalAddress: editingCameraData.value.address,
+        // 🎯 保存摄像机参数
+        resolution: editingCameraData.value.resolution,
+        bitrate: editingCameraData.value.bitrate,
+        frameRate: editingCameraData.value.frameRate,
+        streamType: editingCameraData.value.streamType,
+        videoCodec: editingCameraData.value.videoCodec,
+        audioEnable: editingCameraData.value.audioEnable,
+        // 🎯 保存 ONVIF 设备信息
+        deviceInfo: editingCameraData.value.deviceInfo,
+        onvifUrl: editingCameraData.value.onvifUrl
       };
       console.log('[摄像机管理] 地址已存在，更新信息:', discoveredCameras.value[newIndex]);
     } else {
       // 添加新摄像机
       const newCamera = {
         ...editingCameraData.value,
-        originalAddress: editingCameraData.value.address
+        originalAddress: editingCameraData.value.address,
+        // 🎯 保存摄像机参数
+        resolution: editingCameraData.value.resolution,
+        bitrate: editingCameraData.value.bitrate,
+        frameRate: editingCameraData.value.frameRate,
+        streamType: editingCameraData.value.streamType,
+        videoCodec: editingCameraData.value.videoCodec,
+        audioEnable: editingCameraData.value.audioEnable,
+        // 🎯 保存 ONVIF 设备信息
+        deviceInfo: editingCameraData.value.deviceInfo,
+        onvifUrl: editingCameraData.value.onvifUrl
       };
       discoveredCameras.value.push(newCamera);
       console.log('[摄像机管理] 添加新摄像机:', newCamera);
@@ -2586,33 +2607,12 @@ const form = ref({
   authToken: '',
   bufferTime: 1000,
 
-  // MR摄像机相关
-  mrType: 'hololens',
-  connectionType: 'wifi',
-
-  // 远程摄像头相关
-  desktopId: '',
-  cameraIndex: 0,
-
-  // 移动设备相关
-  mobileConnection: 'wifi',
-  mobileIp: '',
-  adbPort: '5555',
-  cameraDirection: 'back',
-  mobileResolution: '1920x1080',
-  frameRate: 30,
-  captureAudio: true,
-
   // 本地视频相关
   filePath: '',
   file: null,
   loop: false,
   autoPlay: true,
   muted: false,
-
-  // 屏幕共享相关
-  shareMode: 'screen',
-  captureAudio: false,
 
   // 文档课件相关
   displayMode: 'slideshow',
@@ -2777,94 +2777,6 @@ function getIpFromUrl(url) {
   }
 }
 
-// 选择本地视频文件
-async function handleSelectVideoFile() {
-  try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const selected = await open({
-      filters: [
-        { name: '视频文件', extensions: ['mp4', 'avi', 'mov', 'mkv', 'webm', 'flv'] },
-        { name: '所有文件', extensions: ['*'] }
-      ],
-      multiple: false
-    });
-
-    if (selected) {
-      form.value.filePath = selected;
-      form.value.name = form.value.name || selected.split('/').pop().split('\\').pop();
-    }
-  } catch (error) {
-    console.error('选择视频文件失败:', error);
-  }
-}
-
-// 选择PPT文件
-async function handleSelectPPTFile() {
-  try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const selected = await open({
-      filters: [
-        { name: 'PowerPoint', extensions: ['pptx', 'ppt'] },
-        { name: '所有文件', extensions: ['*'] }
-      ],
-      multiple: false
-    });
-
-    if (selected) {
-      form.value.filePath = selected;
-      form.value.name = form.value.name || selected.split('/').pop().split('\\').pop();
-    }
-  } catch (error) {
-    console.error('选择PPT文件失败:', error);
-  }
-}
-
-// 选择Word文件
-async function handleSelectWordFile() {
-  try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const selected = await open({
-      filters: [
-        { name: 'Word文档', extensions: ['docx', 'doc'] },
-        { name: '所有文件', extensions: ['*'] }
-      ],
-      multiple: false
-    });
-
-    if (selected) {
-      form.value.filePath = selected;
-      form.value.name = form.value.name || selected.split('/').pop().split('\\').pop();
-    }
-  } catch (error) {
-    console.error('选择Word文件失败:', error);
-  }
-}
-
-// 选择PDF文档文件
-async function handleSelectPdfFile() {
-  try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const selected = await open({
-      filters: [
-        { name: 'PDF文档', extensions: ['pdf'] },
-        { name: 'Word文档', extensions: ['docx', 'doc'] },
-        { name: 'Excel文档', extensions: ['xlsx', 'xls'] },
-        { name: 'PowerPoint', extensions: ['pptx', 'ppt'] },
-        { name: 'OpenDocument', extensions: ['odt', 'ods', 'odp'] },
-        { name: '所有文件', extensions: ['*'] }
-      ],
-      multiple: false
-    });
-
-    if (selected) {
-      form.value.filePath = selected;
-      form.value.name = form.value.name || selected.split('/').pop().split('\\').pop();
-    }
-  } catch (error) {
-    console.error('选择文档文件失败:', error);
-  }
-}
-
 async function handleSubmit() {
   if (submitting.value) {return;} // 防止重复提交
 
@@ -2880,6 +2792,12 @@ async function handleSubmit() {
     if (form.value.onvifUrl) {
       form.value.onvifUrl = cleanUrl(form.value.onvifUrl);
     }
+
+    // 🎯 名称留空时按设备/地址自动生成，并保证不与已添加信号源重名
+    if (!form.value.name || !form.value.name.trim()) {
+      form.value.name = getDefaultSourceName();
+    }
+    form.value.name = makeUniqueSourceName(form.value.name);
 
     // 🎯 RTSP 地址预验证（可选，不阻塞提交）
     if (form.value.type === 'rtsp' && form.value.streamUrl) {
@@ -3297,33 +3215,12 @@ function resetForm() {
     authToken: '',
     bufferTime: 1000,
 
-    // MR摄像机相关
-    mrType: 'hololens',
-    connectionType: 'wifi',
-
-    // 远程摄像头相关
-    desktopId: '',
-    cameraIndex: 0,
-
-    // 移动设备相关
-    mobileConnection: 'wifi',
-    mobileIp: '',
-    adbPort: '5555',
-    cameraDirection: 'back',
-    mobileResolution: '1920x1080',
-    frameRate: 30,
-    captureAudio: true,
-
     // 本地视频相关
     filePath: '',
     file: null,
     loop: false,
     autoPlay: true,
     muted: false,
-
-    // 屏幕共享相关
-    shareMode: 'screen',
-    captureAudio: false,
 
     // 文档课件相关
     displayMode: 'slideshow',
@@ -3364,14 +3261,72 @@ function getScannerDeviceLabel(device) {
 }
 
 /**
+ * 按当前表单内容生成默认信号源名称
+ * 同一台网络摄像机重复添加时，名称会带上 IP 尾号以便区分
+ */
+function getDefaultSourceName() {
+  if (form.value.type === 'networkCamera') {
+    const url = form.value.onvifUrl || form.value.streamUrl || '';
+    const ipMatch = url.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+    const ipTail = ipMatch ? ipMatch[1].split('.').pop() : '';
+    return ipTail ? `网络摄像机_${ipTail}` : '网络摄像机';
+  }
+
+  if (form.value.type === 'localDevice') {
+    const categoryLabels = {
+      camera: 'USB摄像头',
+      captureCard: '采集卡',
+      scanner: '高拍仪'
+    };
+    const label = categoryLabels[form.value.deviceCategory] || '本地设备';
+    const device = form.value.deviceCategory === 'camera'
+      ? props.localDevices.find(d => d.deviceId === form.value.deviceId)
+      : (form.value.deviceCategory === 'captureCard'
+        ? props.captureDevices.find(d => d.id === form.value.deviceId)
+        : props.scannerDevices.find(d => d.id === form.value.deviceId));
+    const deviceName = device?.label || device?.name;
+    return deviceName ? `${label}_${deviceName}` : label;
+  }
+
+  return '新信号源';
+}
+
+/**
+ * 判断信号源名称是否已被占用（同名同类型）
+ */
+function isSourceNameTaken(name, excludeId = null) {
+  const target = (name || '').trim();
+  if (!target) {return false;}
+  return props.sources.some(s => {
+    if (s.id === excludeId) {return false;}
+    return s.type === form.value.type && (s.name || '').trim() === target;
+  });
+}
+
+/**
+ * 生成不重复的信号源名称：在重名时追加递增编号
+ * 如 "USB Camera" 已存在 → "USB Camera (2)"
+ */
+function makeUniqueSourceName(baseName, excludeId = null) {
+  const base = (baseName || '').trim();
+  if (!base) {return base;}
+  if (!isSourceNameTaken(base, excludeId)) {return base;}
+  for (let i = 2; i < 1000; i++) {
+    const candidate = `${base} (${i})`;
+    if (!isSourceNameTaken(candidate, excludeId)) {return candidate;}
+  }
+  return `${base} (${Date.now() % 10000})`;
+}
+
+/**
  * 采集卡设备选择变化处理
  */
 function handleCaptureDeviceChange(deviceId) {
   const device = props.captureDevices.find(d => d.id === deviceId);
   if (device) {
-    // 自动填充信号源名称
+    // 自动填充信号源名称（避免与已添加信号源重名）
     if (!form.value.name) {
-      form.value.name = device.name;
+      form.value.name = makeUniqueSourceName(device.name);
     }
     // 自动设置分辨率(如果设备提供)
     if (device.resolution && form.value.resolution === 'auto') {
@@ -3387,9 +3342,9 @@ function handleCaptureDeviceChange(deviceId) {
 function handleScannerDeviceChange(deviceId) {
   const device = props.scannerDevices.find(d => d.id === deviceId);
   if (device) {
-    // 自动填充信号源名称
+    // 自动填充信号源名称（避免与已添加信号源重名）
     if (!form.value.name) {
-      form.value.name = device.name;
+      form.value.name = makeUniqueSourceName(device.name);
     }
     console.log('[高拍仪] 选择设备:', device);
   }
@@ -3401,9 +3356,9 @@ function handleScannerDeviceChange(deviceId) {
 function handleCameraDeviceChange(deviceId) {
   const device = props.localDevices.find(d => d.deviceId === deviceId);
   if (device) {
-    // 自动填充信号源名称
+    // 自动填充信号源名称（避免与已添加信号源重名）
     if (!form.value.name) {
-      form.value.name = device.label || `摄像头_${deviceId.slice(0, 8)}`;
+      form.value.name = makeUniqueSourceName(device.label || `摄像头_${deviceId.slice(0, 8)}`);
     }
     console.log('[本地摄像头] 选择设备:', device);
   }
@@ -3430,69 +3385,6 @@ function handleLocalDeviceChange(deviceId) {
     handleCaptureDeviceChange(deviceId);
   } else if (category === 'scanner') {
     handleScannerDeviceChange(deviceId);
-  }
-}
-
-/**
- * 自动检测手机IP地址
- */
-async function autoDetectMobileIp() {
-  detectingIp.value = true;
-  try {
-    // 尝试获取本机IP，然后推断手机可能的IP段
-    const { invoke } = await import('@tauri-apps/api/core');
-    const localIp = await invoke('get_local_ip');
-
-    if (localIp) {
-      // 提取网段，例如 192.168.1.x -> 192.168.1
-      const ipParts = localIp.split('.');
-      if (ipParts.length === 4) {
-        const subnet = `${ipParts[0]}.${ipParts[1]}.${ipParts[2]}`;
-        // 提示用户在该网段内查找
-        ElMessage.info({
-          message: `当前网络段: ${subnet}.x\n请在该网段内查找手机IP地址`,
-          duration: 5000
-        });
-      }
-    } else {
-      ElMessage.warning('无法获取本机IP，请手动输入手机IP地址');
-    }
-  } catch (error) {
-    console.error('[自动检测IP] 失败:', error);
-    ElMessage.error('自动检测失败，请手动输入IP地址');
-  } finally {
-    detectingIp.value = false;
-  }
-}
-
-/**
- * 生成投屏二维码（使用新版 generate_cast_qrcode 命令）
- */
-const castQrCodeUrl = ref('')
-const generatingCastQr = ref(false)
-let castQrData = null
-
-async function generateCastQrCode() {
-  generatingCastQr.value = true
-  try {
-    const { invoke } = await import('@tauri-apps/api/core')
-    castQrData = await invoke('generate_cast_qrcode', { device_name: null })
-
-    // 使用本地库生成二维码图片，替代外部API
-    const qrContent = JSON.stringify({
-      type: castQrData.type,
-      session_id: castQrData.session_id,
-      url: castQrData.cast_page_url
-    })
-    const { generateQrCodeDataUrl } = await import('@/utils/qrcodeGenerator')
-    castQrCodeUrl.value = await generateQrCodeDataUrl(qrContent, 300)
-
-    ElMessage.success('二维码已生成，请用手机浏览器扫描')
-  } catch (error) {
-    console.error('[生成投屏二维码] 失败:', error)
-    ElMessage.error('生成二维码失败: ' + error)
-  } finally {
-    generatingCastQr.value = false
   }
 }
 
@@ -3691,10 +3583,15 @@ watch(
 // 🎯 全局弹窗样式控制
 .add-source-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 0;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 6px 10px;
     @include custom-scrollbar;
+  }
+
+  :deep(.el-dialog__header) {
+    padding: 5px 10px;
+    margin: 0;
   }
 
   // 确保footer始终可见
@@ -3703,111 +3600,202 @@ watch(
     bottom: 0;
     background: var(--el-bg-color);
     border-top: 1px solid var(--el-border-color-light);
-    padding: 16px 20px;
+    padding: 5px 10px;
     z-index: 10;
     box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.1);
   }
 }
 
 .add-source-dialog {
-  padding: 20px;
+  padding: 5px 8px;
+
+  :deep(.el-form-item) {
+    margin-bottom: 5px;
+  }
+
+  :deep(.el-form-item__label) {
+    font-size: 11px;
+    line-height: 1.2;
+    padding-bottom: 1px;
+  }
+
+  :deep(.el-input__inner),
+  :deep(.el-select .el-input__inner),
+  :deep(.el-textarea__inner) {
+    font-size: 11px;
+    height: 26px;
+  }
+
+  :deep(.el-textarea__inner) {
+    height: auto !important;
+    min-height: 50px;
+  }
+
+  :deep(.el-button) {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+
+  :deep(.el-radio-button__inner) {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  :deep(.el-tag) {
+    font-size: 10px;
+  }
+}
+
+.add-source-dialog {
+  padding: 6px 10px;
+
+  :deep(.el-form-item) {
+    margin-bottom: 6px;
+  }
+
+  :deep(.el-form-item__label) {
+    font-size: 12px;
+    line-height: 1.3;
+    padding-bottom: 1px;
+  }
+
+  :deep(.el-input__inner),
+  :deep(.el-select .el-input__inner),
+  :deep(.el-textarea__inner) {
+    font-size: 12px;
+    height: 30px;
+  }
+
+  :deep(.el-textarea__inner) {
+    height: auto !important;
+    min-height: 60px;
+  }
+
+  :deep(.el-button) {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+
+  :deep(.el-radio-button__inner) {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+
+  :deep(.el-tag) {
+    font-size: 11px;
+  }
 }
 
 .source-list-section {
-  margin-bottom: 24px;
+  margin-bottom: 8px;
 
   .source-list-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 16px;
+    margin-bottom: 4px;
 
     h4 {
       margin: 0;
-      font-size: $font-size-lg;
-      color: $text-primary;
+      font-size: 13px;
+      color: var(--oem-text, #D6DFE9);
     }
   }
 
   .source-list-in-dialog {
-    max-height: 250px;
-    overflow-y: auto;
-    padding-right: 8px;
+    max-height: 120px;
+    overflow: hidden;
+    padding-right: 4px;
     @include custom-scrollbar;
 
     .source-list-empty {
-      padding: 40px 0;
+      padding: 6px 0;
       text-align: center;
+
+      :deep(.el-empty) {
+        padding: 6px 0;
+      }
+
+      :deep(.el-empty__image) {
+        width: 32px;
+      }
+
+      :deep(.el-empty__description) {
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--oem-text-dim, #7D8DA1);
+      }
     }
 
     .source-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 4px;
 
       .source-list-item {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 16px;
-        background: $bg-color-page;
-        border-radius: $border-radius-base;
-        border: 1px solid $border-color-light;
+        padding: 4px 8px;
+        background: var(--oem-app-bg, #05070C);
+        border-radius: 4px;
+        border: 1px solid var(--oem-border, #1B2432);
         transition: all $transition-base;
 
         &:hover {
-          border-color: $primary-color;
-          box-shadow: $box-shadow-sm;
+          border-color: var(--oem-primary, #3B82F6);
+          box-shadow: 0 2px 6px rgba(59, 130, 246, 0.15);
         }
 
         .source-item-content {
           display: flex;
           align-items: center;
-          gap: 16px;
+          gap: 6px;
           flex: 1;
 
           .source-item-info {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 4px;
 
             .source-type-icon {
-              font-size: $font-size-xl;
+              font-size: $font-size-base;
             }
 
             .source-name {
               font-weight: 500;
-              color: $text-primary;
+              font-size: 12px;
+              color: var(--oem-text, #D6DFE9);
             }
           }
 
           .source-item-status {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 4px;
 
             .status-dot {
-              width: 8px;
-              height: 8px;
+              width: 6px;
+              height: 6px;
               border-radius: 50%;
-              background: $text-secondary;
+              background: #6b7280;
 
               &.online {
-                background: $success-color;
-                box-shadow: 0 0 8px rgba($success-color, 0.5);
+                background: #4ade80;
+                box-shadow: 0 0 6px rgba(74, 222, 128, 0.4);
               }
             }
 
             .status-text {
-              font-size: $font-size-sm;
-              color: $text-secondary;
+              font-size: 11px;
+              color: var(--oem-text-dim, #7D8DA1);
             }
           }
         }
 
         .source-item-actions {
           display: flex;
-          gap: 8px;
+          gap: 3px;
         }
       }
     }
@@ -3816,148 +3804,142 @@ watch(
 
 .add-source-section {
   h4 {
-    margin: 0 0 16px 0;
-    font-size: $font-size-lg;
-    color: $text-primary;
+    margin: 0 0 6px 0;
+    font-size: 13px;
+    color: var(--oem-text, #D6DFE9);
   }
 
   .source-type-selector-grouped {
     display: flex;
-    flex-direction: column;
-    gap: 16px;
-    margin-bottom: 20px;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 6px 10px;
+    background: var(--oem-panel-bg, #0A0F18);
+    border: 1px solid var(--oem-border, #1B2432);
+    border-radius: 6px;
 
     .source-type-group {
-      .group-title {
+      display: contents;
+    }
+
+    .group-items {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+
+      .source-type-option {
         display: flex;
+        flex-direction: row;
         align-items: center;
-        gap: 6px;
-        margin-bottom: 8px;
-        font-size: $font-size-base;
-        font-weight: 600;
-        color: $text-primary;
+        gap: 4px;
+        padding: 4px 10px;
+        border: 1px solid var(--oem-border, #1B2432);
+        border-radius: 4px;
+        cursor: pointer;
+        transition: all $transition-base;
+        background: var(--oem-app-bg, #05070C);
 
-        .group-icon-svg {
-          width: 16px;
-          height: 16px;
-          color: $primary-color;
+        &:hover {
+          border-color: var(--oem-primary, #3B82F6);
+          transform: translateY(-1px);
+          box-shadow: 0 2px 6px rgba(59, 130, 246, 0.2);
         }
-      }
 
-      .group-items {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-        gap: 8px;
-
-        .source-type-option {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          padding: 8px 6px;
-          border: 1px solid $border-color-base;
-          border-radius: $border-radius-base;
-          cursor: pointer;
-          transition: all $transition-base;
-          background: $bg-color;
-
-          &:hover {
-            border-color: $primary-color;
-            transform: translateY(-1px);
-            box-shadow: $box-shadow-sm;
-          }
-
-          &.active {
-            border-color: $primary-color;
-            background: rgba($primary-color, 0.05);
-
-            .type-icon {
-              color: $primary-color;
-            }
-
-            .type-label {
-              color: $primary-color;
-              font-weight: 500;
-            }
-          }
+        &.active {
+          border-color: var(--oem-primary, #3B82F6);
+          background: rgba(59, 130, 246, 0.12);
 
           .type-icon {
-            font-size: 18px;
-            margin-bottom: 4px;
-            color: $text-secondary;
-            transition: color $transition-base;
+            color: var(--oem-primary, #3B82F6);
           }
 
           .type-label {
-            font-size: 11px;
-            color: $text-regular;
-            text-align: center;
-            line-height: 1.2;
-            transition: color $transition-base;
+            color: var(--oem-primary, #3B82F6);
+            font-weight: 600;
           }
+        }
+
+        .type-icon {
+          font-size: 14px;
+          line-height: 1;
+          color: var(--oem-text-dim, #7D8DA1);
+          transition: color $transition-base;
+        }
+
+        .type-label {
+          font-size: 11px;
+          color: var(--oem-text, #D6DFE9);
+          white-space: nowrap;
+          transition: color $transition-base;
         }
       }
     }
   }
 
   .source-form-container {
-    padding: 20px;
-    background: $bg-color-page;
-    border-radius: $border-radius-base;
+    padding: 8px 10px;
+    background: var(--oem-panel-bg, #0A0F18);
+    border: 1px solid var(--oem-border, #1B2432);
+    border-radius: 6px;
 
     .empty-tip {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 12px;
-      background: rgba($warning-color, 0.1);
-      border-left: 3px solid $warning-color;
-      border-radius: $border-radius-sm;
-      color: $text-secondary;
+      gap: 4px;
+      padding: 4px 8px;
+      background: rgba(234, 179, 8, 0.1);
+      border-left: 3px solid #eab308;
+      border-radius: 4px;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: $font-size-sm;
-      margin-bottom: 16px;
+      margin-bottom: 6px;
     }
 
     // 设备选项样式
     :deep(.device-option) {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
       width: 100%;
 
       .device-name {
         font-size: $font-size-base;
-        color: $text-primary;
+        color: var(--oem-text, #D6DFE9);
         font-weight: 500;
       }
 
       .device-info {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
 
         .device-resolution {
           font-size: $font-size-sm;
-          color: $text-secondary;
+          color: var(--oem-text-dim, #7D8DA1);
         }
       }
     }
 
     .file-name {
-      margin-left: 12px;
-      color: $text-secondary;
+      margin-left: 10px;
+      color: var(--oem-primary, #3B82F6);
       font-size: $font-size-sm;
     }
 
     // 跨网段扫描配置样式
     .cross-subnet-config {
-      margin-top: 16px;
-      padding: 16px;
-      background: rgba($primary-color, 0.03);
-      border-radius: $border-radius-base;
-      border: 1px dashed $border-color-light;
+      margin-top: 6px;
+      padding: 8px;
+      background: rgba(59, 130, 246, 0.05);
+      border-radius: 6px;
+      border: 1px dashed var(--oem-border, #1B2432);
 
       :deep(.el-alert) {
-        margin-bottom: 16px;
+        margin-bottom: 6px;
       }
 
       :deep(.el-textarea__inner) {
@@ -3966,28 +3948,121 @@ watch(
       }
     }
 
+    // 网络摄像机扫描容器
+    .simple-scan-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+
+      .scan-mode-selector {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        :deep(.el-radio-button__inner) {
+          font-size: 11px;
+          padding: 3px 8px;
+        }
+      }
+
+      .quick-scan-section {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        padding: 12px 14px;
+        background: var(--oem-panel-bg-2, #0E1522);
+        border: 1px dashed var(--oem-border, #1B2432);
+        border-radius: 6px;
+
+        .scan-icon {
+          font-size: 24px;
+          line-height: 1;
+        }
+
+        .scan-title {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--oem-text, #D6DFE9);
+        }
+
+        .scan-description {
+          font-size: 11px;
+          color: var(--oem-text-dim, #7D8DA1);
+        }
+
+        .quick-scan-btn {
+          margin-top: 2px;
+          min-width: 120px;
+        }
+      }
+
+      .discovered-cameras-section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+
+        .section-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--oem-text, #D6DFE9);
+        }
+
+        .discovered-cameras-table {
+          border: 1px solid var(--oem-border, #1B2432);
+          border-radius: 4px;
+          overflow: hidden;
+        }
+      }
+
+      .manual-add-section {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 4px 0;
+        font-size: 11px;
+        color: var(--oem-text-dim, #7D8DA1);
+        border-top: 1px dashed var(--oem-border, #1B2432);
+      }
+
+      .manual-input-form {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 8px 10px;
+        background: var(--oem-panel-bg-2, #0E1522);
+        border: 1px solid var(--oem-border, #1B2432);
+        border-radius: 6px;
+      }
+    }
+
     // 摄像机扫描区域样式
     .camera-scan-section {
-      margin-bottom: 16px;
+      margin-bottom: 6px;
 
       .scan-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 12px;
+        margin-bottom: 4px;
 
         .scan-label {
           font-weight: 500;
-          color: $text-primary;
+          font-size: 12px;
+          color: var(--oem-text, #D6DFE9);
         }
       }
 
       .discovered-cameras-list {
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        max-height: 200px;
-        overflow-y: auto;
+        gap: 4px;
+        max-height: 100px;
+        overflow: hidden;
         @include custom-scrollbar;
       }
 
@@ -3995,93 +4070,94 @@ watch(
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 12px;
-        background: $bg-color-page;
-        border: 1px solid $border-color-light;
-        border-radius: $border-radius-base;
+        padding: 4px 8px;
+        background: var(--oem-app-bg, #05070C);
+        border: 1px solid var(--oem-border, #1B2432);
+        border-radius: 4px;
         cursor: pointer;
         transition: all $transition-base;
 
         &:hover {
-          border-color: $primary-color;
-          background: rgba($primary-color, 0.03);
+          border-color: var(--oem-primary, #3B82F6);
+          background: rgba(59, 130, 246, 0.06);
         }
 
         &.selected {
-          border-color: $primary-color;
-          background: rgba($primary-color, 0.05);
+          border-color: var(--oem-primary, #3B82F6);
+          background: rgba(59, 130, 246, 0.1);
         }
 
         .camera-info {
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 6px;
 
           .camera-icon {
-            width: 24px;
-            height: 24px;
-            color: $primary-color;
+            width: 16px;
+            height: 16px;
+            color: var(--oem-primary, #3B82F6);
           }
 
           .camera-details {
             display: flex;
             flex-direction: column;
-            gap: 2px;
+            gap: 1px;
 
             .camera-name {
               font-weight: 500;
-              color: $text-primary;
+              font-size: 12px;
+              color: var(--oem-text, #D6DFE9);
             }
 
             .camera-ip {
               font-size: $font-size-sm;
-              color: $text-secondary;
+              color: var(--oem-text-dim, #7D8DA1);
             }
 
             .camera-port {
               font-size: $font-size-sm;
-              color: $text-secondary;
+              color: var(--oem-text-dim, #7D8DA1);
             }
           }
         }
 
         .camera-actions {
           display: flex;
-          gap: 6px;
+          gap: 4px;
         }
       }
 
       .empty-scan {
-        padding: 20px;
+        padding: 10px;
         text-align: center;
       }
 
       .scan-error {
         display: flex;
         align-items: center;
-        gap: 8px;
-        padding: 10px;
-        background: rgba($danger-color, 0.1);
-        border-radius: $border-radius-sm;
-        color: $danger-color;
+        gap: 4px;
+        padding: 4px 8px;
+        background: rgba(239, 68, 68, 0.1);
+        border-radius: 4px;
+        color: #ef4444;
         font-size: $font-size-sm;
-        margin-top: 8px;
+        margin-top: 4px;
       }
     }
 
     .rtsp-url-templates {
-      margin-top: 8px;
+      margin-top: 6px;
 
       .template-label {
-        font-size: 12px;
-        color: $text-secondary;
-        margin-bottom: 4px;
+        font-size: 11px;
+        color: var(--oem-text-dim, #7D8DA1);
+        margin-bottom: 3px;
       }
 
       :deep(.el-button-group) {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 3px;
 
         .el-button {
           flex: 0 0 auto;
@@ -4090,18 +4166,18 @@ watch(
     }
 
     .onvif-examples {
-      margin-top: 8px;
+      margin-top: 6px;
 
       .example-label {
-        font-size: 12px;
-        color: $text-secondary;
-        margin-bottom: 4px;
+        font-size: 11px;
+        color: var(--oem-text-dim, #7D8DA1);
+        margin-bottom: 3px;
       }
 
       :deep(.el-button-group) {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 3px;
 
         .el-button {
           flex: 0 0 auto;
@@ -4113,10 +4189,10 @@ watch(
 
 // 高级搜索内嵌容器样式
 .advanced-search-container {
-  height: 450px;
-  margin-bottom: 16px;
-  border: 1px solid $border-color-light;
-  border-radius: $border-radius-base;
+  height: 300px;
+  margin-bottom: 10px;
+  border: 1px solid var(--oem-border, #1B2432);
+  border-radius: 6px;
   overflow: hidden;
 
   :deep(.camera-discovery-panel) {
@@ -4135,41 +4211,78 @@ watch(
     justify-content: space-between;
     align-items: center;
     font-weight: 600;
+    font-size: 13px;
   }
 
   code {
     font-family: 'Courier New', monospace;
-    font-size: 12px;
-    background: #f5f5f5;
-    padding: 2px 6px;
+    font-size: 11px;
+    background: var(--oem-app-bg, #05070C);
+    border: 1px solid var(--oem-border, #1B2432);
+    padding: 1px 4px;
     border-radius: 3px;
-    color: #e96900;
+    color: #E96900;
   }
 
   .test-summary {
     display: flex;
-    gap: 8px;
+    gap: 6px;
   }
 
   .profile-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
   }
 
   :deep(.el-descriptions__label) {
     font-weight: 600;
-    width: 120px;
+    width: 100px;
+    font-size: 12px;
+  }
+
+  :deep(.el-descriptions__content) {
+    font-size: 12px;
   }
 
   :deep(.el-table) {
-    font-size: 13px;
+    font-size: 11px;
 
     .el-table__cell {
-      padding: 8px 0;
+      padding: 4px 3px;
     }
+
+    // 统一表格边框颜色
+    border-color: var(--oem-border, #1B2432) !important;
+
+    .el-table__border-left,
+    .el-table__border-right {
+      background-color: var(--oem-border, #1B2432) !important;
+    }
+
+    .el-table__row,
+    .el-table__header {
+      border-bottom-color: var(--oem-border, #1B2432) !important;
+    }
+
+    th,
+    td {
+      border-right-color: var(--oem-border, #1B2432) !important;
+      border-bottom-color: var(--oem-border, #1B2432) !important;
+    }
+  }
+
+  :deep(.el-card__body) {
+    padding: 6px;
+  }
+
+  :deep(.el-alert) {
+    padding: 4px 6px;
   }
 }
 
 // 移除旧的对话框样式
+.remove-old-dialog-style {
+  display: none;
+}
 </style>

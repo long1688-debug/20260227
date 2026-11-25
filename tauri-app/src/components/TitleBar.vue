@@ -1,7 +1,13 @@
 <template>
   <div class="title-bar">
     <div class="title">
-      实训教学实践系统 - 教师端
+      <img
+        v-if="brand.logo"
+        :src="brand.logo"
+        class="brand-logo"
+        alt=""
+      >
+      <span>{{ brand.appName }} - {{ brand.productName }}</span>
     </div>
     <div class="toolbar-container">
       <slot name="toolbar" />
@@ -45,6 +51,7 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { minimizeWindow, maximizeWindow, closeApp } from '../utils/tauri-api.js';
 import { invoke } from '@tauri-apps/api/core';
+import brand from '@oem/brand.js';
 
 const currentTime = ref('')
 const localIp = ref('')
@@ -109,19 +116,31 @@ const close = () => {
 
 <style lang="scss" scoped>
 .title-bar {
-  height: 50px;
-  background: #0A1525;
+  height: 44px;
+  min-height: 44px;
+  background: var(--oem-app-bg, #05070C);
   display: flex;
   align-items: center;
   justify-content: space-between;
   -webkit-app-region: drag;
-  padding: 0 15px;
+  padding: 0 14px;
+  flex-shrink: 0;
 }
 
 .title {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: bold;
   color: #FFFFFF;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   flex-shrink: 0;
 }
 
@@ -145,9 +164,9 @@ const close = () => {
     -webkit-app-region: no-drag;
 
     .info-ip {
-      font-size: 12px;
-      color: #4cc9f0;
-      background: rgba(76, 201, 240, 0.1);
+      font-size: 13px;
+      color: var(--oem-primary, #3B82F6);
+      background: rgba(59, 130, 246, 0.1);
       padding: 2px 8px;
       border-radius: 4px;
       white-space: nowrap;
@@ -157,12 +176,12 @@ const close = () => {
       display: flex;
       align-items: center;
       gap: 10px;
-      font-size: 11px;
-      color: #e0e1dd;
+      font-size: 12px;
+      color: var(--oem-text, #D6DFE9);
       white-space: nowrap;
 
       .info-cpu {
-        color: #4cc9f0;
+        color: var(--oem-primary, #3B82F6);
       }
 
       .info-mem {
@@ -171,8 +190,8 @@ const close = () => {
     }
 
     .info-time {
-      font-size: 13px;
-      color: #e0e1dd;
+      font-size: 14px;
+      color: var(--oem-text, #D6DFE9);
       font-family: 'Courier New', monospace;
       white-space: nowrap;
     }
@@ -180,13 +199,14 @@ const close = () => {
 
 .window-controls {
   display: flex;
+  gap: 0;
   -webkit-app-region: no-drag;
   flex-shrink: 0;
 }
 
 .control-btn {
-  width: 50px;
-  height: 50px;
+  width: 44px;
+  height: 44px;
   border: none;
   background: transparent;
   color: #FFFFFF;
@@ -195,8 +215,8 @@ const close = () => {
   transition: all 0.2s;
 
   &:hover {
-    background: #1A2A3A;
-    color: #00BFFF;
+    background: var(--oem-border, #1B2432);
+    color: var(--oem-primary, #3B82F6);
   }
 
   &.close:hover {

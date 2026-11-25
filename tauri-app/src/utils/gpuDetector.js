@@ -12,7 +12,7 @@ let cachedGpuInfo = null
  * @returns {Promise<{gpu_type: string, vendor_id: number, dedicated_video_memory_mb: number, adapter_name: string, is_dual_gpu: boolean}>}
  */
 export async function getGpuInfo() {
-  if (cachedGpuInfo) return cachedGpuInfo
+  if (cachedGpuInfo) {return cachedGpuInfo}
   try {
     cachedGpuInfo = await invoke('get_gpu_info')
     console.log('[GpuDetector] GPU 信息:', cachedGpuInfo)

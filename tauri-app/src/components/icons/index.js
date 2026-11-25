@@ -43,6 +43,15 @@ import IconSearch from './IconSearch.vue'  // 🎯 搜索图标
 import IconFiles from './IconFiles.vue'  // 🎯 文件列表图标
 import IconShare from './IconShare.vue'
 import IconPhone from './IconPhone.vue'  // 📱 手机（移动操控）图标
+import IconTimer from './IconTimer.vue'  // ⏱️ 计时器图标
+import IconCountdown from './IconCountdown.vue'  // ⏳ 倒计时图标
+import IconSpotlight from './IconSpotlight.vue'  // 💡 聚光灯图标
+import IconWatermark from './IconWatermark.vue'  // 🏷️ 台标/水印图标
+import IconReading from './IconReading.vue'  // 📖 阅读/浏览器图标
+import IconPicture from './IconPicture.vue'  // 🖼️ 图片/白板图标
+import IconInfoFilled from './IconInfoFilled.vue'  // ℹ️ 信息提示图标
+import IconLocation from './IconLocation.vue'  // 📍 打点标记/位置图标
+import IconMinus from './IconMinus.vue'  // ➖ 减号/删除图标
 
 export {
   IconGrid,
@@ -114,5 +123,14 @@ export {
   IconSearch as Search,  // 🎯 搜索图标
   IconFiles as Files,  // 🎯 文件列表图标
   IconShare as Share,
-  IconPhone as Phone
+  IconPhone as Phone,
+  IconTimer as Timer,
+  IconCountdown as Countdown,
+  IconSpotlight as Spotlight,
+  IconWatermark as Watermark,
+  IconReading as Reading,
+  IconPicture as Picture,
+  IconInfoFilled as InfoFilled,
+  IconLocation as Location,
+  IconMinus as Minus
 }

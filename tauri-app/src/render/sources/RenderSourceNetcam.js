@@ -286,9 +286,9 @@ export class RenderSourceNetcam extends RenderSource {
     if (!this._segmentationPipeline) {
       this._segmentationPipeline = new VideoSegmentationPipeline({
         videoElement: this._videoElement,
-        fps: options.fps || 15,
+        fps: options.fps ?? 30,
         minSize: 256,
-        maxSize: 1024
+        maxSize: 512
       });
       this._segmentationCanvas = this._segmentationPipeline.outputCanvas;
     }

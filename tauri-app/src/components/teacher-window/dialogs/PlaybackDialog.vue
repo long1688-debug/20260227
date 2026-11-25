@@ -307,8 +307,8 @@ onUnmounted(() => {
 .markers-panel {
   width: 300px;
   height: 100%;
-  background: #1B263B;
-  border-left: 1px solid #2D3A4F;
+  background: var(--oem-panel-bg, #0A0F18);
+  border-left: 1px solid var(--oem-border, #1B2432);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -316,19 +316,19 @@ onUnmounted(() => {
 
 .markers-header {
   padding: 16px;
-  border-bottom: 1px solid #2D3A4F;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
   flex-shrink: 0;
 
   .markers-title {
     font-size: 14px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
 .markers-list {
   flex: 1;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 8px;
 
   &::-webkit-scrollbar {
@@ -355,13 +355,13 @@ onUnmounted(() => {
   gap: 10px;
   padding: 12px;
   margin-bottom: 6px;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s;
 
   &:hover {
-    background: #415A77;
+    background: var(--oem-hover, #16202E);
     transform: translateX(4px);
   }
 
@@ -375,7 +375,7 @@ onUnmounted(() => {
   }
 
   &.editing {
-    background: #415A77;
+    background: var(--oem-hover, #16202E);
     transform: none;
   }
 
@@ -392,7 +392,7 @@ onUnmounted(() => {
     flex: 1;
     font-size: 13px;
     font-weight: 500;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
 
   .marker-label-input {
@@ -403,7 +403,7 @@ onUnmounted(() => {
   .marker-edit {
     flex-shrink: 0;
     font-size: 14px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     opacity: 0;
     cursor: pointer;
     transition: all 0.2s;
@@ -416,7 +416,7 @@ onUnmounted(() => {
   .marker-time {
     font-size: 12px;
     font-family: 'Courier New', monospace;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     background: rgba(255, 255, 255, 0.1);
     padding: 4px 8px;
     border-radius: 4px;

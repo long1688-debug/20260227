@@ -357,7 +357,7 @@ const getTypeIcon = (type) => {
 
   .layer-list {
     flex: 1;
-    overflow-y: auto;
+    overflow: hidden;
     max-height: 340px;
     padding: 4px 0;
 

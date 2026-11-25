@@ -9,7 +9,20 @@ console.log('='.repeat(50))
 
 const rootDir = path.resolve(__dirname, '../..')
 const tauriDir = path.resolve(__dirname, '..')
-const targetDir = path.join(tauriDir, 'src-tauri/target/release')
+
+// tauri-app/Cargo.toml 是 workspace 根（members = ["src-tauri"]），
+// 因此 Cargo 产物落在 tauri-app/target/release，而非 tauri-app/src-tauri/target/release。
+// 两种布局都做兼容，避免路径判断写死导致误报“构建目录不存在”。
+function resolveTargetDir() {
+  const candidates = [
+    path.join(tauriDir, 'target/release'),
+    path.join(tauriDir, 'src-tauri/target/release')
+  ]
+  const found = candidates.find(dir => fs.existsSync(dir))
+  return found || candidates[0]
+}
+
+const targetDir = resolveTargetDir()
 const innoSetupPath = '"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"'
 const installerScript = path.join(rootDir, 'installer-custom.iss')
 
@@ -24,6 +37,28 @@ function log(message, type = 'info') {
   console.log(`${colors[type]}${message}${colors.reset}`)
 }
 
+// 优先使用 PATH 中的 ISCC，否则回退到 Inno Setup 默认安装目录。
+// 避免用户未把 Inno Setup 加入 PATH 时被误判为“未安装”。
+function resolveIscc() {
+  try {
+    const out = execSync('where ISCC', { stdio: 'pipe', encoding: 'utf8' })
+    const first = out.split(/\r?\n/).find(line => line.trim())
+    if (first && fs.existsSync(first.trim())) {
+      return first.trim()
+    }
+  } catch (e) {
+    // PATH 中未找到，继续尝试默认安装路径
+  }
+
+  const candidates = [
+    'C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe',
+    'C:\\Program Files\\Inno Setup 6\\ISCC.exe',
+    'C:\\Program Files (x86)\\Inno Setup 5\\ISCC.exe',
+    'C:\\Program Files\\Inno Setup 5\\ISCC.exe'
+  ]
+  return candidates.find(p => fs.existsSync(p)) || null
+}
+
 function checkPrerequisites() {
   log('\n📋 检查前置条件...', 'info')
 
@@ -35,11 +70,11 @@ function checkPrerequisites() {
     log(`✅ 找到 InnoSetup 脚本: ${path.basename(installerScript)}`, 'success')
   }
 
-  try {
-    execSync(`where ISCC`, { stdio: 'pipe' })
-    log('✅ InnoSetup 编译器已安装', 'success')
-  } catch (e) {
-    errors.push('❌ InnoSetup 编译器未安装 (ISCC.exe)')
+  const iscc = resolveIscc()
+  if (!iscc) {
+    errors.push('❌ InnoSetup 编译器未安装 (ISCC.exe)\n   安装方式: https://jrsoftware.org/isdl.php')
+  } else {
+    log(`✅ InnoSetup 编译器已安装: ${iscc}`, 'success')
   }
 
   if (!fs.existsSync(targetDir)) {
@@ -73,17 +108,24 @@ function buildInnoSetup() {
   log(`   脚本: ${installerScript}`, 'info')
   log(`   输出目录: ${targetDir}`, 'info')
 
+  const iscc = resolveIscc()
+  if (!iscc) {
+    log('❌ 未找到 ISCC.exe，无法编译安装包', 'error')
+    log('   安装方式: https://jrsoftware.org/isdl.php', 'error')
+    process.exit(1)
+  }
+  log(`   编译器: ${iscc}`, 'info')
+
   try {
     const result = spawnSync(
-      'ISCC',
+      iscc,
       [
         '/O' + path.join(rootDir, 'dist'),
-        '/F"TrainingTeachingSystem-Setup"',
+        '/FTrainingTeachingSystem-Setup',
         installerScript
       ],
       {
         cwd: rootDir,
-        shell: true,
         stdio: 'inherit',
         env: {
           ...process.env,

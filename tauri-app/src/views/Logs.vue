@@ -231,7 +231,7 @@ watch(filteredLogs, () => { if (autoScroll.value) {nextTick(scrollToBottom)} })
 
 <style lang="scss" scoped>
 .logs-view {
-  width: 100vw; height: 100vh; padding: 16px; color: #E0E1DD; background: #0D1B2A;
+  width: 100vw; height: 100vh; padding: 16px; color: var(--oem-text, #D6DFE9); background: var(--oem-app-bg, #05070C);
   overflow: hidden; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
   display: flex; flex-direction: column; gap: 12px;
 }

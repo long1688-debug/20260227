@@ -46,11 +46,15 @@ $synth.Speak('{text}')
         );
 
         // 启动 PowerShell 进程
-        let mut child = match Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+        let mut ps_cmd = Command::new("powershell");
+        ps_cmd.args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stderr(Stdio::piped());
+        {
+            use std::os::windows::process::CommandExt;
+            ps_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let mut child = match ps_cmd.spawn()
         {
             Ok(c) => c,
             Err(e) => return Err(format!("PowerShell 启动失败: {}", e)),
@@ -97,8 +101,13 @@ $synth.Speak('{text}')
                     text = escaped_text
                 );
 
-                let fallback_output = Command::new("powershell")
-                    .args(["-NoProfile", "-NonInteractive", "-Command", &fallback_script])
+                let mut ps_cmd = Command::new("powershell");
+                ps_cmd.args(["-NoProfile", "-NonInteractive", "-Command", &fallback_script]);
+                {
+                    use std::os::windows::process::CommandExt;
+                    ps_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+                }
+                let fallback_output = ps_cmd
                     .output()
                     .map_err(|e| format!("PowerShell 备选执行失败: {}", e))?;
 
@@ -134,9 +143,13 @@ $synth.Speak('{text}')
         log::info!("[TTS] 停止播报, PID={}", pid);
 
         // 使用 taskkill 杀掉进程树
-        let _ = Command::new("taskkill")
-            .args(["/F", "/T", "/PID", &pid.to_string()])
-            .spawn();
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/F", "/T", "/PID", &pid.to_string()]);
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let _ = cmd.spawn();
 
         // 等待一小段时间让 taskkill 完成（不阻塞调用者）
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -147,8 +160,8 @@ $synth.Speak('{text}')
 
     /// 检查 Windows TTS 是否可用
     pub fn is_tts_available() -> bool {
-        let output = Command::new("powershell")
-            .args([
+        let mut ps_cmd = Command::new("powershell");
+        ps_cmd.args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
@@ -162,8 +175,12 @@ try {
     Write-Output 'ERROR'
 }
 "#,
-            ])
-            .output();
+            ]);
+        {
+            use std::os::windows::process::CommandExt;
+            ps_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let output = ps_cmd.output();
 
         match output {
             Ok(o) if o.status.success() => {
@@ -176,8 +193,8 @@ try {
 
     /// 获取已安装的 TTS 语音列表
     pub fn get_installed_voices() -> Result<Vec<String>, String> {
-        let output = Command::new("powershell")
-            .args([
+        let mut ps_cmd = Command::new("powershell");
+        ps_cmd.args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
@@ -190,7 +207,12 @@ try {
     Write-Output 'ERROR'
 }
 "#,
-            ])
+            ]);
+        {
+            use std::os::windows::process::CommandExt;
+            ps_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let output = ps_cmd
             .output()
             .map_err(|e| format!("获取语音列表失败: {}", e))?;
 

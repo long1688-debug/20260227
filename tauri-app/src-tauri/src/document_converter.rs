@@ -70,7 +70,13 @@ fn find_libreoffice() -> Result<PathBuf> {
 
     #[cfg(windows)]
     {
-        if let Ok(output) = Command::new("where").arg("soffice").output() {
+        let mut cmd = Command::new("where");
+        cmd.arg("soffice");
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        if let Ok(output) = cmd.output() {
             if output.status.success() {
                 let path = String::from_utf8_lossy(&output.stdout)
                     .lines()
@@ -144,13 +150,19 @@ pub fn convert_to_pdf(
     let output_dir = TEMP_DIR.as_path();
 
     // 调用 LibreOffice 进行转换
-    let output = Command::new(&libreoffice_path)
-        .arg("--headless")
+    let mut cmd = Command::new(&libreoffice_path);
+    cmd.arg("--headless")
         .arg("--convert-to")
         .arg("pdf")
         .arg("--outdir")
         .arg(output_dir)
-        .arg(&input_path)
+        .arg(&input_path);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .context("执行 LibreOffice 转换命令失败")?;
 

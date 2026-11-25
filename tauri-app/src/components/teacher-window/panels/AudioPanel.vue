@@ -587,30 +587,6 @@ const handleSingleVideoVolumeChange = (source, volume) => {
   })
 }
 
-// 本地视频音频开关（批量控制）
-const handleLocalVideoAudioToggle = (enabled) => {
-  if (enabled) {
-    ElMessage.success('本地视频音频已开启')
-  } else {
-    ElMessage.info('本地视频音频已关闭')
-  }
-  console.log('[音频面板] 本地视频音频:', enabled)
-
-  // 通知其他组件本地视频音频状态变更
-  emit('local-video-audio-change', {
-    enabled,
-    volume: audioSettings.value.localVideoAudioVolume
-  })
-}
-
-// 本地视频音频音量变更（批量控制）
-const handleLocalVideoAudioVolumeChange = (volume) => {
-  console.log('[音频面板] 本地视频音频音量:', volume)
-  emit('local-video-audio-change', {
-    enabled: audioSettings.value.localVideoAudioEnabled,
-    volume
-  })
-}
 
 // 系统音频开关
 const handleSystemAudioToggle = (enabled) => {
@@ -768,17 +744,17 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   padding: 10px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   flex: 1;
   min-height: 0;
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .panel-header {
   margin-bottom: 10px;
   padding-bottom: 8px;
-  border-bottom: 1px solid #2A3F5F;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
   flex-shrink: 0;
 }
 
@@ -794,9 +770,21 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: auto; /* 允许滚动 */
   min-height: 0;
+}
+
+.panel-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.panel-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.panel-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
 }
 
 .audio-section {
@@ -811,7 +799,7 @@ onUnmounted(() => {
   margin: 0;
   color: #AAAAAA;
   padding-bottom: 4px;
-  border-bottom: 1px dashed #2A3F5F;
+  border-bottom: 1px dashed var(--oem-border, #1B2432);
 }
 
 .device-selector {
@@ -894,10 +882,10 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
   margin-top: 4px;
-  border: 1px solid #2A3F5F;
+  border: 1px solid var(--oem-border, #1B2432);
 }
 
 .video-audio-item .audio-toggle {
@@ -920,9 +908,9 @@ onUnmounted(() => {
   text-align: center;
   color: #888888;
   font-size: 12px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
-  border: 1px solid #2A3F5F;
+  border: 1px solid var(--oem-border, #1B2432);
 }
 
 /* 音频区域描述 */

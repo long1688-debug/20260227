@@ -21,12 +21,12 @@ impl ZLMediaKitState {
         let http_port = cfg.zlmediakit.http_port;
         let rtsp_port = cfg.zlmediakit.rtsp_port;
         let rtmp_port = cfg.zlmediakit.rtmp_port;
-        
+
         println!(
             "[ZLMediaKit] 初始化端口: HTTP={}, RTSP={}, RTMP={}",
             http_port, rtsp_port, rtmp_port
         );
-        
+
         Self {
             process: Mutex::new(None),
             host: cfg.zlmediakit.host,
@@ -103,10 +103,16 @@ pub async fn start_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
     copy_config_file(&conf_dir, state.port, state.rtsp_port, state.rtmp_port, gpu_type)?;
 
     // 启动 ZLMediaKit 进程
-    let mut child = Command::new(&zlmediakit_path)
-        .current_dir(zlmediakit_dir)
+    let mut cmd = Command::new(&zlmediakit_path);
+    cmd.current_dir(zlmediakit_dir)
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("启动 ZLMediaKit 失败: {}", e))?;
 

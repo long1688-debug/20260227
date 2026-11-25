@@ -357,7 +357,7 @@ defineExpose({
   position: relative;
   width: 100%;
   height: 100%;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   border-radius: 8px;
   overflow: hidden;
 }

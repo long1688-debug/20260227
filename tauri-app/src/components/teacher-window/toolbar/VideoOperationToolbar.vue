@@ -1,43 +1,10 @@
 <template>
   <div class="video-operation-toolbar">
-    <!-- 批注按钮 -->
-    <button
-      class="toolbar-btn"
-      :class="{ active: isAnnotationEnabled }"
-      @click="$emit(isAnnotationEnabled ? 'disable-annotation' : 'enable-annotation')"
-    >
-      <el-icon><EditPen /></el-icon>
-      <span>{{ isAnnotationEnabled ? '标注中' : '批注' }}</span>
-    </button>
-
-    <!-- 录制管理 -->
-    <button
-      class="toolbar-btn"
-      @click="$emit('show-recording-dialog')"
-    >
-      <el-icon><FolderOpened /></el-icon>
-      <span>录制管理</span>
-    </button>
+    <!-- 工具栏按钮已移至右侧面板 -->
   </div>
 </template>
 
 <script setup>
-import { EditPen, FolderOpened } from '@/components/icons'
-// 🎯 RecordingFeatureSelector 已删除，功能直接内联到工具栏中
-
-defineProps({
-  isAnnotationEnabled: {
-    type: Boolean,
-    default: false
-  }
-})
-
-const emit = defineEmits([
-  'enable-annotation',
-  'disable-annotation',
-  'show-recording-dialog'
-])
-
 </script>
 
 <style lang="scss" scoped>
@@ -57,7 +24,7 @@ const emit = defineEmits([
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 6px;
-  color: #e0e1dd;
+  color: var(--oem-text, #D6DFE9);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -76,9 +43,9 @@ const emit = defineEmits([
   }
 
   &.active {
-    background: rgba(76, 201, 240, 0.2);
-    border-color: rgba(76, 201, 240, 0.5);
-    color: #4cc9f0;
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(59, 130, 246, 0.5);
+    color: var(--oem-primary, #3B82F6);
   }
 
   span:first-child {
@@ -94,7 +61,7 @@ const emit = defineEmits([
 
 .el-button-group {
   display: flex;
-  
+
   :deep(.el-button) {
     margin: 0;
   }

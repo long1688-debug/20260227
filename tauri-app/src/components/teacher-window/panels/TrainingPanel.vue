@@ -131,10 +131,10 @@ onMounted(() => {
   flex-direction: column;
   height: 100%;
   padding: 12px;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .panel-header {
@@ -152,18 +152,18 @@ onMounted(() => {
 .panel-title {
   font-size: 14px;
   font-weight: 600;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   margin: 0;
 }
 
 .panel-content {
   flex: 1;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .training-card {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
   padding: 12px;
   margin-bottom: 8px;
@@ -186,7 +186,7 @@ onMounted(() => {
   display: flex;
   gap: 10px;
   font-size: 11px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-bottom: 8px;
 }
 

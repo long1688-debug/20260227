@@ -9,7 +9,7 @@
       ref="canvasEl"
       class="cast-video"
       :class="activeKind"
-    ></canvas>
+    />
 
     <!-- 兼容旧版 JPEG 逐帧显示 -->
     <img

@@ -50,8 +50,32 @@ export default class ZlmWebRTCPlayer {
 
     this.pc.oniceconnectionstatechange = () => {
       const state = this.pc?.iceConnectionState
-      if (state === 'connected' || state === 'completed') this._setState('connected')
-      else if (state === 'failed' || state === 'disconnected') this._setState('failed')
+      if (state === 'connected' || state === 'completed') {this._setState('connected')}
+      else if (state === 'failed' || state === 'disconnected') {this._setState('failed')}
+    }
+
+    // 整体连接状态监听（ICE 状态在部分浏览器不触发 complete）
+    this.pc.onconnectionstatechange = () => {
+      const state = this.pc?.connectionState
+      if (state === 'connected') {this._setState('connected')}
+      else if (state === 'connecting' || state === 'new') {this._setState('connecting')}
+      else if (state === 'disconnected') {this._setState('failed')}
+      else if (state === 'failed' || state === 'closed') {this._setState('failed')}
+    }
+
+    // Trickle ICE：收集到候选后 PATCH 给 WHEP 会话（若服务端返回 Location）。
+    // 未返回 Location 时仅记录候选，最终 SDP 由 _waitIceComplete 后一次性 POST。
+    this._pendingCandidates = []
+    this._sessionUrl = null
+    this.pc.onicecandidate = (event) => {
+      if (!event.candidate) {return}
+      this._pendingCandidates.push(event.candidate)
+      if (this._sessionUrl) {
+        void this._trickleCandidate(event.candidate)
+      }
+    }
+    this.pc.onicecandidateerror = (event) => {
+      console.warn('[ZlmWebrtcPlayer] ICE 候选收集失败:', event?.errorText || event)
     }
 
     this.pc.addTransceiver('video', { direction: 'recvonly' })
@@ -77,13 +101,40 @@ export default class ZlmWebRTCPlayer {
 
     const answerSdp = await this._parseAnswerSdp(response)
     await this.pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+
+    // WHEP 标准：服务端通过 Location 头给出会话地址，后续候选 PATCH 到该地址。
+    // ZLM 可能不返回 Location，此时非 trickle 模式（上面完整 SDP）已足够。
+    const location = response.headers.get('location')
+    if (location) {
+      this._sessionUrl = new URL(location, this.url).toString()
+    }
+    if (this._pendingCandidates.length > 0 && this._sessionUrl) {
+      for (const candidate of this._pendingCandidates) {
+        await this._trickleCandidate(candidate)
+      }
+      this._pendingCandidates = []
+    }
+  }
+
+  /** 上报单个 ICE 候选（WHEP trickle PATCH） */
+  async _trickleCandidate(candidate) {
+    if (!this._sessionUrl) {return}
+    try {
+      await fetch(this._sessionUrl, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/trickle-ice-sdpfrag' },
+        body: `a=candidate:${candidate.candidate}\r\n`
+      })
+    } catch (e) {
+      console.warn('[ZlmWebrtcPlayer] 上报 ICE 候选失败:', e)
+    }
   }
 
   /**
    * 等待 ICE 候选收集完成
    */
   async _waitIceComplete() {
-    if (!this.pc || this.pc.iceGatheringState === 'complete') return
+    if (!this.pc || this.pc.iceGatheringState === 'complete') {return}
     return new Promise((resolve) => {
       const check = () => {
         if (this.pc?.iceGatheringState === 'complete') {
@@ -108,13 +159,13 @@ export default class ZlmWebRTCPlayer {
     if (contentType.includes('application/json') || text.trim().startsWith('{')) {
       try {
         const json = JSON.parse(text)
-        if (json && typeof json.sdp === 'string') return json.sdp
+        if (json && typeof json.sdp === 'string') {return json.sdp}
         if (json && json.code != null && json.code !== 0) {
           throw new Error(`ZLM 返回错误码 ${json.code}: ${json.msg || ''}`)
         }
         throw new Error('ZLM 返回 JSON 但无 sdp 字段')
       } catch (e) {
-        if (e instanceof SyntaxError) return text
+        if (e instanceof SyntaxError) {return text}
         throw e
       }
     }
@@ -132,9 +183,14 @@ export default class ZlmWebRTCPlayer {
     if (this.pc) {
       this.pc.ontrack = null
       this.pc.oniceconnectionstatechange = null
+      this.pc.onconnectionstatechange = null
+      this.pc.onicecandidate = null
+      this.pc.onicecandidateerror = null
       this.pc.close()
       this.pc = null
     }
+    this._pendingCandidates = []
+    this._sessionUrl = null
     this._setState('closed')
   }
 }

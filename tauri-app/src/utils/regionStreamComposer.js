@@ -35,7 +35,7 @@ const log = (...args) => console.log('[RegionStream]', ...args)
  * @returns {HTMLElement|null}
  */
 export function resolveRegionElement(selector = VIDEO_DISPLAY_AREA_SELECTOR) {
-  if (typeof document === 'undefined') {return null}
+  if (typeof document === 'undefined') { return null }
   return document.querySelector(selector)
 }
 
@@ -103,28 +103,28 @@ function pathRoundRect(ctx, x, y, w, h, r) {
 
 /** 判断元素是否可见（display/visibility/opacity/主动排除） */
 function isElementVisible(el) {
-  if (!el.isConnected) {return false}
-  if (el.hasAttribute(IGNORE_ATTR)) {return false}
+  if (!el.isConnected) { return false }
+  if (el.hasAttribute(IGNORE_ATTR)) { return false }
   const cs = window.getComputedStyle(el)
-  if (!cs) {return false}
-  if (cs.display === 'none' || cs.visibility === 'hidden') {return false}
+  if (!cs) { return false }
+  if (cs.display === 'none' || cs.visibility === 'hidden') { return false }
   const opacity = parseFloat(cs.opacity)
-  if (!Number.isNaN(opacity) && opacity <= 0.02) {return false}
+  if (!Number.isNaN(opacity) && opacity <= 0.02) { return false }
   return true
 }
 
 /** 元素尺寸/就绪状态是否可绘制 */
 function isRenderableMedia(el, rect) {
-  if (rect.width < 2 || rect.height < 2) {return false}
+  if (rect.width < 2 || rect.height < 2) { return false }
 
   if (el.tagName === 'VIDEO') {
-    if (el.readyState < 2) {return false}
-    if (!el.videoWidth || !el.videoHeight) {return false}
+    if (el.readyState < 2) { return false }
+    if (!el.videoWidth || !el.videoHeight) { return false }
   } else if (el.tagName === 'IMG') {
-    if (!el.complete) {return false}
-    if (!el.naturalWidth || !el.naturalHeight) {return false}
+    if (!el.complete) { return false }
+    if (!el.naturalWidth || !el.naturalHeight) { return false }
   } else if (el.tagName === 'CANVAS') {
-    if (!el.width || !el.height) {return false}
+    if (!el.width || !el.height) { return false }
   }
 
   return true
@@ -132,17 +132,17 @@ function isRenderableMedia(el, rect) {
 
 /** 原始画面尺寸 */
 function getSourceSize(el) {
-  if (el.tagName === 'VIDEO') {return { w: el.videoWidth, h: el.videoHeight }}
-  if (el.tagName === 'IMG') {return { w: el.naturalWidth, h: el.naturalHeight }}
+  if (el.tagName === 'VIDEO') { return { w: el.videoWidth, h: el.videoHeight } }
+  if (el.tagName === 'IMG') { return { w: el.naturalWidth, h: el.naturalHeight } }
   return { w: el.width, h: el.height }
 }
 
 /** 是否被水平镜像（摄像头预览常见 transform: scaleX(-1)） */
 function isMirrored(cs) {
   const transform = cs.transform
-  if (!transform || transform === 'none') {return false}
+  if (!transform || transform === 'none') { return false }
   const matched = transform.match(/^matrix\(([^)]+)\)$/)
-  if (!matched) {return false}
+  if (!matched) { return false }
   const parts = matched[1].split(',').map((v) => parseFloat(v.trim()))
   return parts.length >= 4 && parts[0] < 0
 }
@@ -151,9 +151,9 @@ function isMirrored(cs) {
  * 绘制水印
  */
 function drawWatermark(ctx, width, height, watermark) {
-  if (!watermark || watermark.enabled === false) {return}
+  if (!watermark || watermark.enabled === false) { return }
   const text = watermark.text
-  if (!text) {return}
+  if (!text) { return }
 
   const fontSize = Number(watermark.fontSize || watermark.font_size || 24)
   const opacity = watermark.opacity === undefined ? 0.8 : Number(watermark.opacity)
@@ -172,11 +172,100 @@ function drawWatermark(ctx, width, height, watermark) {
   let x = width - margin - textWidth
   let y = height - margin - fontSize / 2
 
-  if (position.includes('left')) {x = margin}
-  if (position.includes('center')) {x = (width - textWidth) / 2}
-  if (position.includes('top')) {y = margin + fontSize / 2}
+  if (position.includes('left')) { x = margin }
+  if (position.includes('center')) { x = (width - textWidth) / 2 }
+  if (position.includes('top')) { y = margin + fontSize / 2 }
 
   ctx.fillText(text, x, y)
+  ctx.restore()
+}
+
+/**
+ * 文本按最大宽度折行（逐字符测量，中英文都适用）
+ */
+function wrapText(ctx, text, maxWidth) {
+  const lines = []
+  if (!text) { return lines }
+  let current = ''
+  for (const ch of text) {
+    const test = current + ch
+    if (current && ctx.measureText(test).width > maxWidth) {
+      lines.push(current)
+      current = ch
+    } else {
+      current = test
+    }
+  }
+  if (current) { lines.push(current) }
+  return lines
+}
+
+/**
+ * 绘制字幕（底部居中，可双行：原文 + 译文）
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {Object} subtitle - { original, translated, showOriginal }
+ */
+function drawSubtitle(ctx, width, height, subtitle) {
+  if (!subtitle) { return }
+
+  const original = String(subtitle.original || '').trim()
+  const translated = String(subtitle.translated || '').trim()
+  const showOriginal = subtitle.showOriginal !== false
+
+  // 仅显示译文模式下，译文未就绪时不回退显示原文（与画布显示保持一致）
+  const lines = []
+  if (showOriginal && original) {
+    lines.push(original)
+    if (translated && translated !== original) { lines.push(translated) }
+  } else if (translated) {
+    lines.push(translated)
+  }
+  if (lines.length === 0) { return }
+
+  const fontSize = Math.max(16, Math.min(44, Math.round(height / 26)))
+  const lineHeight = Math.round(fontSize * 1.45)
+  const padX = Math.round(fontSize * 0.9)
+  const padY = Math.round(fontSize * 0.55)
+  const maxTextWidth = width * 0.86
+
+  ctx.save()
+  ctx.font = `500 ${fontSize}px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  // 折行，最多保留 6 行，避免长句把画面占满
+  let wrapped = []
+  for (const line of lines) {
+    wrapped = wrapped.concat(wrapText(ctx, line, maxTextWidth))
+  }
+  if (wrapped.length > 6) { wrapped = wrapped.slice(0, 6) }
+
+  const textWidth = Math.max(...wrapped.map((l) => ctx.measureText(l).width))
+  const boxW = Math.min(width * 0.94, textWidth + padX * 2)
+  const boxH = wrapped.length * lineHeight + padY * 2
+  const bottomMargin = Math.max(12, Math.round(height * 0.035))
+  const boxX = (width - boxW) / 2
+  const boxY = height - bottomMargin - boxH
+
+  // 半透明黑底 + 圆角
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.75)'
+  pathRoundRect(ctx, boxX, boxY, boxW, boxH, Math.round(fontSize * 0.3))
+  ctx.fill()
+
+  // 文本
+  const centerX = width / 2
+  let textY = boxY + padY + lineHeight / 2
+  for (let i = 0; i < wrapped.length; i++) {
+    const isTranslationLine = !showOriginal || (original && i > 0)
+    ctx.fillStyle = isTranslationLine ? '#D7E3F4' : '#FFFFFF'
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.9)'
+    ctx.shadowBlur = 4
+    ctx.fillText(wrapped[i], centerX, textY)
+    textY += lineHeight
+  }
   ctx.restore()
 }
 
@@ -190,6 +279,7 @@ function drawWatermark(ctx, width, height, watermark) {
  * @param {number} [options.maxWidth=1920] - 输出最大宽度
  * @param {string} [options.background='#000000'] - 画布底色
  * @param {Object} [options.watermark] - 水印配置 { text, position, fontSize, color, opacity }
+ * @param {Function} [options.subtitleProvider] - 字幕提供函数，返回 { original, translated, showOriginal }
  * @returns {Object} 合成器实例
  */
 export function createRegionStreamComposer(options = {}) {
@@ -200,6 +290,7 @@ export function createRegionStreamComposer(options = {}) {
     maxWidth = 1920,
     background = '#000000',
     watermark = null,
+    subtitleProvider = null,
     layerRefreshInterval = 30
   } = options
 
@@ -246,8 +337,8 @@ export function createRegionStreamComposer(options = {}) {
     }
 
     nodes.forEach((el) => {
-      if (el === canvas) {return}
-      if (!isElementVisible(el)) {return}
+      if (el === canvas) { return }
+      if (!isElementVisible(el)) { return }
 
       const cs = window.getComputedStyle(el)
       const fit = cs.objectFit && cs.objectFit !== 'fill' ? cs.objectFit : 'fill'
@@ -282,7 +373,7 @@ export function createRegionStreamComposer(options = {}) {
     } catch (e) {
       return
     }
-    if (regionRect.width < 1 || regionRect.height < 1 || width < 1) {return}
+    if (regionRect.width < 1 || regionRect.height < 1 || width < 1) { return }
 
     if (layersTick++ % layerRefreshInterval === 0) {
       collectLayers()
@@ -293,7 +384,7 @@ export function createRegionStreamComposer(options = {}) {
 
     for (const layer of layers) {
       const el = layer.el
-      if (!el.isConnected) {continue}
+      if (!el.isConnected) { continue }
 
       let rect
       try {
@@ -301,20 +392,20 @@ export function createRegionStreamComposer(options = {}) {
       } catch (e) {
         continue
       }
-      if (!isRenderableMedia(el, rect)) {continue}
+      if (!isRenderableMedia(el, rect)) { continue }
 
       // 完全在区域外 → 跳过
-      if (rect.right <= regionRect.left || rect.left >= regionRect.right) {continue}
-      if (rect.bottom <= regionRect.top || rect.top >= regionRect.bottom) {continue}
+      if (rect.right <= regionRect.left || rect.left >= regionRect.right) { continue }
+      if (rect.bottom <= regionRect.top || rect.top >= regionRect.bottom) { continue }
 
       const src = getSourceSize(el)
-      if (!src.w || !src.h) {continue}
+      if (!src.w || !src.h) { continue }
 
       const destX = (rect.left - regionRect.left) * scale
       const destY = (rect.top - regionRect.top) * scale
       const destW = rect.width * scale
       const destH = rect.height * scale
-      if (destW < 1 || destH < 1) {continue}
+      if (destW < 1 || destH < 1) { continue }
 
       const mapping = fitSourceToDest(layer.fit, src.w, src.h, destW, destH)
 
@@ -351,11 +442,20 @@ export function createRegionStreamComposer(options = {}) {
     }
 
     drawWatermark(ctx, canvas.width, canvas.height, watermark)
+
+    // 字幕叠加：每帧向外部获取当前字幕状态，保证与语音转写同步
+    if (subtitleProvider) {
+      try {
+        drawSubtitle(ctx, canvas.width, canvas.height, subtitleProvider())
+      } catch (e) {
+        // 字幕绘制异常不应中断录制
+      }
+    }
     frames++
   }
 
   function loop() {
-    if (!running) {return}
+    if (!running) { return }
     drawFrame()
     rafId = requestAnimationFrame(loop)
   }
@@ -365,7 +465,7 @@ export function createRegionStreamComposer(options = {}) {
    * @returns {MediaStream}
    */
   function start() {
-    if (running) {return stream}
+    if (running) { return stream }
     if (typeof canvas.captureStream !== 'function') {
       throw new Error('当前环境不支持 canvas.captureStream()，无法进行区域流录制')
     }
@@ -399,7 +499,7 @@ export function createRegionStreamComposer(options = {}) {
     rafId = requestAnimationFrame(loop)
     // 兜底：窗口被遮挡/最小化时 rAF 会被浏览器节流，用定时器保证仍有帧产出
     timerId = setInterval(() => {
-      if (!running) {return}
+      if (!running) { return }
       if (performance.now() - lastDrawAt > Math.max(50, 1000 / fps)) {
         drawFrame()
       }
@@ -416,12 +516,12 @@ export function createRegionStreamComposer(options = {}) {
    * 停止合成（请在 MediaRecorder 停止之后调用）
    */
   function stop() {
-    if (!running) {return}
+    if (!running) { return }
 
     running = false
-    if (rafId) {cancelAnimationFrame(rafId)}
+    if (rafId) { cancelAnimationFrame(rafId) }
     rafId = null
-    if (timerId) {clearInterval(timerId)}
+    if (timerId) { clearInterval(timerId) }
     timerId = null
 
     if (stream) {
@@ -524,7 +624,7 @@ export async function createRegionAudioStream(options = {}) {
   let mixerTapped = false
 
   const tapMixerMaster = (reason) => {
-    if (mixerTapped || !audioMixer.masterGain) {return}
+    if (mixerTapped || !audioMixer.masterGain) { return }
     try {
       audioMixer.masterGain.connect(destination)
       connectedNodes.push(audioMixer.masterGain)
@@ -551,11 +651,11 @@ export async function createRegionAudioStream(options = {}) {
       try {
         const audioConstraints = micDeviceId
           ? {
-              deviceId: { exact: micDeviceId },
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true
-            }
+            deviceId: { exact: micDeviceId },
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
           : { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
 
         const micStream = await navigator.mediaDevices.getUserMedia({
@@ -578,14 +678,14 @@ export async function createRegionAudioStream(options = {}) {
     const seenStreamIds = new Set()
 
     regionEl.querySelectorAll('video').forEach((el) => {
-      if (el.hasAttribute(IGNORE_ATTR)) {return}
+      if (el.hasAttribute(IGNORE_ATTR)) { return }
 
       const mediaStream = el.srcObject instanceof MediaStream ? el.srcObject : null
       try {
         if (mediaStream) {
           // 摄像头 / 远程流：直接取音频轨
-          if (!mediaStream.getAudioTracks().length) {return}
-          if (seenStreamIds.has(mediaStream.id)) {return}
+          if (!mediaStream.getAudioTracks().length) { return }
+          if (seenStreamIds.has(mediaStream.id)) { return }
           seenStreamIds.add(mediaStream.id)
           const node = ctx.createMediaStreamSource(mediaStream)
           node.connect(destination)
@@ -594,7 +694,7 @@ export async function createRegionAudioStream(options = {}) {
           return
         }
 
-        if (el.muted || el.volume <= 0) {return}
+        if (el.muted || el.volume <= 0) { return }
 
         if (mixedAudio) {
           // 混合音频已覆盖本地视频文件（它们由 audioMixer 统一接管），此处避免重复计权

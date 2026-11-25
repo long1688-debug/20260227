@@ -3,7 +3,6 @@
     v-model="visible"
     title="多路音视频编解码"
     width="900px"
-    top="3vh"
     :close-on-click-modal="false"
     class="media-codec-dialog-wrapper"
     :z-index="2000"
@@ -51,10 +50,10 @@
             <span class="value">{{ hardwareCaps.gpu_memory_mb }} MB</span>
           </div>
         </div>
-        <el-button 
-          type="primary" 
+        <el-button
+          type="primary"
           size="small"
-          :loading="detecting" 
+          :loading="detecting"
           @click="detectHardware"
         >
           {{ detecting ? '检测中...' : '重新检测' }}
@@ -64,7 +63,7 @@
       <!-- 录制配置 -->
       <div class="section recording-config">
         <h3>⚙️ 录制配置</h3>
-        
+
         <!-- 视频流列表 -->
         <div class="stream-list">
           <div
@@ -74,16 +73,16 @@
           >
             <div class="stream-header">
               <span class="stream-title">流 {{ index + 1 }}</span>
-              <el-button 
-                type="danger" 
-                size="small" 
+              <el-button
+                type="danger"
+                size="small"
                 text
                 @click="removeVideoStream(index)"
               >
                 删除
               </el-button>
             </div>
-            
+
             <el-form
               label-width="100px"
               size="small"
@@ -111,14 +110,14 @@
                   />
                 </el-select>
               </el-form-item>
-              
+
               <el-form-item label="源路径:">
-                <el-input 
-                  v-model="stream.source_path" 
+                <el-input
+                  v-model="stream.source_path"
                   placeholder="设备名或URL"
                 />
               </el-form-item>
-              
+
               <el-row :gutter="10">
                 <el-col :span="12">
                   <el-form-item label="分辨率:">
@@ -143,7 +142,7 @@
                 </el-col>
                 <el-col :span="12">
                   <el-form-item label="帧率:">
-                    <el-input-number 
+                    <el-input-number
                       v-model="stream.framerate"
                       :min="15"
                       :max="60"
@@ -152,7 +151,7 @@
                   </el-form-item>
                 </el-col>
               </el-row>
-              
+
               <el-form-item label="硬件加速:">
                 <el-select
                   v-model="stream.hardware_accel"
@@ -178,9 +177,9 @@
               </el-form-item>
             </el-form>
           </div>
-          
-          <el-button 
-            type="success" 
+
+          <el-button
+            type="success"
             style="width: 100%; margin-top: 10px"
             @click="addVideoStream"
           >
@@ -207,7 +206,7 @@
                 </template>
               </el-input>
             </el-form-item>
-            
+
             <el-form-item label="录制模式:">
               <el-radio-group v-model="recordingMode">
                 <el-radio value="multi">
@@ -227,30 +226,30 @@
 
       <!-- 控制按钮 -->
       <div class="control-buttons">
-        <el-button 
-          type="primary" 
+        <el-button
+          type="primary"
           size="large"
-          :disabled="isRecording || !canStart" 
+          :disabled="isRecording || !canStart"
           :loading="starting"
           @click="startRecording"
         >
           ▶️ 开始录制
         </el-button>
-        <el-button 
-          :disabled="!isRecording || isPaused" 
+        <el-button
+          :disabled="!isRecording || isPaused"
           @click="pauseRecording"
         >
           ⏸️ 暂停
         </el-button>
-        <el-button 
-          :disabled="!isPaused" 
+        <el-button
+          :disabled="!isPaused"
           @click="resumeRecording"
         >
           ▶️ 恢复
         </el-button>
-        <el-button 
+        <el-button
           type="danger"
-          :disabled="!isRecording" 
+          :disabled="!isRecording"
           :loading="stopping"
           @click="stopRecording"
         >
@@ -271,7 +270,7 @@
         >
           <div class="session-header">
             <span class="session-id">{{ session.session_id }}</span>
-            <el-tag 
+            <el-tag
               :type="getSessionStatusType(session.status)"
               size="small"
             >
@@ -288,8 +287,8 @@
             </p>
           </div>
           <div class="session-actions">
-            <el-button 
-              size="small" 
+            <el-button
+              size="small"
               type="danger"
               @click="stopSession(session.session_id)"
             >
@@ -355,10 +354,10 @@
             <label>缓冲区健康</label>
             <div class="health-bar-container">
               <div class="health-bar">
-                <div 
-                  class="health-fill" 
+                <div
+                  class="health-fill"
                   :style="{ width: (performanceStats.buffer_health * 100) + '%' }"
-                  :class="{ 
+                  :class="{
                     low: performanceStats.buffer_health < 0.3,
                     medium: performanceStats.buffer_health >= 0.3 && performanceStats.buffer_health < 0.7
                   }"
@@ -437,7 +436,7 @@ const canStart = computed(() => {
 // 方法
 async function detectHardware() {
   detecting.value = true
-  
+
   try {
     hardwareCaps.value = await detectHardwareAcceleration()
 
@@ -453,7 +452,7 @@ async function detectHardware() {
     }
 
     ElMessage.success('硬件检测完成')
-    
+
     // 自动为现有流设置推荐的硬件加速
     const accelMap = {
       'h264_nvenc': 'NVENC',
@@ -462,7 +461,7 @@ async function detectHardware() {
       'h264_videotoolbox': 'VideoToolbox'
     }
     const recommendedAccel = accelMap[hardwareCaps.value.recommended_encoder] || 'None'
-    
+
     videoStreams.value.forEach(stream => {
       if (stream.hardware_accel === 'None') {
         stream.hardware_accel = recommendedAccel
@@ -481,7 +480,7 @@ function addVideoStream() {
     'camera',
     'Integrated Camera'
   )
-  
+
   // 如果已检测到硬件加速，自动设置
   if (hardwareCaps.value) {
     const accelMap = {
@@ -492,7 +491,7 @@ function addVideoStream() {
     }
     stream.hardware_accel = accelMap[hardwareCaps.value.recommended_encoder] || 'None'
   }
-  
+
   videoStreams.value.push(stream)
 }
 
@@ -507,7 +506,7 @@ async function selectOutputDir() {
       multiple: false,
       title: '选择录制输出目录'
     })
-    
+
     if (selected) {
       outputDir.value = selected
     }
@@ -521,12 +520,12 @@ async function startRecording() {
     ElMessage.warning('请至少添加一个视频流并设置输出目录')
     return
   }
-  
+
   starting.value = true
-  
+
   try {
     const sessionId = `session_${Date.now()}`
-    
+
     if (recordingMode.value === 'multi') {
       // 多路独立录制
       currentSessionId.value = await startMultiRecord(
@@ -536,14 +535,14 @@ async function startRecording() {
         outputDir.value
       )
       ElMessage.success('多路录制已启动')
-      
+
     } else if (recordingMode.value === 'pip' && videoStreams.value.length >= 2) {
       // 画中画录制
       const layout = createPipLayout(
         videoStreams.value[0].stream_id,
         videoStreams.value[1].stream_id
       )
-      
+
       currentSessionId.value = await startMixRecording(
         sessionId,
         videoStreams.value,
@@ -552,12 +551,12 @@ async function startRecording() {
         `${outputDir.value}/pip_output.mp4`
       )
       ElMessage.success('画中画录制已启动')
-      
+
     } else if (recordingMode.value === 'grid' && videoStreams.value.length >= 2) {
       // 网格录制
       const streamIds = videoStreams.value.map(s => s.stream_id)
       const layout = createGridLayout(streamIds)
-      
+
       currentSessionId.value = await startMixRecording(
         sessionId,
         videoStreams.value,
@@ -566,17 +565,17 @@ async function startRecording() {
         `${outputDir.value}/grid_output.mp4`
       )
       ElMessage.success('网格录制已启动')
-      
+
     } else {
       throw new Error('配置不完整或流数量不足')
     }
-    
+
     isRecording.value = true
     isPaused.value = false
-    
+
     // 刷新会话列表
     await refreshSessions()
-    
+
   } catch (error) {
     ElMessage.error(`启动录制失败: ${error}`)
   } finally {
@@ -586,7 +585,7 @@ async function startRecording() {
 
 async function pauseRecording() {
   if (!currentSessionId.value) {return}
-  
+
   try {
     await pauseCodecSession(currentSessionId.value)
     isPaused.value = true
@@ -598,7 +597,7 @@ async function pauseRecording() {
 
 async function resumeRecording() {
   if (!currentSessionId.value) {return}
-  
+
   try {
     await resumeCodecSession(currentSessionId.value)
     isPaused.value = false
@@ -610,18 +609,18 @@ async function resumeRecording() {
 
 async function stopRecording() {
   if (!currentSessionId.value) {return}
-  
+
   stopping.value = true
-  
+
   try {
     await stopCodecSession(currentSessionId.value)
     isRecording.value = false
     isPaused.value = false
     currentSessionId.value = null
     ElMessage.success('录制已停止')
-    
+
     await refreshSessions()
-    
+
   } catch (error) {
     ElMessage.error(`停止失败: ${error}`)
   } finally {
@@ -693,16 +692,16 @@ watch(visible, async (newVal) => {
     if (!hardwareCaps.value) {
       await detectHardware()
     }
-    
+
     // 添加默认视频流
     if (videoStreams.value.length === 0) {
       addVideoStream()
     }
-    
+
     // 监听性能更新事件
     performanceUnlisten.value = await onPerformanceUpdate((stats) => {
       performanceStats.value = stats
-      
+
       // 检查告警条件
       if (stats.fps_current < 20) {
         console.warn('⚠️ 帧率过低:', stats.fps_current)
@@ -714,10 +713,10 @@ watch(visible, async (newVal) => {
         console.error('❌ 严重丢帧:', stats.dropped_frames)
       }
     })
-    
+
     // 定期刷新会话列表
     const interval = setInterval(refreshSessions, 5000)
-    
+
     // 清理函数
     onUnmounted(() => {
       if (performanceUnlisten.value) {
@@ -754,27 +753,28 @@ watch(visible, async (newVal) => {
 // 🎯 弹窗包装类样式
 .media-codec-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 0;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 5px 8px;
     @include custom-scrollbar;
   }
 }
 
 .media-codec-dialog {
-  padding: 10px;
+  padding: 8px;
 }
 
 .section {
-  margin-bottom: 20px;
-  padding: 15px;
-  background: #f5f7fa;
-  border-radius: 8px;
-  
+  margin-bottom: 12px;
+  padding: 10px;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
+  border-radius: 6px;
+
   h3 {
-    margin: 0 0 15px 0;
-    font-size: 16px;
-    color: #303133;
+    margin: 0 0 10px 0;
+    font-size: 14px;
+    color: var(--oem-text, #D6DFE9);
   }
 }
 
@@ -786,30 +786,31 @@ watch(visible, async (newVal) => {
     gap: 10px;
     margin-bottom: 15px;
   }
-  
+
   .cap-item {
-    background: white;
+    background: var(--oem-panel-bg, #0A0F18);
     padding: 12px;
     border-radius: 6px;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border: 2px solid transparent;
+    border: 2px solid var(--oem-border, #1B2432);
     transition: all 0.3s;
-    
+
     &.active {
-      border-color: #67c23a;
-      background: #f0f9ff;
+      border-color: rgba(103, 194, 58, 0.6);
+      background: rgba(103, 194, 58, 0.12);
     }
-    
+
     &.recommended {
-      border-color: #409eff;
-      background: #ecf5ff;
+      border-color: var(--oem-primary, #3B82F6);
+      background: rgba(59, 130, 246, 0.12);
     }
-    
+
     .status, .value {
       font-weight: bold;
       font-size: 14px;
+      color: var(--oem-text, #D6DFE9);
     }
   }
 }
@@ -819,31 +820,31 @@ watch(visible, async (newVal) => {
   .stream-list {
     margin-bottom: 20px;
   }
-  
+
   .stream-item {
-    background: white;
+    background: var(--oem-panel-bg, #0A0F18);
     padding: 15px;
     border-radius: 6px;
     margin-bottom: 10px;
-    border: 1px solid #dcdfe6;
-    
+    border: 1px solid var(--oem-border, #1B2432);
+
     .stream-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 15px;
-      
+
       .stream-title {
         font-weight: bold;
-        color: #303133;
+        color: var(--oem-text, #D6DFE9);
       }
     }
   }
-  
+
   .output-settings {
     margin-top: 15px;
     padding-top: 15px;
-    border-top: 1px solid #dcdfe6;
+    border-top: 1px solid var(--oem-border, #1B2432);
   }
 }
 
@@ -852,7 +853,7 @@ watch(visible, async (newVal) => {
   display: flex;
   gap: 10px;
   margin-bottom: 20px;
-  
+
   .el-button {
     flex: 1;
   }
@@ -861,39 +862,39 @@ watch(visible, async (newVal) => {
 // 活动会话
 .active-sessions {
   .session-card {
-    background: white;
+    background: var(--oem-panel-bg, #0A0F18);
     padding: 15px;
     border-radius: 6px;
     margin-bottom: 10px;
-    border: 1px solid #dcdfe6;
-    
+    border: 1px solid var(--oem-border, #1B2432);
+
     .session-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 10px;
-      
+
       .session-id {
         font-family: monospace;
         font-size: 12px;
-        color: #909399;
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
-    
+
     .session-info {
       p {
         margin: 5px 0;
         font-size: 13px;
-        color: #606266;
-        
+        color: var(--oem-text, #D6DFE9);
+
         &.output-path {
           font-size: 12px;
-          color: #909399;
+          color: var(--oem-text-dim, #7D8DA1);
           word-break: break-all;
         }
       }
     }
-    
+
     .session-actions {
       margin-top: 10px;
       text-align: right;
@@ -908,67 +909,67 @@ watch(visible, async (newVal) => {
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
     gap: 15px;
   }
-  
+
   .stat-item {
     text-align: center;
     padding: 12px;
-    background: white;
+    background: var(--oem-panel-bg, #0A0F18);
     border-radius: 6px;
-    border: 1px solid #dcdfe6;
-    
+    border: 1px solid var(--oem-border, #1B2432);
+
     &.full-width {
       grid-column: 1 / -1;
     }
-    
+
     label {
       display: block;
       font-size: 12px;
-      color: #909399;
+      color: var(--oem-text-dim, #7D8DA1);
       margin-bottom: 8px;
     }
-    
+
     .stat-value {
       font-size: 20px;
       font-weight: bold;
-      color: #303133;
-      
+      color: var(--oem-text, #D6DFE9);
+
       &.warning {
         color: #e6a23c;
       }
-      
+
       &.error {
         color: #f56c6c;
       }
     }
-    
+
     .health-bar-container {
       display: flex;
       align-items: center;
       gap: 10px;
-      
+
       span {
         font-size: 14px;
         font-weight: bold;
         min-width: 40px;
       }
     }
-    
+
     .health-bar {
       flex: 1;
       height: 8px;
-      background: #e4e7ed;
+      background: var(--oem-hover, #16202E);
       border-radius: 4px;
       overflow: hidden;
-      
+
       .health-fill {
         height: 100%;
         background: #67c23a;
         transition: width 0.3s, background 0.3s;
-        
+
         &.low {
           background: #f56c6c;
         }
-        
+
         &.medium {
           background: #e6a23c;
         }

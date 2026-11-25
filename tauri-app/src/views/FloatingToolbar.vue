@@ -870,9 +870,9 @@ html, body, #app, #root {
 
 /* === 工具按钮 === */
 .tool-btn.active {
-  background: #4CC9F0;
-  color: #0A101A;
-  box-shadow: 0 0 12px rgba(76, 201, 240, 0.5);
+  background: var(--oem-primary, #3B82F6);
+  color: var(--oem-app-bg, #05070C);
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.5);
 }
 .tool-btn.active:hover {
   background: #5AD1FF;
@@ -1063,7 +1063,7 @@ html, body, #app, #root {
   right: 10px;
   width: 280px;
   background: linear-gradient(180deg, #2A2A2E 0%, #1C1C1E 100%);
-  border: 1px solid rgba(76, 201, 240, 0.3);
+  border: 1px solid rgba(59, 130, 246, 0.3);
   border-radius: 12px;
   padding: 16px;
   z-index: 9999;
@@ -1075,10 +1075,10 @@ html, body, #app, #root {
 .debug-title {
   font-size: 16px;
   font-weight: bold;
-  color: #4cc9f0;
+  color: var(--oem-primary, #3B82F6);
   margin-bottom: 12px;
   text-align: center;
-  border-bottom: 1px solid rgba(76, 201, 240, 0.3);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.3);
   padding-bottom: 8px;
 }
 
@@ -1101,17 +1101,17 @@ html, body, #app, #root {
 
 .preset-btn {
   padding: 4px 10px;
-  background: rgba(76, 201, 240, 0.15);
-  border: 1px solid rgba(76, 201, 240, 0.3);
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.3);
   border-radius: 6px;
-  color: #4cc9f0;
+  color: var(--oem-primary, #3B82F6);
   font-size: 11px;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 .preset-btn:hover {
-  background: rgba(76, 201, 240, 0.3);
-  border-color: #4cc9f0;
+  background: rgba(59, 130, 246, 0.3);
+  border-color: var(--oem-primary, #3B82F6);
 }
 
 .size-inputs {
@@ -1143,12 +1143,12 @@ html, body, #app, #root {
 }
 .size-input:focus {
   outline: none;
-  border-color: #4cc9f0;
+  border-color: var(--oem-primary, #3B82F6);
 }
 
 .apply-btn {
   padding: 4px 12px;
-  background: #4cc9f0;
+  background: var(--oem-primary, #3B82F6);
   border: none;
   border-radius: 4px;
   color: #1a1a2e;
@@ -1203,7 +1203,7 @@ html, body, #app, #root {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #4cc9f0;
+  background: var(--oem-primary, #3B82F6);
   cursor: pointer;
   border: 2px solid #1a1a2e;
 }
@@ -1211,7 +1211,7 @@ html, body, #app, #root {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #4cc9f0;
+  background: var(--oem-primary, #3B82F6);
   cursor: pointer;
   border: 2px solid #1a1a2e;
 }

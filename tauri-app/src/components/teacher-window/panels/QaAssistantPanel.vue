@@ -76,62 +76,63 @@
         </div>
       </div>
 
-      <!-- 输入区域 -->
-      <div class="input-area">
-        <textarea
-          v-model="userInput"
-          placeholder="输入您的问题..."
-          rows="2"
-          class="input-textarea"
-          @input="markTextInput"
-          @keydown.enter.exact.prevent="sendMessage"
-        />
-        <div class="input-buttons">
-          <!-- 自动语音播报开关（仅文字输入时生效，语音输入始终直接播报） -->
-          <label
-            class="auto-speak-toggle"
-            :title="autoSpeakTitle"
-          >
-            <input
-              v-model="autoSpeakEnabled"
-              type="checkbox"
-            >
-            <span>自动播报</span>
-          </label>
-          <!-- 语音输入按钮（Rust Whisper 本地识别） -->
-          <button
-            class="voice-input-btn"
-            :disabled="!isVoiceSupported || isProcessingVoice"
-            :class="{ 'recording': isRecording }"
-            :title="!isVoiceSupported
-              ? (voiceEngineStatus === 'loading' ? '语音识别引擎加载中...' : '语音识别引擎不可用')
-              : (isRecording ? '点击停止录音' : '点击开始语音输入')"
-            @click="toggleVoiceInput"
-          >
-            {{ isRecording ? '⏹️' : '🎤' }}
-          </button>
-          <button
-            :disabled="!userInput.trim() || isThinking"
-            class="send-btn"
-            @click="sendMessage"
-          >
-            {{ isThinking ? '思考中...' : '发送' }}
-          </button>
-        </div>
-      </div>
+    </div>
 
-      <!-- 语音输入状态提示（录音中/识别中） -->
-      <div
-        v-if="isRecording || isProcessingVoice"
-        class="voice-recording-status"
-      >
-        <div class="recording-indicator">
-          <span class="recording-dot" />
-          <span>{{ isProcessingVoice ? '正在识别...' : '正在录音...' }}</span>
-        </div>
-        <div class="recording-text">
-          {{ voiceInputText || '请说话...' }}
-        </div>
+    <!-- 输入区域：独立于欢迎/对话分支，任何状态下都可见可用 -->
+    <div class="input-area">
+      <textarea
+        v-model="userInput"
+        placeholder="输入您的问题..."
+        rows="2"
+        class="input-textarea"
+        @input="markTextInput"
+        @keydown.enter.exact.prevent="sendMessage"
+      />
+      <div class="input-buttons">
+        <!-- 自动语音播报开关（仅文字输入时生效，语音输入始终直接播报） -->
+        <label
+          class="auto-speak-toggle"
+          :title="autoSpeakTitle"
+        >
+          <input
+            v-model="autoSpeakEnabled"
+            type="checkbox"
+          >
+          <span>自动播报</span>
+        </label>
+        <!-- 语音输入按钮（Rust Whisper 本地识别） -->
+        <button
+          class="voice-input-btn"
+          :disabled="!isVoiceSupported || isProcessingVoice"
+          :class="{ 'recording': isRecording }"
+          :title="!isVoiceSupported
+            ? (voiceEngineStatus === 'loading' ? '语音识别引擎加载中...' : '语音识别引擎不可用')
+            : (isRecording ? '点击停止录音' : '点击开始语音输入')"
+          @click="toggleVoiceInput"
+        >
+          {{ isRecording ? '⏹️' : '🎤' }}
+        </button>
+        <button
+          :disabled="!userInput.trim() || isThinking"
+          class="send-btn"
+          @click="sendMessage"
+        >
+          {{ isThinking ? '思考中...' : '发送' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 语音输入状态提示（录音中/识别中） -->
+    <div
+      v-if="isRecording || isProcessingVoice"
+      class="voice-recording-status"
+    >
+      <div class="recording-indicator">
+        <span class="recording-dot" />
+        <span>{{ isProcessingVoice ? '正在识别...' : '正在录音...' }}</span>
+      </div>
+      <div class="recording-text">
+        {{ voiceInputText || '请说话...' }}
       </div>
     </div>
   </div>
@@ -192,7 +193,7 @@ const markTextInput = () => {
 // 录音 → recognizeAudio → 文本写入输入框并自动发送
 
 // 使用问答引擎
-const { modelStatus, isProcessing, statusText, initModel, query } = useQaEngine();
+const { modelStatus, isProcessing, statusText, streamingText, isStreaming, initModel, query } = useQaEngine();
 
 const quickQuestions = [
   '如何提高学生课堂参与度？',
@@ -243,13 +244,19 @@ const sendMessage = async () => {
   await scrollToBottom();
 
   try {
-    // 使用问答引擎获取回答
-    const answer = await query(question);
+    // 先在列表里放一条空的 AI 消息，随后由 streamingText 的 watch 实时填充（流式打字效果）
+    const replyIndex = messages.value.length;
     messages.value.push({
       role: 'assistant',
-      content: answer,
+      content: '',
       time: getCurrentTime()
     });
+
+    // 使用问答引擎获取回答（Rust 逐 token emit → streamingText 更新 → watch 填充上面这条消息）
+    const answer = await query(question);
+    if (messages.value[replyIndex]) {
+      messages.value[replyIndex].content = answer || '抱歉，未能生成回答。';
+    }
 
     // 语音输入 → 直接语音回答；文字输入 → 按"自动播报"开关可选播报
     const answerIndex = messages.value.length - 1;
@@ -260,19 +267,30 @@ const sendMessage = async () => {
     }
   } catch (error) {
     console.error('[QA Panel] 获取回答失败:', error);
-    messages.value.push({
-      role: 'assistant',
-      content: '抱歉，处理您的问题时出现错误。请稍后重试。',
-      time: getCurrentTime()
-    });
+    const errText = '抱歉，处理您的问题时出现错误。请稍后重试。';
+    if (messages.value[replyIndex]) {
+      messages.value[replyIndex].content = errText;
+    } else {
+      messages.value.push({ role: 'assistant', content: errText, time: getCurrentTime() });
+    }
     if (viaVoice) {
-      playVoice('抱歉，处理您的问题时出现错误。请稍后重试。', messages.value.length - 1);
+      playVoice(errText, replyIndex);
     }
   } finally {
     isThinking.value = false;
     await scrollToBottom();
   }
 };
+
+// 流式输出：Rust 每 emit 一个 token 就更新最后一条 AI 消息，形成打字机效果
+watch(streamingText, (text) => {
+  if (!isStreaming.value || !text) {return;}
+  const last = messages.value[messages.value.length - 1];
+  if (last && last.role === 'assistant') {
+    last.content = text;
+    void scrollToBottom();
+  }
+});
 
 // 初始化语音引擎（Rust Whisper 本地识别）
 const initVoiceEngine = async () => {
@@ -449,8 +467,8 @@ defineExpose({
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #0D1B2A;
-  color: #E0E1DD;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
 
     .welcome-section {
       flex: 1;
@@ -460,7 +478,7 @@ defineExpose({
       justify-content: flex-start;
       padding: 12px 12px 16px;
       text-align: center;
-      overflow-y: auto;
+      overflow: hidden;
 
       .welcome-icon {
         font-size: 32px;
@@ -470,12 +488,12 @@ defineExpose({
       h3 {
         font-size: 14px;
         margin-bottom: 4px;
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
       }
 
       p {
         font-size: 12px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         margin-bottom: 12px;
       }
 
@@ -487,9 +505,9 @@ defineExpose({
 
         .quick-q-btn {
           padding: 8px 12px;
-          background: #1B263B;
-          border: 1px solid #2D3A4F;
-          color: #E0E1DD;
+          background: var(--oem-panel-bg, #0A0F18);
+          border: 1px solid var(--oem-border, #1B2432);
+          color: var(--oem-text, #D6DFE9);
           border-radius: 8px;
           cursor: pointer;
           transition: all 0.2s;
@@ -497,8 +515,8 @@ defineExpose({
           text-align: left;
 
           &:hover {
-            background: #415A77;
-            border-color: #4CC9F0;
+            background: var(--oem-hover, #16202E);
+            border-color: var(--oem-primary, #3B82F6);
           }
         }
       }
@@ -512,7 +530,7 @@ defineExpose({
 
     .messages-container {
       flex: 1;
-      overflow-y: auto;
+      overflow: hidden;
       padding: 12px;
       display: flex;
       flex-direction: column;
@@ -528,8 +546,8 @@ defineExpose({
           flex-direction: row-reverse;
 
           .message-content {
-            background: #4CC9F0;
-            color: #0D1B2A;
+            background: var(--oem-primary, #3B82F6);
+            color: var(--oem-app-bg, #05070C);
           }
         }
 
@@ -537,8 +555,8 @@ defineExpose({
           align-self: flex-start;
 
           .message-content {
-            background: #1B263B;
-            border: 1px solid #2D3A4F;
+            background: var(--oem-panel-bg, #0A0F18);
+            border: 1px solid var(--oem-border, #1B2432);
           }
         }
 
@@ -581,7 +599,7 @@ defineExpose({
 
             &:hover:not(:disabled) {
               opacity: 1;
-              background: rgba(76, 201, 240, 0.1);
+              background: rgba(59, 130, 246, 0.1);
             }
 
             &:disabled {
@@ -601,7 +619,7 @@ defineExpose({
             span {
               width: 6px;
               height: 6px;
-              background: #4CC9F0;
+              background: var(--oem-primary, #3B82F6);
               border-radius: 50%;
               animation: thinking 1.4s infinite;
 
@@ -618,16 +636,16 @@ defineExpose({
       flex-direction: column;
       gap: 8px;
       padding: 12px;
-      background: #1B263B;
-      border-top: 1px solid #2D3A4F;
+      background: var(--oem-panel-bg, #0A0F18);
+      border-top: 1px solid var(--oem-border, #1B2432);
 
       .input-textarea {
         flex: 1;
         padding: 10px;
-        background: #0D1B2A;
-        border: 1px solid #2D3A4F;
+        background: var(--oem-app-bg, #05070C);
+        border: 1px solid var(--oem-border, #1B2432);
         border-radius: 8px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 13px;
         resize: none;
         font-family: inherit;
@@ -635,7 +653,7 @@ defineExpose({
 
         &:focus {
           outline: none;
-          border-color: #4CC9F0;
+          border-color: var(--oem-primary, #3B82F6);
         }
       }
 
@@ -649,10 +667,10 @@ defineExpose({
           align-items: center;
           gap: 4px;
           padding: 8px 10px;
-          background: #2D3A4F;
-          border: 1px solid #415A77;
+          background: var(--oem-border, #1B2432);
+          border: 1px solid var(--oem-hover, #16202E);
           border-radius: 8px;
-          color: #E0E1DD;
+          color: var(--oem-text, #D6DFE9);
           font-size: 11px;
           cursor: pointer;
           white-space: nowrap;
@@ -660,29 +678,29 @@ defineExpose({
           user-select: none;
 
           &:hover {
-            background: #415A77;
-            border-color: #4CC9F0;
+            background: var(--oem-hover, #16202E);
+            border-color: var(--oem-primary, #3B82F6);
           }
 
           input[type="checkbox"] {
-            accent-color: #4CC9F0;
+            accent-color: var(--oem-primary, #3B82F6);
             cursor: pointer;
           }
         }
 
         .voice-input-btn {
           padding: 10px 12px;
-          background: #2D3A4F;
-          border: 1px solid #415A77;
+          background: var(--oem-border, #1B2432);
+          border: 1px solid var(--oem-hover, #16202E);
           border-radius: 8px;
-          color: #E0E1DD;
+          color: var(--oem-text, #D6DFE9);
           font-size: 18px;
           cursor: pointer;
           transition: all 0.2s;
 
           &:hover {
-            background: #415A77;
-            border-color: #4CC9F0;
+            background: var(--oem-hover, #16202E);
+            border-color: var(--oem-primary, #3B82F6);
           }
 
           &.recording {
@@ -695,10 +713,10 @@ defineExpose({
         .send-btn {
           flex: 1;
           padding: 10px 20px;
-          background: #4CC9F0;
+          background: var(--oem-primary, #3B82F6);
           border: none;
           border-radius: 8px;
-          color: #0D1B2A;
+          color: var(--oem-app-bg, #05070C);
           font-weight: 600;
           cursor: pointer;
           transition: all 0.2s;
@@ -718,8 +736,8 @@ defineExpose({
 
     .voice-recording-status {
       padding: 8px 12px;
-      background: #0D1B2A;
-      border-top: 1px solid #2D3A4F;
+      background: var(--oem-app-bg, #05070C);
+      border-top: 1px solid var(--oem-border, #1B2432);
 
       .recording-indicator {
         display: flex;
@@ -740,7 +758,7 @@ defineExpose({
 
       .recording-text {
         font-size: 11px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         min-height: 16px;
       }
     }

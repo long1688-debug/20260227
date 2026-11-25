@@ -8,7 +8,7 @@
           @click="aidToolsStore.toggleTimer(!aidToolsStore.timer.enabled)"
           :title="aidToolsStore.timer.enabled ? '关闭计时器' : '打开计时器'"
         >
-          <span class="icon">⏱️</span>
+          <el-icon class="icon"><IconTimer /></el-icon>
           <span class="label">计时器</span>
           <span v-if="aidToolsStore.timer.running" class="status-dot"></span>
         </div>
@@ -19,7 +19,7 @@
           @click="aidToolsStore.toggleCountdown(!aidToolsStore.countdown.enabled)"
           :title="aidToolsStore.countdown.enabled ? '关闭倒计时' : '打开倒计时'"
         >
-          <span class="icon">⏳</span>
+          <el-icon class="icon"><IconCountdown /></el-icon>
           <span class="label">倒计时</span>
           <span v-if="aidToolsStore.countdown.running" class="status-dot danger"></span>
         </div>
@@ -30,7 +30,7 @@
           @click="aidToolsStore.toggleSpotlight(!aidToolsStore.spotlight.enabled)"
           :title="aidToolsStore.spotlight.enabled ? '关闭聚光灯' : '打开聚光灯'"
         >
-          <span class="icon">💡</span>
+          <el-icon class="icon"><IconSpotlight /></el-icon>
           <span class="label">聚光灯</span>
         </div>
 
@@ -40,7 +40,7 @@
           @click="showLogoDialog = true"
           :title="aidToolsStore.logo.enabled ? '关闭台标' : '设置台标'"
         >
-          <span class="icon">🏷️</span>
+          <el-icon class="icon"><IconWatermark /></el-icon>
           <span class="label">台标</span>
         </div>
       </div>
@@ -226,11 +226,16 @@ import { useAidToolsStore } from '@/stores/aidToolsStore'
 import { useSourceStore } from '@/stores/sourceStore'
 import { useCastStore } from '@/stores/castStore'
 import {
+  Timer as IconTimer,
+  Countdown as IconCountdown,
+  Spotlight as IconSpotlight,
+  Watermark as IconWatermark
+} from '@/components/icons'
+import {
   generateCastQrcode,
   getCastSessions,
   disconnectCastSession,
   removeCastSession,
-  clearWaitingCastSessions,
   type QrCodeCastInfo,
   type CastSession
 } from '@/services/mobileScreenService'
@@ -417,22 +422,6 @@ function addCastToPreview(session: CastSession) {
   ElMessage.success(`已添加 ${session.device_name || '设备'} 到预览`)
 }
 
-// 清除所有等待中的会话
-async function clearWaitingSessions() {
-  try {
-    const result = await clearWaitingCastSessions()
-    if (result.success) {
-      ElMessage.success(`已清除 ${result.deletedCount} 个等待中设备`)
-      // 从 castStore 中清理
-      castStore.clearDisconnected()
-      refreshCastSessions()
-    }
-  } catch (error) {
-    console.error('[手机投屏] 清除等待中设备失败:', error)
-    ElMessage.error('清除失败')
-  }
-}
-
 // 定时刷新投屏会话
 function startCastRefresh() {
   if (castRefreshTimer) return
@@ -444,11 +433,6 @@ function stopCastRefresh() {
     clearInterval(castRefreshTimer)
     castRefreshTimer = null
   }
-}
-
-// 生成流ID
-function generateStreamId(prefix) {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
 }
 
 // 创建思维导图
@@ -545,15 +529,29 @@ onUnmounted(() => {
 .aid-tools-panel {
   width: 100%;
   height: 100%;
-  overflow-y: auto;
-  background: var(--bg-primary, #0D1B2A);
-  color: var(--text-primary, #E0E1DD);
+  overflow: hidden;
+  background: var(--bg-primary, #05070C);
+  color: var(--text-primary, #D6DFE9);
 
   .panel-content {
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    overflow: auto; // 允许滚动
     padding: 12px;
+
+    // 滚动条样式
+    &::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 3px;
+    }
 
     &::-webkit-scrollbar {
       width: 6px;
@@ -579,7 +577,7 @@ onUnmounted(() => {
     gap: 8px;
     margin-bottom: 12px;
     padding: 6px;
-    background: var(--bg-secondary, #1B263B);
+    background: var(--bg-secondary, #0A0F18);
     border-radius: 8px;
   }
 
@@ -639,7 +637,7 @@ onUnmounted(() => {
   }
 
   .tool-section {
-    background: var(--bg-secondary, #1B263B);
+    background: var(--bg-secondary, #0A0F18);
     border-radius: 8px;
     padding: 12px;
     margin-bottom: 12px;
@@ -653,7 +651,7 @@ onUnmounted(() => {
       .section-title {
         font-size: 13px;
         font-weight: 600;
-        color: var(--text-primary, #E0E1DD);
+        color: var(--text-primary, #D6DFE9);
         margin: 0;
       }
     }
@@ -729,7 +727,7 @@ onUnmounted(() => {
 
       .device-name {
         font-size: 12px;
-        color: var(--text-primary, #E0E1DD);
+        color: var(--text-primary, #D6DFE9);
       }
     }
 
@@ -763,7 +761,7 @@ onUnmounted(() => {
   .mobile-sessions {
     margin-top: 12px;
     padding-top: 12px;
-    border-top: 1px solid var(--border-color, #415A77);
+    border-top: 1px solid var(--border-color, #16202E);
 
     .sessions-header {
       display: flex;
@@ -797,7 +795,7 @@ onUnmounted(() => {
       .session-device {
         flex: 1;
         font-size: 12px;
-        color: var(--text-primary, #E0E1DD);
+        color: var(--text-primary, #D6DFE9);
       }
     }
   }
@@ -862,7 +860,7 @@ onUnmounted(() => {
         align-items: center;
         justify-content: center;
         background: var(--accent-color, #4ECDC4);
-        color: #0D1B2A;
+        color: var(--oem-app-bg, #05070C);
         font-size: 10px;
         font-weight: bold;
         border-radius: 50%;

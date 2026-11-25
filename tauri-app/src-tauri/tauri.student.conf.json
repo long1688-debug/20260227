@@ -28,7 +28,7 @@
         "transparent": false,
         "center": true,
         "visible": true,
-        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required"
+        "additionalBrowserArgs": "--disable-features=CalculateNativeWinOcclusion --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required --force-renderer-accessibility --remote-debugging-port=9222 --use-fake-ui-for-media-stream --use-fake-device-for-media-stream"
       }
     ],
     "security": {
@@ -51,8 +51,6 @@
       "nsis"
     ],
     "resources": {
-      "../models/yolox_s.onnx": "./models/yolox_s.onnx",
-      "../models/ggml-small.bin": "./models/ggml-small.bin",
       "*.dll": "./",
       "gstreamer_dlls/bin/*": "./",
       "gstreamer_dlls/lib/gstreamer-1.0/*": "lib/gstreamer-1.0/"

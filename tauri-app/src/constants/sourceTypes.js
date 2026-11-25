@@ -15,28 +15,10 @@ export const SOURCE_TYPE_OPTIONS = [
     description: '通过 RTSP/RTMP 等协议接入的网络摄像头'
   },
   {
-    value: 'mrCamera',
-    label: 'MR摄像机',
-    icon: '🥽',
-    description: '混合现实(MR)摄像机设备'
-  },
-  {
     value: 'remoteDesktop',
     label: '远程桌面',
     icon: '🖥️',
     description: '远程桌面或屏幕共享信号源'
-  },
-  {
-    value: 'remoteCamera',
-    label: '远程桌面摄像头',
-    icon: '📡',
-    description: '远程桌面的摄像头画面'
-  },
-  {
-    value: 'mobileCamera',
-    label: '手机/平板摄像头',
-    icon: '📱',
-    description: '移动设备的摄像头画面'
   },
   {
     value: 'mobileScreen',
@@ -110,8 +92,6 @@ export const SOURCE_TYPES = {
   SCREEN: 'screen',
   REMOTE_DESKTOP: 'remoteDesktop',
   NETWORK_CAMERA: 'networkCamera',
-  REMOTE_CAMERA: 'remoteCamera',
-  MOBILE_CAMERA: 'mobileCamera',
   MOBILE_SCREEN: 'mobileScreen',
   NETWORK_STREAM: 'networkStream',
   WEBPAGE: 'webpage',
@@ -119,7 +99,6 @@ export const SOURCE_TYPES = {
   WORD: 'word',
   PDF: 'pdf',
   MINDMAP: 'mindmap',
-  MR_CAMERA: 'mrCamera',
   MOBILE_CAST: 'mobileCast',
   AIRPLAY: 'airplay'
 };
@@ -134,10 +113,7 @@ export const RECORDABLE_SOURCE_TYPES = [
   SOURCE_TYPES.SCREEN,
   SOURCE_TYPES.LOCAL_VIDEO,
   SOURCE_TYPES.NETWORK_CAMERA,
-  SOURCE_TYPES.MR_CAMERA,
   SOURCE_TYPES.REMOTE_DESKTOP,
-  SOURCE_TYPES.REMOTE_CAMERA,
-  SOURCE_TYPES.MOBILE_CAMERA,
   SOURCE_TYPES.MOBILE_SCREEN,
   SOURCE_TYPES.NETWORK_STREAM,
 ];
@@ -171,10 +147,7 @@ export const SOURCE_TYPE_DESCRIPTIONS = SOURCE_TYPE_OPTIONS.reduce((acc, curr) =
 export const SOURCE_TYPE_COLORS = {
   localDevice: 'success',
   networkCamera: 'warning',
-  mrCamera: 'primary',
   remoteDesktop: 'info',
-  remoteCamera: 'info',
-  mobileCamera: 'warning',
   mobileScreen: 'warning',
   localVideo: 'primary',
   networkStream: 'danger',
@@ -193,13 +166,7 @@ export const SOURCE_TYPE_GROUPS = [
     name: '本地设备',
     icon: '📹',
     iconComponent: 'VideoCamera',
-    types: ['localDevice']
-  },
-  {
-    name: '网络设备',
-    icon: '🌐',
-    iconComponent: 'Globe',
-    types: ['networkCamera', 'remoteCamera', 'mobileCamera', 'mrCamera']
+    types: ['localDevice', 'networkCamera']
   }
 ];
 
@@ -217,23 +184,10 @@ export const DEFAULT_SOURCE_CONFIG = {
     timeout: 10000,
     retryCount: 3
   },
-  [SOURCE_TYPES.MR_CAMERA]: {
-    resolution: '1920x1080',
-    frameRate: 60
-  },
   [SOURCE_TYPES.REMOTE_DESKTOP]: {
     frameRate: 30,
     cursor: true,
     audio: true
-  },
-  [SOURCE_TYPES.REMOTE_CAMERA]: {
-    resolution: '1920x1080',
-    frameRate: 30
-  },
-  [SOURCE_TYPES.MOBILE_CAMERA]: {
-    resolution: '1920x1080',
-    frameRate: 30,
-    facingMode: 'environment'
   },
   [SOURCE_TYPES.MOBILE_SCREEN]: {
     frameRate: 30,

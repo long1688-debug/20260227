@@ -47,9 +47,9 @@ export class PointDeviation {
   calculateSeverity() {
     if (!this.isWithinTolerance) {
       const ratio = this.deviation / this.tolerance
-      if (ratio > 2) return 'critical'
-      if (ratio > 1.5) return 'high'
-      if (ratio > 1) return 'medium'
+      if (ratio > 2) {return 'critical'}
+      if (ratio > 1.5) {return 'high'}
+      if (ratio > 1) {return 'medium'}
     }
     return 'low'
   }

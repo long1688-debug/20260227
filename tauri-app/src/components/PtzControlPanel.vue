@@ -47,13 +47,13 @@
       </ul>
     </div>
 
-    
+
 
     <!-- 云台速度调节 -->
     <div
       class="speed-control"
       :class="{ disabled: !selectedDevice }"
-      style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+      style="margin: 10px 0; padding: 8px; background: var(--oem-panel-bg-2, #0E1522); border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
     >
       <h4>云台速度：</h4>
       <div style="display: flex; gap: 8px; align-items: center; font-size: 12px; color: #AAAAAA;">
@@ -202,7 +202,7 @@
     <div
       class="focus-controls"
       :class="{ disabled: !selectedDevice }"
-      style="margin: 10px 0; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+      style="margin: 10px 0; padding: 8px; background: var(--oem-panel-bg-2, #0E1522); border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
     >
       <h4>聚焦控制：</h4>
       <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
@@ -266,7 +266,7 @@
           v-model="newPresetName"
           placeholder="输入预置位名称"
           :disabled="!selectedDevice"
-          style="flex: 1; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          style="flex: 1; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
         >
         <button
           :disabled="!selectedDevice"
@@ -397,7 +397,7 @@
         <input
           v-model="cruiseName"
           placeholder="输入巡航名称"
-          style="flex: 1; min-width: 200px; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+          style="flex: 1; min-width: 200px; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
         >
         <button
           style="padding: 4px 10px; font-size: 12px; background: #67c23a; color: #fff; border: 1px solid #67c23a; border-radius: 4px; cursor: pointer;"
@@ -431,13 +431,13 @@
       </div>
     </div>
 
-    
+
 
     <!-- 设备自定义配置 -->
     <div
       v-if="selectedDevice"
       class="device-custom-config"
-      style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+      style="margin-top: 10px; padding: 8px; background: var(--oem-panel-bg-2, #0E1522); border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
     >
       <h4>自定义ONVIF配置：</h4>
       <div style="display: flex; gap: 12px; flex-wrap: wrap;">
@@ -447,7 +447,7 @@
             v-model.number="customOnvifPort"
             type="number"
             placeholder="默认: 80"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
         <div style="flex: 1; min-width: 200px;">
@@ -456,7 +456,7 @@
             v-model="customOnvifPath"
             type="text"
             placeholder="默认: /onvif/device_service"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
       </div>
@@ -472,7 +472,7 @@
     <div
       v-if="selectedDevice"
       class="ptz-ranges-config"
-      style="margin-top: 10px; padding: 8px; background: #0F2035; border: 1px solid #2A3F5F; border-radius: 4px;"
+      style="margin-top: 10px; padding: 8px; background: var(--oem-panel-bg-2, #0E1522); border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
     >
       <h4>PTZ 坐标系范围：</h4>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -483,7 +483,7 @@
             type="number"
             :step="1"
             placeholder="-170"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
         <div style="flex: 1; min-width: 150px;">
@@ -493,7 +493,7 @@
             type="number"
             :step="1"
             placeholder="170"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
         <div style="flex: 1; min-width: 150px;">
@@ -503,7 +503,7 @@
             type="number"
             :step="1"
             placeholder="-60"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
         <div style="flex: 1; min-width: 150px;">
@@ -513,7 +513,7 @@
             type="number"
             :step="1"
             placeholder="60"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
         <div style="flex: 1; min-width: 150px;">
@@ -523,7 +523,7 @@
             type="number"
             :step="1"
             placeholder="1"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
         <div style="flex: 1; min-width: 150px;">
@@ -533,7 +533,7 @@
             type="number"
             :step="1"
             placeholder="20"
-            style="width: 100%; padding: 4px 8px; font-size: 12px; background: #0A1525; color: #FFFFFF; border: 1px solid #2A3F5F; border-radius: 4px;"
+            style="width: 100%; padding: 4px 8px; font-size: 12px; background: var(--oem-app-bg, #05070C); color: #FFFFFF; border: 1px solid var(--oem-border, #1B2432); border-radius: 4px;"
           >
         </div>
       </div>
@@ -934,7 +934,7 @@ async function getDeviceCapabilities(deviceId) {
       supportsContinuousMove: result.has_ptz,
       supportsRelativeMove: result.has_ptz,
       supportsCruise: false,
-      supportsAiTracking: false,
+      supportsAiTracking: result.has_ptz,
       ptzServiceUrl: result.ptz_service_url || ''
     }
   } catch (err) {
@@ -960,8 +960,10 @@ async function saveCustomConfig() {
   try {
     await invoke('set_device_onvif_config', {
       deviceId: selectedDevice.value,
-      port: customOnvifPort.value,
-      path: customOnvifPath.value
+      config: {
+        port: customOnvifPort.value,
+        path: customOnvifPath.value
+      }
     })
     showStatus('ONVIF配置已保存', false)
   } catch (err) {
@@ -1099,7 +1101,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   flex: 1;
   min-height: 0;
   height: 100%;
@@ -1133,9 +1135,9 @@ onUnmounted(() => {
   flex: 1;
   padding: 4px 8px;
   font-size: 12px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   color: #FFFFFF;
-  border: 1px solid #2A3F5F;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
 }
 
@@ -1164,8 +1166,8 @@ onUnmounted(() => {
 .discovered-list {
   margin: 10px 0;
   padding: 8px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
 }
 
@@ -1184,7 +1186,7 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 6px 8px;
-  border-bottom: 1px solid #2A3F5F;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 .discovered-list li:last-child {
@@ -1194,8 +1196,8 @@ onUnmounted(() => {
 .manual-registration {
   margin: 10px 0;
   padding: 8px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
 }
 
@@ -1222,9 +1224,9 @@ onUnmounted(() => {
   flex: 1;
   padding: 4px 8px;
   font-size: 12px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   color: #FFFFFF;
-  border: 1px solid #2A3F5F;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
 }
 
@@ -1259,7 +1261,7 @@ onUnmounted(() => {
 
 .discovered-list li {
   margin: 4px 0;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   color: #FFFFFF;
   font-size: 12px;
   border-radius: 4px;
@@ -1296,7 +1298,7 @@ onUnmounted(() => {
   cursor: pointer;
   border: 1px solid #409eff;
   border-radius: 4px;
-  background: #1A2A3A;
+  background: var(--oem-border, #1B2432);
   color: #409eff;
   transition: all 0.2s;
   display: flex;
@@ -1351,8 +1353,8 @@ onUnmounted(() => {
 .fine-tune {
   margin: 10px 0;
   padding: 8px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
 }
 
@@ -1386,8 +1388,8 @@ onUnmounted(() => {
   margin-top: 8px;
   padding: 6px 10px;
   border-radius: 4px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   font-size: 12px;
 }
 
@@ -1403,7 +1405,7 @@ onUnmounted(() => {
 .no-device-hint {
   margin: 10px 0;
   padding: 10px;
-  background: #1a2a4a;
+  background: var(--oem-hover, #16202E);
   border: 1px solid #409eff;
   border-radius: 4px;
   text-align: center;
@@ -1425,7 +1427,7 @@ onUnmounted(() => {
 .direction-controls.disabled button:hover,
 .preset-buttons button:disabled:hover,
 .tune-buttons button:disabled:hover {
-  background: #1A2A3A;
+  background: var(--oem-border, #1B2432);
   color: #409eff;
 }
 
@@ -1449,9 +1451,9 @@ onUnmounted(() => {
 .manual-add-section > button {
   padding: 6px 10px;
   font-size: 12px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   color: #AAAAAA;
-  border: 1px solid #2A3F5F;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
   cursor: pointer;
 }
@@ -1459,8 +1461,8 @@ onUnmounted(() => {
 .manual-add-form {
   margin-top: 8px;
   padding: 8px;
-  background: #0F2035;
-  border: 1px solid #2A3F5F;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 4px;
   display: grid;
   grid-template-columns: 45px 1fr;
@@ -1476,9 +1478,9 @@ onUnmounted(() => {
 .manual-add-form input {
   padding: 4px 8px;
   font-size: 12px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   color: #FFFFFF;
-  border: 1px solid #2A3F5F;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 3px;
 }
 

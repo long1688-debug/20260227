@@ -92,7 +92,7 @@ export function calculateAngle(a, b, c) {
   const mag1 = Math.sqrt(v1x * v1x + v1y * v1y)
   const mag2 = Math.sqrt(v2x * v2x + v2y * v2y)
 
-  if (mag1 < 1e-6 || mag2 < 1e-6) {return 0}
+  if (mag1 < 1e-6 || mag2 < 1e-6) { return 0 }
 
   const cos = Math.max(-1, Math.min(1, dot / (mag1 * mag2)))
   return (Math.acos(cos) * 180) / Math.PI
@@ -166,7 +166,7 @@ function compare(value, operator, threshold) {
  * @param {Array} keypoints - 17 个关键点 [{x, y, confidence, name}]
  * @returns {Object} { matched: boolean, value: number, label: string, reason: string }
  */
-export function evaluateSingleRule(rule, keypoints) {
+export function evaluateSingleRule(rule, keypoints, adaptiveThreshold = null) {
   const result = {
     matched: false,
     value: 0,
@@ -178,6 +178,8 @@ export function evaluateSingleRule(rule, keypoints) {
     result.reason = '关键点数据不足'
     return result
   }
+
+  const effectiveThreshold = adaptiveThreshold ?? rule.threshold
 
   // 检查所需关键点的置信度
   const minConfidence = 0.3
@@ -198,8 +200,8 @@ export function evaluateSingleRule(rule, keypoints) {
       const [a, b, c] = requiredPoints.map(i => keypoints[i])
       const angle = calculateAngle(a, b, c)
       result.value = angle
-      result.matched = compare(angle, rule.operator, rule.threshold)
-      result.reason = `角度 ${angle.toFixed(1)}deg ${rule.operator} ${rule.threshold}deg`
+      result.matched = compare(angle, rule.operator, effectiveThreshold)
+      result.reason = `角度 ${angle.toFixed(1)}deg ${rule.operator} ${effectiveThreshold.toFixed(1)}deg`
       break
     }
 
@@ -215,8 +217,8 @@ export function evaluateSingleRule(rule, keypoints) {
         dist = dist / factor
       }
       result.value = dist
-      result.matched = compare(dist, rule.operator, rule.threshold)
-      result.reason = `距离 ${dist.toFixed(2)} ${rule.operator} ${rule.threshold}`
+      result.matched = compare(dist, rule.operator, effectiveThreshold)
+      result.reason = `距离 ${dist.toFixed(2)} ${rule.operator} ${effectiveThreshold.toFixed(2)}`
       break
     }
 
@@ -228,8 +230,8 @@ export function evaluateSingleRule(rule, keypoints) {
       const kp = keypoints[requiredPoints[0]]
       const conf = kp.confidence
       result.value = conf
-      result.matched = compare(conf, rule.operator, rule.threshold)
-      result.reason = `置信度 ${conf.toFixed(2)} ${rule.operator} ${rule.threshold}`
+      result.matched = compare(conf, rule.operator, effectiveThreshold)
+      result.reason = `置信度 ${conf.toFixed(2)} ${rule.operator} ${effectiveThreshold.toFixed(2)}`
       break
     }
 
@@ -246,13 +248,14 @@ export function evaluateSingleRule(rule, keypoints) {
  * @param {Array} keypoints - 17 个关键点
  * @returns {Object} { id, name, matched, details: [], score }
  */
-export function evaluateRule(ruleConfig, keypoints) {
+export function evaluateRule(ruleConfig, keypoints, adaptiveThresholds = null) {
   if (!ruleConfig.enabled) {
     return { id: ruleConfig.id, name: ruleConfig.name, matched: false, details: [], score: 0, disabled: true }
   }
 
   const subRules = ruleConfig.rules || []
-  const details = subRules.map(r => evaluateSingleRule(r, keypoints))
+  const adaptiveThreshold = adaptiveThresholds?.[ruleConfig.id]?.threshold ?? null
+  const details = subRules.map(r => evaluateSingleRule(r, keypoints, adaptiveThreshold))
 
   const logic = ruleConfig.logic || 'all'
   let matched
@@ -281,8 +284,8 @@ export function evaluateRule(ruleConfig, keypoints) {
  * @param {Array} keypoints - 17 个关键点
  * @returns {Array} 评估结果列表
  */
-export function evaluateAllRules(ruleConfigs, keypoints) {
-  return ruleConfigs.map(config => evaluateRule(config, keypoints))
+export function evaluateAllRules(ruleConfigs, keypoints, adaptiveThresholds = null) {
+  return ruleConfigs.map(config => evaluateRule(config, keypoints, adaptiveThresholds))
 }
 
 // ============ 规则持久化（localStorage） ============

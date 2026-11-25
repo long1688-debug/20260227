@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import react from '@vitejs/plugin-react'
 import path from 'path'
 import fs from 'fs'
+
+// MediaPipe 路径配置（统一管理）
+const MEDIAPIPE_PATHS = {
+  hands: path.join(__dirname, 'node_modules', '@mediapipe', 'hands'),
+  pose: path.join(__dirname, 'node_modules', '@mediapipe', 'pose'),
+  camera_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'camera_utils'),
+  drawing_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'drawing_utils'),
+}
 
 // 复制文件的辅助函数
 function copyDir(src, dest) {
@@ -25,7 +32,6 @@ function copyDir(src, dest) {
 export default defineConfig({
   plugins: [
     vue(),
-    react(),
     // 开发环境中间件：从项目根目录的 models/ 目录提供 ONNX 模型文件
     // 生产环境通过 Tauri assetProtocol 从 $APPDATA 提供
     {
@@ -87,17 +93,10 @@ export default defineConfig({
         })
       }
     },
-    // MediaPipe 文件中间件
-    // 从 node_modules 提供 MediaPipe 的 JS 和 WASM 文件
+    // MediaPipe 文件中间件（仅开发环境）
     {
       name: 'serve-mediapipe',
       configureServer(server) {
-        const mediapipePaths = {
-          hands: path.join(__dirname, 'node_modules', '@mediapipe', 'hands'),
-          camera_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'camera_utils'),
-          drawing_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'drawing_utils'),
-        }
-
         server.middlewares.use('/mediapipe', (req, res, next) => {
           const urlPath = decodeURIComponent(req.url.slice(1))
           const parts = urlPath.split('/')
@@ -108,7 +107,7 @@ export default defineConfig({
 
           const libName = parts[0]
           const fileName = parts.slice(1).join('/')
-          const basePath = mediapipePaths[libName]
+          const basePath = MEDIAPIPE_PATHS[libName]
 
           if (!basePath) {
             next()
@@ -135,19 +134,17 @@ export default defineConfig({
             next()
           }
         })
-      },
-      // 构建时将 MediaPipe 文件复制到 dist 目录
+      }
+    },
+    // 构建时复制 MediaPipe 文件（独立插件，dev 和 build 都执行）
+    {
+      name: 'copy-mediapipe-files',
+      apply: 'build',  // 仅在构建时执行
       writeBundle() {
         const distDir = path.join(__dirname, 'dist')
         const mediapipeDest = path.join(distDir, 'mediapipe')
 
-        const mediapipeSources = {
-          hands: path.join(__dirname, 'node_modules', '@mediapipe', 'hands'),
-          camera_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'camera_utils'),
-          drawing_utils: path.join(__dirname, 'node_modules', '@mediapipe', 'drawing_utils'),
-        }
-
-        for (const [libName, srcPath] of Object.entries(mediapipeSources)) {
+        for (const [libName, srcPath] of Object.entries(MEDIAPIPE_PATHS)) {
           if (fs.existsSync(srcPath)) {
             const destPath = path.join(mediapipeDest, libName)
             copyDir(srcPath, destPath)
@@ -160,6 +157,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // OEM 入口：构建期由 VITE_OEM 决定指向 src/oem/<name>，
+      // 只打包当前 OEM 的布局/主题/品牌，其余 OEM 目录不进入产物。
+      '@oem': path.resolve(__dirname, './src/oem', process.env.VITE_OEM || 'default'),
     },
     // 支持从父目录的 node_modules 解析模块
     modules: [
@@ -214,13 +214,31 @@ export default defineConfig({
     outDir: 'dist/teacher',
     assetsDir: 'assets',
     emptyOutDir: true,
+    // 启用 CSS 代码分割，提升首次加载性能
+    cssCodeSplit: true,
+    // 启用源代码映射便于调试（生产可考虑关闭）
+    sourcemap: false,
     // 多页面入口：主界面 + 桌面批注层
     // toolbar 已改为独立 exe（toolbar-tool），不再由主程序 vite 打包
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
         annotation: path.resolve(__dirname, 'annotation.html'),
-      }
+
+      },
+      // 分包策略：将大体积库独立打包
+      output: {
+        manualChunks: {
+          // Vue 核心
+          'vue-vendor': ['vue', 'vue-router', 'pinia'],
+          // Element Plus 组件库
+          'element-plus': ['element-plus'],
+          // 视频相关
+          'video-vendor': ['flv.js', 'hls.js'],
+          // AI/ML 相关（按需加载）
+          'ai-vendor': ['onnxruntime-web', '@xenova/transformers'],
+        },
+      },
     },
     // 预构建依赖
     commonjsOptions: {
@@ -228,5 +246,13 @@ export default defineConfig({
     },
     // 增大 chunk 大小警告阈值，支持大模型文件
     chunkSizeWarningLimit: 10000,
+    // 压缩配置
+    minify: 'terser',
+    terserOptions: {
+      compress: {
+        drop_console: true,  // 生产环境移除 console
+        drop_debugger: true,
+      },
+    },
   },
 })

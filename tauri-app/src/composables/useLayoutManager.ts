@@ -1,11 +1,11 @@
 /**
  * 布局管理 Composable
- * 
+ *
  * 职责：
  * - 管理分屏布局切换（统一使用新布局索引）
  * - 管理画中画布局（固定位置，无需开关）
  * - 管理自由布局和自定义格子数量
- * 
+ *
  * 🎯 2026-04-20 更新：统一使用新布局索引方案
  * 布局索引对应关系:
  * 1-1分屏、2-2分屏、3-3分屏、4-4分屏、5-6分屏、7-9分屏、10-16分屏、
@@ -97,7 +97,7 @@ export interface UseLayoutManagerReturn {
  */
 export function useLayoutManager(options: UseLayoutManagerOptions = {}): UseLayoutManagerReturn {
   const layoutStore = options.layoutStore
-  
+
   // 使用外部传入的引用，或创建内部引用
   const currentLayout = options.currentLayout || ref(LayoutType.SINGLE)
   const pipPosition = options.pipPosition || ref(PipPosition.TOP_RIGHT)
@@ -111,15 +111,15 @@ export function useLayoutManager(options: UseLayoutManagerOptions = {}): UseLayo
   const handleLayoutChange = async (newLayout: number, pipPos?: string) => {
     try {
       console.log('[布局管理] 切换布局:', newLayout, pipPos ? `画中画位置: ${pipPos}` : '')
-      
+
       // 更新布局类型
       currentLayout.value = newLayout
-      
+
       // 如果提供了画中画位置，更新画中画位置
       if (pipPos !== undefined && pipPos) {
         pipPosition.value = pipPos
       }
-      
+
       // 保存到 store
       if (layoutStore) {
         layoutStore.setLayout({
@@ -127,8 +127,8 @@ export function useLayoutManager(options: UseLayoutManagerOptions = {}): UseLayo
           pipPosition: pipPosition.value
         })
       }
-      
-      ElMessage.success(`已切换到${getLayoutName(newLayout)}布局`)
+
+
       console.log('[布局管理] 布局切换成功')
     } catch (error) {
       console.error('[布局管理] 布局切换失败:', error)
@@ -144,7 +144,7 @@ export function useLayoutManager(options: UseLayoutManagerOptions = {}): UseLayo
     try {
       pipPosition.value = position
       console.log('[布局管理] 设置画中画位置:', position)
-      
+
       // 更新 store
       if (layoutStore) {
         layoutStore.setPipPosition(position)
@@ -164,12 +164,12 @@ export function useLayoutManager(options: UseLayoutManagerOptions = {}): UseLayo
       // 限制范围在 1-49 之间
       const clampedValue = Math.max(1, Math.min(49, value))
       customGridCount.value = clampedValue
-      
+
       // 如果是自由布局，更新 store
       if (currentLayout.value === LayoutType.FREE && layoutStore) {
         layoutStore.setCustomGridCount(clampedValue)
       }
-      
+
       console.log('[布局管理] 自定义格子数量:', clampedValue)
     } catch (error) {
       console.error('[布局管理] 自定义格子数量设置失败:', error)

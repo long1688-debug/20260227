@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -109,7 +110,8 @@
       font-weight: 500;
     }
 
-    .form-group input, .form-group select {
+    .form-group input,
+    .form-group select {
       width: 100%;
       padding: 12px;
       border: 2px solid #e0e0e0;
@@ -118,7 +120,8 @@
       transition: border-color 0.3s;
     }
 
-    .form-group input:focus, .form-group select:focus {
+    .form-group input:focus,
+    .form-group select:focus {
       outline: none;
       border-color: #667eea;
     }
@@ -192,7 +195,8 @@
       border-collapse: collapse;
     }
 
-    th, td {
+    th,
+    td {
       padding: 12px 15px;
       text-align: left;
       border-bottom: 1px solid #eee;
@@ -307,8 +311,13 @@
     }
 
     @keyframes spin {
-      0% { transform: rotate(0deg); }
-      100% { transform: rotate(360deg); }
+      0% {
+        transform: rotate(0deg);
+      }
+
+      100% {
+        transform: rotate(360deg);
+      }
     }
 
     .modal {
@@ -430,6 +439,7 @@
     }
   </style>
 </head>
+
 <body>
   <div class="container">
     <div class="header">
@@ -506,7 +516,8 @@
             <h3>📈 激活趋势</h3>
             <div style="height: 200px; display: flex; align-items: flex-end; gap: 20px; padding: 20px 0;">
               <!-- 简单的柱状图 -->
-              <div id="activationChart" style="display: flex; align-items: flex-end; gap: 10px; height: 100%; width: 100%;"></div>
+              <div id="activationChart"
+                style="display: flex; align-items: flex-end; gap: 10px; height: 100%; width: 100%;"></div>
             </div>
           </div>
         </div>
@@ -537,7 +548,9 @@
               </div>
               <div class="form-group">
                 <label>指定机器码（可选，每行一个）- 激活时绑定</label>
-                <textarea id="machineCodes" rows="5" style="width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 8px;" placeholder="如果需要预绑定机器码，请在此输入&#10;每行一个机器码&#10;留空则激活时才绑定机器码"></textarea>
+                <textarea id="machineCodes" rows="5"
+                  style="width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 8px;"
+                  placeholder="如果需要预绑定机器码，请在此输入&#10;每行一个机器码&#10;留空则激活时才绑定机器码"></textarea>
                 <small style="color: #666; font-size: 12px;">注意：新系统不再强制要求预绑定机器码，可以在激活时绑定</small>
               </div>
               <button type="submit" class="btn btn-primary">🔐 生成注册码</button>
@@ -639,6 +652,7 @@
       <div style="margin-top: 20px; text-align: center;">
         <button class="btn btn-primary" onclick="copyGeneratedCodes()">📋 复制全部</button>
         <button class="btn btn-success" onclick="exportGeneratedCodes()">💾 导出文件</button>
+        <button class="btn btn-primary" onclick="exportLicFiles()">📄 导出 .lic 文件</button>
         <button class="btn btn-secondary" onclick="closeModal()">关闭</button>
       </div>
     </div>
@@ -660,7 +674,7 @@
     let generatedCodes = [];
 
     // 初始化
-    document.addEventListener('DOMContentLoaded', function() {
+    document.addEventListener('DOMContentLoaded', function () {
       checkLoginStatus();
       setupLicenseTypeListener();
     });
@@ -669,8 +683,8 @@
     function setupLicenseTypeListener() {
       const licenseType = document.getElementById('licenseType');
       const trialMonthsGroup = document.getElementById('trialMonthsGroup');
-      
-      licenseType.addEventListener('change', function() {
+
+      licenseType.addEventListener('change', function () {
         if (this.value === 'trial') {
           trialMonthsGroup.style.display = 'block';
         } else {
@@ -683,7 +697,7 @@
     function checkLoginStatus() {
       const token = localStorage.getItem('adminToken');
       const admin = localStorage.getItem('adminInfo');
-      
+
       if (token && admin) {
         adminToken = token;
         adminInfo = JSON.parse(admin);
@@ -706,7 +720,7 @@
       document.getElementById('mainContent').style.display = 'block';
       document.getElementById('loginStatus').style.display = 'block';
       document.getElementById('adminName').textContent = adminInfo.username;
-      
+
       // 加载数据
       loadDashboardStats();
       loadCodes();
@@ -716,27 +730,27 @@
     // 处理登录
     async function handleLogin(event) {
       event.preventDefault();
-      
+
       const username = document.getElementById('loginUsername').value;
       const password = document.getElementById('loginPassword').value;
-      
+
       showLoading();
-      
+
       try {
         const response = await fetch(`${API_BASE}/admin/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, password })
         });
-        
+
         const result = await response.json();
-        
+
         if (result.success) {
           adminToken = 'generated-' + Date.now(); // 简化处理
           adminInfo = result.admin;
           localStorage.setItem('adminToken', adminToken);
           localStorage.setItem('adminInfo', JSON.stringify(adminInfo));
-          
+
           showMainContent();
           showAlert('登录成功！', 'success');
         } else {
@@ -767,19 +781,19 @@
         tab.classList.remove('active');
       });
       event.target.classList.add('active');
-      
+
       // 更新内容区域
       document.querySelectorAll('.section').forEach(section => {
         section.classList.remove('active');
       });
-      
+
       const sectionMap = {
         'dashboard': 'dashboardSection',
         'generate': 'generateSection',
         'codes': 'codesSection',
         'activations': 'activationsSection'
       };
-      
+
       document.getElementById(sectionMap[tabName]).classList.add('active');
     }
 
@@ -788,7 +802,7 @@
       const alertBox = document.getElementById('alertBox');
       alertBox.textContent = message;
       alertBox.className = `alert alert-${type} show`;
-      
+
       setTimeout(() => {
         alertBox.classList.remove('show');
       }, 3000);
@@ -808,13 +822,13 @@
       try {
         const response = await fetch(`${API_BASE}/admin/stats`);
         const result = await response.json();
-        
+
         if (result.success) {
           document.getElementById('totalCodes').textContent = result.data.total || 0;
           document.getElementById('activeCodes').textContent = result.data.active || 0;
           document.getElementById('usedCodes').textContent = result.data.used || 0;
           document.getElementById('expiredCodes').textContent = result.data.expired || 0;
-          
+
           // 生成简单图表
           renderChart(result.data.activations || []);
         }
@@ -827,33 +841,33 @@
     function renderChart(activations) {
       const chartContainer = document.getElementById('activationChart');
       chartContainer.innerHTML = '';
-      
+
       if (activations.length === 0) {
         chartContainer.innerHTML = '<p style="text-align: center; color: #999;">暂无数据</p>';
         return;
       }
-      
+
       // 获取最近7天的数据
       const recentDays = 7;
       const dayData = {};
       const now = new Date();
-      
+
       for (let i = recentDays - 1; i >= 0; i--) {
         const date = new Date(now);
         date.setDate(date.getDate() - i);
         const dateStr = date.toISOString().split('T')[0];
         dayData[dateStr] = 0;
       }
-      
+
       activations.forEach(act => {
         const dateStr = act.timestamp.split('T')[0];
         if (dayData.hasOwnProperty(dateStr)) {
           dayData[dateStr]++;
         }
       });
-      
+
       const maxValue = Math.max(...Object.values(dayData), 1);
-      
+
       Object.entries(dayData).forEach(([date, count]) => {
         const bar = document.createElement('div');
         const height = (count / maxValue) * 100;
@@ -873,7 +887,7 @@
         `;
         bar.textContent = count || '';
         bar.title = `${date}: ${count} 次激活`;
-        
+
         chartContainer.appendChild(bar);
       });
     }
@@ -881,14 +895,14 @@
     // 生成注册码
     async function handleGenerateCodes(event) {
       event.preventDefault();
-      
+
       const licenseType = document.getElementById('licenseType').value;
       const trialMonths = document.getElementById('trialMonths').value;
       const count = parseInt(document.getElementById('generateCount').value);
       const userName = document.getElementById('userName').value;
-      
+
       showLoading();
-      
+
       try {
         // 调用后端API生成注册码
         const response = await fetch('/api/generate-codes', {
@@ -901,18 +915,18 @@
             userName: userName || `用户${Date.now()}`
           })
         });
-        
+
         const result = await response.json();
-        
+
         if (!result.success) {
           throw new Error(result.message || '生成注册码失败');
         }
-        
+
         generatedCodes = result.codes;
-        
+
         showGeneratedCodes();
         showAlert(`成功生成 ${count} 个注册码`, 'success');
-        
+
       } catch (error) {
         console.error('生成失败:', error);
         showAlert('生成注册码失败', 'error');
@@ -933,7 +947,7 @@
       const part1 = Math.random().toString(36).substring(2, 10).toUpperCase();
       const part2 = Math.random().toString(36).substring(2, 10).toUpperCase();
       const part3 = Math.random().toString(36).substring(2, 6).toUpperCase();
-      
+
       return `${prefix}-${typeCode}-${part1}-${part2}-${part3}`;
     }
 
@@ -941,7 +955,7 @@
     function showGeneratedCodes() {
       const container = document.getElementById('generatedCodesContainer');
       container.innerHTML = '';
-      
+
       generatedCodes.forEach((item, index) => {
         const div = document.createElement('div');
         div.className = 'generated-code-item';
@@ -949,10 +963,11 @@
         div.innerHTML = `
           <strong>${index + 1}.</strong> ${item.code}
           <br><small>${machineCodeText} | 类型: ${item.licenseType === 'permanent' ? '永久' : '试用'}</small>
+          <button class="btn btn-secondary" style="margin-top: 8px; padding: 4px 12px; font-size: 12px;" onclick="exportSingleLic(${index})">导出 .lic</button>
         `;
         container.appendChild(div);
       });
-      
+
       document.getElementById('resultModal').classList.add('show');
     }
 
@@ -962,7 +977,7 @@
         const machineCodeText = item.machineCode ? ` (绑定机器码: ${item.machineCode})` : '';
         return `${index + 1}. ${item.code}${machineCodeText}`;
       }).join('\n');
-      
+
       navigator.clipboard.writeText(text).then(() => {
         showAlert('已复制到剪贴板', 'success');
       }).catch(() => {
@@ -976,20 +991,55 @@
         const machineCode = item.machineCode || '未绑定';
         return `${item.code}\t${machineCode}\t${item.licenseType}\t${item.userName}\t${item.status}\t${item.createdAt}`;
       }).join('\n');
-      
+
       const blob = new Blob([
         '注册码\t机器码\t类型\t用户名\t状态\t创建时间\n',
         content
       ], { type: 'text/plain;charset=utf-8' });
-      
+
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `注册码_${new Date().toISOString().split('T')[0]}.txt`;
       a.click();
-      
+
       URL.revokeObjectURL(url);
       showAlert('文件已下载', 'success');
+    }
+
+    // 导出单个 .lic 文件（内容为纯授权码字符串）
+    function exportSingleLic(index) {
+      const item = generatedCodes[index];
+      if (!item) { return; }
+      const blob = new Blob([item.code], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const suffix = item.machineCode ? item.machineCode.substring(0, 8) : 'unbound';
+      a.download = `授权_${suffix}.lic`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // 批量导出 .lic 文件（逐个下载，间隔避开浏览器多文件下载拦截）
+    function exportLicFiles() {
+      if (generatedCodes.length === 0) { return; }
+      if (generatedCodes.length === 1) {
+        exportSingleLic(0);
+        showAlert('已导出 1 个 .lic 文件', 'success');
+        return;
+      }
+      let i = 0;
+      const next = () => {
+        if (i >= generatedCodes.length) {
+          showAlert(`已导出 ${generatedCodes.length} 个 .lic 文件`, 'success');
+          return;
+        }
+        exportSingleLic(i);
+        i++;
+        setTimeout(next, 400);
+      };
+      next();
     }
 
     // 关闭模态框
@@ -1014,7 +1064,7 @@
             expiresAt: i % 3 === 0 ? new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString() : null
           });
         }
-        
+
         renderCodesTable(mockCodes);
       } catch (error) {
         console.error('加载注册码失败:', error);
@@ -1025,12 +1075,12 @@
     function renderCodesTable(codes) {
       const tbody = document.getElementById('codesTableBody');
       tbody.innerHTML = '';
-      
+
       if (codes.length === 0) {
         tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: #999;">暂无数据</td></tr>';
         return;
       }
-      
+
       codes.forEach(code => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
@@ -1071,7 +1121,7 @@
       const searchTerm = document.getElementById('searchCode').value.toLowerCase();
       const statusFilter = document.getElementById('filterStatus').value;
       const typeFilter = document.getElementById('filterType').value;
-      
+
       // 这里应该调用API搜索，暂时重新加载
       loadCodes();
     }
@@ -1092,7 +1142,7 @@
             deviceInfo: `Windows 10 - ${new Date().toLocaleString()}`
           });
         }
-        
+
         renderActivationsTable(mockActivations);
       } catch (error) {
         console.error('加载激活记录失败:', error);
@@ -1103,12 +1153,12 @@
     function renderActivationsTable(activations) {
       const tbody = document.getElementById('activationsTableBody');
       tbody.innerHTML = '';
-      
+
       if (activations.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #999;">暂无数据</td></tr>';
         return;
       }
-      
+
       activations.forEach(act => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
@@ -1131,10 +1181,11 @@
     function searchActivations() {
       const searchTerm = document.getElementById('searchActivation').value.toLowerCase();
       const resultFilter = document.getElementById('filterResult').value;
-      
+
       // 这里应该调用API搜索，暂时重新加载
       loadActivations();
     }
   </script>
 </body>
+
 </html>

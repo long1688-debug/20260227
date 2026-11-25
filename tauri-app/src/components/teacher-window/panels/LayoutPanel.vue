@@ -51,44 +51,14 @@
           title="删除当前场景"
           @click="handleRemoveScene"
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <line
-              x1="5"
-              y1="12"
-              x2="19"
-              y2="12"
-            />
-          </svg>
+          <el-icon><IconMinus /></el-icon>
         </button>
         <button
           class="scene-btn add-btn"
           title="添加新场景"
           @click="showAddDialog = true"
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <line
-              x1="12"
-              y1="5"
-              x2="12"
-              y2="19"
-            />
-            <line
-              x1="5"
-              y1="12"
-              x2="19"
-              y2="12"
-            />
-          </svg>
+          <el-icon><IconPlus /></el-icon>
         </button>
       </div>
     </div>
@@ -232,6 +202,10 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  Minus as IconMinus,
+  Plus as IconPlus
+} from '@/components/icons'
 import {
   LAYOUT_INDICES,
   LAYOUT_REGISTRY,
@@ -456,17 +430,17 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 // ===== 变量 =====
-$bg-panel: #181A20;
-$bg-row: #1E2128;
+$bg-panel: var(--oem-panel-bg, #181A20);
+$bg-row: var(--oem-panel-bg-2, #1E2128);
 $bg-row-hover: #252830;
 $bg-row-active: rgba(59, 130, 246, 0.12);
 $border-active: #3B82F6;
-$text-primary: #E2E8F0;
-$text-secondary: #94A3B8;
+$text-primary: var(--oem-text, #E2E8F0);
+$text-secondary: var(--oem-text-dim, #94A3B8);
 $text-hint: #64748B;
 $btn-bg: #0F1115;
 $btn-hover: #1A1D23;
-$divider: #2A2E35;
+$divider: var(--oem-border, #2A2E35);
 
 .layout-panel {
   display: flex;
@@ -478,11 +452,33 @@ $divider: #2A2E35;
   position: relative;
 }
 
+// 场景列表区域可滚动
+.scene-list-section {
+  flex: 1;
+  min-height: 0;
+  overflow: auto; // 允许滚动
+  padding: 8px 12px;
+
+  // 滚动条样式
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+  }
+}
+
 // ===== 场景列表区域 =====
 .scene-list-section {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 8px 12px;
 }
 
@@ -607,8 +603,8 @@ $divider: #2A2E35;
   }
 
   .scene-btn {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     border: none;
     background: $btn-bg;
@@ -713,7 +709,7 @@ $divider: #2A2E35;
   &[data-count="25"] { grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
 
   .template-cell {
-    background: #2A2E35;
+    background: var(--oem-border, #2A2E35);
     border-radius: 0.5px;
   }
 }
@@ -795,7 +791,7 @@ $divider: #2A2E35;
   position: fixed;
   z-index: 9999;
   min-width: 140px;
-  background: #1E2128;
+  background: var(--oem-panel-bg-2, #1E2128);
   border: 1px solid $divider;
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
@@ -806,11 +802,12 @@ $divider: #2A2E35;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 14px;
-    font-size: 12px;
+    padding: 12px 16px;
+    font-size: 14px;
     color: $text-primary;
     cursor: pointer;
     transition: background 0.15s;
+    min-height: 44px;
 
     .ctx-icon {
       width: 14px;

@@ -4,7 +4,7 @@
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #0A101A;
+  background: var(--oem-app-bg, #05070C);
   color: #FFFFFF;
 }
 
@@ -20,7 +20,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  background: #0A101A;
+  background: var(--oem-app-bg, #05070C);
   overflow: hidden;
 }
 
@@ -99,8 +99,8 @@
 // 侧边栏
 .side-panel {
   width: 420px;
-  background: #0F2035;
-  border-left: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-left: 1px solid var(--oem-border, #1B2432);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -118,7 +118,7 @@
   justify-content: space-between;
   padding: 0 15px 15px;
   margin-bottom: 10px;
-  border-bottom: 1px solid #1A2A3A;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 .panel-title {
@@ -135,11 +135,11 @@
 
 // 对话框通用样式
 .el-dialog {
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   
   .el-dialog__header {
-    background: #1A2A3A;
-    border-bottom: 1px solid #2A3A4A;
+    background: var(--oem-border, #1B2432);
+    border-bottom: 1px solid var(--oem-border, #1B2432);
   }
   
   .el-dialog__title {
@@ -147,34 +147,34 @@
   }
   
   .el-dialog__body {
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
   }
   
   .el-dialog__footer {
-    border-top: 1px solid #2A3A4A;
+    border-top: 1px solid var(--oem-border, #1B2432);
   }
 }
 
 // 表格样式
 .el-table {
-  background: #0F2035;
-  color: #E0E1DD;
+  background: var(--oem-panel-bg-2, #0E1522);
+  color: var(--oem-text, #D6DFE9);
   
   th {
-    background: #1A2A3A;
+    background: var(--oem-border, #1B2432);
     color: #FFFFFF;
   }
   
   tr {
-    background: #0F2035;
+    background: var(--oem-panel-bg-2, #0E1522);
     
     &:hover {
-      background: #1A2A3A !important;
+      background: var(--oem-border, #1B2432) !important;
     }
   }
   
   td {
-    border-color: #2A3A4A;
+    border-color: var(--oem-border, #1B2432);
   }
 }
 
@@ -185,14 +185,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0A101A;
+  background: var(--oem-app-bg, #05070C);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1A2A3A;
+  background: var(--oem-border, #1B2432);
   border-radius: 4px;
   
   &:hover {
-    background: #2A3A4A;
+    background: var(--oem-border, #1B2432);
   }
 }

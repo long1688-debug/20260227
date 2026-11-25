@@ -63,7 +63,7 @@
             <div class="stat-card">
               <div
                 class="stat-icon"
-                style="background: rgba(76,201,240,0.15); color: #4CC9F0;"
+                style="background: rgba(59, 130, 246, 0.15); color: var(--oem-primary, #3B82F6);"
               >
                 👥
               </div>
@@ -546,16 +546,16 @@ const close = () => closeApp()
 
 <style lang="scss" scoped>
 /* ── 设计令牌（与教师端一致） ── */
-$bg-deep: #0D1B2A;
-$bg-mid: #1B263B;
-$bg-elevated: #141f2e;
-$bg-hover: #2d3a4f;
-$accent: #4CC9F0;
-$text-primary: #E0E1DD;
+$bg-deep: var(--oem-app-bg, #05070C);
+$bg-mid: var(--oem-panel-bg, #0A0F18);
+$bg-elevated: var(--oem-panel-bg-2, #0E1522);
+$bg-hover: var(--oem-border, #1B2432);
+$accent: var(--oem-primary, #3B82F6);
+$text-primary: var(--oem-text, #D6DFE9);
 $text-regular: #C9D1D9;
 $text-secondary: #8B949E;
 $text-muted: #6E7681;
-$border-default: #1A2A3A;
+$border-default: var(--oem-border, #1B2432);
 $border-light: #21262D;
 $success: #4ade80;
 $warning: #facc15;
@@ -578,7 +578,7 @@ $radius-btn: 6px;
 /* ── 标题栏 ── */
 .title-bar {
   height: 50px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -608,8 +608,8 @@ $radius-btn: 6px;
     transition: all 0.2s;
 
     &:hover {
-      background: #1A2A3A;
-      color: #00BFFF;
+      background: var(--oem-border, #1B2432);
+      color: var(--oem-primary, #3B82F6);
     }
 
     &.close:hover {
@@ -991,7 +991,7 @@ $radius-btn: 6px;
     }
 
     &.info {
-      background: rgba(76, 201, 240, 0.06);
+      background: rgba(59, 130, 246, 0.06);
       .log-level { color: $accent; }
     }
 
@@ -1041,7 +1041,7 @@ $radius-btn: 6px;
   }
 
   tr:hover td {
-    background: rgba(76, 201, 240, 0.04);
+    background: rgba(59, 130, 246, 0.04);
   }
 }
 
@@ -1050,7 +1050,7 @@ $radius-btn: 6px;
   padding: 2px 8px;
   border-radius: 4px;
   font-size: 12px;
-  background: rgba(76, 201, 240, 0.12);
+  background: rgba(59, 130, 246, 0.12);
   color: $accent;
 }
 

@@ -42,7 +42,7 @@ export class VideoSegmentationPipeline {
     this.videoElement = options.videoElement
     this.canvas = options.canvas || document.createElement('canvas')
     this.outputCanvas = options.outputCanvas || document.createElement('canvas')
-    this.fps = options.fps || 15
+    this.fps = options.fps ?? 30
     this.minSize = options.minSize || 256
     this.maxSize = options.maxSize || 1024
     this.enabled = false
@@ -67,6 +67,11 @@ export class VideoSegmentationPipeline {
     this.hasMask = false
     // 是否有推理在飞行中：推理期间渲染循环继续跑，不阻塞输出
     this.isInferring = false
+
+    // 掩码时间平滑与边缘羽化
+    this.previousMaskBuffer = null
+    this.featherCanvas = document.createElement('canvas')
+    this.featherCtx = this.featherCanvas.getContext('2d')
 
     console.log('[VideoSegmentationPipeline] 已创建')
   }
@@ -228,22 +233,20 @@ export class VideoSegmentationPipeline {
       return false
     }
 
-    const pixelCount = targetW * targetH
-    const src = maskImageData.data
-    const layer = this.maskCtx.createImageData(targetW, targetH)
-    const dst = layer.data
+    // 直接写入 mask 层 — segmentPerson 已返回 RGBA 格式掩码
+    this.maskCtx.putImageData(maskImageData, 0, 0)
 
-    for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
-      const alpha = src[p + 3]
-      if (alpha > threshold) {
-        dst[p] = 255
-        dst[p + 1] = 255
-        dst[p + 2] = 255
-        dst[p + 3] = alpha
-      }
+    // GPU 边缘羽化 — 一次 blur 即可
+    if (this.featherCanvas.width !== targetW || this.featherCanvas.height !== targetH) {
+      this.featherCanvas.width = targetW
+      this.featherCanvas.height = targetH
     }
+    this.featherCtx.filter = 'blur(3px)'
+    this.featherCtx.clearRect(0, 0, targetW, targetH)
+    this.featherCtx.drawImage(this.maskCanvas, 0, 0)
+    this.maskCtx.clearRect(0, 0, targetW, targetH)
+    this.maskCtx.drawImage(this.featherCanvas, 0, 0)
 
-    this.maskCtx.putImageData(layer, 0, 0)
     this.hasMask = true
     return true
   }

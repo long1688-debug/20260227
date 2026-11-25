@@ -68,7 +68,7 @@
       <h4>📐 跟踪区域</h4>
       <div class="region-preview">
         <div class="region-canvas">
-          <div 
+          <div
             class="region-box"
             :style="{
               left: trackingStore.trackingRegion.x + '%',
@@ -96,8 +96,8 @@
     <div class="section">
       <h4>⚡ 控制操作</h4>
       <div class="control-buttons">
-        <button 
-          class="btn btn-primary" 
+        <button
+          class="btn btn-primary"
           :disabled="!selectedDevice || !trackingStore.modelLoaded"
           @click="toggleTracking"
         >
@@ -109,7 +109,7 @@
         class="lock-controls"
         style="margin-top: 10px;"
       >
-        <button 
+        <button
           v-if="!trackingStore.showLocked"
           class="btn btn-lock"
           :disabled="!trackingStore.trackingStatus || trackingStore.trackingStatus.visible_count === 0"
@@ -117,7 +117,7 @@
         >
           🎯 锁定当前目标
         </button>
-        <button 
+        <button
           v-else
           class="btn btn-unlock"
           @click="unlockTarget"
@@ -301,8 +301,9 @@ onUnmounted(() => {
 <style scoped>
 .ai-tracking-panel {
   padding: 16px;
-  background: #1e1e2e;
-  border-radius: 12px;
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-border, #1B2432);
+  border-radius: 10px;
 }
 
 .panel-header {
@@ -311,12 +312,13 @@ onUnmounted(() => {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #3a3a4a;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 .panel-header h3 {
-  color: #fff;
+  color: var(--oem-text, #D6DFE9);
   font-size: 16px;
+  font-weight: 600;
   margin: 0;
 }
 
@@ -324,26 +326,31 @@ onUnmounted(() => {
   padding: 4px 12px;
   border-radius: 12px;
   font-size: 12px;
-  background: #3a3a4a;
-  color: #888;
+  background: var(--oem-hover, #16202E);
+  border: 1px solid var(--oem-border, #1B2432);
+  color: var(--oem-text-dim, #7D8DA1);
 }
 
 .status-indicator.active {
-  background: #28a745;
-  color: #fff;
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #10B981;
 }
 
 .status-message {
   padding: 10px;
   border-radius: 8px;
   margin-bottom: 16px;
-  background: #28a745;
-  color: #fff;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #10B981;
   font-size: 13px;
 }
 
 .status-message.error {
-  background: #dc2626;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #EF4444;
 }
 
 .section {
@@ -351,8 +358,9 @@ onUnmounted(() => {
 }
 
 .section h4 {
-  color: #aaa;
+  color: var(--oem-text, #D6DFE9);
   font-size: 14px;
+  font-weight: 600;
   margin-bottom: 10px;
 }
 
@@ -362,20 +370,26 @@ onUnmounted(() => {
 
 .form-group label {
   display: block;
-  color: #888;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 12px;
   margin-bottom: 6px;
 }
 
 .form-input {
   padding: 8px 12px;
-  border: 1px solid #3a3a4a;
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
-  background: #2a2a3e;
-  color: #fff;
+  background: var(--oem-panel-bg-2, #0E1522);
+  color: var(--oem-text, #D6DFE9);
   font-size: 13px;
   width: 100%;
   box-sizing: border-box;
+  outline: none;
+  transition: border-color 0.2s;
+
+  &:focus {
+    border-color: var(--oem-primary, #3B82F6);
+  }
 }
 
 .model-status {
@@ -389,15 +403,15 @@ onUnmounted(() => {
 }
 
 .model-status-text.loading {
-  color: #f0ad4e;
+  color: #F59E0B;
 }
 
 .model-status-text.loaded {
-  color: #28a745;
+  color: #10B981;
 }
 
 .model-status-text.error {
-  color: #dc3545;
+  color: #EF4444;
 }
 
 .btn-sm {
@@ -407,7 +421,7 @@ onUnmounted(() => {
 
 .btn {
   padding: 8px 16px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
@@ -420,31 +434,34 @@ onUnmounted(() => {
 }
 
 .btn-primary {
-  background: #3b82f6;
+  background: var(--oem-primary, #3B82F6);
   color: #fff;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #2563eb;
+  background: #2563EB;
 }
 
 .btn-secondary {
-  background: #3a3a4a;
-  color: #fff;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-color: var(--oem-border, #1B2432);
+  color: var(--oem-text, #D6DFE9);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: #4a4a5e;
+  background: var(--oem-hover, #16202E);
+  border-color: var(--oem-primary, #3B82F6);
 }
 
 .btn-success {
-  background: #28a745;
+  background: #10B981;
   color: #fff;
 }
 
 .btn-info {
-  background: #0dcaf0;
-  color: #000;
+  background: transparent;
+  border-color: var(--oem-primary, #3B82F6);
+  color: var(--oem-primary, #3B82F6);
 }
 
 .region-preview {
@@ -454,15 +471,15 @@ onUnmounted(() => {
 .region-canvas {
   width: 100%;
   height: 80px;
-  background: #1a1a28;
+  background: var(--oem-app-bg, #05070C);
   border-radius: 6px;
   position: relative;
-  border: 1px dashed #3a3a4a;
+  border: 1px dashed var(--oem-border, #1B2432);
 }
 
 .region-box {
   position: absolute;
-  border: 2px solid #3b82f6;
+  border: 2px solid var(--oem-primary, #3B82F6);
   background: rgba(59, 130, 246, 0.2);
   border-radius: 4px;
   box-sizing: border-box;
@@ -478,7 +495,8 @@ onUnmounted(() => {
 }
 
 .status-details {
-  background: #2a2a3e;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
   padding: 12px;
 }
@@ -487,7 +505,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   padding: 6px 0;
-  border-bottom: 1px solid #3a3a4a;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 .detail-item:last-child {
@@ -495,43 +513,43 @@ onUnmounted(() => {
 }
 
 .detail-item .label {
-  color: #888;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 12px;
 }
 
 .detail-item .value {
-  color: #fff;
+  color: var(--oem-text, #D6DFE9);
   font-size: 12px;
   font-weight: bold;
 }
 
 .btn-lock {
-  background: #e6a700;
+  background: #F59E0B;
   color: #fff;
   width: 100%;
 }
 
 .btn-lock:hover:not(:disabled) {
-  background: #c99000;
+  background: #D97706;
 }
 
 .btn-unlock {
-  background: #dc3545;
+  background: #EF4444;
   color: #fff;
   width: 100%;
 }
 
 .btn-unlock:hover:not(:disabled) {
-  background: #c82333;
+  background: #DC2626;
 }
 
 .lock-hint {
   margin-top: 6px;
   padding: 6px 10px;
-  background: rgba(230, 167, 0, 0.15);
-  border: 1px solid #e6a700;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
   border-radius: 6px;
-  color: #ffd700;
+  color: #F59E0B;
   font-size: 12px;
   text-align: center;
 }
@@ -539,10 +557,10 @@ onUnmounted(() => {
 .lock-active-hint {
   margin-top: 6px;
   padding: 6px 10px;
-  background: rgba(40, 167, 69, 0.15);
-  border: 1px solid #28a745;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.45);
   border-radius: 6px;
-  color: #4dff66;
+  color: #10B981;
   font-size: 12px;
   text-align: center;
 }
@@ -550,10 +568,10 @@ onUnmounted(() => {
 .lock-lost-warning {
   margin-top: 6px;
   padding: 6px 10px;
-  background: rgba(220, 53, 69, 0.15);
-  border: 1px solid #dc3545;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.45);
   border-radius: 6px;
-  color: #ff6b7a;
+  color: #EF4444;
   font-size: 12px;
   text-align: center;
 }

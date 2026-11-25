@@ -499,14 +499,13 @@ const handleFeatureClick = (feature) => {
 .panel-title {
   font-size: 14px;
   font-weight: 600;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   margin: 0;
 }
 
 .panel-content {
   flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   min-height: 0;
 }
 
@@ -517,7 +516,7 @@ const handleFeatureClick = (feature) => {
 }
 
 .web-feature-card {
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
   padding: 10px 8px;
   text-align: center;
@@ -526,9 +525,9 @@ const handleFeatureClick = (feature) => {
   border: 2px solid transparent;
 
   &:hover {
-    border-color: #4CC9F0;
+    border-color: var(--oem-primary, #3B82F6);
     transform: translateY(-2px);
-    box-shadow: 0 4px 8px rgba(76, 201, 240, 0.2);
+    box-shadow: 0 4px 8px rgba(59, 130, 246, 0.2);
   }
 
   .feature-icon {
@@ -537,14 +536,14 @@ const handleFeatureClick = (feature) => {
   }
 
   .feature-title {
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     font-size: 12px;
     font-weight: 500;
     margin-bottom: 4px;
   }
 
   .feature-desc {
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 10px;
     line-height: 1.3;
     display: -webkit-box;
@@ -586,7 +585,7 @@ const handleFeatureClick = (feature) => {
   span {
     text-align: center;
     font-weight: 600;
-    color: #606266;
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 12px;
   }
 }
@@ -605,35 +604,36 @@ const handleFeatureClick = (feature) => {
   border-radius: 4px;
   cursor: pointer;
   font-size: 13px;
-  color: #606266;
+  color: var(--oem-text, #D6DFE9);
 
   &.other-month {
-    color: #c0c4cc;
+    color: var(--oem-text-dim, #7D8DA1);
+    opacity: 0.5;
   }
 
   &.today {
-    background: #4CC9F0;
+    background: var(--oem-primary, #3B82F6);
     color: white;
     font-weight: 600;
   }
 
   &.selected {
-    background: #1B263B;
+    background: var(--oem-panel-bg-2, #0E1522);
     color: white;
   }
 
   &:hover:not(.other-month) {
-    background: #e4e7ed;
+    background: var(--oem-hover, #16202E);
   }
 }
 
 .calendar-events {
   padding-top: 15px;
-  border-top: 1px solid #e4e7ed;
+  border-top: 1px solid var(--oem-border, #1B2432);
 
   h4 {
     margin-bottom: 10px;
-    color: #606266;
+    color: var(--oem-text, #D6DFE9);
     font-size: 14px;
   }
 }
@@ -642,22 +642,22 @@ const handleFeatureClick = (feature) => {
   display: flex;
   gap: 10px;
   padding: 8px 0;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   .event-time {
-    color: #4CC9F0;
+    color: var(--oem-primary, #3B82F6);
     font-weight: 600;
     font-size: 12px;
   }
 
   .event-title {
-    color: #606266;
+    color: var(--oem-text, #D6DFE9);
     font-size: 13px;
   }
 }
 
 .no-events {
-  color: #909399;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 13px;
   text-align: center;
   padding: 20px;
@@ -666,7 +666,7 @@ const handleFeatureClick = (feature) => {
 /* 投票样式 */
 .poll-container {
   padding: 10px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
 }
 
 .poll-options {
@@ -688,12 +688,12 @@ const handleFeatureClick = (feature) => {
 /* 测验样式 */
 .quiz-container {
   padding: 10px;
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
 }
 
 .quiz-progress {
   text-align: right;
-  color: #AAAAAA;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 13px;
   margin-bottom: 20px;
 }
@@ -716,7 +716,7 @@ const handleFeatureClick = (feature) => {
 
 // 🆕 RTMP 配置对话框样式
 .rtmp-config-form {
-  background: #0A1525;
+  background: var(--oem-app-bg, #05070C);
   padding: 10px;
 
   .form-item {

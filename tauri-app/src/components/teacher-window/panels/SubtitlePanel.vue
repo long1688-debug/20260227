@@ -84,16 +84,78 @@
         </div>
       </div>
 
+      <div class="settings-section">
+        <div class="section-title">
+          字幕翻译
+        </div>
+        <div class="setting-item">
+          <label>开启翻译</label>
+          <el-switch
+            :model-value="subtitleStore.translationEnabled"
+            @update:model-value="handleTranslationToggle"
+          />
+        </div>
+        <div
+          v-if="subtitleStore.translationEnabled"
+          class="setting-item"
+        >
+          <label>目标语言</label>
+          <select
+            :value="subtitleStore.targetLanguage"
+            @change="handleTargetLanguageChange"
+          >
+            <option
+              v-for="lang in translateLanguages"
+              :key="lang.value"
+              :value="lang.value"
+            >
+              {{ lang.label }}
+            </option>
+          </select>
+        </div>
+        <div
+          v-if="subtitleStore.translationEnabled"
+          class="setting-item"
+        >
+          <label>显示原文</label>
+          <el-switch
+            :model-value="subtitleStore.showOriginalText"
+            @update:model-value="handleShowOriginalToggle"
+          />
+        </div>
+        <div
+          v-if="subtitleStore.translationEnabled && !subtitleStore.showOriginalText"
+          class="translation-hint"
+        >
+          中文语音将仅展示译文
+        </div>
+      </div>
+
       <div class="current-subtitle">
         <div class="section-title">
           当前字幕
         </div>
-        <div class="subtitle-display">
+        <div
+          v-if="!subtitleStore.onlyTranslation"
+          class="subtitle-display"
+        >
           <span v-if="currentSubtitleText">{{ currentSubtitleText }}</span>
           <span
             v-else
             class="placeholder"
           >等待语音输入...</span>
+        </div>
+        <div
+          v-if="subtitleStore.translationEnabled && currentTranslatedText"
+          class="subtitle-display translated"
+        >
+          <span>{{ currentTranslatedText }}</span>
+        </div>
+        <div
+          v-if="subtitleStore.onlyTranslation && !currentTranslatedText"
+          class="subtitle-display translated"
+        >
+          <span class="placeholder">等待译文生成...</span>
         </div>
       </div>
 
@@ -664,7 +726,7 @@ import {
 } from '@/components/icons';
 import WhisperVoiceInput from '@/components/WhisperVoiceInput.vue';
 import { useVoiceAssistant } from '@/composables/useVoiceAssistant';
-import { useRealtimeSubtitle } from '@/composables/useRealtimeSubtitle';
+import { useRealtimeSubtitle, TRANSLATE_LANGUAGES } from '@/composables/useRealtimeSubtitle';
 import { useSubtitleStore } from '@/stores/subtitleStore';
 import { videoToSubtitleService } from '@/services/videoToSubtitleService';
 
@@ -722,14 +784,19 @@ const {
   startRealtimeSubtitle,
   stopRealtimeSubtitle,
   toggleRealtimeSubtitle,
-  updateRecognitionSettings
+  updateRecognitionSettings,
+  translateCurrentSubtitle
 } = useRealtimeSubtitle();
+
+// 可选的翻译目标语言（不少于 12 种）
+const translateLanguages = TRANSLATE_LANGUAGES;
 
 const subtitleEnabled = computed(() => realtimeRecognizing.value || subtitleStore.isRealtimeSubtitleEnabled);
 const realtimeLoading = ref(false);
 const subtitleLanguage = ref('zh');
 const subtitleModel = ref('small');
 const currentSubtitleText = computed(() => subtitleStore.realtimeSubtitleText || subtitleStore.currentSubtitle || '');
+const currentTranslatedText = computed(() => subtitleStore.realtimeTranslatedText || '');
 const subtitleCount = computed(() => subtitleStore.subtitles.length);
 const totalDuration = ref(0);
 
@@ -821,6 +888,28 @@ async function applyRecognitionSettings() {
   } catch (error) {
     console.warn('[SubtitlePanel] 更新识别设置失败:', error);
   }
+}
+
+// ===== 字幕翻译设置 =====
+async function handleTranslationToggle(enabled) {
+  subtitleStore.setTranslationEnabled(enabled);
+  if (enabled) {
+    // 开启后立刻翻译当前这句，避免等下一句才有译文
+    await translateCurrentSubtitle();
+    ElMessage.success('字幕翻译已开启');
+  } else {
+    ElMessage.info('字幕翻译已关闭');
+  }
+}
+
+async function handleTargetLanguageChange(event) {
+  const lang = event.target.value;
+  subtitleStore.setTargetLanguage(lang);
+  await translateCurrentSubtitle();
+}
+
+function handleShowOriginalToggle(show) {
+  subtitleStore.setShowOriginalText(show);
 }
 
 // ===== 视频转字幕：加载视频源 =====
@@ -966,7 +1055,7 @@ async function loadAllSubtitles() {
 // ===== 字幕管理：搜索过滤（防抖）=====
 let filterTimer = null;
 function debouncedFilterSubtitles() {
-  if (filterTimer) clearTimeout(filterTimer);
+  if (filterTimer) {clearTimeout(filterTimer);}
   filterTimer = setTimeout(() => {
     filterSubtitles();
   }, 300);
@@ -1057,7 +1146,7 @@ async function doExport() {
       defaultPath: `subtitles_${Date.now()}.${ext}`,
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
     });
-    if (!filePath) return;
+    if (!filePath) {return;}
     await writeFile(filePath, new TextEncoder().encode(exportPreview.value));
     showExportDialog.value = false;
     ElMessage.success('字幕已导出到: ' + filePath);
@@ -1113,9 +1202,16 @@ function updateWakeWord() {
 // ===== Whisper 语音识别回调（实时字幕标签页内）=====
 const whisperVoiceRef = ref(null);
 
-function handleVoiceRecognized(data) {
+async function handleVoiceRecognized(data) {
   console.log('[SubtitlePanel] 语音识别结果:', data);
-  subtitleStore.updateCurrentSubtitle(data.text);
+  const text = (data?.text || '').trim();
+  if (!text) { return; }
+
+  // 写入统一的字幕状态，画布字幕与录制帧叠加共用这份数据
+  subtitleStore.setRealtimeSubtitle(text);
+  if (subtitleStore.translationEnabled) {
+    await translateCurrentSubtitle();
+  }
   totalDuration.value += (data.duration || 0) / 1000;
 }
 
@@ -1140,7 +1236,7 @@ onMounted(() => {
 onUnmounted(() => {
   console.log('[SubtitlePanel] 卸载');
   cleanupVideoListeners();
-  if (filterTimer) clearTimeout(filterTimer);
+  if (filterTimer) {clearTimeout(filterTimer);}
   // 停止语音助手监听
   if (isListening.value) {
     stopListening();
@@ -1165,7 +1261,7 @@ onUnmounted(() => {
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   padding: 12px;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   border-radius: 8px;
   flex-shrink: 0;
 
@@ -1175,26 +1271,26 @@ onUnmounted(() => {
     align-items: center;
     gap: 6px;
     padding: 10px;
-    background: #141f2e;
-    border: 1px solid #2d3a4f;
+    background: var(--oem-panel-bg-2, #0E1522);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 6px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     cursor: pointer;
     transition: all 0.2s;
     font-family: inherit;
 
     &:hover {
-      background: #415A77;
-      color: #E0E1DD;
+      background: var(--oem-hover, #16202E);
+      color: var(--oem-text, #D6DFE9);
     }
 
     &.active {
-      background: #4CC9F0;
-      color: #0D1B2A;
-      border-color: #4CC9F0;
+      background: var(--oem-primary, #3B82F6);
+      color: var(--oem-app-bg, #05070C);
+      border-color: var(--oem-primary, #3B82F6);
 
       .el-icon {
-        color: #0D1B2A;
+        color: var(--oem-app-bg, #05070C);
       }
     }
 
@@ -1210,16 +1306,29 @@ onUnmounted(() => {
 
 .tab-content {
   flex: 1;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   border-radius: 8px;
   padding: 12px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: auto; // 允许滚动
   min-height: 0;
+
+  // 滚动条样式
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+  }
 }
 
 .section-title {
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   font-size: 13px;
   font-weight: 500;
   margin-bottom: 10px;
@@ -1231,7 +1340,7 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 12px;
-  background: #141f2e;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
   margin-bottom: 12px;
 
@@ -1241,7 +1350,7 @@ onUnmounted(() => {
     gap: 8px;
 
     .status-label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 12px;
     }
 
@@ -1250,11 +1359,11 @@ onUnmounted(() => {
       font-weight: 500;
 
       &.active {
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
       }
 
       &.inactive {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
   }
@@ -1264,22 +1373,22 @@ onUnmounted(() => {
     align-items: center;
     gap: 6px;
     padding: 8px 16px;
-    background: #415A77;
+    background: var(--oem-hover, #16202E);
     border: none;
     border-radius: 6px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     cursor: pointer;
     transition: all 0.2s;
     font-family: inherit;
     font-size: 12px;
 
     &:hover:not(:disabled) {
-      background: #778DA9;
+      background: var(--oem-text-dim, #7D8DA1);
     }
 
     &.active {
-      background: #4CC9F0;
-      color: #0D1B2A;
+      background: var(--oem-primary, #3B82F6);
+      color: var(--oem-app-bg, #05070C);
     }
 
     &:disabled {
@@ -1303,7 +1412,7 @@ onUnmounted(() => {
     margin-bottom: 8px;
 
     label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 12px;
       white-space: nowrap;
     }
@@ -1311,40 +1420,40 @@ onUnmounted(() => {
     input {
       flex: 1;
       padding: 8px 12px;
-      background: #141f2e;
-      border: 1px solid #415A77;
+      background: var(--oem-panel-bg-2, #0E1522);
+      border: 1px solid var(--oem-hover, #16202E);
       border-radius: 4px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 13px;
       font-family: inherit;
 
       &::placeholder {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
 
       &:focus {
         outline: none;
-        border-color: #4CC9F0;
+        border-color: var(--oem-primary, #3B82F6);
       }
     }
 
     .wake-word-display {
       flex: 1;
       padding: 8px 12px;
-      background: #141f2e;
-      border: 1px solid #4CC9F0;
+      background: var(--oem-panel-bg-2, #0E1522);
+      border: 1px solid var(--oem-primary, #3B82F6);
       border-radius: 4px;
-      color: #4CC9F0;
+      color: var(--oem-primary, #3B82F6);
       font-size: 13px;
       font-weight: 500;
     }
 
     .btn-small {
       padding: 8px 16px;
-      background: #4CC9F0;
+      background: var(--oem-primary, #3B82F6);
       border: none;
       border-radius: 4px;
-      color: #0D1B2A;
+      color: var(--oem-app-bg, #05070C);
       font-size: 12px;
       cursor: pointer;
       font-weight: 500;
@@ -1367,7 +1476,7 @@ onUnmounted(() => {
     }
 
     label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 12px;
     }
 
@@ -1375,16 +1484,16 @@ onUnmounted(() => {
       flex: 1;
       max-width: 180px;
       padding: 6px 10px;
-      background: #141f2e;
-      border: 1px solid #415A77;
+      background: var(--oem-panel-bg-2, #0E1522);
+      border: 1px solid var(--oem-hover, #16202E);
       border-radius: 4px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 12px;
       font-family: inherit;
 
       &:focus {
         outline: none;
-        border-color: #4CC9F0;
+        border-color: var(--oem-primary, #3B82F6);
       }
     }
   }
@@ -1395,18 +1504,34 @@ onUnmounted(() => {
 
   .subtitle-display {
     padding: 12px;
-    background: #141f2e;
-    border: 1px solid #415A77;
+    background: var(--oem-panel-bg-2, #0E1522);
+    border: 1px solid var(--oem-hover, #16202E);
     border-radius: 6px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     font-size: 13px;
     min-height: 60px;
     line-height: 1.5;
 
     .placeholder {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
     }
   }
+
+  .subtitle-display.translated {
+    margin-top: 8px;
+    min-height: 40px;
+    color: #9FB6D4;
+  }
+}
+
+.translation-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  border-radius: 4px;
+  color: var(--oem-primary, #3B82F6);
+  font-size: 11px;
 }
 
 .subtitle-stats {
@@ -1415,19 +1540,19 @@ onUnmounted(() => {
   gap: 8px;
 
   .stat-item {
-    background: #141f2e;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: 6px;
     padding: 12px;
     text-align: center;
 
     .stat-label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
       margin-bottom: 4px;
     }
 
     .stat-value {
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 18px;
       font-weight: 600;
     }
@@ -1438,41 +1563,41 @@ onUnmounted(() => {
 .video-source-list {
   margin-bottom: 12px;
   max-height: 150px;
-  overflow-y: auto;
+  overflow: hidden;
 
   .video-source-item {
     display: flex;
     justify-content: space-between;
     align-items: center;
     padding: 10px;
-    background: #141f2e;
-    border: 1px solid #2d3a4f;
+    background: var(--oem-panel-bg-2, #0E1522);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 6px;
     margin-bottom: 6px;
     cursor: pointer;
     transition: all 0.2s;
 
     &:hover {
-      border-color: #415A77;
+      border-color: var(--oem-text-dim, #7D8DA1);
     }
 
     &.selected {
-      background: rgba(76, 201, 240, 0.1);
-      border-color: #4CC9F0;
+      background: rgba(59, 130, 246, 0.1);
+      border-color: var(--oem-primary, #3B82F6);
 
       .source-name {
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
       }
     }
 
     .source-name {
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 12px;
       font-weight: 500;
     }
 
     .source-type {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
     }
   }
@@ -1491,10 +1616,10 @@ onUnmounted(() => {
     justify-content: center;
     gap: 8px;
     padding: 12px;
-    background: #4CC9F0;
+    background: var(--oem-primary, #3B82F6);
     border: none;
     border-radius: 6px;
-    color: #0D1B2A;
+    color: var(--oem-app-bg, #05070C);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -1512,7 +1637,7 @@ onUnmounted(() => {
 
     &.danger {
       background: #FF5252;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
 
       &:hover:not(:disabled) {
         background: #E53935;
@@ -1520,7 +1645,7 @@ onUnmounted(() => {
     }
 
     &.active {
-      background: #4CC9F0;
+      background: var(--oem-primary, #3B82F6);
     }
 
     .el-icon {
@@ -1531,31 +1656,31 @@ onUnmounted(() => {
 
 .result-section {
   .subtitle-preview {
-    background: #141f2e;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: 6px;
     padding: 8px;
     max-height: 200px;
-    overflow-y: auto;
+    overflow: hidden;
     margin-bottom: 8px;
 
     .subtitle-item {
       display: flex;
       gap: 8px;
       padding: 6px;
-      border-bottom: 1px solid #2d3a4f;
+      border-bottom: 1px solid var(--oem-border, #1B2432);
 
       &:last-child {
         border-bottom: none;
       }
 
       .subtitle-time {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 10px;
         min-width: 60px;
       }
 
       .subtitle-text {
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 11px;
         flex: 1;
       }
@@ -1584,7 +1709,7 @@ onUnmounted(() => {
     }
 
     label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
       min-width: 60px;
     }
@@ -1593,32 +1718,32 @@ onUnmounted(() => {
     input[type="date"] {
       flex: 1;
       padding: 6px 10px;
-      background: #141f2e;
-      border: 1px solid #415A77;
+      background: var(--oem-panel-bg-2, #0E1522);
+      border: 1px solid var(--oem-hover, #16202E);
       border-radius: 4px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 11px;
       font-family: inherit;
 
       &:focus {
         outline: none;
-        border-color: #4CC9F0;
+        border-color: var(--oem-primary, #3B82F6);
       }
     }
 
     span {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
     }
   }
 }
 
 .subtitle-list {
-  background: #141f2e;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
   padding: 8px;
   max-height: 300px;
-  overflow-y: auto;
+  overflow: hidden;
   margin-bottom: 12px;
 
   .subtitle-list-item {
@@ -1626,12 +1751,12 @@ onUnmounted(() => {
     align-items: center;
     gap: 8px;
     padding: 8px;
-    border-bottom: 1px solid #2d3a4f;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
     cursor: pointer;
     transition: background 0.2s;
 
     &:hover {
-      background: #0D1B2A;
+      background: var(--oem-app-bg, #05070C);
     }
 
     &:last-child {
@@ -1639,13 +1764,13 @@ onUnmounted(() => {
     }
 
     .list-time {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 10px;
       min-width: 60px;
     }
 
     .list-text {
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 11px;
       flex: 1;
       white-space: nowrap;
@@ -1661,18 +1786,18 @@ onUnmounted(() => {
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 24px;
-        height: 24px;
+        width: 44px;
+        height: 44px;
         background: transparent;
         border: none;
         border-radius: 4px;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         cursor: pointer;
         transition: all 0.2s;
 
         &:hover {
-          background: #415A77;
-          color: #E0E1DD;
+          background: var(--oem-hover, #16202E);
+          color: var(--oem-text, #D6DFE9);
         }
 
         .el-icon {
@@ -1683,14 +1808,14 @@ onUnmounted(() => {
   }
 
   .empty-state {
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     text-align: center;
     padding: 30px;
     font-size: 12px;
   }
 
   .load-more-hint {
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
     text-align: center;
     padding: 8px;
     font-size: 11px;
@@ -1706,7 +1831,7 @@ onUnmounted(() => {
 /* 语音助手 */
 .assistant-status-section {
   padding: 12px;
-  background: #141f2e;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
   margin-bottom: 12px;
 
@@ -1717,7 +1842,7 @@ onUnmounted(() => {
     margin-bottom: 6px;
 
     .status-label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 12px;
     }
 
@@ -1726,20 +1851,20 @@ onUnmounted(() => {
       font-weight: 500;
 
       &.active {
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
       }
 
       &.inactive {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
 
     .recognize-count {
       margin-left: auto;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
       padding: 2px 8px;
-      background: #0D1B2A;
+      background: var(--oem-app-bg, #05070C);
       border-radius: 10px;
     }
   }
@@ -1750,18 +1875,18 @@ onUnmounted(() => {
     gap: 4px;
 
     .recognized-label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
       flex-shrink: 0;
     }
 
     .recognized-text {
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 12px;
       word-break: break-all;
 
       &.placeholder {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
       }
     }
   }
@@ -1773,7 +1898,7 @@ onUnmounted(() => {
     margin-bottom: 6px;
 
     .activity-label {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 11px;
       flex-shrink: 0;
     }
@@ -1781,18 +1906,18 @@ onUnmounted(() => {
     .activity-track {
       flex: 1;
       height: 6px;
-      background: #0D1B2A;
+      background: var(--oem-app-bg, #05070C);
       border-radius: 3px;
       overflow: hidden;
 
       .activity-fill {
         height: 100%;
-        background: #415A77;
+        background: var(--oem-hover, #16202E);
         border-radius: 3px;
         transition: width 0.1s;
 
         &.active {
-          background: #4CC9F0;
+          background: var(--oem-primary, #3B82F6);
         }
       }
     }
@@ -1802,7 +1927,7 @@ onUnmounted(() => {
       flex-shrink: 0;
 
       &.ok {
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
       }
 
       &.none {
@@ -1830,9 +1955,9 @@ onUnmounted(() => {
     }
 
     &.mic-normal {
-      background: rgba(76, 201, 240, 0.1);
-      color: #4CC9F0;
-      border: 1px solid rgba(76, 201, 240, 0.3);
+      background: rgba(59, 130, 246, 0.1);
+      color: var(--oem-primary, #3B82F6);
+      border: 1px solid rgba(59, 130, 246, 0.3);
     }
 
     &.mic-low {
@@ -1849,7 +1974,7 @@ onUnmounted(() => {
 
     &.mic-unknown {
       background: rgba(119, 141, 169, 0.1);
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       border: 1px solid rgba(119, 141, 169, 0.3);
     }
   }
@@ -1868,10 +1993,10 @@ onUnmounted(() => {
     align-items: center;
     gap: 6px;
     padding: 8px 12px;
-    background: #0D1B2A;
+    background: var(--oem-app-bg, #05070C);
     border-radius: 6px;
     margin-top: 8px;
-    border: 1px solid #1B263B;
+    border: 1px solid var(--oem-panel-bg, #0A0F18);
     transition: all 0.3s ease;
 
     .feedback-icon {
@@ -1880,17 +2005,17 @@ onUnmounted(() => {
     }
 
     .feedback-text {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 12px;
       font-weight: 500;
     }
 
     &.detected {
-      background: rgba(76, 201, 240, 0.15);
-      border-color: #4CC9F0;
+      background: rgba(59, 130, 246, 0.15);
+      border-color: var(--oem-primary, #3B82F6);
 
       .feedback-text {
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
       }
     }
   }
@@ -1898,7 +2023,7 @@ onUnmounted(() => {
 
 .command-list {
   max-height: 350px;
-  overflow-y: auto;
+  overflow: hidden;
   margin-bottom: 12px;
 
   .command-item {
@@ -1906,7 +2031,7 @@ onUnmounted(() => {
     align-items: center;
     gap: 12px;
     padding: 10px;
-    background: #141f2e;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: 6px;
     margin-bottom: 8px;
     border: 1px solid transparent;
@@ -1914,11 +2039,11 @@ onUnmounted(() => {
     transition: all 0.2s;
 
     &:hover {
-      background: #1a2a3e;
+      background: var(--oem-hover, #16202E);
     }
 
     &.executing {
-      border-color: #4CC9F0;
+      border-color: var(--oem-primary, #3B82F6);
     }
 
     &:last-child {
@@ -1928,7 +2053,7 @@ onUnmounted(() => {
     .command-icon {
       width: 32px;
       height: 32px;
-      background: #415A77;
+      background: var(--oem-hover, #16202E);
       border-radius: 6px;
       display: flex;
       align-items: center;
@@ -1936,7 +2061,7 @@ onUnmounted(() => {
 
       .el-icon {
         font-size: 16px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
       }
     }
 
@@ -1944,14 +2069,14 @@ onUnmounted(() => {
       flex: 1;
 
       .command-phrase {
-        color: #4CC9F0;
+        color: var(--oem-primary, #3B82F6);
         font-size: 13px;
         font-weight: 500;
         margin-bottom: 2px;
       }
 
       .command-desc {
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 11px;
       }
     }
@@ -1963,13 +2088,13 @@ onUnmounted(() => {
         font-size: 10px;
 
         &.success {
-          background: rgba(76, 201, 240, 0.2);
-          color: #4CC9F0;
+          background: rgba(59, 130, 246, 0.2);
+          color: var(--oem-primary, #3B82F6);
         }
 
         &.hint {
           background: rgba(119, 141, 169, 0.15);
-          color: #778DA9;
+          color: var(--oem-text-dim, #7D8DA1);
         }
       }
     }
@@ -1978,7 +2103,7 @@ onUnmounted(() => {
 
 .recent-list {
   max-height: 200px;
-  overflow-y: auto;
+  overflow: hidden;
   margin-bottom: 12px;
 
   .recent-item {
@@ -1986,7 +2111,7 @@ onUnmounted(() => {
     align-items: center;
     gap: 8px;
     padding: 8px;
-    background: #141f2e;
+    background: var(--oem-panel-bg-2, #0E1522);
     border-radius: 4px;
     margin-bottom: 6px;
 
@@ -1995,14 +2120,14 @@ onUnmounted(() => {
     }
 
     .recent-time {
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       font-size: 10px;
       min-width: 50px;
     }
 
     .recent-cmd {
       flex: 1;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 12px;
     }
 
@@ -2012,8 +2137,8 @@ onUnmounted(() => {
       font-size: 10px;
 
       &.success {
-        background: rgba(76, 201, 240, 0.2);
-        color: #4CC9F0;
+        background: rgba(59, 130, 246, 0.2);
+        color: var(--oem-primary, #3B82F6);
       }
 
       &.error {
@@ -2025,7 +2150,7 @@ onUnmounted(() => {
 }
 
 .empty-state {
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   text-align: center;
   padding: 20px;
   font-size: 12px;
@@ -2046,7 +2171,7 @@ onUnmounted(() => {
 }
 
 .dialog {
-  background: #141f2e;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 12px;
   width: 400px;
   max-width: 90%;
@@ -2057,10 +2182,10 @@ onUnmounted(() => {
     justify-content: space-between;
     align-items: center;
     padding: 16px 20px;
-    border-bottom: 1px solid #2d3a4f;
+    border-bottom: 1px solid var(--oem-border, #1B2432);
 
     .dialog-title {
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 15px;
       font-weight: 500;
     }
@@ -2073,7 +2198,7 @@ onUnmounted(() => {
       justify-content: center;
       background: transparent;
       border: none;
-      color: #778DA9;
+      color: var(--oem-text-dim, #7D8DA1);
       cursor: pointer;
       border-radius: 4px;
       transition: all 0.2s;
@@ -2101,7 +2226,7 @@ onUnmounted(() => {
 
       label {
         display: block;
-        color: #778DA9;
+        color: var(--oem-text-dim, #7D8DA1);
         font-size: 12px;
         margin-bottom: 6px;
       }
@@ -2111,21 +2236,21 @@ onUnmounted(() => {
       select.export-select {
         width: 100%;
         padding: 10px 12px;
-        background: #0D1B2A;
-        border: 1px solid #415A77;
+        background: var(--oem-app-bg, #05070C);
+        border: 1px solid var(--oem-hover, #16202E);
         border-radius: 6px;
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 13px;
         font-family: inherit;
         resize: vertical;
 
         &::placeholder {
-          color: #778DA9;
+          color: var(--oem-text-dim, #7D8DA1);
         }
 
         &:focus {
           outline: none;
-          border-color: #4CC9F0;
+          border-color: var(--oem-primary, #3B82F6);
         }
       }
 
@@ -2141,26 +2266,26 @@ onUnmounted(() => {
     justify-content: flex-end;
     gap: 8px;
     padding: 16px 20px;
-    border-top: 1px solid #2d3a4f;
+    border-top: 1px solid var(--oem-border, #1B2432);
 
     .dialog-btn {
       padding: 8px 20px;
-      background: #415A77;
+      background: var(--oem-hover, #16202E);
       border: none;
       border-radius: 6px;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       font-size: 13px;
       cursor: pointer;
       transition: all 0.2s;
       font-family: inherit;
 
       &:hover {
-        background: #778DA9;
+        background: var(--oem-text-dim, #7D8DA1);
       }
 
       &.primary {
-        background: #4CC9F0;
-        color: #0D1B2A;
+        background: var(--oem-primary, #3B82F6);
+        color: var(--oem-app-bg, #05070C);
 
         &:hover {
           background: #38B6FF;

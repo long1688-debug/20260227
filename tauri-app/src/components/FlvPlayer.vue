@@ -1,5 +1,6 @@
 <template>
   <!-- FLV播放器组件 - 无 DOM 输出，仅处理 FLV 流逻辑 -->
+  <slot />
 </template>
 
 <script setup>
@@ -63,7 +64,7 @@ const initFlvPlayer = (streamUrl) => {
     });
 
     flvPlayer.attachMediaElement(props.videoRef.value);
-    
+
     flvPlayer.on(flvjs.Events.ERROR, (error) => {
       console.error('[FlvPlayer] FLV 播放器错误:', error);
       emit('stream-error', { error, sourceId: props.sourceId });
@@ -91,7 +92,7 @@ const initFlvPlayer = (streamUrl) => {
 
 const fallbackToNative = (streamUrl) => {
   if (!props.videoRef?.value) {return;}
-  
+
   const videoEl = props.videoRef.value;
   videoEl.src = streamUrl;
   videoEl.load();

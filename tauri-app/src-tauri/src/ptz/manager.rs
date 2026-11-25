@@ -535,6 +535,16 @@ impl PtzDeviceManager {
         }
     }
 
+    pub async fn set_invert_pan(&self, id: &str, invert: bool) -> Result<(), String> {
+        let mut map = self.devices.write().await;
+        if let Some(cam) = map.get_mut(id) {
+            cam.set_invert_pan(invert);
+            Ok(())
+        } else {
+            Err("设备未注册".to_string())
+        }
+    }
+
     pub async fn set_ptz_ranges(&self, id: &str, pan_min: f64, pan_max: f64, tilt_min: f64, tilt_max: f64, zoom_min: f64, zoom_max: f64, pan_tilt_space_uri: Option<String>, zoom_space_uri: Option<String>) -> Result<(), String> {
         let mut map = self.devices.write().await;
         if let Some(cam) = map.get_mut(id) {

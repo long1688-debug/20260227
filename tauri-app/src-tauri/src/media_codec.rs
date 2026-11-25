@@ -182,10 +182,16 @@ impl MultiCodecManager {
 
         // 获取 GPU 内存信息（可选）
         if caps.has_nvidia {
-            if let Ok(output) = std::process::Command::new("nvidia-smi")
+            let mut nvidia_cmd = std::process::Command::new("nvidia-smi");
+            nvidia_cmd
                 .arg("--query-gpu=memory.total")
-                .arg("--format=csv,noheader,nounits")
-                .output()
+                .arg("--format=csv,noheader,nounits");
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                nvidia_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            }
+            if let Ok(output) = nvidia_cmd.output()
             {
                 if let Ok(mem_str) = String::from_utf8(output.stdout) {
                     if let Ok(mem) = mem_str.trim().parse::<u64>() {

@@ -268,8 +268,8 @@ onMounted(() => {
 }
 
 h2 {
-  color: #4cc9f0;
-  border-bottom: 2px solid #4cc9f0;
+  color: var(--oem-primary, #3B82F6);
+  border-bottom: 2px solid var(--oem-primary, #3B82F6);
   padding-bottom: 10px;
   margin-bottom: 30px;
 }

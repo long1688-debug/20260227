@@ -22,7 +22,6 @@ pub struct NetworkConfig {
     pub tcp_mjpeg: TcpMjpegConfig,
     pub low_latency_player: LowLatencyPlayerConfig,
     pub inference: InferenceConfig,
-    pub ollama: OllamaConfig,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,11 +74,6 @@ pub struct LowLatencyPlayerConfig {
 #[derive(Debug, Clone, Serialize)]
 pub struct InferenceConfig {
     pub port: u16,
-    pub host: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct OllamaConfig {
     pub host: String,
 }
 
@@ -223,9 +217,6 @@ fn default_config() -> NetworkConfig {
         },
         inference: InferenceConfig {
             port: 8000,
-            host: "127.0.0.1".to_string(),
-        },
-        ollama: OllamaConfig {
             host: "127.0.0.1".to_string(),
         },
     }
@@ -419,13 +410,6 @@ pub fn load_network_config() -> NetworkConfig {
         }
         if let Some(v) = inference.get("host") {
             config.inference.host = v.clone();
-        }
-    }
-
-    // 解析 Ollama 配置
-    if let Some(ollama) = ini.get("ollama") {
-        if let Some(v) = ollama.get("host") {
-            config.ollama.host = v.clone();
         }
     }
 

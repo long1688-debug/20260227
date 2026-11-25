@@ -14,6 +14,12 @@
     "dev:check": "node ./scripts/check-dev-port.js",
     "dev:react": "vite --config vite.react.config.js",
     "build": "vite build",
+    "build:oem1": "set VITE_OEM=oem1&& vite build",
+    "build:oem2": "set VITE_OEM=oem2&& vite build",
+    "build:oem3": "set VITE_OEM=oem3&& vite build",
+    "dev:oem1": "set VITE_OEM=oem1&& vite",
+    "dev:oem2": "set VITE_OEM=oem2&& vite",
+    "dev:oem3": "set VITE_OEM=oem3&& vite",
     "build:react": "vite build --config vite.react.config.js",
     "build:web:student": "vite build --config vite.student.config.js",
     "build:web:server": "vite build --config vite.server.config.js",
@@ -66,6 +72,8 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@element-plus/icons-vue": "^2.3.1",
     "@mediapipe/hands": "^0.4.1675469240",
+    "@mediapipe/pose": "^0.5.1675469404",
+    "@mediapipe/selfie_segmentation": "^0.1.1675465747",
     "@tailwindcss/postcss": "^4.2.4",
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-dialog": "^2.7.0",
@@ -90,6 +98,7 @@
     "uuid": "^14.0.0",
     "vue": "^3.3.11",
     "vue-router": "^4.2.5",
+    "ws": "^8.22.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
@@ -113,6 +122,9 @@
     "rollup": "^4.63.1",
     "sass": "^1.98.0",
     "tailwindcss": "^3.4.1",
+    "terser": "^5.51.2",
+    "unplugin-auto-import": "^21.1.0",
+    "unplugin-vue-components": "^32.1.0",
     "vite": "^5.0.8"
   }
 }

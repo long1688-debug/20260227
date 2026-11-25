@@ -6,149 +6,216 @@
   >
     <!-- 工具栏 -->
     <div class="annotation-toolbar">
-      <!-- 工具按钮区域 -->
-      <div class="tools-section">
-        <!-- 绘图工具 -->
-        <el-button-group class="btn-group">
-          <el-button
-            :class="['tool-btn', { active: currentTool === 'pen' }]"
-            size="small"
-            title="自由画笔"
-            @click="setTool('pen')"
+      <!-- 画笔类工具 -->
+      <div class="tool-group">
+        <button
+          class="tool-btn"
+          :class="{ active: currentTool === 'pen' }"
+          type="button"
+          title="自由画笔"
+          @click="setTool('pen')"
+        >
+          <EditPen class="tool-icon" />
+        </button>
+        <button
+          class="tool-btn"
+          :class="{ active: currentTool === 'highlighter' }"
+          type="button"
+          title="荧光笔"
+          @click="setTool('highlighter')"
+        >
+          <svg
+            class="tool-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
           >
-            <span class="pen-icon">✏️</span>
-          </el-button>
-          <el-button
-            :class="['tool-btn', { active: currentTool === 'highlighter' }]"
-            size="small"
-            title="荧光笔"
-            @click="setTool('highlighter')"
-          >
-            <span class="highlighter-icon">🖍️</span>
-          </el-button>
-        </el-button-group>
-
-        <!-- 形状工具 -->
-        <el-button-group class="btn-group">
-          <el-button
-            :class="['tool-btn', { active: currentTool === 'arrow' }]"
-            size="small"
-            title="箭头"
-            @click="setTool('arrow')"
-          >
-            <span class="arrow-icon">→</span>
-          </el-button>
-          <el-button
-            :class="['tool-btn', { active: currentTool === 'rectangle' }]"
-            size="small"
-            title="矩形"
-            @click="setTool('rectangle')"
-          >
-            <span class="rectangle-icon">⬜</span>
-          </el-button>
-          <el-button
-            :class="['tool-btn', { active: currentTool === 'ellipse' }]"
-            size="small"
-            title="椭圆"
-            @click="setTool('ellipse')"
-          >
-            <span class="circle-icon">○</span>
-          </el-button>
-          <el-button
-            :class="['tool-btn', { active: currentTool === 'line' }]"
-            size="small"
-            title="直线"
-            @click="setTool('line')"
-          >
-            <span class="line-icon">—</span>
-          </el-button>
-        </el-button-group>
-
-        <!-- 橡皮擦 -->
-        <el-button-group class="btn-group">
-          <el-button
-            :class="['tool-btn eraser-btn', { active: currentTool === 'eraser' }]"
-            size="small"
-            title="橡皮擦"
-            @click="setTool('eraser')"
-          >
-            <span class="eraser-icon">🧹</span>
-          </el-button>
-        </el-button-group>
+            <path d="M13 8l3-3 4 4-3 3" />
+            <path d="M9 12l4 4" />
+            <path d="M9 12l-4 4v3h3l4-4" />
+          </svg>
+        </button>
       </div>
 
-      <!-- 分隔线 -->
       <div class="toolbar-divider" />
 
-      <!-- 样式控制区域 -->
-      <div class="style-section">
-        <!-- 颜色选择 -->
-        <div class="color-wrapper">
-          <el-color-picker
-            v-model="currentColor"
-            size="small"
-            :show-alpha="false"
-            :disabled="currentTool === 'eraser'"
-            title="选择颜色"
-            class="color-picker"
-          />
-        </div>
-
-        <!-- 笔刷大小 -->
-        <div class="size-wrapper">
-          <el-slider
-            v-model="currentSize"
-            :min="1"
-            :max="15"
-            :disabled="currentTool === 'eraser'"
-            :show-input="false"
-            class="size-slider"
-          />
-        </div>
+      <!-- 形状工具 -->
+      <div class="tool-group">
+        <button
+          class="tool-btn"
+          :class="{ active: currentTool === 'arrow' }"
+          type="button"
+          title="箭头"
+          @click="setTool('arrow')"
+        >
+          <svg
+            class="tool-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 19l14-14" />
+            <path d="M19 5h-6" />
+            <path d="M19 5v6" />
+          </svg>
+        </button>
+        <button
+          class="tool-btn"
+          :class="{ active: currentTool === 'rectangle' }"
+          type="button"
+          title="矩形"
+          @click="setTool('rectangle')"
+        >
+          <svg
+            class="tool-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <rect
+              x="3.5"
+              y="6"
+              width="17"
+              height="12"
+              rx="1.5"
+            />
+          </svg>
+        </button>
+        <button
+          class="tool-btn"
+          :class="{ active: currentTool === 'ellipse' }"
+          type="button"
+          title="椭圆"
+          @click="setTool('ellipse')"
+        >
+          <svg
+            class="tool-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <ellipse
+              cx="12"
+              cy="12"
+              rx="8.5"
+              ry="6"
+            />
+          </svg>
+        </button>
+        <button
+          class="tool-btn"
+          :class="{ active: currentTool === 'line' }"
+          type="button"
+          title="直线"
+          @click="setTool('line')"
+        >
+          <svg
+            class="tool-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          >
+            <path d="M5 19l14-14" />
+          </svg>
+        </button>
       </div>
 
-      <!-- 分隔线 -->
       <div class="toolbar-divider" />
 
-      <!-- 操作按钮区域 -->
-      <div class="actions-section">
-        <el-button-group class="btn-group">
-          <el-button
-            :class="['action-btn', { disabled: !canUndo }]"
-            size="small"
-            :disabled="!canUndo"
-            title="撤销 (Ctrl+Z)"
-            @click="undo"
+      <!-- 橡皮擦 -->
+      <div class="tool-group">
+        <button
+          class="tool-btn"
+          :class="{ active: currentTool === 'eraser' }"
+          type="button"
+          title="橡皮擦"
+          @click="setTool('eraser')"
+        >
+          <svg
+            class="tool-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
           >
-            <span class="undo-icon">↩️</span>
-          </el-button>
-          <el-button
-            class="action-btn danger-btn"
-            size="small"
-            title="清空画布"
-            @click="clearCanvas"
-          >
-            <span class="trash-icon">🗑️</span>
-          </el-button>
-          <el-button
-            class="action-btn save-btn"
-            size="small"
-            title="保存为图片"
-            @click="saveAsImage"
-          >
-            <span class="download-icon">💾</span>
-          </el-button>
-        </el-button-group>
+            <path d="M7 21h13" />
+            <path d="M3.5 14.5l6-6 8 8-3.5 3.5H7z" />
+          </svg>
+        </button>
+      </div>
 
-        <!-- 关闭按钮 -->
-        <el-button
-          class="close-btn"
+      <div class="toolbar-divider" />
+
+      <!-- 颜色与粗细 -->
+      <div class="style-group">
+        <el-color-picker
+          v-model="currentColor"
           size="small"
+          :show-alpha="false"
+          :disabled="currentTool === 'eraser'"
+          title="选择颜色"
+          class="color-picker"
+        />
+        <el-slider
+          v-model="currentSize"
+          :min="1"
+          :max="15"
+          :disabled="currentTool === 'eraser'"
+          :show-input="false"
+          :show-tooltip="false"
+          class="size-slider"
+        />
+      </div>
+
+      <div class="toolbar-divider" />
+
+      <!-- 操作按钮 -->
+      <div class="tool-group">
+        <button
+          class="tool-btn"
+          type="button"
+          :disabled="!canUndo"
+          title="撤销 (Ctrl+Z)"
+          @click="undo"
+        >
+          <RefreshLeft class="tool-icon" />
+        </button>
+        <button
+          class="tool-btn danger"
+          type="button"
+          title="清空画布"
+          @click="clearCanvas"
+        >
+          <Delete class="tool-icon" />
+        </button>
+        <button
+          class="tool-btn success"
+          type="button"
+          title="保存为图片"
+          @click="saveAsImage"
+        >
+          <Download class="tool-icon" />
+        </button>
+        <button
+          class="tool-btn close"
+          type="button"
           title="关闭批注"
           @click="toggleAnnotation"
         >
-          <span class="close-icon">✕</span>
-        </el-button>
+          <Close class="tool-icon" />
+        </button>
       </div>
     </div>
 
@@ -171,7 +238,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAnnotationStore } from '@/stores/annotationStore'
 import { useVideoSync } from '@/composables/useVideoSync'
-// 使用 emoji/unicode 字符替代 Element Plus 图标，避免版本兼容性问题
+import { EditPen, RefreshLeft, Delete, Download, Close } from '@/components/icons'
 
 const props = defineProps({
   width: {
@@ -193,9 +260,15 @@ const canvasRef = ref(null)
 const ctx = ref(null)
 const isDrawing = ref(false)
 
-// 工具栏状态
-const currentColor = ref('#FF0000')
-const currentSize = ref(5)
+// 工具栏状态（与 store 双向同步）
+const currentColor = computed({
+  get: () => annotationStore.color,
+  set: (value) => annotationStore.setColor(value)
+})
+const currentSize = computed({
+  get: () => annotationStore.size,
+  set: (value) => annotationStore.setSize(value)
+})
 
 const annotationEnabled = computed(() => annotationStore.enabled)
 const currentTool = computed(() => annotationStore.tool)
@@ -210,17 +283,6 @@ const offsetY = ref(0)
 
 const setTool = (tool) => {
   annotationStore.setTool(tool)
-  const toolNames = {
-    pen: '自由画笔',
-    highlighter: '荧光笔',
-    arrow: '箭头',
-    rectangle: '矩形',
-    ellipse: '椭圆',
-    line: '直线',
-    dashedLine: '虚线',
-    eraser: '橡皮擦'
-  }
-  ElMessage.success(`已切换到${toolNames[tool] || tool}模式`)
 }
 
 const toggleAnnotation = () => {
@@ -243,15 +305,15 @@ const initCanvas = () => {
       console.debug('[AnnotationCanvas] 批注未开启，容器隐藏，跳过初始化')
       return
     }
-    
+
     const retryCount = (canvas._initRetryCount || 0) + 1
     canvas._initRetryCount = retryCount
-    
+
     if (retryCount > 10) {
       console.error('[AnnotationCanvas] 容器尺寸为0，已达最大重试次数(10次)，停止重试')
       return
     }
-    
+
     console.warn(`[AnnotationCanvas] 容器尺寸为0，100ms后重试 (第${retryCount}/10次)`)
     setTimeout(() => initCanvas(), 100)
     return
@@ -573,6 +635,15 @@ const handleResize = () => {
   initCanvas()
 }
 
+// Ctrl+Z 撤销快捷键
+const handleKeydown = (e) => {
+  if (!annotationEnabled.value) {return}
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault()
+    undo()
+  }
+}
+
 // 监听批注开关状态变化，重新初始化画布
 watch(annotationEnabled, async (enabled) => {
   if (enabled) {
@@ -588,11 +659,15 @@ onMounted(async () => {
     ctx.value = canvasRef.value.getContext('2d')
   }
 
+  // 🎯 从持久化文件加载已保存的批注
+  await annotationStore.loadFromDisk()
+
   // 初始化画布
   initCanvas()
 
   // 监听窗口大小变化
   window.addEventListener('resize', handleResize)
+  window.addEventListener('keydown', handleKeydown)
 
   // 监听布局变化
   restoreLayoutAnnotation()
@@ -600,6 +675,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -616,187 +692,157 @@ onUnmounted(() => {
 
 .annotation-toolbar {
   position: absolute;
-  bottom: 15px;
+  bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(15, 23, 42, 0.9);
-  padding: 3px 8px;
-  border-radius: 8px;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  padding: 6px 10px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
   pointer-events: auto;
   z-index: 10003;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  min-height: 24px;
+  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100% - 24px);
 
-  // 按钮组样式
-  .btn-group {
-    :deep(.el-button) {
-      border-radius: 4px;
-      margin: 0;
-      padding: 2px 4px;
-      transition: all 0.15s ease;
-      min-width: 20px;
-      height: 20px;
-      line-height: 1;
+  .tool-group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+
+  .tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: #94A3B8;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    line-height: 1;
+    outline: none;
+
+    &:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.08);
+      color: #E2E8F0;
+    }
+
+    &:disabled {
+      opacity: 0.32;
+      cursor: not-allowed;
+    }
+
+    &.active {
+      background: #4F46E5;
+      border-color: #6366F1;
+      color: #FFFFFF;
+    }
+
+    &.danger {
+      color: #EF4444;
 
       &:hover {
-        background-color: rgba(255, 255, 255, 0.06);
+        background: rgba(239, 68, 68, 0.14);
+        color: #F87171;
+      }
+    }
+
+    &.success {
+      color: #10B981;
+
+      &:hover {
+        background: rgba(16, 185, 129, 0.14);
+        color: #34D399;
+      }
+    }
+
+    &.close {
+      color: #EF4444;
+
+      &:hover {
+        background: rgba(239, 68, 68, 0.18);
+        color: #FCA5A5;
       }
     }
   }
 
-  // 工具区域
-  .tools-section {
-    display: flex;
-    align-items: center;
-    gap: 2px;
+  .tool-icon {
+    width: 18px;
+    height: 18px;
+    display: block;
+    flex: 0 0 auto;
   }
 
-  // 工具按钮
-  .tool-btn {
-    background-color: transparent;
-    color: #94A3B8;
-    border-color: rgba(255, 255, 255, 0.06);
-
-    &.active {
-      background-color: #4F46E5;
-      color: #fff;
-      border-color: #4F46E5;
-    }
-
-    &.eraser-btn.active {
-      background-color: #F59E0B;
-      border-color: #F59E0B;
-    }
-
-    .dashed-icon {
-      font-size: 8px;
-      color: inherit;
-      letter-spacing: 0.5px;
-    }
-
-    .circle-icon {
-      font-size: 10px;
-      color: inherit;
-    }
-
-    .pen-icon,
-    .highlighter-icon,
-    .eraser-icon,
-    .rectangle-icon,
-    .arrow-icon,
-    .line-icon,
-    .undo-icon,
-    .trash-icon,
-    .download-icon,
-    .close-icon {
-      font-size: 10px;
-      color: inherit;
-    }
-  }
-
-  // 分隔线
   .toolbar-divider {
+    flex: 0 0 auto;
     width: 1px;
-    height: 14px;
-    background-color: rgba(255, 255, 255, 0.08);
+    height: 18px;
+    background: rgba(255, 255, 255, 0.1);
     margin: 0 2px;
   }
 
-  // 样式控制区域
-  .style-section {
+  .style-group {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
+    flex: 0 0 auto;
 
-    .color-wrapper {
-      :deep(.el-color-picker) {
-        width: 20px;
-        height: 18px;
-        border-radius: 4px;
-        padding: 1px;
-      }
-
+    .color-picker {
       :deep(.el-color-picker__trigger) {
-        width: 100%;
-        height: 100%;
-        border-radius: 3px;
+        width: 28px;
+        height: 28px;
+        padding: 2px;
+        border-radius: 6px;
+        border-color: rgba(255, 255, 255, 0.12);
+      }
+
+      :deep(.el-color-picker__color) {
+        border-radius: 4px;
+        border-color: transparent;
       }
     }
 
-    .size-wrapper {
-      width: 40px;
+    .size-slider {
+      width: 76px;
+      flex: 0 0 auto;
 
-      .size-slider {
-        :deep(.el-slider__bar) {
-          height: 3px;
-          background-color: rgba(79, 70, 229, 0.3);
-        }
-
-        :deep(.el-slider__bar.is-active) {
-          background-color: #4F46E5;
-        }
-
-        :deep(.el-slider__button) {
-          width: 10px;
-          height: 10px;
-          border-color: #4F46E5;
-        }
+      :deep(.el-slider__runway) {
+        height: 4px;
+        margin: 14px 0;
+        background: rgba(255, 255, 255, 0.12);
       }
-    }
-  }
 
-  // 操作区域
-  .actions-section {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  // 操作按钮
-  .action-btn {
-    background-color: rgba(255, 255, 255, 0.03);
-    color: #94A3B8;
-    border-color: rgba(255, 255, 255, 0.06);
-
-    &.danger-btn {
-      color: #EF4444;
-      border-color: rgba(239, 68, 68, 0.15);
-
-      &:hover:not(:disabled) {
-        background-color: rgba(239, 68, 68, 0.1);
+      :deep(.el-slider__bar) {
+        height: 4px;
+        background: #4F46E5;
       }
-    }
 
-    &.save-btn {
-      background-color: rgba(16, 185, 129, 0.15);
-      color: #10B981;
-      border-color: rgba(16, 185, 129, 0.25);
-
-      &:hover:not(:disabled) {
-        background-color: rgba(16, 185, 129, 0.25);
+      :deep(.el-slider__button-wrapper) {
+        width: 20px;
+        height: 20px;
+        top: -8px;
       }
-    }
 
-    &.disabled {
-      opacity: 0.3;
-      cursor: not-allowed;
-    }
-  }
-
-  // 关闭按钮
-  .close-btn {
-    background-color: rgba(239, 68, 68, 0.08);
-    color: #EF4444;
-    border-color: rgba(239, 68, 68, 0.15);
-    border-radius: 4px;
-
-    &:hover {
-      background-color: rgba(239, 68, 68, 0.15);
+      :deep(.el-slider__button) {
+        width: 12px;
+        height: 12px;
+        border: 2px solid #4F46E5;
+        background: #0F172A;
+      }
     }
   }
 }
@@ -814,14 +860,10 @@ onUnmounted(() => {
 @media screen and (max-width: 900px) {
   .annotation-toolbar {
     bottom: 10px;
-    padding: 4px 8px;
     gap: 4px;
+    padding: 4px 8px;
 
-    .style-section {
-      display: none;
-    }
-
-    .toolbar-divider:nth-child(3) {
+    .style-group .size-slider {
       display: none;
     }
   }
@@ -829,7 +871,7 @@ onUnmounted(() => {
 
 @media screen and (max-width: 600px) {
   .annotation-toolbar {
-    .tools-section .btn-group:nth-child(2) {
+    .tool-group:nth-of-type(2) {
       display: none;
     }
   }

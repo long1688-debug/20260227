@@ -18,12 +18,11 @@ const DEFAULT_CONFIG = {
   server: { http_port: 8080, https_port: 8443, ws_port: 8082, public_host: '127.0.0.1' },
   license: { port: 8083, public_host: '127.0.0.1' },
   zlmediakit: { http_port: 801, rtmp_port: 1935, rtsp_port: 554, api_secret: '', host: '127.0.0.1' },
-  frontend: { vite_port: 5182, vite_host: '127.0.0.1' },
+  frontend: { vite_port: 5182, vite_host: '127.0.1' },
   teacher: { public_host: '127.0.0.1' },
   tcp_mjpeg: { port_range_start: 19000, port_range_end: 19099, ip_strategy: 'auto' },
   low_latency_player: { http_port: 18200, host: '127.0.0.1' },
-  inference: { port: 8000, host: '127.0.0.1' },
-  ollama: { host: '127.0.0.1' }
+  inference: { port: 8000, host: '127.0.0.1' }
 };
 
 function deepMerge(base, override) {

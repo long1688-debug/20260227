@@ -33,6 +33,19 @@
         </div>
       </transition>
 
+      <!-- 画面分配指示器（右上角，教师分配画面时显示） -->
+      <transition name="fade">
+        <div
+          v-if="assignedSources.length > 0"
+          class="assignment-indicator"
+        >
+          <span class="assignment-icon">📺</span>
+          <span class="assignment-text">
+            {{ assignmentMode === 'source' ? `指定画面: ${assignedSources.join(', ')}` : '合成画面' }}
+          </span>
+        </div>
+      </transition>
+
       <!-- 连接状态指示器（左上角，几秒后淡出） -->
       <transition name="fade">
         <div
@@ -482,6 +495,10 @@ const remoteDesktopActive = ref(false);
 const cameraActive = ref(false);
 const audioActive = ref(false);
 
+// 画面分配状态
+const assignedSources = ref([]);
+const assignmentMode = ref('canvas');
+
 const capabilities = computed(() => ({
   camera: true,
   remoteDesktop: config.allow_remote_desktop !== false,
@@ -562,6 +579,8 @@ const connectSignaling = () => {
             receiverId: config.receiver_id,
             timestamp: Date.now()
           }));
+        } else if (data.type === 'source-assignment') {
+          handleSourceAssignment(data);
         }
       } catch (e) {
         // ignore
@@ -656,6 +675,36 @@ const handleCapabilityChange = (capability, enabled) => {
   }
   reportCapability();
   showStatusBriefly(`${capability === 'remoteDesktop' ? '远程桌面' : capability === 'camera' ? '摄像头' : '音频'} ${enabled ? '已开启' : '已关闭'}`);
+};
+
+const handleSourceAssignment = (data) => {
+  const { sourceId, sourceIds, action } = data;
+
+  if (action === 'assign' && sourceId) {
+    if (!assignedSources.value.includes(sourceId)) {
+      assignedSources.value.push(sourceId);
+    }
+    assignmentMode.value = 'source';
+    showStatusBriefly(`已分配画面: ${sourceId}`);
+    console.log('[ReceiverView] 画面分配 - 指定:', sourceId);
+  } else if (action === 'batch-assign' && Array.isArray(sourceIds)) {
+    assignedSources.value = [...new Set([...assignedSources.value, ...sourceIds])];
+    assignmentMode.value = 'source';
+    showStatusBriefly(`已分配 ${sourceIds.length} 个画面`);
+    console.log('[ReceiverView] 画面分配 - 批量:', sourceIds);
+  } else if (action === 'unassign' && sourceId) {
+    assignedSources.value = assignedSources.value.filter(s => s !== sourceId);
+    if (assignedSources.value.length === 0) {
+      assignmentMode.value = 'canvas';
+    }
+    showStatusBriefly(`已取消画面: ${sourceId}`);
+    console.log('[ReceiverView] 画面分配 - 取消:', sourceId);
+  }
+
+  if (assignedSources.value.length === 0) {
+    assignmentMode.value = 'canvas';
+    showStatusBriefly('恢复合成画面');
+  }
 };
 
 const getNetworkQuality = () => {
@@ -1136,7 +1185,7 @@ let h264Decoder = null;
 let h264Canvas = null;
 let h264Img = null;
 let h264Unlisten = null;
-let h264KeyFramePending = true;
+const h264KeyFramePending = true;
 
 async function startH264TcpClient(host, port) {
   console.log('[H264] 启动 TCP 客户端:', host, port);
@@ -1161,8 +1210,8 @@ async function startH264TcpClient(host, port) {
       h264Decoder = new VideoDecoder({
         output: (frame) => {
           if (h264Canvas && h264Img) {
-            if (h264Canvas.width !== frame.width) h264Canvas.width = frame.width;
-            if (h264Canvas.height !== frame.height) h264Canvas.height = frame.height;
+            if (h264Canvas.width !== frame.width) {h264Canvas.width = frame.width;}
+            if (h264Canvas.height !== frame.height) {h264Canvas.height = frame.height;}
             h264Canvas.getContext('2d').drawImage(frame, 0, 0);
             h264Canvas.toBlob((blob) => {
               if (blob && h264Img) {
@@ -1187,7 +1236,7 @@ async function startH264TcpClient(host, port) {
 
     // 监听 H.264 数据事件（未配置时也送入，以便在首帧 SPS 处初始化解码器）
     h264Unlisten = await listen('h264-video-data', (event) => {
-      if (!h264Decoder) return;
+      if (!h264Decoder) {return;}
       const data = new Uint8Array(event.payload.data);
       feedH264Decoder(data);
     });
@@ -1219,7 +1268,7 @@ let h264DropCount = 0;
 
 function feedH264Decoder(data) {
   // WebCodecs VideoDecoder 需要完整的 Annex-B Access Unit（包含所有 NALU + start code）
-  if (!h264Decoder) return;
+  if (!h264Decoder) {return;}
 
   // 扫描本帧中的所有 NALU：判断关键帧，并寻找 SPS(7) 用于配置解码器
   let isKeyFrame = false;
@@ -1322,7 +1371,7 @@ onUnmounted(() => {
 .receiver-view {
   width: 100vw;
   height: 100vh;
-  background: #000;
+  background: var(--oem-app-bg, #05070C);
   overflow: hidden;
   position: relative;
 }
@@ -1334,7 +1383,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0a0a0a;
+  background: var(--oem-canvas-bg, #060A10);
   cursor: pointer; // 提示用户可以点击
 }
 
@@ -1354,7 +1403,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 20px;
   backdrop-filter: blur(10px);
   pointer-events: none;
@@ -1378,7 +1428,7 @@ onUnmounted(() => {
   }
 
   .status-text {
-    color: rgba(255, 255, 255, 0.9);
+    color: var(--oem-text, #D6DFE9);
     font-size: 12px;
     font-weight: 500;
   }
@@ -1412,6 +1462,38 @@ onUnmounted(() => {
   }
 }
 
+// ==================== 画面分配指示器 ====================
+.assignment-indicator {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(59, 130, 246, 0.25);
+  border: 1px solid rgba(59, 130, 246, 0.5);
+  border-radius: 24px;
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  z-index: 10;
+
+  .assignment-icon {
+    font-size: 18px;
+  }
+
+  .assignment-text {
+    color: #93c5fd;
+    font-size: 13px;
+    font-weight: 500;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 // ==================== 未连接/连接中覆盖层 ====================
 .disconnected-overlay,
 .connecting-overlay {
@@ -1422,38 +1504,38 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 20px;
-  background: rgba(0, 0, 0, 0.9);
+  background: var(--oem-app-bg, #05070C);
   z-index: 20;
 
   .loading-spinner,
   .connecting-spinner {
     width: 56px;
     height: 56px;
-    border: 4px solid rgba(255, 255, 255, 0.1);
-    border-top-color: #3b82f6;
+    border: 4px solid var(--oem-border, #1B2432);
+    border-top-color: var(--oem-primary, #3B82F6);
     border-radius: 50%;
     animation: spin 1s linear infinite;
   }
 
   .loading-text {
-    color: rgba(255, 255, 255, 0.9);
+    color: var(--oem-text, #D6DFE9);
     font-size: 18px;
     font-weight: 500;
   }
 
   .loading-detail {
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--oem-text-dim, #7D8DA1);
     font-size: 14px;
   }
 
   .connecting-text {
-    color: rgba(255, 255, 255, 0.8);
+    color: var(--oem-text, #D6DFE9);
     font-size: 16px;
   }
 }
 
 .connecting-overlay {
-  background: rgba(0, 0, 0, 0.8);
+  background: var(--oem-app-bg, #05070C);
 
   .connecting-spinner {
     width: 48px;
@@ -1474,11 +1556,11 @@ onUnmounted(() => {
   gap: 16px;
   z-index: 30;
   padding: 20px 24px;
-  background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(59, 130, 246, 0.3);
+  background: var(--oem-panel-bg, #0A0F18);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 20px;
   backdrop-filter: blur(16px);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(59, 130, 246, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
   user-select: none;
 }
 
@@ -1507,9 +1589,9 @@ onUnmounted(() => {
   }
 
   &--primary {
-    background: linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.9));
+    background: var(--oem-primary, #3B82F6);
     color: #fff;
-    border-color: rgba(59, 130, 246, 0.5);
+    border-color: var(--oem-primary, #3B82F6);
     box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3);
     padding: 14px 24px;
     font-size: 16px;
@@ -1517,7 +1599,8 @@ onUnmounted(() => {
     &:hover {
       transform: translateY(-2px);
       box-shadow: 0 6px 24px rgba(59, 130, 246, 0.5);
-      background: linear-gradient(135deg, rgba(59, 130, 246, 1), rgba(37, 99, 235, 1));
+      background: var(--oem-primary, #3B82F6);
+      filter: brightness(1.1);
     }
 
     &:active {
@@ -1525,33 +1608,33 @@ onUnmounted(() => {
     }
 
     &.active {
-      background: linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.9));
+      background: rgba(245, 158, 11, 0.9);
       border-color: rgba(245, 158, 11, 0.5);
       box-shadow: 0 4px 15px rgba(245, 158, 11, 0.3);
 
       &:hover {
-        background: linear-gradient(135deg, rgba(245, 158, 11, 1), rgba(217, 119, 6, 1));
+        background: rgba(245, 158, 11, 1);
         box-shadow: 0 6px 24px rgba(245, 158, 11, 0.5);
       }
     }
   }
 
   &--secondary {
-    background: rgba(30, 41, 59, 0.8);
-    color: rgba(255, 255, 255, 0.85);
-    border-color: rgba(71, 85, 105, 0.5);
+    background: var(--oem-hover, #16202E);
+    color: var(--oem-text, #D6DFE9);
+    border-color: var(--oem-border, #1B2432);
 
     &:hover {
-      background: rgba(59, 130, 246, 0.2);
-      border-color: rgba(59, 130, 246, 0.5);
-      color: #fff;
+      background: var(--oem-panel-bg-2, #0E1522);
+      border-color: var(--oem-primary, #3B82F6);
+      color: var(--oem-text, #D6DFE9);
     }
   }
 
   &--danger {
-    background: rgba(30, 41, 59, 0.8);
-    color: rgba(255, 255, 255, 0.85);
-    border-color: rgba(71, 85, 105, 0.5);
+    background: var(--oem-hover, #16202E);
+    color: var(--oem-text, #D6DFE9);
+    border-color: var(--oem-border, #1B2432);
 
     &:hover {
       background: rgba(239, 68, 68, 0.2);

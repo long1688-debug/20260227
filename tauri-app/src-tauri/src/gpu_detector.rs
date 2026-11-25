@@ -398,8 +398,10 @@ pub fn create_onnx_session_with_fallback(
         builder = builder
             .with_optimization_level(GraphOptimizationLevel::Level3)
             .map_err(|e| format!("配置优化级别失败: {e}"))?;
+        let model_bytes = std::fs::read(model_path)
+            .map_err(|e| format!("读取模型文件失败: {e}"))?;
         builder
-            .commit_from_file(model_path)
+            .commit_from_memory(&model_bytes)
             .map_err(|e| format!("加载 ONNX 模型失败: {e}"))
     };
 
@@ -424,11 +426,13 @@ pub fn create_onnx_session_with_fallback(
         "[Ort] 所有 GPU EP 均失败（最后错误: {:?}），回退 CPU",
         last_ep_error
     );
+    let model_bytes = std::fs::read(model_path.as_ref())
+        .map_err(|e| format!("读取模型文件失败(CPU 回退): {e}"))?;
     match Session::builder()
         .map_err(|e| format!("创建 SessionBuilder 失败: {e}"))?
         .with_optimization_level(GraphOptimizationLevel::Level3)
         .map_err(|e| format!("配置优化级别失败: {e}"))?
-        .commit_from_file(model_path.as_ref())
+        .commit_from_memory(&model_bytes)
         .map_err(|e| format!("加载 ONNX 模型失败(CPU 回退): {e}"))
     {
         Ok(session) => Ok((session, "CPU")),

@@ -27,12 +27,10 @@ pub fn close_window<R: Runtime>(window: Window<R>) {
 
 /// 退出整个应用（试用到期、用户主动退出等场景）
 /// 注意：不要用 window.close() 代替 —— 存在工具栏/接收端等子窗口时，
-/// 关闭主窗口后进程会残留；这里先清理 Python 推理服务再结束进程。
+/// 关闭主窗口后进程会残留；这里直接结束进程。
 #[tauri::command]
 pub fn exit_application(app_handle: AppHandle) {
     println!("[Commands] 应用退出请求，清理资源后结束进程");
-    #[cfg(feature = "ai-vision")]
-    crate::python_inference_manager::cleanup_on_exit(&app_handle);
     app_handle.exit(0);
 }
 
@@ -277,4 +275,213 @@ pub fn create_dir(path: PathBuf) -> Result<(), String> {
 #[tauri::command]
 pub fn get_app_version() -> Result<String, String> {
     Ok("6.0.0".to_string())
+}
+// ==================== 角色切换 ====================
+
+static APP_ROLE: std::sync::LazyLock<std::sync::RwLock<String>> =
+    std::sync::LazyLock::new(|| std::sync::RwLock::new("teacher".to_string()));
+
+static APP_ROLE_TEACHER_IP: std::sync::LazyLock<std::sync::RwLock<String>> =
+    std::sync::LazyLock::new(|| std::sync::RwLock::new(String::new()));
+
+#[tauri::command]
+pub fn switch_role(app_handle: AppHandle, role: String, teacher_ip: Option<String>) -> Result<bool, String> {
+    println!("[角色切换] 切换到: {}", role);
+    {
+        let mut current = APP_ROLE.write().map_err(|e| e.to_string())?;
+        *current = role.clone();
+    }
+    if let Some(ip) = &teacher_ip {
+        let mut tip = APP_ROLE_TEACHER_IP.write().map_err(|e| e.to_string())?;
+        *tip = ip.clone();
+    } else {
+        let mut tip = APP_ROLE_TEACHER_IP.write().map_err(|e| e.to_string())?;
+        *tip = String::new();
+    }
+
+    let title = if role == "student" {
+        "实训教学 - 学生端".to_string()
+    } else {
+        "实训教学 - 教师端".to_string()
+    };
+    if let Some(window) = app_handle.get_webview_window("main") {
+        let _ = window.set_title(&title);
+    }
+
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn get_current_role() -> Result<String, String> {
+    let current = APP_ROLE.read().map_err(|e| e.to_string())?;
+    Ok(current.clone())
+}
+
+#[tauri::command]
+pub fn get_target_teacher_ip() -> Result<String, String> {
+    let ip = APP_ROLE_TEACHER_IP.read().map_err(|e| e.to_string())?;
+    Ok(ip.clone())
+}
+
+// ==================== 多源分发与服务端会话追踪 ====================
+
+#[cfg(feature = "streaming-server")]
+use crate::distribution_manager::DistributionManager;
+#[cfg(feature = "streaming-server")]
+use crate::distribution_types::*;
+#[cfg(feature = "streaming-server")]
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+#[cfg(feature = "streaming-server")]
+/// 获取全局分发管理器实例
+fn get_distribution_manager() -> MutexGuard<'static, DistributionManager> {
+    static MANAGER: OnceLock<Mutex<DistributionManager>> = OnceLock::new();
+    let manager = MANAGER.get_or_init(|| Mutex::new(DistributionManager::new()));
+    manager.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(feature = "streaming-server")]
+/// 注册媒体源
+#[tauri::command]
+pub fn register_distribution_source(source: DistributionSource) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.register_source(source)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 更新媒体源信息
+#[tauri::command]
+pub fn update_distribution_source(id: String, name: String, render_type: String) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.update_source(&id, &name, &render_type)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 注销媒体源
+#[tauri::command]
+pub fn unregister_distribution_source(id: String) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.unregister_source(&id)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 获取所有媒体源
+#[tauri::command]
+pub fn get_distribution_sources() -> Vec<DistributionSource> {
+    let manager = get_distribution_manager();
+    manager.sources()
+}
+
+#[cfg(feature = "streaming-server")]
+/// 启动分发
+#[tauri::command]
+pub fn start_distribution(source_id: String, targets: Vec<String>) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.start_distribution(&source_id, targets)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 停止分发
+#[tauri::command]
+pub fn stop_distribution(source_id: String) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.stop(&source_id)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 停止所有分发
+#[tauri::command]
+pub fn stop_all_distributions() -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.stop_all();
+    Ok(())
+}
+
+/// 更新分发目标
+#[cfg(feature = "streaming-server")]
+#[tauri::command]
+pub fn update_distribution_targets(source_id: String, targets: Vec<String>) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.apply_targets(&source_id, targets, false)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 获取分发路由信息
+#[tauri::command]
+pub fn get_distribution_route(source_id: String) -> DistributionRoute {
+    let manager = get_distribution_manager();
+    manager.route(&source_id)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 获取期望目标
+#[tauri::command]
+pub fn get_desired_targets(source_id: String) -> Vec<String> {
+    let manager = get_distribution_manager();
+    manager.desired_targets(&source_id)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 获取接收端所有者
+#[tauri::command]
+pub fn get_receiver_owner(receiver_id: String) -> String {
+    let manager = get_distribution_manager();
+    manager.receiver_owner(&receiver_id)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 获取媒体源名称
+#[tauri::command]
+pub fn get_source_name(source_id: String) -> String {
+    let manager = get_distribution_manager();
+    manager.source_name(&source_id)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 获取运行中的媒体源数量
+#[tauri::command]
+pub fn get_running_source_count() -> usize {
+    let manager = get_distribution_manager();
+    manager.running_source_count()
+}
+
+#[cfg(feature = "streaming-server")]
+/// 获取分发统计信息
+#[tauri::command]
+pub fn get_distribution_stats() -> DistributionStats {
+    let manager = get_distribution_manager();
+    manager.get_stats()
+}
+
+#[cfg(feature = "streaming-server")]
+/// 检测冲突
+#[tauri::command]
+pub fn check_distribution_conflicts(source_id: String, targets: Vec<String>) -> Vec<DistributionConflict> {
+    let manager = get_distribution_manager();
+    manager.conflicts(&source_id, &targets)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 推送视频帧
+#[tauri::command]
+pub fn push_distribution_video_frame(source_id: String, data: Vec<u8>, width: u32, height: u32, stride: u32) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.push_video_frame(&source_id, &data, width, height, stride)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 推送音频帧
+#[tauri::command]
+pub fn push_distribution_audio_frame(source_id: String, data: Vec<u8>) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.push_audio_frame(&source_id, &data)
+}
+
+#[cfg(feature = "streaming-server")]
+/// 设置最大通道数
+#[tauri::command]
+pub fn set_max_distribution_channels(max: usize) -> Result<(), String> {
+    let mut manager = get_distribution_manager();
+    manager.set_max_channels(max);
+    Ok(())
 }

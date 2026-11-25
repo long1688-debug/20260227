@@ -1,3 +1,4 @@
+use crate::credential_crypto;
 use crate::rtsp_resolver;
 use rusqlite::{params, Connection, OptionalExtension, Result};
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,12 @@ impl CameraDatabase {
     pub fn save_camera(&self, camera: &NetworkCameraConfig) -> Result<()> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
 
+        let encrypted_password = camera.password.as_ref().and_then(|p| {
+            if p.is_empty() { Some(String::new()) } else {
+                credential_crypto::encrypt_password(p).ok()
+            }
+        }).unwrap_or_default();
+
         conn.execute(
             "INSERT OR REPLACE INTO network_cameras
              (id, name, protocol, stream_url, onvif_url, need_auth, username, password, resolution, status, created_at, updated_at)
@@ -93,7 +100,7 @@ impl CameraDatabase {
                 &camera.onvif_url.as_ref().unwrap_or(&String::new()),
                 &(if camera.need_auth { 1 } else { 0 }),
                 &camera.username.as_ref().unwrap_or(&String::new()),
-                &camera.password.as_ref().unwrap_or(&String::new()),
+                &encrypted_password,
                 &camera.resolution.as_ref().unwrap_or(&String::new()),
                 &camera.status,
                 &camera.created_at,
@@ -114,6 +121,12 @@ impl CameraDatabase {
         )?;
 
         let cameras = stmt.query_map([], |row| {
+            let stored_password: Option<String> = row.get(7)?;
+            let decrypted_password = stored_password
+                .as_ref()
+                .filter(|p| !p.is_empty())
+                .and_then(|p| credential_crypto::decrypt_password(p).ok())
+                .or_else(|| stored_password.clone());
             Ok(NetworkCameraConfig {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -122,7 +135,7 @@ impl CameraDatabase {
                 onvif_url: row.get(4)?,
                 need_auth: row.get::<_, i32>(5)? != 0,
                 username: row.get(6)?,
-                password: row.get(7)?,
+                password: decrypted_password,
                 resolution: row.get(8)?,
                 status: row.get(9)?,
                 created_at: row.get(10)?,
@@ -149,6 +162,12 @@ impl CameraDatabase {
 
         let camera = stmt
             .query_row([id], |row| {
+                let stored_password: Option<String> = row.get(7)?;
+                let decrypted_password = stored_password
+                    .as_ref()
+                    .filter(|p| !p.is_empty())
+                    .and_then(|p| credential_crypto::decrypt_password(p).ok())
+                    .or_else(|| stored_password.clone());
                 Ok(NetworkCameraConfig {
                     id: row.get(0)?,
                     name: row.get(1)?,
@@ -157,7 +176,7 @@ impl CameraDatabase {
                     onvif_url: row.get(4)?,
                     need_auth: row.get::<_, i32>(5)? != 0,
                     username: row.get(6)?,
-                    password: row.get(7)?,
+                    password: decrypted_password,
                     resolution: row.get(8)?,
                     status: row.get(9)?,
                     created_at: row.get(10)?,

@@ -116,6 +116,12 @@
 
     <!-- 属性面板对话框 -->
     <SourcePropertiesDialog ref="propertiesDialogRef" />
+
+    <!-- 视频分发对话框 -->
+    <DistributeDialog
+      v-model="distributeDialogVisible"
+      :source="distributeSource"
+    />
   </div>
 </template>
 
@@ -134,6 +140,7 @@ import CanvasSourceItem from './CanvasSourceItem.vue';
 import LayerPanel from './LayerPanel.vue';
 import ContextMenu from './CanvasContextMenu.vue';
 import SourcePropertiesDialog from './SourcePropertiesDialog.vue';
+import DistributeDialog from '../dialogs/DistributeDialog.vue';
 import MindMapEditor from './contents/MindMapEditor.vue';
 
 const canvasStore = useCanvasStore();
@@ -170,6 +177,10 @@ const mindmapEditDialog = reactive({
   data: null
 });
 const mindmapEditorRef = ref(null);
+
+// 视频分发对话框状态
+const distributeDialogVisible = ref(false);
+const distributeSource = ref(null);
 
 // 文档类型标识
 const documentTypes = ['ppt', 'word', 'pdf', 'mindmap', 'webpage', 'document', 'text', 'image'];
@@ -603,9 +614,20 @@ const handleContextMenuAction = ({ action, source }) => {
     case 'toggleSegmentation':
       sourceStore.triggerSegmentationToggle(source.id);
       break;
+    case 'distribute':
+      openDistributeDialog(source);
+      break;
   }
 
   closeContextMenu();
+};
+
+/**
+ * 打开视频分发对话框
+ */
+const openDistributeDialog = (source) => {
+  distributeSource.value = source || null;
+  distributeDialogVisible.value = true;
 };
 
 /**

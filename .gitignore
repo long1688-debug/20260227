@@ -61,3 +61,6 @@ server/license_data/keys/license_private_key_*.bin
 **/*.class
 **/*.pyc
 .trae/documents
+# 安装包产物（根目录生成的 Setup exe，不提交版本库）
+*-Setup-*.exe
+CUDA-Acceleration-Setup-*.exe

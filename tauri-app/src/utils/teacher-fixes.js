@@ -234,7 +234,8 @@ const webFeatures = ref([
   { id: 'student', name: '学生实训', icon: '👨‍🎓', enabled: true },
   { id: 'teacher', name: '教师管理', icon: '👨‍🏫', enabled: true },
   { id: 'vision', name: '视觉分析', icon: '👁️', enabled: true },
-  { id: 'api', name: 'API 测试', icon: '🔌', enabled: true }
+  { id: 'api', name: 'API 测试', icon: '🔌', enabled: true },
+  { id: 'subtitle', name: '字幕生成器', icon: '📝', enabled: true }
 ]);
 
 // 任务功能方法

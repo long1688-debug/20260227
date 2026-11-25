@@ -274,10 +274,13 @@ pub fn generate_machine_code() -> String {
 
 #[cfg(target_os = "windows")]
 fn get_baseboard_serial() -> Option<String> {
-    let output = std::process::Command::new("wmic")
-        .args(["baseboard", "get", "serialnumber", "/value"])
-        .output()
-        .ok()?;
+    let mut cmd = std::process::Command::new("wmic");
+    cmd.args(["baseboard", "get", "serialnumber", "/value"]);
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd.output().ok()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     for line in stdout.lines() {
         if let Some(value) = line.strip_prefix("SerialNumber=") {
@@ -306,12 +309,15 @@ fn get_mac_address() -> String {
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
-        let output = Command::new("getmac")
-            .arg("/NH")
+        let mut cmd = Command::new("getmac");
+        cmd.arg("/NH")
             .arg("/FO")
-            .arg("CSV")
-            .output()
-            .ok();
+            .arg("CSV");
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let output = cmd.output().ok();
 
         if let Some(output) = output {
             let stdout = String::from_utf8_lossy(&output.stdout);
@@ -543,6 +549,7 @@ fn start_trial(registration_file: &PathBuf) -> Result<RegistrationStatus, String
 // TRIAL_MINUTES 分钟试用，不再复用或锁死旧试用记录。
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActivateRequest {
     pub registration_code: String,
     pub user_name: String,
@@ -774,6 +781,23 @@ pub async fn activate_registration(
             info: Some(registration_info),
             error_code: None,
         });
+    }
+
+    // SN 短码在线激活：16 位纯字母数字（无 - 分隔）走 /api/activate-by-sn 查表，
+    // 含 - 分隔的长签名码走上方 parse_license_code 路径离线/在线验签
+    if is_sn_code(&request.registration_code) {
+        let sn_product = request
+            .product
+            .clone()
+            .unwrap_or_else(|| DEFAULT_ACTIVATE_PRODUCT.to_string());
+        return activate_by_sn_online(
+            &request.registration_code,
+            &request.user_name,
+            &machine_code,
+            &sn_product,
+            &server_url,
+        )
+        .await;
     }
 
     if is_legacy_code(&request.registration_code) {
@@ -1055,7 +1079,8 @@ async fn activate_online(
     // 在线验证逻辑
     // 使用传入的服务器地址或默认地址
 
-    // 构建请求体
+    // 构建请求体（含本机 MAC 地址，服务器审计记录机器码+MAC）
+    let mac_address = get_mac_address();
     let request_body = serde_json::json!({
         "registrationCode": registration_code,
         "machineCode": machine_code,
@@ -1063,7 +1088,8 @@ async fn activate_online(
         "product": product,
         "platform": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
-        "timestamp": chrono::Utc::now().timestamp()
+        "timestamp": chrono::Utc::now().timestamp(),
+        "mac_address": mac_address
     });
 
     // 发送在线验证请求（授权管理端激活端点）
@@ -1159,6 +1185,116 @@ async fn activate_online(
                 error_code: None,
             })
         }
+    }
+}
+
+/// 判断是否为 SN 短码：16 位纯字母数字（无 - 分隔），与长签名码（含 -）区分
+fn is_sn_code(code: &str) -> bool {
+    code.len() == 16 && code.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// SN 短码在线激活：16 位纯随机 SN 查服务端 signed-codes.json 表，
+/// 服务器校验未激活/已绑定本机/未过期/产品匹配后回填绑定信息。
+/// 与长码离线验签并存：用户输入 16 位纯字母数字走本函数，含 - 分隔走长码路径。
+async fn activate_by_sn_online(
+    sn: &str,
+    user_name: &str,
+    machine_code: &str,
+    product: &str,
+    server_url: &str,
+) -> Result<ActivationResult, String> {
+    let mac_address = get_mac_address();
+    let request_body = serde_json::json!({
+        "sn": sn,
+        "machine_id": machine_code,
+        "mac_address": mac_address,
+        "product": product
+    });
+
+    match send_online_request(server_url, "/api/activate-by-sn", &request_body).await {
+        Ok(response) => {
+            if let Some(success) = response.get("success").and_then(|v| v.as_bool()) {
+                if success {
+                    let license_type = response
+                        .get("license_type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("temporary")
+                        .to_string();
+                    let expiry_date = if license_type == "permanent" {
+                        None
+                    } else {
+                        response
+                            .get("expiry_date")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string())
+                    };
+                    let registration_info = RegistrationInfo {
+                        activated: true,
+                        machine_code: machine_code.to_string(),
+                        registration_code: Some(sn.to_string()),
+                        user_name: user_name.to_string(),
+                        license_type,
+                        trial_months: None,
+                        register_date: Some(chrono::Utc::now().to_rfc3339()),
+                        expiry_date,
+                        device_count: 1,
+                        signature: None,
+                        payload: None,
+                        key_id: None,
+                    };
+                    return Ok(ActivationResult {
+                        success: true,
+                        message: "激活成功".to_string(),
+                        info: Some(registration_info),
+                        error_code: None,
+                    });
+                } else {
+                    let error_code = response
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let message = match error_code.as_deref() {
+                        Some("ALREADY_BOUND") => {
+                            let bound = response
+                                .get("bound_machine_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("未知");
+                            format!("该授权码已绑定其他机器: {}", bound)
+                        }
+                        Some("SN_NOT_FOUND") => "授权码(SN)不存在".to_string(),
+                        Some("EXPIRED") => "授权码已过期，请续期或重新申请".to_string(),
+                        Some("PRODUCT_MISMATCH") => response
+                            .get("message")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("产品不匹配")
+                            .to_string(),
+                        _ => response
+                            .get("message")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("激活失败")
+                            .to_string(),
+                    };
+                    return Ok(ActivationResult {
+                        success: false,
+                        message,
+                        info: None,
+                        error_code,
+                    });
+                }
+            }
+            Ok(ActivationResult {
+                success: false,
+                message: "服务器响应格式错误".to_string(),
+                info: None,
+                error_code: None,
+            })
+        }
+        Err(e) => Ok(ActivationResult {
+            success: false,
+            message: format!("网络连接失败: {} - 请检查网络或使用离线注册码", e),
+            info: None,
+            error_code: None,
+        }),
     }
 }
 

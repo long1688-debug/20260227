@@ -277,7 +277,7 @@ function stopH264() {
   width: 100%;
   height: 100%;
   position: relative;
-  background: #000;
+  background: var(--oem-canvas-bg, #060A10);
 }
 .player-container {
   width: 100%;
@@ -292,13 +292,13 @@ function stopH264() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #000;
+  background: var(--oem-canvas-bg, #060A10);
 }
 .loading-spinner {
   width: 48px;
   height: 48px;
-  border: 4px solid #333;
-  border-top-color: #fff;
+  border: 4px solid var(--oem-border, #1B2432);
+  border-top-color: var(--oem-primary, #3B82F6);
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }

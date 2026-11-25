@@ -41,6 +41,15 @@
       <span>{{ segmentationEnabled ? '关闭抠像' : '开启抠像' }}</span>
     </div>
 
+    <!-- 视频分发（类似视频交叉矩阵） -->
+    <div
+      class="menu-item"
+      @click="handleAction('distribute')"
+    >
+      <el-icon><Share /></el-icon>
+      <span>视频分发</span>
+    </div>
+
     <!-- 图层操作（仅自由布局模式） -->
     <template v-if="mode === 'free'">
       <el-divider style="margin: 4px 0" />
@@ -107,9 +116,8 @@
       <span>{{ source.visible !== false ? '隐藏' : '显示' }}</span>
     </div>
 
-    <!-- 锁定/解锁（仅自由布局模式） -->
+    <!-- 锁定/解锁 -->
     <div
-      v-if="mode === 'free'"
       class="menu-item"
       @click="handleAction('toggleLock')"
     >
@@ -144,7 +152,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
   Delete, Top, Bottom, SortUp, SortDown,
   Hide, View, Lock, Unlock, FullScreen, Setting,
-  MagicStick, Brush
+  MagicStick, Brush, Share
 } from '@element-plus/icons-vue';
 import { useSourceStore } from '@/stores/sourceStore';
 

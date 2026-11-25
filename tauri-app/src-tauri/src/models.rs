@@ -287,71 +287,22 @@ pub fn read_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, S
 }
 
 // ==================== ReID（重识别）模型下载 ====================
+// ⚠️ 已移除 person_reid_youtu_2021nov.onnx（许可证不明），改用传统颜色直方图算法
+// 以下函数保留为兼容前端调用，实际不再需要下载模型
 
-/// ReID 模型文件名（用于 AI 抠像目标人锁定/重识别）
-/// 采用 OpenCV Zoo 官方托管的 Youtu ReID Baseline（768 维特征，256x128 输入）
-const REID_MODEL_FILE: &str = "person_reid_youtu_2021nov.onnx";
+/// ReID 模型文件名（已废弃，改用传统算法）
+// const REID_MODEL_FILE: &str = "person_reid_youtu_2021nov.onnx";
 
-/// 下载 Youtu ReID 模型（离线模式：仅检查本地是否存在）
+/// 下载 ReID 模型（已废弃，传统算法无需下载）
 #[tauri::command]
 pub async fn download_reid_model(app_handle: tauri::AppHandle) -> Result<String, String> {
-    let models_dir = get_models_dir(&app_handle)?;
-    if !models_dir.exists() {
-        fs::create_dir_all(&models_dir)
-            .map_err(|e| format!("Failed to create models directory: {}", e))?;
-    }
-
-    let model_path = models_dir.join(REID_MODEL_FILE);
-
-    // 如果文件已存在且非空，直接返回
-    if model_path.exists() {
-        if let Ok(meta) = fs::metadata(&model_path) {
-            if meta.len() > 1_000_000 {
-                let _ = app_handle.emit("reid-download-progress", serde_json::json!({
-                    "progress": 100,
-                    "status": "completed",
-                    "current_file": REID_MODEL_FILE,
-                }));
-                println!("[模型] ReID 本地模型已存在: {:?}", model_path);
-                return Ok(model_path.to_string_lossy().to_string());
-            }
-        }
-    }
-
-    // 离线模式：模型不存在时直接报错，不尝试远程下载
-    let _ = app_handle.emit("reid-download-progress", serde_json::json!({
-        "progress": 0,
-        "status": "error",
-        "error": format!("离线模式：模型 {} 不存在，请预装到 models/ 目录", REID_MODEL_FILE),
-    }));
-
-    Err(format!(
-        "离线模式：模型 {} 不存在。请将模型文件预装到 {} 目录后重试。",
-        REID_MODEL_FILE,
-        models_dir.display()
-    ))
+    println!("[模型] ReID 模型下载已废弃，使用传统颜色直方图算法");
+    Ok("传统算法无需下载模型".to_string())
 }
 
-/// 检查 Youtu ReID 模型是否已下载完成
-/// 同时检查项目根目录（向上遍历）和 app_data_dir
+/// 检查 ReID 模型是否已下载（已废弃，传统算法始终可用）
 #[tauri::command]
 pub fn check_reid_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
-    // 1. 从 exe 路径向上遍历查找项目 models/ 目录
-    if find_project_model_path(REID_MODEL_FILE).is_some() {
-        return Ok(true);
-    }
-
-    // 2. 检查 app_data_dir/models/
-    let models_dir = get_models_dir(&app_handle)?;
-    let model_path = models_dir.join(REID_MODEL_FILE);
-
-    if model_path.exists() {
-        if let Ok(meta) = fs::metadata(&model_path) {
-            if meta.len() > 1_000_000 {
-                println!("[模型检查] 找到 ReID 应用数据目录模型: {:?}", model_path);
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
+    // 传统算法无需模型，始终返回 true
+    Ok(true)
 }

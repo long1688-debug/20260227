@@ -93,7 +93,8 @@ function resetConfig() {
 .settings-view {
   width: 100%;
   height: 100%;
-  background: #f5f5f5;
+  background: var(--oem-app-bg, #05070C);
+  color: var(--oem-text, #D6DFE9);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -103,14 +104,14 @@ function resetConfig() {
   display: flex;
   align-items: center;
   padding: 16px 20px;
-  background: #fff;
-  border-bottom: 1px solid #e0e0e0;
+  background: var(--oem-panel-bg, #0A0F18);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 }
 
 .back-btn {
   margin-right: 16px;
   padding: 8px 16px;
-  background: #409eff;
+  background: var(--oem-primary, #3B82F6);
   color: #fff;
   border: none;
   border-radius: 4px;
@@ -118,12 +119,12 @@ function resetConfig() {
 }
 
 .back-btn:active {
-  background: #3a8ee6;
+  filter: brightness(0.9);
 }
 
 .settings-header h1 {
   font-size: 18px;
-  color: #333;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .settings-content {
@@ -135,9 +136,14 @@ function resetConfig() {
 }
 
 .settings-form {
-  background: #fff;
-  padding: 20px;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
+  padding: 20px;
+
+  :deep(.el-form-item__label) {
+    color: var(--oem-text-dim, #7D8DA1);
+  }
 }
 
 .settings-actions {

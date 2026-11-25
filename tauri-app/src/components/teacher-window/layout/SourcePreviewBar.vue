@@ -65,7 +65,7 @@
                   :max="videoDuration[source.id] || 100"
                   @input="onProgressInput($event, source)"
                   @change="onProgressChange($event, source)"
-                />
+                >
                 <span class="progress-time">{{ formatTime(videoProgress[source.id] || 0) }} / {{ formatTime(videoDuration[source.id] || 0) }}</span>
               </div>
             </template>
@@ -347,7 +347,7 @@ let previewRecorders = [] // 存储所有活跃的 MediaRecorder 实例
 let pendingBlobs = [] // 停止录制后待保存的 Blob 数据
 
 // 可录制的信号源类型
-const recordableSourceTypes = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera', 'remoteDesktop', 'remote_desktop', 'screen', 'mobileScreen']
+const recordableSourceTypes = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteDesktop', 'remote_desktop', 'screen', 'mobileScreen']
 
 /**
  * 切换预览区域统一录制
@@ -586,14 +586,6 @@ const emit = defineEmits([
   'edit-mindmap'
 ])
 
-/**
- * 清理 URL 中的反引号和多余空格
- */
-function cleanUrl(url) {
-  if (!url) {return url;}
-  return url.trim().replace(/^`\s*/, '').replace(/\s*`$/, '');
-}
-
 // 状态定义
 const selectedSourceId = ref(null)
 const isDragging = ref(false)
@@ -813,11 +805,6 @@ const getSourceTypeTag = (type) => {
     mobileScreen: 'danger'
   }
   return tags[type] || 'info'  // 默认返回 'info' 而不是空字符串
-}
-
-// 视频元数据加载完成
-const onVideoLoadedMetadata = (source) => {
-  console.log(`视频 "${source.name}" 元数据加载完成`)
 }
 
 // 🎯 统一处理视频事件并发出给父组件
@@ -1408,8 +1395,8 @@ defineExpose({
   width: 100%;
   height: 100%;
   min-height: 0;         // 🎯 关键修复：允许收缩到任意高度
-  background: var(--bg-secondary, #1B263B);
-  border-top: 1px solid var(--border-color, #415A77);
+  background: var(--bg-secondary, #0A0F18);
+  border-top: 1px solid var(--border-color, #16202E);
   border-radius: 8px;
 }
 
@@ -1418,7 +1405,7 @@ defineExpose({
   flex: 1;
   min-height: 0;         // 🎯 关键修复：允许flex子元素正常收缩
   overflow-x: auto;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 10px 12px;
 }
 
@@ -1432,8 +1419,8 @@ defineExpose({
     width: 220px;
     height: 100%;
     flex: 0 0 220px;
-    background: var(--bg-primary, #0D1B2A);
-    border: 2px solid var(--border-color, #415A77);
+    background: var(--bg-primary, #05070C);
+    border: 2px solid var(--border-color, #16202E);
     border-radius: 8px;
     overflow: hidden;
     cursor: move;
@@ -1448,12 +1435,12 @@ defineExpose({
     -webkit-tap-highlight-color: transparent;
 
     &:hover {
-      border-color: var(--color-primary, #4CC9F0);
-      box-shadow: 0 2px 8px rgba(76, 201, 240, 0.2);
+      border-color: var(--color-primary, #3B82F6);
+      box-shadow: 0 2px 8px rgba(59, 130, 246, 0.2);
     }
 
     &.selected {
-      border-color: var(--color-primary, #4CC9F0);
+      border-color: var(--color-primary, #3B82F6);
     }
 
     &.dragging {
@@ -1475,7 +1462,7 @@ defineExpose({
 
     .hint {
       font-size: 12px;
-      color: var(--text-secondary, #ADB5BD);
+      color: var(--text-secondary, #7D8DA1);
       margin-top: 8px;
     }
   }
@@ -1509,29 +1496,29 @@ defineExpose({
 
     .progress-slider {
       flex: 1;
-      height: 4px;
+      height: 8px;
       -webkit-appearance: none;
       appearance: none;
       background: rgba(255, 255, 255, 0.3);
-      border-radius: 2px;
+      border-radius: 4px;
       outline: none;
       cursor: pointer;
 
       &::-webkit-slider-thumb {
         -webkit-appearance: none;
         appearance: none;
-        width: 12px;
-        height: 12px;
+        width: 24px;
+        height: 24px;
         border-radius: 50%;
-        background: var(--color-primary, #4CC9F0);
+        background: var(--color-primary, #3B82F6);
         cursor: pointer;
       }
 
       &::-moz-range-thumb {
-        width: 12px;
-        height: 12px;
+        width: 24px;
+        height: 24px;
         border-radius: 50%;
-        background: var(--color-primary, #4CC9F0);
+        background: var(--color-primary, #3B82F6);
         cursor: pointer;
         border: none;
       }
@@ -1579,7 +1566,7 @@ defineExpose({
 
       .hint-text {
         font-size: 12px;
-        color: var(--text-secondary, #ADB5BD);
+        color: var(--text-secondary, #7D8DA1);
       }
     }
   }
@@ -1616,17 +1603,17 @@ defineExpose({
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: var(--bg-primary, #0D1B2A);
+      background: var(--bg-primary, #05070C);
 
       .el-icon {
         font-size: 48px;
-        color: var(--text-secondary, #ADB5BD);
+        color: var(--text-secondary, #7D8DA1);
         margin-bottom: 8px;
       }
 
       span {
         font-size: 12px;
-        color: var(--text-secondary, #ADB5BD);
+        color: var(--text-secondary, #7D8DA1);
         text-align: center;
         padding: 0 8px;
         overflow: hidden;
@@ -1646,17 +1633,17 @@ defineExpose({
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: var(--bg-primary, #0D1B2A);
+    background: var(--bg-primary, #05070C);
 
     .el-icon {
       font-size: 48px;
-      color: var(--text-secondary, #ADB5BD);
+      color: var(--text-secondary, #7D8DA1);
       margin-bottom: 8px;
     }
 
     span {
       font-size: 14px;
-      color: var(--text-secondary, #ADB5BD);
+      color: var(--text-secondary, #7D8DA1);
     }
   }
 
@@ -1671,15 +1658,10 @@ defineExpose({
     flex-direction: column;
     justify-content: flex-start;
     padding: 8px;
-    opacity: 0;
+    opacity: 1;
     transition: opacity 0.2s ease;
     z-index: 10;
-    pointer-events: none;
-
-    .preview-item:hover & {
-      opacity: 1;
-      pointer-events: auto;
-    }
+    pointer-events: auto;
   }
 
   // 🎯 操作按钮区域（视频下方）
@@ -1689,8 +1671,8 @@ defineExpose({
     align-items: center;
     gap: 8px;
     padding: 8px;
-    background: var(--bg-primary, #0D1B2A);
-    border-top: 1px solid var(--border-color, #415A77);
+    background: var(--bg-primary, #05070C);
+    border-top: 1px solid var(--border-color, #16202E);
 
     .el-button {
       pointer-events: auto !important;

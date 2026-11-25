@@ -1,7 +1,9 @@
 <template>
   <div class="expert-library-panel">
     <div class="panel-header">
-      <h3 class="panel-title">📚 专家动作库</h3>
+      <h3 class="panel-title">
+        📚 专家动作库
+      </h3>
       <div class="panel-actions">
         <el-button
           size="small"
@@ -44,7 +46,9 @@
             </el-tag>
           </div>
           <div class="scenario-category">
-            <el-tag size="small">{{ scenario.category }}</el-tag>
+            <el-tag size="small">
+              {{ scenario.category }}
+            </el-tag>
           </div>
           <div class="scenario-description">
             {{ scenario.description }}
@@ -104,10 +108,22 @@
         </el-form-item>
         <el-form-item label="场景分类">
           <el-select v-model="scenarioForm.category">
-            <el-option label="实验操作" value="实验操作" />
-            <el-option label="体育动作" value="体育动作" />
-            <el-option label="舞蹈编排" value="舞蹈编排" />
-            <el-option label="其他" value="其他" />
+            <el-option
+              label="实验操作"
+              value="实验操作"
+            />
+            <el-option
+              label="体育动作"
+              value="体育动作"
+            />
+            <el-option
+              label="舞蹈编排"
+              value="舞蹈编排"
+            />
+            <el-option
+              label="其他"
+              value="其他"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="场景描述">
@@ -120,7 +136,9 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showCreateDialog = false">取消</el-button>
+        <el-button @click="showCreateDialog = false">
+          取消
+        </el-button>
         <el-button
           type="primary"
           @click="saveScenario"
@@ -143,7 +161,9 @@
         placeholder="粘贴JSON格式的场景数据"
       />
       <template #footer>
-        <el-button @click="showImportDialog = false">取消</el-button>
+        <el-button @click="showImportDialog = false">
+          取消
+        </el-button>
         <el-button
           type="primary"
           @click="importScenario"
@@ -308,7 +328,7 @@ function importScenario() {
   flex-direction: column;
   height: 100%;
   padding: 12px;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -334,7 +354,7 @@ function importScenario() {
 .panel-title {
   font-size: 14px;
   font-weight: 600;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
   margin: 0;
 }
 
@@ -350,8 +370,8 @@ function importScenario() {
 }
 
 .scenario-card {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 6px;
   padding: 12px;
   cursor: pointer;
@@ -387,7 +407,7 @@ function importScenario() {
 
 .scenario-description {
   font-size: 11px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-bottom: 8px;
   line-height: 1.4;
 }
@@ -396,7 +416,7 @@ function importScenario() {
   display: flex;
   gap: 12px;
   font-size: 11px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   margin-bottom: 8px;
 }
 
@@ -416,7 +436,7 @@ function importScenario() {
   align-items: center;
   justify-content: center;
   padding: 40px 20px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 
   p {
     margin-bottom: 12px;

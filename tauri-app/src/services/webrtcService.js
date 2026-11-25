@@ -2,6 +2,7 @@
  * WebRTC 视频会议服务
  * 提供 P2P 视频通话和信令连接功能
  */
+import { sanitizeSdp } from './sdp-utils'
 
 class WebRTCService {
   constructor() {
@@ -43,10 +44,15 @@ class WebRTCService {
    */
   async initialize(config = {}) {
     try {
-      console.log('[WebRTC] 正在连接信令服务器:', this.socketUrl)
+      // 使用传入的URL或默认地址
+      const socketUrl = (typeof config === 'string' && config)
+        ? config
+        : (config?.url || this.socketUrl);
+
+      console.log('[WebRTC] 正在连接信令服务器:', socketUrl)
 
       // 初始化WebSocket连接
-      this.socket = new WebSocket(this.socketUrl)
+      this.socket = new WebSocket(socketUrl)
 
       // 初始化连接状态
       this.connected = false
@@ -98,9 +104,9 @@ class WebRTCService {
 
     // 发送加入会议请求
     this.send({
-      type: 'join',
-      meetingId: meeting.id,
-      meetingName: meeting.name,
+      type: 'join-room',
+      roomId: meeting.id,
+      name: meeting.name,
       password: meeting.password
     })
 
@@ -145,33 +151,48 @@ class WebRTCService {
     const { type, from, to } = message
 
     switch (type) {
-      case 'joined':
+      case 'room-joined':
+        this.participantId = message.participantId || from
         console.log('[WebRTC] 已加入会议, 参会者ID:', this.participantId)
-        this.participantId = from
-        // 通知回调
         if (this.onParticipantJoin) {
-          this.onParticipantJoin({ id: from, name: message.name || '我' })
+          this.onParticipantJoin({ id: this.participantId, name: '我' })
+        }
+        // 房间已有参与者，为每个创建 P2P 连接并发送 offer
+        if (message.participants) {
+          for (const p of message.participants) {
+            if (p.id !== this.participantId) {
+              if (this.onParticipantJoin) {
+                this.onParticipantJoin({ id: p.id, name: p.name || `参会者-${p.id.slice(-4)}` })
+              }
+              await this.createPeerConnection(p.id)
+              await this.sendOffer(p.id)
+            }
+          }
         }
         break
 
-      case 'participant-joined':
-        console.log('[WebRTC] 新参会者加入:', from)
+      case 'peer-joined': {
+        const peerId = message.peerId || from
+        console.log('[WebRTC] 新参会者加入:', peerId)
         if (this.onParticipantJoin) {
-          this.onParticipantJoin({ id: from, name: message.name || `参会者-${from.slice(-4)}` })
+          this.onParticipantJoin({ id: peerId, name: message.name || `参会者-${peerId.slice(-4)}` })
         }
         // 为新参会者创建 P2P 连接
-        await this.createPeerConnection(from)
+        await this.createPeerConnection(peerId)
         // 发送 offer
-        await this.sendOffer(from)
+        await this.sendOffer(peerId)
         break
+      }
 
-      case 'participant-left':
-        console.log('[WebRTC] 参会者离开:', from)
+      case 'peer-left': {
+        const leftId = message.peerId || from
+        console.log('[WebRTC] 参会者离开:', leftId)
         if (this.onParticipantLeave) {
-          this.onParticipantLeave(from)
+          this.onParticipantLeave(leftId)
         }
-        this.closePeerConnection(from)
+        this.closePeerConnection(leftId)
         break
+      }
 
       case 'offer':
         await this.handleOffer(from, message)
@@ -202,12 +223,20 @@ class WebRTCService {
 
     console.log('[WebRTC] 创建 P2P 连接:', peerId)
 
-    const config = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-      ]
+    const iceServers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ]
+    // 可选 TURN 服务器（从环境变量配置，用于 NAT 穿透）
+    const turnUrl = import.meta.env?.VITE_TURN_URL
+    if (turnUrl) {
+      iceServers.push({
+        urls: turnUrl,
+        username: import.meta.env?.VITE_TURN_USER || '',
+        credential: import.meta.env?.VITE_TURN_PASS || ''
+      })
     }
+    const config = { iceServers }
 
     const peerConnection = new RTCPeerConnection(config)
 
@@ -285,10 +314,8 @@ class WebRTCService {
     }
 
     const pc = this.peers.get(from)
-    if (pc && pc.signalingState !== 'stable') {
+    if (pc && pc.signalingState === 'stable') {
       try {
-        // 使用 SDP 规整，避免不合法候选导致浏览器抛错
-        const { sanitizeSdp } = require('@/services/sdp-utils');
         const sdpObj = message.offer || message.sdp || message;
         const sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
         const sanitized = sanitizeSdp(sdpText);
@@ -317,7 +344,6 @@ class WebRTCService {
     const peerConnection = this.peers.get(from)
     if (peerConnection) {
       try {
-        const { sanitizeSdp } = require('@/services/sdp-utils');
         const sdpObj = message.answer || message.sdp || message;
         const sdpText = typeof sdpObj === 'string' ? sdpObj : (sdpObj.sdp || '');
         const sanitized = sanitizeSdp(sdpText);
@@ -455,9 +481,11 @@ class WebRTCService {
   on(event, callback) {
     switch (event) {
       case 'participant-join':
+      case 'peer-joined':
         this.onParticipantJoin = callback
         break
       case 'participant-leave':
+      case 'peer-left':
         this.onParticipantLeave = callback
         break
       case 'remote-stream':
@@ -469,6 +497,82 @@ class WebRTCService {
       default:
         console.warn('[WebRTC] 未知事件类型:', event)
     }
+  }
+
+  /**
+   * 移除回调函数
+   */
+  off(event) {
+    switch (event) {
+      case 'participant-join':
+      case 'peer-joined':
+        this.onParticipantJoin = null
+        break
+      case 'participant-leave':
+      case 'peer-left':
+        this.onParticipantLeave = null
+        break
+      case 'remote-stream':
+        this.onRemoteStream = null
+        break
+      case 'data':
+        this.onDataMessage = null
+        break
+    }
+  }
+
+  /**
+   * 加入房间（WebRTCPanel 兼容接口）
+   */
+  async joinRoom(roomId, name) {
+    if (!this.connected) {
+      await this.initialize()
+    }
+    await this.joinMeeting({ id: roomId, name })
+    return { peers: [] }
+  }
+
+  /**
+   * 离开房间（WebRTCPanel 兼容接口）
+   */
+  async leaveRoom() {
+    this.closeAll()
+  }
+
+  /**
+   * 静音/取消静音音频
+   */
+  muteAudio(muted) {
+    if (this.localStream) {
+      this.localStream.getAudioTracks().forEach(track => {
+        track.enabled = !muted
+      })
+    }
+  }
+
+  /**
+   * 开启/关闭视频
+   */
+  muteVideo(muted) {
+    if (this.localStream) {
+      this.localStream.getVideoTracks().forEach(track => {
+        track.enabled = !muted
+      })
+    }
+  }
+
+  /**
+   * 获取当前参与者 ID
+   */
+  getPeerId() {
+    return this.participantId
+  }
+
+  /**
+   * 获取远程流（WebRTCPanel 兼容接口）
+   */
+  getRemoteStream(peerId) {
+    return this.remoteStreams.get(peerId)
   }
 }
 

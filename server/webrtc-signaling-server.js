@@ -2,7 +2,7 @@
  * WebRTC 信令服务器 [已废弃]
  *
  * 此文件已废弃，不再使用。
- * 当前 WebRTC 信令由 Node.js 主服务 (server.js) 的 ws://8080/webrtc 端点提供。
+ * 当前 WebRTC 信令由 Node.js 主服务 (server.js) 的 ws://8082/webrtc 端点提供。
  *
  * 保留此文件仅为历史参考，不应在生产环境中使用。
  *

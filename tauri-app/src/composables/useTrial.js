@@ -1,4 +1,4 @@
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted, getCurrentInstance } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 export const TRIAL_MINUTES = 30
@@ -176,11 +176,12 @@ const isWarning = computed(() => {
   return remainingMs.value > 0 && remainingMs.value / (60 * 1000) <= WARNING_MINUTES
 })
 
-onUnmounted(() => {
-  _clearTimer()
-})
-
 export function useTrial() {
+  if (getCurrentInstance()) {
+    onUnmounted(() => {
+      _clearTimer()
+    })
+  }
   return {
     TRIAL_MINUTES,
     trialActive,

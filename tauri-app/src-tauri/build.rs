@@ -2,6 +2,126 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
+// 录制专用 GStreamer DLL 清单（精简版）
+#[cfg(target_os = "windows")]
+const RECORDING_DLLS: &[&str] = &[
+    // GLib 基础运行时
+    "glib-2.0-0.dll",
+    "gobject-2.0-0.dll",
+    "gmodule-2.0-0.dll",
+    "gthread-2.0-0.dll",
+    "gio-2.0-0.dll",
+    "intl-8.dll",
+    "iconv-2.dll",
+    "ffi-7.dll",
+    "pcre2-8-0.dll",
+    "z-1.dll",
+    // GStreamer 核心库
+    "gstreamer-1.0-0.dll",
+    "gstbase-1.0-0.dll",
+    "gstapp-1.0-0.dll",
+    "gstaudio-1.0-0.dll",
+    "gstvideo-1.0-0.dll",
+    "gstpbutils-1.0-0.dll",
+    "gsttag-1.0-0.dll",
+    "gstriff-1.0-0.dll",
+    "gstcontroller-1.0-0.dll",
+    "gstallocators-1.0-0.dll",
+    // FFmpeg 库
+    "avcodec-61.dll",
+    "avfilter-10.dll",
+    "avformat-61.dll",
+    "avutil-59.dll",
+    "swresample-5.dll",
+    "swscale-8.dll",
+    // 第三方库
+    "libssl-3-x64.dll",
+    "libcrypto-3-x64.dll",
+    "orc-0.4-0.dll",
+    "orc-test-0.4-0.dll",
+    "libexpat.dll",
+    "png16.dll",
+    "jpeg8.dll",
+    "turbojpeg.dll",
+    "pixman-1-0.dll",
+    "cairo-2.dll",
+    "cairo-gobject-2.dll",
+    "harfbuzz.dll",
+    "pango-1.0-0.dll",
+    "pangocairo-1.0-0.dll",
+    "pangoft2-1.0-0.dll",
+    "pangowin32-1.0-0.dll",
+    "freetype-6.dll",
+    "fontconfig-1.dll",
+    "epoxy-0.dll",
+    "graphene-1.0-0.dll",
+    "fribidi-0.dll",
+    "libgcc_s_seh-1.dll",
+    "libstdc++-6.dll",
+    "libwinpthread-1.dll",
+    // 编解码器
+    "openh264-7.dll",
+    "x264-164.dll",
+    "x265.dll",
+    "opus-0.dll",
+    "ogg-0.dll",
+    "vorbis-0.dll",
+    "vorbisenc-2.dll",
+    "vorbisfile-3.dll",
+    "FLAC-8.dll",
+    "mp3lame-0.dll",
+    "libmpg123-1.dll",
+    "tag.dll",
+    // 额外运行时
+    "girepository-1.0-1.dll",
+    "gstgl-1.0-0.dll",
+    "gstinsertbin-1.0-0.dll",
+    "gstcodecs-1.0-0.dll",
+];
+
+// 录制专用 GStreamer 插件清单
+#[cfg(target_os = "windows")]
+const RECORDING_PLUGINS: &[&str] = &[
+    // 核心与基础
+    "gstcoreelements.dll",
+    "gstapp.dll",
+    // 容器/封装
+    "gstmatroska.dll",
+    "gstqtdemux.dll",
+    "gstisomp4.dll",
+    "gstavi.dll",
+    // 视频编解码
+    "gstlibav.dll",
+    "gstopenh264.dll",
+    "gstx264.dll",
+    "gstvideoparsersbad.dll",
+    "gstvideoconvertscale.dll",
+    "gstvideofilter.dll",
+    "gstvideocrop.dll",
+    "gstvideobox.dll",
+    "gstvideorate.dll",
+    // 音频编解码
+    "gstaudioconvert.dll",
+    "gstaudioresample.dll",
+    "gstaudioparsers.dll",
+    "gstwavenc.dll",
+    "gstwavparse.dll",
+    "gstvorbis.dll",
+    "gstogg.dll",
+    "gstflac.dll",
+    "gstmpg123.dll",
+    "gstlamemp3enc.dll",
+    // 音频输出
+    "gstwasapi.dll",
+    "gstautoaudiosink.dll",
+    "gstwasapi2.dll",
+    // 视频输出
+    "gstd3d11.dll",
+    "gstgl.dll",
+    // 格式检测
+    "gsttypefindfunctions.dll",
+];
+
 fn main() {
     #[cfg(target_os = "windows")]
     {
@@ -265,8 +385,9 @@ fn copy_gstreamer_dlls_to_target() {
 /// 使 Tauri 打包时通过 resources 或 sidecar 自动包含进安装程序。
 ///
 /// 模式选择（通过环境变量控制）：
-/// - GSTREAMER_BUNDLE_MODE=full    : 复制所有 bin DLL + 所有插件（默认，约 4.8GB）
-/// - GSTREAMER_BUNDLE_MODE=minimal : 仅复制最小清单（约 200-400MB）
+/// - GSTREAMER_BUNDLE_MODE=full        : 复制所有 bin DLL + 所有插件（默认，约 4.8GB）
+/// - GSTREAMER_BUNDLE_MODE=minimal     : 仅复制最小清单（约 200-400MB）
+/// - GSTREAMER_BUNDLE_MODE=recording   : 仅复制录制必需 DLL（新增，约 80-150MB）
 ///
 /// 注意：如果 gstreamer_dlls/ 目录已存在，则跳过复制，保留手动精简的文件。
 #[cfg(target_os = "windows")]
@@ -299,8 +420,11 @@ fn copy_gstreamer_dlls_for_bundle() {
     // 确定复制模式
     let bundle_mode = env::var("GSTREAMER_BUNDLE_MODE").unwrap_or_else(|_| "full".to_string());
     let is_minimal = bundle_mode == "minimal";
+    let is_recording = bundle_mode == "recording";
 
-    if is_minimal {
+    if is_recording {
+        println!("cargo:warning=GStreamer bundle mode: RECORDING (仅录制必需 DLL，约 80-150MB)");
+    } else if is_minimal {
         println!("cargo:warning=GStreamer bundle mode: MINIMAL (仅复制必要 DLL 和插件)");
     } else {
         println!("cargo:warning=GStreamer bundle mode: FULL (复制所有 DLL 和插件，体积较大)");
@@ -316,7 +440,10 @@ fn copy_gstreamer_dlls_for_bundle() {
             );
             return;
         }
-        if is_minimal {
+        if is_recording {
+            // 使用录制专用清单
+            copy_selected_dlls(&gst_bin, &bin_dest, &RECORDING_DLLS, "bundle-recording");
+        } else if is_minimal {
             copy_selected_dlls(&gst_bin, &bin_dest, &GST_MINIMAL_DLLS, "bundle-bin-minimal");
         } else {
             copy_dlls_from_dir(&gst_bin, &bin_dest, "bundle-bin");
@@ -333,7 +460,15 @@ fn copy_gstreamer_dlls_for_bundle() {
             );
             return;
         }
-        if is_minimal {
+        if is_recording {
+            // 使用录制专用插件清单
+            copy_selected_dlls(
+                &gst_plugins,
+                &plugins_dest,
+                &RECORDING_PLUGINS,
+                "bundle-recording-plugins",
+            );
+        } else if is_minimal {
             copy_selected_dlls(
                 &gst_plugins,
                 &plugins_dest,

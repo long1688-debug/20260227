@@ -2,8 +2,8 @@
   <div class="vision-panel">
     <!-- 标签页切换 -->
     <div class="tabs">
-      <button 
-        v-for="tab in tabs" 
+      <button
+        v-for="tab in tabs"
         :key="tab.id"
         class="tab-btn"
         :class="{ active: activeTab === tab.id }"
@@ -23,9 +23,9 @@
         <div class="form-group">
           <label>数据集路径:</label>
           <div class="path-input-group">
-            <input 
-              v-model="datasetPath" 
-              type="text" 
+            <input
+              v-model="datasetPath"
+              type="text"
               class="form-input"
               placeholder="输入 COCO 数据集路径"
             >
@@ -63,8 +63,8 @@
         >
           <h4>验证结果</h4>
           <div class="validation-checks">
-            <div 
-              v-for="check in validationResult.checks" 
+            <div
+              v-for="check in validationResult.checks"
               :key="check.name"
               class="check-item"
               :class="{ pass: check.exists, fail: !check.exists && check.required }"
@@ -150,13 +150,13 @@
     >
       <div class="section">
         <h3>🔍 智能视觉分析</h3>
-        
+
         <div class="form-group">
           <label>图片路径:</label>
           <div class="path-input-group">
-            <input 
-              v-model="imagePath" 
-              type="text" 
+            <input
+              v-model="imagePath"
+              type="text"
               class="form-input"
               placeholder="输入图片路径"
             >
@@ -275,7 +275,7 @@
             type="number"
             class="form-input small"
           >
-          
+
           <label>最小置信度:</label>
           <input
             v-model.number="examConfig.min_confidence"
@@ -285,12 +285,12 @@
             max="1"
             class="form-input small"
           >
-          
+
           <label>需要检测的物体:</label>
           <div class="object-tags">
-            <div 
-              v-for="(obj, idx) in examConfig.required_objects" 
-              :key="idx" 
+            <div
+              v-for="(obj, idx) in examConfig.required_objects"
+              :key="idx"
               class="tag"
             >
               {{ obj }}
@@ -373,7 +373,7 @@
           >
             {{ isExamRecording ? '检测中...' : '运行考试检测' }}
           </button>
-          
+
           <div
             v-if="examScore"
             class="result-card"
@@ -408,7 +408,7 @@
   </div>
 </template>
 
-<script setup>import { ref, reactive } from 'vue';
+<script setup>import { ref, reactive, onMounted } from 'vue';
 import { tauriVision, COCO_LABELS } from '@/services';
 import { useVisionStore } from '@/stores/visionStore';
 const tabs = [
@@ -433,6 +433,19 @@ const examConfig = reactive({
  duration: 60,
  required_objects: ['person', 'hand'],
  min_confidence: 0.5
+});
+// 🎯 启动时从后端加载已持久化的考试配置
+onMounted(async () => {
+  try {
+    const saved = await tauriVision.evaluation.getExamConfig();
+    if (saved) {
+      if (saved.duration != null) {examConfig.duration = saved.duration}
+      if (Array.isArray(saved.required_objects)) {examConfig.required_objects = saved.required_objects}
+      if (saved.min_confidence != null) {examConfig.min_confidence = saved.min_confidence}
+    }
+  } catch (e) {
+    console.warn('[VisionPanel] 加载考试配置失败:', e);
+  }
 });
 const newObject = ref('');
 const batchCount = ref(10);
@@ -607,19 +620,19 @@ const autoInitCoco = async () => {
     // 1. 设置 COCO 数据集路径（Rust 后端）
     await tauriVision.coco.setDatasetPath(datasetPath.value);
     console.log('[VisionPanel] COCO 路径已自动设置:', datasetPath.value);
-    
+
     // 2. 验证数据集完整性（Rust 后端）
     validationResult.value = await tauriVision.coco.validateDataset();
     console.log('[VisionPanel] COCO 验证结果:', JSON.stringify(validationResult.value));
-    
+
     // 3. 获取真实统计信息（Rust 后端读取文件系统）
     datasetStats.value = await tauriVision.coco.getStatistics();
     console.log('[VisionPanel] COCO 统计:', JSON.stringify(datasetStats.value));
-    
+
     // 4. 预加载图片列表（Rust 后端原生读取目录）
     const images = await tauriVision.coco.loadImages('val2017');
     console.log(`[VisionPanel] COCO 已预加载 ${images.length} 张图片（Rust 后端）`);
-    
+
     // 5. 预加载类别列表（Rust 后端解析标注JSON）
     const categories = await tauriVision.coco.getCategories();
     console.log(`[VisionPanel] COCO 已加载 ${categories.length} 个类别（Rust 后端）`);

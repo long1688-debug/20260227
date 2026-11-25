@@ -3,7 +3,6 @@
     v-model="visible"
     title="屏幕共享"
     width="500px"
-    top="3vh"
     class="screen-share-dialog-wrapper"
     :z-index="2000"
     append-to-body
@@ -133,29 +132,29 @@ const getShareTypeName = (type) => {
 // 🎯 弹窗包装类样式
 .screen-share-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 20px;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 8px 12px;
     @include custom-scrollbar;
   }
 }
 
 .screen-share-dialog {
   p {
-    margin-bottom: 20px;
+    margin-bottom: 10px;
     color: #fff;
-    font-size: 14px;
+    font-size: 12px;
   }
 
   .share-options {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
 
     .el-button {
       width: 100%;
-      height: 50px;
-      font-size: 16px;
+      height: 40px;
+      font-size: 14px;
       display: flex;
       align-items: center;
       justify-content: center;

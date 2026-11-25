@@ -7,6 +7,7 @@ import {
   VIDEO_DISPLAY_AREA_SELECTOR
 } from '@/utils/regionStreamComposer'
 import { createVideoComposer, getBestRecordingFormat } from '@/utils/videoComposer'
+import { useSubtitleStore } from '@/stores/subtitleStore'
 import {
   createRecordingFileWriter,
   generateVideoFilename
@@ -31,6 +32,24 @@ export function useGlobalRecording() {
   const recordingTime = ref('00:00:00')
   let recordingTimer = null
 
+  // 录制归属：manual 手动 / voice 语音控制 / gesture AI手势自动
+  // 谁发起、谁最后接管，谁就负责后续的暂停/恢复/停止，避免三种方式互相覆盖
+  const recordingSource = ref('')
+
+  /**
+   * 广播录制状态，供其他模块（如 AI 手势自动录制）保持同步
+   */
+  const broadcastState = () => {
+    const detail = {
+      recording: isRecording.value,
+      paused: isPaused.value,
+      source: recordingSource.value
+    }
+    // 同时写入全局标记，便于未监听到事件时也能查询当前状态
+    window.__canvasRecordingState = detail
+    window.dispatchEvent(new CustomEvent('canvas-recording-state', { detail }))
+  }
+
   // 音频源选择
   const audioSources = reactive({
     microphone: { enabled: true, label: '麦克风' },
@@ -50,16 +69,18 @@ export function useGlobalRecording() {
   /**
    * 开始录制 — 只启动全局画布录制
    * @param {HTMLElement} [canvasElement] - 录制区域元素（默认自动取 .video-area）
-   * @param {Object} [options] - { watermark, micDeviceId, maxWidth, fps }
+   * @param {Object} [options] - { watermark, micDeviceId, maxWidth, fps, source }
+   *        source 为录制归属：manual / voice / gesture，默认 manual
    */
   const startRecording = async (canvasElement = null, options = {}) => {
+    const { source = 'manual', ...restOptions } = options
     if (isRecording.value) {
       ElMessage.warning('录制正在进行中')
       return false
     }
 
     try {
-      await startRegionGlobalRecording(canvasElement, options)
+      await startRegionGlobalRecording(canvasElement, restOptions)
     } catch (error) {
       console.error('[全局录制] 画布录制启动失败:', error)
       ElMessage.error(`录制启动失败: ${error.message || error}`)
@@ -69,7 +90,9 @@ export function useGlobalRecording() {
 
     isRecording.value = true
     isPaused.value = false
+    recordingSource.value = source
     startTimer()
+    broadcastState()
 
     const audioLabels = []
     if (audioSources.microphone.enabled) audioLabels.push('麦克风')
@@ -109,12 +132,38 @@ export function useGlobalRecording() {
 
     const sessionId = `canvas_region_${Date.now()}`
 
+    // 字幕状态在录制期间被逐帧读取，这里提前拿到 store 实例，避免每帧重复解析
+    let subtitleStore = null
+    try {
+      subtitleStore = useSubtitleStore()
+    } catch (e) {
+      console.warn('[全局录制] 字幕状态不可用，本次录制不含字幕:', e)
+    }
+
     // ─── 1) 合成区域视频流（不抓屏） ───
     const composer = createRegionStreamComposer({
       region,
       fps,
       maxWidth,
-      watermark
+      watermark,
+      // 字幕随帧写入视频：录制时把当前字幕叠加到底部居中
+      subtitleProvider: () => {
+        if (!subtitleStore || !subtitleStore.showSubtitles) { return null }
+
+        const original = subtitleStore.displayOriginal || ''
+        const translated = subtitleStore.translationEnabled
+          ? (subtitleStore.displayTranslated || '')
+          : ''
+
+        // 无任何字幕内容时不绘制
+        if (!original && !translated) { return null }
+
+        return {
+          original,
+          translated,
+          showOriginal: !subtitleStore.onlyTranslation
+        }
+      }
     })
 
     let videoStream = null
@@ -202,14 +251,17 @@ export function useGlobalRecording() {
 
   /**
    * 暂停录制
+   * @param {string} [source] - 操作来源，传入后接管录制归属（用户手动/语音操作会夺回控制权）
    */
-  const pauseRecording = async () => {
+  const pauseRecording = async (source = '') => {
     if (!isRecording.value || isPaused.value) return
 
     try {
       regionRecording?.recorder.pause()
       isPaused.value = true
+      if (source) { recordingSource.value = source }
       pauseTimer()
+      broadcastState()
       ElMessage.success('录制已暂停')
     } catch (error) {
       console.error('[全局录制] 暂停失败:', error)
@@ -219,14 +271,17 @@ export function useGlobalRecording() {
 
   /**
    * 恢复录制
+   * @param {string} [source] - 操作来源，传入后接管录制归属
    */
-  const resumeRecording = async () => {
+  const resumeRecording = async (source = '') => {
     if (!isRecording.value || !isPaused.value) return
 
     try {
       regionRecording?.recorder.resume()
       isPaused.value = false
+      if (source) { recordingSource.value = source }
       resumeTimer()
+      broadcastState()
       ElMessage.success('录制已恢复')
     } catch (error) {
       console.error('[全局录制] 恢复失败:', error)
@@ -245,10 +300,12 @@ export function useGlobalRecording() {
     const durationSec = Math.max(1, Math.round(recordedDuration || elapsedSeconds))
 
     try {
-      // 停止计时/状态先置位，避免二次点击
+      // 停止计时/状态先置位，避免二次点击；归属一并清空后再广播
       isRecording.value = false
       isPaused.value = false
+      recordingSource.value = ''
       stopTimer()
+      broadcastState()
 
       if (session) {
         // 1) 停止录制器：触发最后一次 dataavailable，分片写完后才返回
@@ -291,6 +348,8 @@ export function useGlobalRecording() {
     }
 
     canvasSession.value = null
+    // 录制结束即释放归属，下一次录制由发起方重新写入
+    recordingSource.value = ''
   }
 
   // ==================== 计时器 ====================
@@ -350,6 +409,7 @@ export function useGlobalRecording() {
     isRecording,
     isPaused,
     recordingTime,
+    recordingSource,
     audioSources,
     canvasSession,
 

@@ -719,7 +719,7 @@ onUnmounted(() => {
 .status-view {
   width: 100vw;
   height: 100vh;
-  background: linear-gradient(135deg, #0D1B2A 0%, #1B263B 100%);
+  background: linear-gradient(135deg, var(--oem-app-bg, #05070C) 0%, var(--oem-panel-bg, #0A0F18) 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -733,7 +733,7 @@ onUnmounted(() => {
 .title-bar {
   height: 40px;
   min-height: 40px;
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -745,7 +745,7 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     gap: 8px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     font-size: 14px;
     font-weight: 500;
 
@@ -766,8 +766,8 @@ onUnmounted(() => {
       min-width: 32px;
       min-height: 32px;
       border: none;
-      background: #415A77;
-      color: #E0E1DD;
+      background: var(--oem-hover, #16202E);
+      color: var(--oem-text, #D6DFE9);
       border-radius: 4px;
       cursor: pointer;
       transition: all 0.2s;
@@ -777,7 +777,7 @@ onUnmounted(() => {
       font-size: 14px;
 
       &:hover {
-        background: #778DA9;
+        background: var(--oem-text-dim, #7D8DA1);
       }
 
       &.close:hover {
@@ -871,9 +871,9 @@ onUnmounted(() => {
     }
 
     .refresh-btn {
-      background: #415A77;
+      background: var(--oem-hover, #16202E);
       border: none;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
       padding: 6px 12px;
       border-radius: 4px;
       font-size: 12px;
@@ -881,7 +881,7 @@ onUnmounted(() => {
       transition: all 0.2s;
 
       &:hover {
-        background: #778DA9;
+        background: var(--oem-text-dim, #7D8DA1);
       }
     }
   }
@@ -901,7 +901,7 @@ onUnmounted(() => {
       margin-bottom: 8px;
 
       .resource-name {
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 14px;
       }
 
@@ -1114,7 +1114,7 @@ onUnmounted(() => {
       }
 
       .activity-message {
-        color: #E0E1DD;
+        color: var(--oem-text, #D6DFE9);
         font-size: 13px;
         flex: 1;
       }

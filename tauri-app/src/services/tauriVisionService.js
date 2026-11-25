@@ -73,13 +73,26 @@ export const cocoDatasetService = {
 
 /**
  * 智能视觉分析服务
+ * 注意：实际推理已移至前端 Transformers.js，后端仅提供历史记录管理
  */
 export const visionAnalysisService = {
   /**
    * 分析图像
+   * 注意：此函数已废弃，请使用前端的 YOLO 检测器
+   * 保留此函数仅为兼容性，返回降级结果
    */
   async analyzeImage(imagePath) {
-    return await invoke('analyze_image', { imagePath });
+    console.warn('[tauriVisionService] analyzeImage 已废弃，请使用前端 YOLO 检测器');
+    return {
+      id: Date.now(),
+      timestamp: new Date().toISOString(),
+      faces: [],
+      objects: [],
+      attention_score: 0.0,
+      emotions: [],
+      source: imagePath,
+      degraded: true
+    };
   },
 
   /**
@@ -124,9 +137,17 @@ export const aiEvaluationService = {
 
   /**
    * 开始批量测试
+   * 注意：此函数已废弃，批量测试功能已移至 pose_estimator 模块
    */
   async startBatchTest(maxImages = 100) {
-    return await invoke('start_batch_test', { maxImages });
+    console.warn('[tauriVisionService] startBatchTest 已废弃，请使用 pose_estimator::batch_test_command');
+    return {
+      total: 0,
+      correct: 0,
+      accuracy: "0",
+      total_detections: 0,
+      results: []
+    };
   },
 
   /**

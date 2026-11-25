@@ -3,11 +3,9 @@
     v-model="visible"
     title="重命名信号源"
     width="400px"
-    top="3vh"
     class="rename-source-dialog-wrapper"
     :z-index="2000"
     append-to-body
-    @close="resetForm"
   >
     <el-form
       ref="formRef"
@@ -139,16 +137,16 @@ const handleSubmit = async () => {
 // 🎯 弹窗包装类样式
 .rename-source-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    padding: 20px;
+    max-height: calc(90vh - 80px);
+    overflow: hidden;
+    padding: 8px 12px;
     @include custom-scrollbar;
   }
 }
 
 .rename-source-dialog {
   :deep(.el-form-item) {
-    margin-bottom: 20px;
+    margin-bottom: 10px;
   }
 }
 </style>

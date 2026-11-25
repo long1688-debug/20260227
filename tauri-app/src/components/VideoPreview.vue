@@ -43,9 +43,9 @@
           playsinline
           muted
           :style="{ filter: sourceFilterCSS }"
+          :class="{ 'segmentation-hidden': enableSegmentation }"
           @loadedmetadata="onVideoLoadedMetadata"
           @play="onVideoPlay"
-          :class="{ 'segmentation-hidden': enableSegmentation }"
           @pause="onVideoPause"
           @error="onVideoError"
           @canplay="onVideoCanPlay"
@@ -1038,7 +1038,7 @@ const sourceType = ref(props.initialSource);
 const showPtzPanel = ref(false);
 
 // ── AI 抠像 ──────────────────────────────────────
-const CAMERA_TYPES = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera', 'networkCamera'];
+ const CAMERA_TYPES = ['camera', 'usb', 'localCamera', 'localDevice', 'networkCamera'];
 const isCameraType = computed(() => {
   return CAMERA_TYPES.includes(sourceType.value) || CAMERA_TYPES.includes(props.videoSource?.type);
 });
@@ -1759,7 +1759,7 @@ onMounted(async () => {
   if (props.videoSource) {
     console.log('[VideoPreview.onMounted] 检测到videoSource，准备加载:', props.videoSource.type, props.videoSource.name, 'isClone:', props.videoSource.isClone, 'hasStream:', !!props.videoSource.stream);
 
-    const cameraTypes = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera'];
+    const cameraTypes = ['camera', 'usb', 'localCamera', 'localDevice'];
     const isCameraSource = cameraTypes.includes(props.videoSource.type);
 
     if (props.videoSource.type === 'localVideo' && props.videoSource.file) {
@@ -3223,13 +3223,13 @@ async function startNetworkCamera(sourceData) {
                   }, retryDelay);
                 }
                 return;
-              } 
+              }
                 console.error('[VideoPreview] ❌ 达到最大重试次数，FLV流仍然不可用');
                 videoLoading.value = false;
                 videoError.value = '视频流未准备好，请检查摄像头连接';
                 ElMessage.error('视频流未准备好，请检查摄像头连接');
                 return;
-              
+
             }
 
             // 🎯 关键修复：遇到网络错误时尝试重新加载，最多重试5次
@@ -3926,7 +3926,7 @@ watch(() => props.videoSource, async (newSource, oldSource) => {
     return;
   }
 
-  const cameraTypes = ['camera', 'usb', 'localCamera', 'localDevice', 'remoteCamera', 'mrCamera', 'mobileCamera'];
+  const cameraTypes = ['camera', 'usb', 'localCamera', 'localDevice'];
   const isCameraSource = cameraTypes.includes(newSource.type);
 
   // 🎯 关键修复：对于摄像头类型，如果源 ID 没变且视频已经在播放同一个流，跳过重复加载
@@ -4974,7 +4974,7 @@ onUnmounted(() => {
     right: 10px;
     width: 40px;
     height: 40px;
-    background: rgba(76, 201, 240, 0.9);
+    background: rgba(59, 130, 246, 0.9);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -4985,7 +4985,7 @@ onUnmounted(() => {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 
     &:hover {
-      background: rgba(76, 201, 240, 1);
+      background: rgba(59, 130, 246, 1);
       transform: scale(1.1);
     }
 
@@ -5011,7 +5011,7 @@ onUnmounted(() => {
 }
 
 .control-bar {
-  background: #1B263B;
+  background: var(--oem-panel-bg, #0A0F18);
   padding: 12px;
   display: flex;
   align-items: center;

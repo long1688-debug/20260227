@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
-import { pipeline, env } from '@xenova/transformers'
-import { getOnnxExecutionProviders, getYoloInputSize } from '@/utils/gpuDetector'
 import { getCocoDatasetManager } from '@/services/coco-dataset'
+import { getOnnxExecutionProviders, getYoloInputSize } from '@/utils/gpuDetector'
 import {
   loadRules as loadPoseRules,
   saveRules as savePoseRules,
@@ -14,96 +13,42 @@ import {
   COCO_KEYPOINTS,
   COCO_SKELETON,
 } from '@/services/pose-rules'
+import { useAdaptiveParamsStore } from '@/stores/adaptiveParamsStore'
+import { ParamCalibrator } from '@/services/paramCalibrator'
+import { getOnlineLearningClient } from '@/services/onlineLearningClient'
 
-// 离线环境配置：禁用远程模型，只使用本地模型
-if (env) {
-  env.allowLocalModels = true
-  env.allowRemoteModels = false  // 禁用远程模型加载
-  env.useBrowserCache = true
-  if (import.meta.env.PROD) {
-    console.log('[VisionStore] 离线模式：已禁用远程模型')
-  }
-}
-
-// YOLO 模型加载器（单例模式）
-let yoloDetector = null
 let visionStoreRef = null
+let paramCalibrator = null
 
-// 本地模型配置
+function getParamCalibrator() {
+  if (!paramCalibrator) {
+    const adaptiveStore = useAdaptiveParamsStore()
+    adaptiveStore.loadFromRust()
+    paramCalibrator = new ParamCalibrator(adaptiveStore)
+  }
+  return paramCalibrator
+}
+let yoloDetector = null
+
 const LOCAL_MODEL_CONFIG = {
-  // 本地模型路径 - 支持 Tauri 打包和开发环境
-  getModelPath: () => {
-    // Tauri 打包环境：使用 asset 协议访问打包资源
-    if (typeof window !== 'undefined' && window.__TAURI__ && import.meta.env.PROD) {
-      return 'asset://localhost/models/yolox_s.onnx'
-    }
-    // 开发环境：使用 public 目录下的模型
-    return '/models/yolox_s.onnx'
-  },
-  // 本地模型是否已下载
-  available: false
-}
-
-// COCO 数据集本地路径配置
-const COCO_DATASET_CONFIG = {
-  // 本地 COCO 数据集路径（包含 val2017 或 train2017 文件夹）
-  localPath: 'F:\\\\coco',
-  // 是否使用本地数据集
-  useLocalDataset: false,
-  // 获取本地数据集路径
-  getDatasetPath: () => {
-    // 优先使用配置的本地路径
-    if (typeof window !== 'undefined' && window.__TAURI__) {
-      // Tauri 环境：转换为 asset 协议
-      return `asset://localhost/${COCO_DATASET_CONFIG.localPath.replace(/\\/g, '/')}`
-    }
-    // 开发环境：直接使用文件路径或本地服务器
-    return COCO_DATASET_CONFIG.localPath
-  },
-  // COCO val2017 图片目录名
-  valDir: 'val2017',
-  // COCO train2017 图片目录名
-  trainDir: 'train2017'
-}
-
-/**
- * 设置 visionStore 引用
- */
-function setVisionStoreRef(store) {
-  visionStoreRef = store
-}
-
-/**
- * 检测网络状态
- */
-async function checkNetworkStatus() {
-  if (visionStoreRef) {
-    visionStoreRef.isOnline = navigator.onLine
+  getModelPath() {
+    return `${import.meta.env.BASE_URL}models/yolox_s.onnx`
   }
-  return navigator.onLine
 }
 
-/**
- * 检测本地模型是否可用
- */
 async function checkLocalModelAvailable() {
-  const modelPath = LOCAL_MODEL_CONFIG.getModelPath()
-  console.log(`[VisionStore] 检查本地模型: ${modelPath}`)
   try {
-    const response = await fetch(modelPath, { method: 'HEAD' })
-    LOCAL_MODEL_CONFIG.available = response.ok
-    console.log(`[VisionStore] 本地模型可用: ${response.ok}`)
-  } catch (error) {
-    console.warn(`[VisionStore] 本地模型不可用:`, error)
-    LOCAL_MODEL_CONFIG.available = false
+    const response = await fetch(LOCAL_MODEL_CONFIG.getModelPath(), { method: 'HEAD' })
+    return response.ok
+  } catch {
+    return false
   }
-  return LOCAL_MODEL_CONFIG.available
 }
 
 /**
  * 获取或初始化 YOLO 检测器（优先本地模型，本地不可用时回退远程）
  */
-async function getYoloDetector() {
+export async function getYoloDetector() {
   if (!yoloDetector) {
     if (visionStoreRef) {
       visionStoreRef.yoloStatus = 'loading'
@@ -219,12 +164,12 @@ async function createLocalDetector() {
     const keep = []
     const suppressed = new Array(detections.length).fill(false)
     for (let i = 0; i < detections.length; i++) {
-      if (suppressed[i]) {continue}
+      if (suppressed[i]) { continue }
       keep.push(detections[i])
       for (let j = i + 1; j < detections.length; j++) {
-        if (suppressed[j]) {continue}
+        if (suppressed[j]) { continue }
         const iou = calculateIoU(detections[i].bbox, detections[j].bbox)
-        if (iou > iouThreshold) {suppressed[j] = true}
+        if (iou > iouThreshold) { suppressed[j] = true }
       }
     }
     return keep
@@ -285,7 +230,7 @@ async function createLocalDetector() {
         return []
       }
 
-      if (!origW || !origH) {return []}
+      if (!origW || !origH) { return [] }
 
       // === 2. 预处理：resize 到 640x640（letterbox 保持长宽比） ===
       const scale = Math.min(INPUT_SIZE / origW, INPUT_SIZE / origH)
@@ -327,7 +272,7 @@ async function createLocalDetector() {
 
       for (let i = 0; i < numAnchors; i++) {
         const offset = i * stride
-        if (offset + stride > outputData.length) {break}
+        if (offset + stride > outputData.length) { break }
 
         const x1 = outputData[offset]
         const y1 = outputData[offset + 1]
@@ -336,7 +281,7 @@ async function createLocalDetector() {
         const objRaw = outputData[offset + 4]
 
         const objSig = sigmoid(objRaw)
-        if (objSig < 0.01) {continue}
+        if (objSig < 0.01) { continue }
 
         let maxScore = 0
         let maxClassIdx = -1
@@ -488,8 +433,8 @@ export const useVisionStore = defineStore('vision', {
     resultCount: (state) => state.analysisResults.length,
     hasFace: (state) => state.faces.length > 0,
     attentionLevel: (state) => {
-      if (state.attentionScore >= 80) {return '高'}
-      if (state.attentionScore >= 50) {return '中'}
+      if (state.attentionScore >= 80) { return '高' }
+      if (state.attentionScore >= 50) { return '中' }
       return '低'
     },
     yoloReady: (state) => state.yoloStatus === 'ready',
@@ -592,7 +537,7 @@ export const useVisionStore = defineStore('vision', {
 
     // 预加载 YOLO 模型
     async preloadYoloModel() {
-      setVisionStoreRef(this)
+      visionStoreRef = this
       try {
         await getYoloDetector()
         return true
@@ -626,7 +571,6 @@ export const useVisionStore = defineStore('vision', {
     // 设置本地 COCO 数据集路径
     async setCocoDatasetPath(path) {
       this.cocoDataset.localPath = path
-      COCO_DATASET_CONFIG.localPath = path
       const manager = getCocoDatasetManager()
       manager.setLocalPath(path)
 
@@ -647,7 +591,7 @@ export const useVisionStore = defineStore('vision', {
     // 启用/禁用本地 COCO 数据集模式
     setUseCocoDataset(use) {
       this.cocoDataset.useLocalDataset = use
-      COCO_DATASET_CONFIG.useLocalDataset = use
+      getCocoDatasetManager().config.useLocalDataset = use
       console.log(`[VisionStore] COCO 本地数据集模式: ${use ? '启用' : '禁用'}`)
     },
 
@@ -664,21 +608,22 @@ export const useVisionStore = defineStore('vision', {
 
     // 获取当前 COCO 图片
     getCurrentCocoImage() {
-      if (this.cocoDataset.images.length === 0) {return null}
+      if (this.cocoDataset.images.length === 0) { return null }
       return this.cocoDataset.images[this.cocoDataset.imageIndex]
     },
 
     // 下一张 COCO 图片
     nextCocoImage() {
-      if (this.cocoDataset.images.length === 0) {return null}
+      if (this.cocoDataset.images.length === 0) { return null }
       this.cocoDataset.imageIndex = (this.cocoDataset.imageIndex + 1) % this.cocoDataset.images.length
       return this.getCurrentCocoImage()
     },
 
     // 上一张 COCO 图片
-    prevCocoImage() {
-      if (this.cocoDataset.images.length === 0) {return null}
-      this.cocoDataset.imageIndex = (this.cocoDataset.imageIndex - 1 + this.cocoDataset.images.length) % this.cocoDataset.images.length
+prevCocoImage() {
+      if (this.cocoDataset.images.length === 0) { return null }
+      const len = this.cocoDataset.images.length
+      this.cocoDataset.imageIndex = (this.cocoDataset.imageIndex - 1 + len) % len
       return this.getCurrentCocoImage()
     },
 
@@ -764,7 +709,7 @@ export const useVisionStore = defineStore('vision', {
         // 随机选取 5 张用于演示
         const demoImages = this.shuffleArray([...images]).slice(0, 5)
         for (const img of demoImages) {
-          if (this.demoMode !== 'running') {break}
+          if (this.demoMode !== 'running') { break }
 
           const result = await this.analyzeCocoImage(img.fullPath || img.path)
           this.demoResults.push({
@@ -837,7 +782,7 @@ export const useVisionStore = defineStore('vision', {
       let totalDetections = 0
 
       for (let i = 0; i < testImages.length; i++) {
-        if (this.batchTestMode !== 'running') {break}
+        if (this.batchTestMode !== 'running') { break }
 
         const img = testImages[i]
         try {
@@ -858,7 +803,7 @@ export const useVisionStore = defineStore('vision', {
             confidence: result.objects?.[0]?.confidence || 0
           })
 
-          if (isCorrect) {correctCount++}
+          if (isCorrect) { correctCount++ }
           totalDetections += detectedLabels.length
         } catch (e) {
           this.batchTestResults.push({
@@ -912,14 +857,14 @@ export const useVisionStore = defineStore('vision', {
     // 获取指定类别的 COCO 参考图片
     async getReferenceImagesForCategory(category, count = 3) {
       const images = await this.loadCocoDatasetImages(true)
-      if (images.length === 0) {return []}
+      if (images.length === 0) { return [] }
 
       // 加载图片并检测，筛选出包含指定类别的图片
       const referenceImages = []
       let checkedCount = 0
 
       for (const img of images) {
-        if (referenceImages.length >= count) {break}
+        if (referenceImages.length >= count) { break }
 
         try {
           const result = await this.analyzeCocoImage(img.fullPath || img.path)
@@ -941,7 +886,7 @@ export const useVisionStore = defineStore('vision', {
 
         checkedCount++
         // 最多检查 200 张图片
-        if (checkedCount >= 200) {break}
+        if (checkedCount >= 200) { break }
       }
 
       console.log(`[VisionStore] 找到 ${referenceImages.length} 张 ${category} 参考图片`)
@@ -978,7 +923,7 @@ export const useVisionStore = defineStore('vision', {
 
     // 添加考试帧结果
     addExamFrameResult(frameResult) {
-      if (this.examMode !== 'recording') {return}
+      if (this.examMode !== 'recording') { return }
 
       this.examResults.push({
         ...frameResult,
@@ -1144,7 +1089,7 @@ export const useVisionStore = defineStore('vision', {
 
     // 从视频元素捕获帧
     captureFrameFromVideo(videoElement) {
-      if (!videoElement) {return null}
+      if (!videoElement) { return null }
 
       const canvas = document.createElement('canvas')
       canvas.width = videoElement.videoWidth || 640
@@ -1286,8 +1231,13 @@ export const useVisionStore = defineStore('vision', {
 
         // 使用 YOLO 模型检测
         const detector = await getYoloDetector()
+
+        const adaptiveStore = useAdaptiveParamsStore()
+        const adaptiveThreshold = adaptiveStore.yoloThresholdValue
+        const threshold = adaptiveThreshold || this.config.yoloThreshold || 0.5
+
         const results = await detector(imageUrl, {
-          threshold: this.config.yoloThreshold || 0.5,
+          threshold,
           percentage: true
         })
 
@@ -1308,7 +1258,25 @@ export const useVisionStore = defineStore('vision', {
           })
         }
 
-        console.log(`[VisionStore] YOLO 检测到 ${objects.length} 个物体`)
+        // 旁路：采集置信度分布用于自适应阈值校准
+        try {
+          getParamCalibrator().updateConfidenceDist(objects.map(o => o.confidence))
+        } catch (_) { /* 校准失败不影响推理 */ }
+
+        // 旁路 L4：困难样本上传到在线学习服务
+        try {
+          const olClient = getOnlineLearningClient()
+          if (olClient.enabled && olClient.hasDifficultSample(objects)) {
+            const b64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
+            olClient.uploadDifficultSample(b64, objects, {
+              width: imageData.width,
+              height: imageData.height,
+              mode: 'detection',
+            })
+          }
+        } catch (_) { /* 在线学习旁路失败不影响推理 */ }
+
+        console.log(`[VisionStore] YOLO 检测到 ${objects.length} 个物体 (threshold=${threshold.toFixed(2)})`)
       } catch (error) {
         console.error('[VisionStore] YOLO 检测失败:', error)
         // 检测失败时返回空数组
@@ -1351,14 +1319,6 @@ export const useVisionStore = defineStore('vision', {
         }
         this.eyeOpenness = eyeOpenness
 
-        if (eyeOpenness < 0.3) {
-          score -= 20 // 闭眼/低头，明显疲劳
-        } else if (eyeOpenness < 0.5) {
-          score -= 10 // 眼睛半闭
-        } else if (eyeOpenness > 0.7) {
-          score += 10 // 眼睛睁开，精神
-        }
-
         // --- 头部偏航角 ---
         const nose = kpts[0]
         let headYaw = 0
@@ -1371,15 +1331,38 @@ export const useVisionStore = defineStore('vision', {
         }
         this.headYaw = headYaw
 
-        const absYaw = Math.abs(headYaw)
-        if (absYaw < 15) {
-          score += 15 // 正面朝向
-        } else if (absYaw < 35) {
-          score += 5 // 轻微偏转
-        } else if (absYaw < 60) {
-          score -= 15 // 明显偏头
+        // 旁路：采集关键点用于自适应基线校准
+        let adaptiveScore = null
+        try {
+          const calibrator = getParamCalibrator()
+          calibrator.updateAttentionBaseline(kpts)
+          adaptiveScore = calibrator.getAttentionScore(eyeOpenness, headYaw)
+        } catch (_) { /* 校准失败不影响推理 */ }
+
+        if (adaptiveScore !== null) {
+          // 自适应基线打分（基于个人统计分布）
+          score = adaptiveScore
+          if (faces.length === 1) {score += 5}
         } else {
-          score -= 25 // 严重偏头/走神
+          // 回退：硬编码阈值
+          if (eyeOpenness < 0.3) {
+            score -= 20
+          } else if (eyeOpenness < 0.5) {
+            score -= 10
+          } else if (eyeOpenness > 0.7) {
+            score += 10
+          }
+
+          const absYaw = Math.abs(headYaw)
+          if (absYaw < 15) {
+            score += 15
+          } else if (absYaw < 35) {
+            score += 5
+          } else if (absYaw < 60) {
+            score -= 15
+          } else {
+            score -= 25
+          }
         }
 
         // --- 身体朝向 ---
@@ -1442,47 +1425,102 @@ export const useVisionStore = defineStore('vision', {
       return emotions
     },
 
+    // ============ 模型热重载（L3） ============
+
+    async reloadYoloModel() {
+      yoloDetector = null
+      this.yoloStatus = 'idle'
+      console.log('[VisionStore] YOLO 模型已重置，下次推理将重新加载')
+    },
+
+    async reloadPoseModel(modelDir) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        const result = await invoke('reload_pose_model', { modelDir })
+        console.log('[VisionStore] 姿态模型热重载成功:', result)
+        return result
+      } catch (e) {
+        console.error('[VisionStore] 姿态模型热重载失败:', e)
+        throw e
+      }
+    },
+
+    async reloadTrackerModel(modelPath) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        const result = await invoke('reload_tracker_model', { modelPath })
+        console.log('[VisionStore] 跟踪模型热重载成功:', result)
+        return result
+      } catch (e) {
+        console.error('[VisionStore] 跟踪模型热重载失败:', e)
+        throw e
+      }
+    },
+
+    async getModelVersions(modelName) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        return await invoke('get_model_versions', { name: modelName })
+      } catch (e) {
+        console.warn('[VisionStore] 获取模型版本失败:', e)
+        return []
+      }
+    },
+
+    async rollbackModel(modelName, version) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        return await invoke('rollback_model', { name: modelName, toVersion: version })
+      } catch (e) {
+        console.error('[VisionStore] 模型回滚失败:', e)
+        throw e
+      }
+    },
+
     // ============ 姿态估计 ============
 
-    // 调用 Python 推理服务的 pose 端点
+    // 调用 Rust 后端的 pose 推理命令
     async detectPose(imageData) {
       const poses = []
 
       try {
-        // 将 ImageData 转为 canvas 再转 blob
         const canvas = document.createElement('canvas')
         canvas.width = imageData.width
         canvas.height = imageData.height
         canvas.getContext('2d').putImageData(imageData, 0, 0)
 
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+        const imageBase64 = dataUrl.split(',')[1]
 
-        // 构建 FormData
-        const formData = new FormData()
-        formData.append('file', blob, 'frame.jpg')
+        let result = null
+        if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+          const { invoke } = window.__TAURI_INTERNALS__
 
-        // 读取环境变量中的推理服务地址
-        const baseUrl = import.meta.env?.VITE_INFERENCE_API || 'http://127.0.0.1:8000'
+          // 确保 Rust 侧 pose 模型已加载
+          const modelLoaded = await invoke('is_pose_model_loaded')
+          if (!modelLoaded) {
+            const { resourceDir, join } = await import('@tauri-apps/api/path')
+            const modelDir = await join(await resourceDir(), 'models')
+            await invoke('load_pose_models', { modelDir })
+            console.log('[VisionStore] Rust pose 模型已加载')
+          }
 
-        const response = await fetch(`${baseUrl}/api/v1/detect-pose`, {
-          method: 'POST',
-          body: formData
-        })
-
-        if (!response.ok) {
-          throw new Error(`Pose API 返回 ${response.status}`)
+          result = await invoke('detect_pose', { imageBase64 })
+        } else {
+          throw new Error('Tauri 后端不可用，无法调用 detect_pose')
         }
 
-        const result = await response.json()
+        if (!result || !result.success) {
+          throw new Error(result?.message || 'Pose 推理返回失败')
+        }
 
-        // 转换结果格式
-        for (const pose of result.poses || []) {
+        for (const pose of result.detections || []) {
           const keypoints = (pose.keypoints || []).map(kp => ({
             x: kp.x,
             y: kp.y,
             confidence: kp.confidence,
             name: kp.name,
-            visible: kp.visible
+            visible: kp.confidence > 0.3
           }))
 
           poses.push({
@@ -1500,7 +1538,6 @@ export const useVisionStore = defineStore('vision', {
           })
         }
 
-        // 更新 store 状态
         this.poses = poses
         if (poses.length > 0) {
           this.currentKeypoints = poses[0].keypoints
@@ -1511,9 +1548,23 @@ export const useVisionStore = defineStore('vision', {
           this.currentKeypoints = null
         }
 
+        // 旁路 L4：低置信度姿态样本上报到在线学习服务
+        try {
+          const olClient = getOnlineLearningClient()
+          if (olClient.enabled) {
+            const lowConfPoses = poses.filter(p => (p.confidence || 0) >= 0.3 && (p.confidence || 0) <= 0.7)
+            if (lowConfPoses.length > 0) {
+              olClient.uploadDifficultSample(imageBase64, lowConfPoses, {
+                width: imageData.width,
+                height: imageData.height,
+                mode: 'poseAnalysis',
+              })
+            }
+          }
+        } catch (_) { /* 在线学习旁路失败不影响推理 */ }
+
         console.log(`[VisionStore] Pose 检测到 ${poses.length} 个人体`)
 
-        // 自动评估姿态规则
         if (this.poseRules.length > 0) {
           this.evaluateCurrentPose()
         }
@@ -1611,7 +1662,23 @@ export const useVisionStore = defineStore('vision', {
         return []
       }
 
-      this.poseRuleResults = evaluatePoseAllRules(this.poseRules, this.currentKeypoints)
+      const adaptiveStore = useAdaptiveParamsStore()
+      const adaptiveThresholds = adaptiveStore.params.poseRuleThresholds
+      this.poseRuleResults = evaluatePoseAllRules(this.poseRules, this.currentKeypoints, adaptiveThresholds)
+
+      // 旁路：采集规则值用于自适应阈值学习
+      try {
+        const calibrator = getParamCalibrator()
+        for (const result of this.poseRuleResults) {
+          if (result.disabled || !result.details) {continue}
+          for (const detail of result.details) {
+            if (detail.value != null && detail.value !== 0) {
+              calibrator.learnRuleThreshold(result.id, detail.value)
+            }
+          }
+        }
+      } catch (_) { /* 学习失败不影响评估 */ }
+
       this.matchedRules = this.poseRuleResults.filter(r => r.matched)
 
       if (this.matchedRules.length > 0) {
@@ -1624,9 +1691,56 @@ export const useVisionStore = defineStore('vision', {
 
     // TensorFlow.js 在离线环境中不可用，返回 null 使用降级检测
     async loadModel() {
-      if (window.tf) {return window.tf}
+      if (window.tf) { return window.tf }
       console.warn('[VisionStore] TensorFlow.js 不可用（离线模式），使用降级检测')
       return null
-    }
+    },
+
+    // ============ 在线增量学习（L4） ============
+
+    getOnlineLearningClient() {
+      return getOnlineLearningClient()
+    },
+
+    async enableOnlineLearning(serverUrl) {
+      const client = getOnlineLearningClient()
+      if (serverUrl) {client.setServerUrl(serverUrl)}
+      await client.checkServerHealth()
+      if (client.serverAvailable) {
+        await client.startLearning()
+        client.setEnabled(true)
+        console.log('[VisionStore] 在线学习已启用')
+      } else {
+        console.warn('[VisionStore] 在线学习服务不可用')
+      }
+      return client.serverAvailable
+    },
+
+    async disableOnlineLearning() {
+      const client = getOnlineLearningClient()
+      await client.stopLearning()
+      client.setEnabled(false)
+      console.log('[VisionStore] 在线学习已禁用')
+    },
+
+    getOnlineLearningStats() {
+      return getOnlineLearningClient().getStats()
+    },
+
+    async triggerOnlineTrainStep() {
+      return await getOnlineLearningClient().triggerTrainStep()
+    },
+
+    async exportOnlineModel(outputPath) {
+      return await getOnlineLearningClient().exportModel(outputPath)
+    },
+
+    async setOnlineLearningConfig(config) {
+      return await getOnlineLearningClient().setConfig(config)
+    },
+
+    async resetOnlineLearningBuffer() {
+      return await getOnlineLearningClient().resetBuffer()
+    },
   }
 })

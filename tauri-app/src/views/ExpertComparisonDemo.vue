@@ -18,7 +18,9 @@
         <div class="video-preview">
           <div class="video-placeholder">
             <p>摄像头视频流将显示在这里</p>
-            <p class="hint">需要启用姿态检测才能看到骨骼叠加</p>
+            <p class="hint">
+              需要启用姿态检测才能看到骨骼叠加
+            </p>
           </div>
           <SkeletonComparisonOverlay
             v-if="demoKeypoints.length > 0"
@@ -30,9 +32,15 @@
           />
         </div>
         <div class="demo-controls">
-          <button @click="startDemo">开始演示</button>
-          <button @click="stopDemo">停止演示</button>
-          <button @click="loadDemoScenario">加载演示场景</button>
+          <button @click="startDemo">
+            开始演示
+          </button>
+          <button @click="stopDemo">
+            停止演示
+          </button>
+          <button @click="loadDemoScenario">
+            加载演示场景
+          </button>
         </div>
       </div>
 
@@ -122,9 +130,9 @@ onMounted(() => {
 <style lang="scss" scoped>
 .expert-comparison-demo {
   padding: 20px;
-  background: #0D1B2A;
+  background: var(--oem-app-bg, #05070C);
   min-height: 100vh;
-  color: #E0E1DD;
+  color: var(--oem-text, #D6DFE9);
 }
 
 .demo-header {
@@ -139,7 +147,7 @@ onMounted(() => {
 
   p {
     font-size: 14px;
-    color: #778DA9;
+    color: var(--oem-text-dim, #7D8DA1);
   }
 }
 
@@ -151,8 +159,8 @@ onMounted(() => {
 }
 
 .demo-section {
-  background: #0F2035;
-  border: 1px solid #1A2A3A;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border: 1px solid var(--oem-border, #1B2432);
   border-radius: 8px;
   padding: 16px;
 
@@ -179,7 +187,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   height: 100%;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
 
   p {
     margin: 8px 0;
@@ -198,15 +206,15 @@ onMounted(() => {
   button {
     flex: 1;
     padding: 10px;
-    background: #1A2A3A;
-    border: 1px solid #2A3A4A;
+    background: var(--oem-border, #1B2432);
+    border: 1px solid var(--oem-border, #1B2432);
     border-radius: 6px;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     cursor: pointer;
     transition: all 0.2s;
 
     &:hover {
-      background: #2A3A4A;
+      background: var(--oem-border, #1B2432);
       border-color: #06B6D4;
     }
   }
@@ -215,9 +223,9 @@ onMounted(() => {
 .demo-footer {
   text-align: center;
   padding: 16px;
-  background: #0F2035;
+  background: var(--oem-panel-bg-2, #0E1522);
   border-radius: 6px;
-  color: #778DA9;
+  color: var(--oem-text-dim, #7D8DA1);
   font-size: 13px;
 }
 </style>

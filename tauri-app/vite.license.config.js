@@ -5,6 +5,7 @@ import path from 'path'
 import { renameSync, existsSync } from 'fs'
 
 export default defineConfig({
+  publicDir: 'public-license',
   plugins: [
     vue(),
     react(),

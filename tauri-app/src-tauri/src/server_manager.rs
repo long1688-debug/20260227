@@ -115,6 +115,11 @@ pub async fn start_backend_server(app_handle: AppHandle) -> Result<String, Strin
     if use_node {
         cmd.arg(&server_entry);
     }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     let child = cmd
         .current_dir(server_entry.parent().unwrap_or(&resource_path))
         .env("DATA_DIR", &server_data_dir)
@@ -156,9 +161,13 @@ pub async fn stop_backend_server(app_handle: AppHandle) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
             let pid = child.id();
-            let _ = Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .spawn();
+            let mut cmd = Command::new("taskkill");
+            cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            }
+            let _ = cmd.spawn();
         }
 
         child.kill().map_err(|e| format!("停止服务器失败: {}", e))?;

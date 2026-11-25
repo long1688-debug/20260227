@@ -364,6 +364,12 @@ impl RecordingManager {
         config: MultiCameraConfig,
         recording_config: RecordingConfig,
     ) -> Result<String, String> {
+        // ⚠️ 延迟加载：录制时才初始化 GStreamer（避免启动时加载 DLL）
+        if let Err(e) = gstreamer::init() {
+            return Err(format!("GStreamer 初始化失败: {}", e));
+        }
+        eprintln!("[录制] GStreamer 初始化完成（延迟加载）");
+
         println!("[录制] 开始多机位录制: {:?}", session_id);
 
         let output_path = self.generate_output_path(&recording_config.output_format, "multicam");
@@ -509,6 +515,12 @@ impl RecordingManager {
         height: u32,
         config: RecordingConfig,
     ) -> Result<String, String> {
+        // ⚠️ 延迟加载：录制时才初始化 GStreamer（避免启动时加载 DLL）
+        if let Err(e) = gstreamer::init() {
+            return Err(format!("GStreamer 初始化失败: {}", e));
+        }
+        eprintln!("[录制] GStreamer 初始化完成（延迟加载）");
+
         println!("[录制] 开始画布录制: {:?}", session_id);
         println!(
             "[录制] 编码器: {}, 预设: {}, CRF: {}",
@@ -669,6 +681,12 @@ impl RecordingManager {
         video_stream_url: String,
         config: RecordingConfig,
     ) -> Result<String, String> {
+        // ⚠️ 延迟加载：录制时才初始化 GStreamer（避免启动时加载 DLL）
+        if let Err(e) = gstreamer::init() {
+            return Err(format!("GStreamer 初始化失败: {}", e));
+        }
+        eprintln!("[录制] GStreamer 初始化完成（延迟加载）");
+
         println!("[录制] 开始预览录制: {:?}", session_id);
 
         let output_path = self.generate_output_path(&config.output_format, "preview");
@@ -1286,7 +1304,7 @@ impl RecordingManager {
     pub fn get_active_sessions(&self) -> Vec<RecordingSession> {
         self.sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .filter(|s| s.is_recording)
             .cloned()

@@ -398,7 +398,8 @@ const startVirtualOutput = async () => {
     // 检查是否有可用视频源
     const videoEl = getMainVideoElement()
     if (!videoEl) {
-      ElMessage.warning('未检测到视频画面，输出将在画面就绪后自动开始')
+      // 启动阶段不弹提示，避免遮挡画面；仅记录日志
+      console.warn('[VirtualOutput] 未检测到视频画面，输出将在画面就绪后自动开始')
     }
 
     // 启动渲染循环
@@ -463,7 +464,7 @@ const startVirtualOutput = async () => {
         }
       })
       console.log('[VirtualOutput] 共享内存虚拟摄像头已启动:', result)
-      ElMessage.success(`虚拟摄像头已注册 [${virtualSignalName.value}]，可在腾讯会议/钉钉中选择`)
+      console.log(`[VirtualOutput] 虚拟摄像头已注册 [${virtualSignalName.value}]`)
     } catch (err) {
       // 后端虚拟摄像头启动失败
       console.warn('[VirtualOutput] 虚拟摄像头注册失败:', err?.message || err)
@@ -471,7 +472,7 @@ const startVirtualOutput = async () => {
     }
 
     isOutputting.value = true
-    ElMessage.success(`虚拟信号输出已启动 [${virtualSignalName.value}] ${width}x${height}@${fps}fps${includeAudio.value ? ' + 音频' : ''}`)
+    console.log(`[VirtualOutput] 虚拟信号输出已启动 [${virtualSignalName.value}] ${width}x${height}@${fps}fps${includeAudio.value ? ' + 音频' : ''}`)
   } catch (err) {
     console.error('[VirtualOutput] 启动失败:', err)
     ElMessage.error('启动虚拟输出失败: ' + err.message)
@@ -762,16 +763,16 @@ defineExpose({
 </script>
 
 <style lang="scss" scoped>
-$bg-panel: #181A20;
-$bg-row: #1E2128;
-$text-primary: #E2E8F0;
-$text-secondary: #94A3B8;
-$text-hint: #64748B;
-$accent: #3B82F6;
+$bg-panel: var(--oem-panel-bg, #0A0F18);
+$bg-row: var(--oem-panel-bg-2, #0E1522);
+$text-primary: var(--oem-text, #D6DFE9);
+$text-secondary: var(--oem-text-dim, #7D8DA1);
+$text-hint: var(--oem-text-dim, #7D8DA1);
+$accent: var(--oem-primary, #3B82F6);
 $accent-light: #60A5FA;
 $success: #10B981;
 $danger: #EF4444;
-$divider: #2A2E35;
+$divider: var(--oem-border, #1B2432);
 
 .virtual-output-panel {
   height: 100%;
@@ -780,7 +781,7 @@ $divider: #2A2E35;
   background: $bg-panel;
   padding: 12px;
   gap: 12px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .panel-header {

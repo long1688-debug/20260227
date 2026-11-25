@@ -13,8 +13,8 @@
         </el-tag>
       </div>
       <div class="header-actions">
-        <el-button 
-          size="small" 
+        <el-button
+          size="small"
           :type="isBroadcasting ? 'danger' : 'success'"
           @click="handleToggleBroadcast"
         >
@@ -94,7 +94,7 @@ const handleToggleBroadcast = async () => {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: #0d1117;
+  background: var(--oem-app-bg, #05070C);
   z-index: 9999;
   display: flex;
   flex-direction: column;
@@ -105,8 +105,8 @@ const handleToggleBroadcast = async () => {
   justify-content: space-between;
   align-items: center;
   padding: 12px 20px;
-  background: #161b22;
-  border-bottom: 1px solid #30363d;
+  background: var(--oem-panel-bg-2, #0E1522);
+  border-bottom: 1px solid var(--oem-border, #1B2432);
 
   .header-title {
     display: flex;
@@ -120,7 +120,7 @@ const handleToggleBroadcast = async () => {
     span {
       font-size: 16px;
       font-weight: 600;
-      color: #E0E1DD;
+      color: var(--oem-text, #D6DFE9);
     }
   }
 
@@ -141,7 +141,7 @@ const handleToggleBroadcast = async () => {
 
 .web-placeholder {
   text-align: center;
-  color: #8B949E;
+  color: var(--oem-text-dim, #7D8DA1);
 
   .placeholder-icon {
     font-size: 80px;
@@ -151,7 +151,7 @@ const handleToggleBroadcast = async () => {
   .placeholder-text {
     font-size: 24px;
     font-weight: 600;
-    color: #E0E1DD;
+    color: var(--oem-text, #D6DFE9);
     margin-bottom: 10px;
   }
 
