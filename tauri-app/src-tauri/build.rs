@@ -122,6 +122,110 @@ const RECORDING_PLUGINS: &[&str] = &[
     "gsttypefindfunctions.dll",
 ];
 
+// ============================================================================
+// GStreamer 运行时插件清单（唯一真源 / Single Source of Truth）
+//
+// 该清单由 scripts/verify-gst-manifest.cjs 校验：脚本会扫描全部 Rust 源码中的
+// ElementFactory::make("...") 与 parse_launch("...") 元素名，用 gst-inspect-1.0
+// 反查每个元素由哪个插件 DLL 提供，并断言该 DLL 已列入本清单。
+//
+// 因此：
+//   - 新增/更换 GStreamer 元素后，必须同步在本清单补上对应插件；
+//   - 提交前运行 `node scripts/verify-gst-manifest.cjs` 可提前发现缺失；
+//   - 本清单同时被 copy_gstreamer_dlls_to_target() 用于裁剪 target 目录，
+//     未列入的插件不会被复制，也不会留在安装包中。
+//
+// 注意：uridecodebin / decodebin / playbin / autovideosink / autoaudiosink /
+// typefind 等属于动态元素，会按实际流格式临时拉起插件，无法静态反查，
+// 其依赖插件（gstplayback / gsttypefindfunctions / gstlibav 等）已显式列入下方清单。
+// ============================================================================
+#[cfg(target_os = "windows")]
+const GST_RUNTIME_PLUGIN_MANIFEST: &[&str] = &[
+    // 核心与基础
+    "gstcoreelements.dll",
+    "gstapp.dll",
+    "gsttypefindfunctions.dll",
+    // 播放与动态解码
+    "gstplayback.dll",
+    "gstencoding.dll",
+    "gstsubparse.dll",
+    // 容器 / 封装
+    "gstmatroska.dll",
+    "gstisomp4.dll",
+    "gstavi.dll",
+    "gstflv.dll",
+    "gstasf.dll",
+    "gstmultipart.dll",
+    // 视频编解码与处理
+    "gstlibav.dll",
+    "gstopenh264.dll",
+    "gstx264.dll",
+    "gstvideoparsersbad.dll",
+    "gstvideoconvertscale.dll",
+    "gstvideofilter.dll",
+    "gstvideofiltersbad.dll",
+    "gstvideocrop.dll",
+    "gstvideobox.dll",
+    "gstvideorate.dll",
+    "gstvideosignal.dll",
+    "gstvideomixer.dll",
+    "gstcompositor.dll",
+    "gstinterleave.dll",
+    "gstjpeg.dll",
+    "gstpng.dll",
+    // 音频编解码与处理
+    "gstaudioconvert.dll",
+    "gstaudioresample.dll",
+    "gstaudioparsers.dll",
+    "gstaudiorate.dll",
+    "gstaudiomixer.dll",
+    "gstaudiotestsrc.dll",
+    "gstaudiobuffersplit.dll",
+    "gstaudiolatency.dll",
+    "gstaudiofx.dll",
+    "gstaudiofxbad.dll",
+    "gstvolume.dll",
+    "gstlevel.dll",
+    "gstspectrum.dll",
+    "gstwavenc.dll",
+    "gstwavparse.dll",
+    "gstvorbis.dll",
+    "gstogg.dll",
+    "gstflac.dll",
+    "gstmpg123.dll",
+    "gstlame.dll",
+    "gstopus.dll",
+    "gstvoaacenc.dll",
+    "gstspeex.dll",
+    // 输出设备（Windows）
+    "gstwasapi.dll",
+    "gstwasapi2.dll",
+    "gstd3d11.dll",
+    "gstd3d12.dll",
+    "gstdirectsoundsrc.dll",
+    // 协议 / 网络（RTSP / RTMP / RTP）
+    "gstrtsp.dll",
+    "gstrtp.dll",
+    "gstrtpmanager.dll",
+    "gstrtmp.dll",
+    "gstsoup.dll",
+    "gsttcp.dll",
+    "gstudp.dll",
+    // 屏幕采集
+    "gstwinscreencap.dll",
+    "gstwinks.dll",
+    // 特效 / 文本叠加
+    "gsteffectv.dll",
+    "gstequalizer.dll",
+    "gstassrender.dll",
+    "gstpango.dll",
+    "gstoverlaycomposition.dll",
+    "gstsegmentclip.dll",
+    "gstshapewipe.dll",
+    "gstsmpte.dll",
+    "gstdebug.dll",
+];
+
 fn main() {
     #[cfg(target_os = "windows")]
     {
@@ -367,6 +471,9 @@ fn copy_gstreamer_dlls_to_target() {
     }
 
     // 2. 复制插件到 lib/gstreamer-1.0/ 子目录
+    // 按 GST_RUNTIME_PLUGIN_MANIFEST 裁剪：GStreamer 官方发行版含 271 个插件（约 120MB），
+    // 本项目实际只需要其中 74 个（约 12MB），其余（aws / rswebrtc / burn / quinn 等
+    // 第三方云服务与渲染插件）既不会被加载，也不应进入安装包。
     if gst_plugins.is_dir() {
         let plugins_dest = exe_dir.join("lib").join("gstreamer-1.0");
         if let Err(e) = fs::create_dir_all(&plugins_dest) {
@@ -377,7 +484,63 @@ fn copy_gstreamer_dlls_to_target() {
             );
             return;
         }
-        copy_dlls_from_dir(&gst_plugins, &plugins_dest, "target-plugins");
+        copy_selected_dlls(
+            &gst_plugins,
+            &plugins_dest,
+            GST_RUNTIME_PLUGIN_MANIFEST,
+            "target-plugins",
+        );
+        prune_unlisted_plugins(&plugins_dest, GST_RUNTIME_PLUGIN_MANIFEST);
+    }
+}
+
+/// 删除目标插件目录中不在清单内的插件 DLL。
+///
+/// 历史版本的 copy_gstreamer_dlls_to_target() 曾整目录复制全部 271 个插件，
+/// 切换为清单裁剪后这些残留文件不会被覆盖或清理，导致安装包体积无法下降。
+/// 此函数只清理清单外的 .dll，缺失时可从本机 GStreamer 安装目录重新生成。
+#[cfg(target_os = "windows")]
+fn prune_unlisted_plugins(dest_dir: &std::path::Path, allowed: &[&str]) {
+    let allowed_set: std::collections::HashSet<&str> = allowed.iter().copied().collect();
+    let mut removed = 0;
+    let mut freed: u64 = 0;
+
+    let entries = match fs::read_dir(dest_dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+
+    for entry in entries.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if !path.extension().map_or(false, |ext| ext == "dll") {
+            continue;
+        }
+        let file_name = match path.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n,
+            None => continue,
+        };
+        if allowed_set.contains(file_name) {
+            continue;
+        }
+        if let Ok(meta) = fs::metadata(&path) {
+            freed += meta.len();
+        }
+        match fs::remove_file(&path) {
+            Ok(_) => removed += 1,
+            Err(e) => println!(
+                "cargo:warning=Failed to remove unlisted plugin {}: {}",
+                path.display(),
+                e
+            ),
+        }
+    }
+
+    if removed > 0 {
+        println!(
+            "cargo:warning=GStreamer target-plugins: 已清理清单外插件 {} 个，释放 {:.1} MB",
+            removed,
+            freed as f64 / 1024.0 / 1024.0
+        );
     }
 }
 
@@ -398,8 +561,14 @@ fn copy_gstreamer_dlls_for_bundle() {
         .unwrap_or_else(|| PathBuf::from("."));
     let bundle_dir = manifest_dir.join("gstreamer_dlls");
 
-    // 如果 gstreamer_dlls/ 目录已存在，跳过复制（保留手动精简的文件）
-    if bundle_dir.exists() {
+    let bundle_mode = env::var("GSTREAMER_BUNDLE_MODE").unwrap_or_else(|_| "full".to_string());
+    let is_minimal = bundle_mode == "minimal";
+    let is_recording = bundle_mode == "recording";
+
+    // full 模式下若 gstreamer_dlls/ 已存在则跳过复制（保留手动精简的文件）；
+    // minimal / recording 模式下必须按清单重新同步，否则历史版本遗留的旧清单
+    // 会让随包分发的插件与 GST_RUNTIME_PLUGIN_MANIFEST 脱节（缺插件 → 运行时静默失败）。
+    if bundle_dir.exists() && !is_minimal && !is_recording {
         println!("cargo:warning=GStreamer bundle directory already exists, skipping copy");
         return;
     }
@@ -416,11 +585,6 @@ fn copy_gstreamer_dlls_for_bundle() {
 
     let bin_dest = bundle_dir.join("bin");
     let plugins_dest = bundle_dir.join("lib").join("gstreamer-1.0");
-
-    // 确定复制模式
-    let bundle_mode = env::var("GSTREAMER_BUNDLE_MODE").unwrap_or_else(|_| "full".to_string());
-    let is_minimal = bundle_mode == "minimal";
-    let is_recording = bundle_mode == "recording";
 
     if is_recording {
         println!("cargo:warning=GStreamer bundle mode: RECORDING (仅录制必需 DLL，约 80-150MB)");
@@ -469,12 +633,14 @@ fn copy_gstreamer_dlls_for_bundle() {
                 "bundle-recording-plugins",
             );
         } else if is_minimal {
+            // 与 target 目录共用同一份唯一真源清单，避免两处清单不一致
             copy_selected_dlls(
                 &gst_plugins,
                 &plugins_dest,
-                &GST_MINIMAL_PLUGINS,
+                GST_RUNTIME_PLUGIN_MANIFEST,
                 "bundle-plugins-minimal",
             );
+            prune_unlisted_plugins(&plugins_dest, GST_RUNTIME_PLUGIN_MANIFEST);
         } else {
             copy_dlls_from_dir(&gst_plugins, &plugins_dest, "bundle-plugins");
         }
@@ -784,96 +950,4 @@ const GST_MINIMAL_DLLS: &[&str] = &[
     "gstanalytics-1.0-0.dll",
     "gstbasecamerabinsrc-1.0-0.dll",
     "gstcodecs-1.0-0.dll",
-];
-
-/// 最小化 GStreamer 插件清单
-#[cfg(target_os = "windows")]
-const GST_MINIMAL_PLUGINS: &[&str] = &[
-    // 核心与基础
-    "gstcoreelements.dll",
-    "gstapp.dll",
-    // RTSP / RTP
-    "gstrtsp.dll",
-    "gstrtp.dll",
-    "gstrtpmanager.dll",
-    // 协议/网络
-    "gstsoup.dll",
-    "gsttcp.dll",
-    "gstudp.dll",
-    // 容器/封装
-    "gstmatroska.dll",
-    "gstqtdemux.dll",
-    "gstisomp4.dll",
-    "gstflv.dll",
-    "gstasf.dll",
-    "gstavi.dll",
-    // 视频编解码
-    "gstlibav.dll",
-    "gstopenh264.dll",
-    "gstx264.dll",
-    "gstvideoparsersbad.dll",
-    "gstvideoconvertscale.dll",
-    "gstvideofilter.dll",
-    "gstvideocrop.dll",
-    "gstvideobox.dll",
-    "gstvideorate.dll",
-    "gstvideosignal.dll",
-    // 音频编解码
-    "gstaudioconvert.dll",
-    "gstaudioresample.dll",
-    "gstaudioparsers.dll",
-    "gstaudiomixer.dll",
-    "gstaudiolatency.dll",
-    "gstaudiofx.dll",
-    "gstaudiofxbad.dll",
-    "gstaudiobuffersplit.dll",
-    "gstaudiotestsrc.dll",
-    "gstaudiorate.dll",
-    "gstvolume.dll",
-    // 音频编码器
-    "gstlamemp3.dll",
-    "gstfaac.dll",
-    "gstvoaacenc.dll",
-    "gstvorbis.dll",
-    "gstopus.dll",
-    "gstflac.dll",
-    "gstspeex.dll",
-    "gstlame.dll",
-    // 录制/推流
-    "gstmultipart.dll",
-    "gstjpeg.dll",
-    "gstpng.dll",
-    // 字幕/文本
-    "gstsubparse.dll",
-    "gstassrender.dll",
-    // 其他常用
-    "gsttypefindfunctions.dll",
-    "gstplayback.dll",
-    "gstdecodebin.dll",
-    "gstencoding.dll",
-    "gstcompositor.dll",
-    "gstinterleave.dll",
-    "gstlevel.dll",
-    "gstdebug.dll",
-    "gsteffectv.dll",
-    "gstequalizer.dll",
-    "gstnavigationtest.dll",
-    "gstoverlaycomposition.dll",
-    "gstpango.dll",
-    "gstsegmentclip.dll",
-    "gstshapewipe.dll",
-    "gstsmpte.dll",
-    "gstspectrum.dll",
-    "gstvideoconvert.dll",
-    "gstvideofiltersbad.dll",
-    "gstvideomixer.dll",
-    "gstwinks.dll",
-    "gstwinscreencap.dll",
-    "gstd3d11.dll",
-    "gstd3d12.dll",
-    "gstd3dvideosink.dll",
-    "gstwasapi.dll",
-    "gstdirectsoundsrc.dll",
-    "gstdirectsoundsink.dll",
-    "gstwaveformsink.dll",
 ];

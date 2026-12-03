@@ -22,7 +22,6 @@
     "dev:oem3": "set VITE_OEM=oem3&& vite",
     "build:react": "vite build --config vite.react.config.js",
     "build:web:student": "vite build --config vite.student.config.js",
-    "build:web:server": "vite build --config vite.server.config.js",
     "build:web:receiver": "vite build --config vite.receiver.config.js",
     "build:web:license": "vite build --config vite.license.config.js",
     "preview": "vite preview",
@@ -37,17 +36,15 @@
     "tauri:build": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-teacher",
     "tauri:build:teacher": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-teacher",
     "tauri:build:student": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-student -c src-tauri/tauri.student.conf.json",
-    "tauri:build:server": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-server -c src-tauri/tauri.server.conf.json",
     "tauri:build:license": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-license -c src-tauri/tauri.license.conf.json",
     "tauri:build:receiver": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-receiver -c src-tauri/tauri.receiver.conf.json",
-    "tauri:build:all": "npm run build:teacher && npm run build:student && npm run build:server && npm run build:license && npm run build:receiver && npm run build:vms",
+    "tauri:build:all": "npm run build:teacher && npm run build:student && npm run build:license && npm run build:receiver && npm run build:vms",
     "build:teacher": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-teacher",
     "build:student": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-student -c src-tauri/tauri.student.conf.json",
-    "build:server": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-server -c src-tauri/tauri.server.conf.json",
     "build:license": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-license -c src-tauri/tauri.license.conf.json",
     "build:receiver": "set GSTREAMER_BUNDLE_MODE=minimal && npx tauri build --features role-receiver -c src-tauri/tauri.receiver.conf.json",
     "build:vms": "cd ../video-management-system/client && npm run tauri:build",
-    "build:all": "npm run build:teacher && npm run build:student && npm run build:server && npm run build:license && npm run build:receiver && npm run build:vms",
+    "build:all": "npm run build:teacher && npm run build:student && npm run build:license && npm run build:receiver && npm run build:vms",
     "toolbar:build": "node -e \"console.log('[toolbar] 内嵌 Vue 模式，无需构建独立 toolbar-tool.exe（方案A已移除）')\"",
     "toolbar:build:release": "node -e \"console.log('[toolbar] 内嵌 Vue 模式，无需构建独立 toolbar-tool.exe（方案A已移除）')\"",
     "tauri:icon": "tauri icon",
@@ -64,8 +61,12 @@
     "innosetup:build": "node ./scripts/build-innosetup.cjs",
     "innosetup:build:skip-check": "node ./scripts/build-innosetup.cjs --skip-check",
     "innosetup:sign": "node ./scripts/build-innosetup.cjs --sign-only",
+    "patch:build": "node ../scripts/build-patch-installer.cjs",
+    "patch:check": "node ../scripts/build-patch-installer.cjs --check",
+    "gst:verify": "node ../scripts/verify-gst-manifest.cjs",
     "build:full": "npm run tauri:build:teacher && npm run innosetup:build",
-    "build:full:signed": "npm run tauri:build:teacher && CERTIFICATE_THUMBPRINT=%CERTIFICATE_THUMBPRINT% npm run innosetup:build"
+    "build:full:signed": "npm run tauri:build:teacher && CERTIFICATE_THUMBPRINT=%CERTIFICATE_THUMBPRINT% npm run innosetup:build",
+    "test": "node tests/integration_test.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",
@@ -125,6 +126,7 @@
     "terser": "^5.51.2",
     "unplugin-auto-import": "^21.1.0",
     "unplugin-vue-components": "^32.1.0",
-    "vite": "^5.0.8"
+    "vite": "^5.0.8",
+    "vue-eslint-parser": "^10.4.2"
   }
 }

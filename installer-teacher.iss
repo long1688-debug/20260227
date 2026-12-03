@@ -50,7 +50,7 @@ DisableProgramGroupPage=yes
 CloseApplications=yes
 
 [Languages]
-Name: "SimpChinese"; MessagesFile:"F:\20260227\ChineseSimplified.isl"
+Name: "SimpChinese"; MessagesFile: "ChineseSimplified.isl"
 Name: "English"; MessagesFile:compiler:Default.isl
 
 [Tasks]
@@ -83,18 +83,15 @@ Source: "tauri-app\target\release\lib\gstreamer-1.0\*"; DestDir: "{app}\lib\gstr
 ; ---- 教师端主程序 ----
 Source: "tauri-app\target\release\training-teaching-system.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 
-; ---- AI 模型 ----
+; ---- AI 模型（核心检测模型，随主包安装） ----
+; 注：ggml-small.bin(语音)、rtmpose-t.onnx(姿态)、TinyLlama(问答) 属可选大体积模型，
+;     已移至 installer-patch.iss 扩展补丁包，按需安装；缺失时相应功能自动降级。
 Source: "tauri-app\\models\\yolox_s.onnx"; DestDir: "{app}\\models"; Flags: ignoreversion
 Source: "tauri-app\\models\\yolox_nano.onnx"; DestDir: "{app}\\models"; Flags: skipifsourcedoesntexist ignoreversion
-Source: "tauri-app\\models\\rtmpose-t.onnx"; DestDir: "{app}\\models"; Flags: skipifsourcedoesntexist ignoreversion
-Source: "tauri-app\\models\\ggml-small.bin"; DestDir: "{app}\\models"; Flags: ignoreversion
 
 ; ---- FFmpeg 工具集 ----
 Source: "tauri-app\src-tauri\bin\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "tauri-app\src-tauri\bin\ffprobe.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
-
-; ---- TinyLlama 小模型 (问答助手) ----
-Source: "tauri-app\src-tauri\models\TinyLlama-1.1B-Chat-v1.0.Q4_K_M.gguf"; DestDir: "{app}\models"; Flags: ignoreversion
 
 ; ---- VC++ Runtime ----
 Source: "tauri-app\src-tauri\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
@@ -106,10 +103,6 @@ Source: "tauri-app\src-tauri\MicrosoftEdgeWebView2RuntimeInstaller.exe"; DestDir
 Source: "diagnose.bat"; DestDir: "{app}\tools"; Flags: skipifsourcedoesntexist
 Source: "auto-fix.bat"; DestDir: "{app}\tools"; Flags: skipifsourcedoesntexist
 
-; ---- 文档 ----
-Source: "README.md"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
-Source: "LICENSE.md"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
-
 ; ---- 服务端 (Node.js) ----
 Source: "server\dist\TrainingTeachingSystem-Server.exe"; DestDir: "{app}\server\dist"; Flags: skipifsourcedoesntexist ignoreversion
 Source: "server\config.json"; DestDir: "{app}\server"; Flags: onlyifdoesntexist uninsneveruninstall
@@ -117,15 +110,12 @@ Source: "server\web\*"; DestDir: "{app}\server\web"; Flags: ignoreversion recurs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\启动服务端"; Filename: "{app}\server\dist\TrainingTeachingSystem-Server.exe"; Parameters: "--start"
-Name: "{group}\停止服务端"; Filename: "{app}\server\dist\TrainingTeachingSystem-Server.exe"; Parameters: "--stop"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 Name: "{group}\{cm:ProgramOnTheWeb,{#MyAppName}}"; Filename: "{#MyAppURL}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\server\dist\TrainingTeachingSystem-Server.exe"; Parameters: "--start"; Flags: nowait skipifsilent; StatusMsg: "正在启动服务端..."
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstaller.exe"; Parameters: "/silent /install"; Check: NeedInstallWebView2; StatusMsg: "正在安装 WebView2 Runtime..."
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; Check: NeedInstallVCRedist; StatusMsg: "正在安装 VC++ 运行时..."
 

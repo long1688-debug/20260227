@@ -35,6 +35,11 @@ nul
 __pycache__/
 *.pyc
 
+# 抠像模型：RVM 为 GPL-3.0，IS-Net/BRIA RMBG-1.4 限制商用。
+# 商用构建只使用内置 MediaPipe (Apache-2.0)，这两个模型仅供本地开发实验，不提交、不分发。
+tauri-app/models/rvm_mobilenetv3_fp32.onnx
+tauri-app/models/isnet_rmbg.onnx
+
 # 本地缓存与临时产物
 modelscope_cache/
 tauri-app/.tmp-build/
@@ -63,4 +68,13 @@ server/license_data/keys/license_private_key_*.bin
 .trae/documents
 # 安装包产物（根目录生成的 Setup exe，不提交版本库）
 *-Setup-*.exe
-CUDA-Acceleration-Setup-*.exe
+
+# 在线学习服务运行时自动下载的 YOLO 基础权重
+/yolov8n.pt
+/yolo11n.pt
+/ultralytics/
+training/yolov8n.pt
+training/yolo11n.pt
+
+# IDE 安全扫描配置（工具产物，非项目源码）
+.security/
