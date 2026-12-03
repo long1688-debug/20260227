@@ -70,13 +70,7 @@
         <div class="mindmap-preview" v-if="mindmapActive">
           <div class="mindmap-info">
             <span>{{ mindmapFileName || '本地思维导图' }}</span>
-            <span class="hint">支持节点增删、拖拽、编辑、缩放；右键菜单操作</span>
           </div>
-        </div>
-        <div class="mindmap-hint" v-else>
-          <p>本地创建并实时编辑思维导图</p>
-          <p>支持节点增删改、分支展开/折叠、主题样式</p>
-          <p>可导出 JSON / SVG / PNG 格式</p>
         </div>
       </div>
 

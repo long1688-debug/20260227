@@ -4046,8 +4046,8 @@ pub fn clear_cameras_cache() -> Result<(), String> {
 pub async fn test_camera_connection(
     address: String,
     port: u16,
-    username: String,
-    password: String,
+    _username: String,
+    _password: String,
 ) -> Result<bool, String> {
     use tokio::net::TcpStream;
     use std::time::Duration;
@@ -4092,7 +4092,7 @@ pub async fn set_onvif_device_params(
     let onvif_url = format!("http://{}:{}/onvif/device_service", address, port);
 
     // 🎯 导入 ONVIF 相关函数
-    use crate::onvif_discovery::{fetch_video_encoder_configuration, set_video_encoder_configuration, VideoEncoderConfiguration};
+    use crate::onvif_discovery::{fetch_video_encoder_configuration, set_video_encoder_configuration};
 
     // 1. 首先获取当前的视频编码配置
     log::info!("[ONVIF] 获取当前视频编码配置...");

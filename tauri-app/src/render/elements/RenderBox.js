@@ -294,6 +294,19 @@ export class RenderBox extends RenderElement {
     }
 
     this._videoElement.srcObject = this._stream;
+    // 同步流的真实分辨率，作为 cover/contain 绘制比例依据（摄像头可能是 4:3 或 16:9）
+    const syncAspectRatio = () => {
+      const vw = this._videoElement?.videoWidth;
+      const vh = this._videoElement?.videoHeight;
+      if (vw > 0 && vh > 0) {
+        this._aspectRatio = vw / vh;
+        if (this._parent && this._parent.requestRedraw) {
+          this._parent.requestRedraw();
+        }
+      }
+    };
+    this._videoElement.onloadedmetadata = syncAspectRatio;
+    if (this._videoElement.readyState >= 1) {syncAspectRatio();}
     await this._videoElement.play().catch(() => { });
     this._isPlaying = true;
   }
@@ -564,7 +577,8 @@ export class RenderBox extends RenderElement {
   _drawVideo(context) {
     // 如果有抠像画布，优先绘制抠像画布
     if (this._source && this._source.segmentationCanvas) {
-      const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
+      const segCanvas = this._source.segmentationCanvas;
+      const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea(segCanvas.width, segCanvas.height);
       try {
         context.drawImage(this._source.segmentationCanvas, drawX, drawY, drawWidth, drawHeight);
         return;
@@ -590,7 +604,10 @@ export class RenderBox extends RenderElement {
       }
     }
 
-    const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
+    const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea(
+      this._videoElement.videoWidth,
+      this._videoElement.videoHeight
+    );
 
     try {
       context.drawImage(this._videoElement, drawX, drawY, drawWidth, drawHeight);
@@ -625,7 +642,10 @@ export class RenderBox extends RenderElement {
   _drawNetcamCanvas(context, sourceCanvas) {
     if (!sourceCanvas) {return;}
 
-    const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea();
+    const { drawX, drawY, drawWidth, drawHeight } = this._calculateDrawArea(
+      sourceCanvas.width,
+      sourceCanvas.height
+    );
 
     try {
       context.drawImage(sourceCanvas, drawX, drawY, drawWidth, drawHeight);
@@ -789,10 +809,19 @@ export class RenderBox extends RenderElement {
 
   /**
    * 计算绘制区域
+   * @param {number} [contentWidth] - 内容真实像素宽度，用于按真实画面比例计算
+   * @param {number} [contentHeight] - 内容真实像素高度
    */
-  _calculateDrawArea() {
-    const contentAspect = this._image ? this._image.width / this._image.height :
-      this._aspectRatio;
+  _calculateDrawArea(contentWidth = 0, contentHeight = 0) {
+    let contentAspect;
+    if (contentWidth > 0 && contentHeight > 0) {
+      // 优先使用内容真实尺寸，保证 cover/contain 按实际画面比例计算
+      contentAspect = contentWidth / contentHeight;
+    } else if (this._image && this._image.width && this._image.height) {
+      contentAspect = this._image.width / this._image.height;
+    } else {
+      contentAspect = this._aspectRatio;
+    }
     const boxAspect = this._width / this._height;
 
     let drawWidth, drawHeight, drawX, drawY;

@@ -231,7 +231,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -251,7 +251,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -271,7 +271,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -322,7 +322,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -342,7 +342,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -362,7 +362,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -388,7 +388,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -414,7 +414,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -440,7 +440,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -466,7 +466,7 @@
         max-height: 100% !important;
         width: 100% !important;
         height: 100% !important;
-        object-fit: cover !important;
+        object-fit: contain !important;
       }
     }
 
@@ -1139,6 +1139,31 @@
   }
 }
 
+// 信号源属性对话框
+.source-properties {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 4px 0 12px;
+
+  .el-divider__text {
+    color: var(--oem-text-dim, #7D8DA1);
+    background: transparent;
+    font-size: 13px;
+  }
+
+  .el-descriptions {
+    .el-descriptions__label {
+      width: 140px;
+      min-width: 140px;
+      font-weight: 600;
+    }
+
+    .el-descriptions__content {
+      word-break: break-all;
+    }
+  }
+}
+
 // 信号源列表容器
 .source-list-container {
   max-height: 500px;
@@ -1559,6 +1584,9 @@
 
       .tab-icon {
         font-size: 24px;
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
         margin-bottom: 4px;
         opacity: 0.8;
       }
@@ -1787,7 +1815,7 @@
     .video-preview {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
     }
 
     .video-placeholder {

@@ -43,7 +43,6 @@
 
     <!-- 底部操作栏 -->
     <div class="scene-actions">
-      <span class="scene-hint">添加/删除场景布局</span>
       <div class="scene-buttons">
         <button
           class="scene-btn remove-btn"
@@ -56,7 +55,7 @@
         <button
           class="scene-btn add-btn"
           title="添加新场景"
-          @click="showAddDialog = true"
+          @click="openAddDialog"
         >
           <el-icon><IconPlus /></el-icon>
         </button>
@@ -67,51 +66,61 @@
     <el-dialog
       v-model="showAddDialog"
       title="添加场景布局"
-      width="360px"
+      width="560px"
+      align-center
       :close-on-click-modal="true"
       class="scene-add-dialog"
     >
       <div class="add-scene-form">
         <div class="form-row">
-          <label>场景名称</label>
+          <label>场景名称（选填）</label>
           <el-input
             v-model="newSceneName"
-            placeholder="输入场景名称（如：教室A双画面）"
+            placeholder="不填则自动命名（场景布局 N）"
             size="default"
           />
         </div>
         <div class="form-row">
           <label>布局类型</label>
-          <div class="template-grid">
+          <div class="template-groups">
             <div
-              v-for="template in templateList"
-              :key="template.id"
-              class="template-item"
-              :class="{ active: selectedTemplateId === template.id }"
-              @click="selectedTemplateId = template.id"
+              v-for="group in templateGroups"
+              :key="group.key"
+              class="template-group"
             >
-              <div
-                class="template-preview"
-                :data-count="template.count"
-              >
-                <template v-if="template.type === 'grid'">
-                  <div
-                    v-for="i in Math.min(template.count, 9)"
-                    :key="i"
-                    class="template-cell"
-                  />
-                </template>
-                <template v-else-if="template.type === 'special'">
-                  <div class="special-preview-main" />
-                  <div class="special-preview-sub" />
-                </template>
-                <template v-else-if="template.type === 'free'">
-                  <div class="free-preview-shape s1" />
-                  <div class="free-preview-shape s2" />
-                  <div class="free-preview-shape s3" />
-                </template>
+              <div class="group-label">{{ group.label }}</div>
+              <div class="template-grid">
+                <div
+                  v-for="template in group.items"
+                  :key="template.id"
+                  class="template-item"
+                  :class="{ active: selectedTemplateId === template.id }"
+                  @click="selectedTemplateId = template.id"
+                >
+                  <div class="template-preview">
+                    <el-icon
+                      v-if="template.type === 'free'"
+                      class="free-preview-icon"
+                    >
+                      <Rank />
+                    </el-icon>
+                    <template v-else>
+                      <div
+                        v-for="cell in template.cells"
+                        :key="cell.id"
+                        class="preview-cell"
+                        :style="{
+                          left: `calc(${cell.x}% + 1px)`,
+                          top: `calc(${cell.y}% + 1px)`,
+                          width: `calc(${cell.width}% - 2px)`,
+                          height: `calc(${cell.height}% - 2px)`
+                        }"
+                      />
+                    </template>
+                  </div>
+                  <span class="template-name">{{ template.name }}</span>
+                </div>
               </div>
-              <span class="template-name">{{ template.name }}</span>
             </div>
           </div>
         </div>
@@ -142,39 +151,14 @@
         class="context-menu-item"
         @click="handleContextRename"
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          class="ctx-icon"
-        >
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-        </svg>
+        <EditPen class="ctx-icon" />
         重命名
       </div>
       <div
         class="context-menu-item"
         @click="handleContextDuplicate"
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          class="ctx-icon"
-        >
-          <rect
-            x="9"
-            y="9"
-            width="13"
-            height="13"
-            rx="2"
-            ry="2"
-          />
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
+        <CopyDocument class="ctx-icon" />
         复制场景
       </div>
       <div class="context-menu-divider" />
@@ -183,16 +167,7 @@
         :class="{ disabled: scenes.length <= 1 }"
         @click="handleContextDelete"
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          class="ctx-icon"
-        >
-          <polyline points="3 6 5 6 21 6" />
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-        </svg>
+        <Delete class="ctx-icon" />
         删除场景
       </div>
     </div>
@@ -204,12 +179,14 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Minus as IconMinus,
-  Plus as IconPlus
+  Plus as IconPlus,
+  EditPen,
+  CopyDocument,
+  Delete,
+  Rank
 } from '@/components/icons'
 import {
-  LAYOUT_INDICES,
-  LAYOUT_REGISTRY,
-  getLayoutIndexList
+  LAYOUT_REGISTRY
 } from '@/composables/useLayoutConfig'
 import { useLayoutStates } from '@/composables/useLayoutStates'
 
@@ -241,10 +218,10 @@ const TEMPLATE_NAMES = {
   11: '25画面',
   12: '36画面',
   13: '49画面',
-  14: '特殊布局',
-  15: '特殊布局',
-  16: '特殊布局',
-  17: '特殊布局',
+  14: '画中画-左上',
+  15: '画中画-左下',
+  16: '画中画-右上',
+  17: '画中画-右下',
   18: '自由布局'
 }
 
@@ -257,16 +234,41 @@ const showAddDialog = ref(false)
 const newSceneName = ref('')
 const selectedTemplateId = ref(2)
 
-const templateList = computed(() => {
-  return getLayoutIndexList().map(idx => {
+const openAddDialog = () => {
+  newSceneName.value = ''
+  selectedTemplateId.value = 2
+  showAddDialog.value = true
+}
+
+// 按分组展示布局类型：固定网格 / 画中画 / 自由布局
+const templateGroups = computed(() => {
+  const toTemplate = (idx) => {
     const layout = LAYOUT_REGISTRY[idx]
     return {
       id: idx,
       name: TEMPLATE_NAMES[idx] || layout.name,
       count: layout.cells.length,
-      type: layout.type
+      type: layout.type,
+      cells: layout.cells
     }
-  })
+  }
+  return [
+    {
+      key: 'grid',
+      label: '固定布局',
+      items: [1, 2, 3, 4, 5, 7, 10, 11, 12, 13].map(toTemplate)
+    },
+    {
+      key: 'pip',
+      label: '画中画布局',
+      items: [14, 15, 16, 17].map(toTemplate)
+    },
+    {
+      key: 'free',
+      label: '自由布局',
+      items: [18].map(toTemplate)
+    }
+  ]
 })
 
 // ===== 场景选择（仅emit事件，由TeacherWindow处理实际切换） =====
@@ -278,11 +280,10 @@ const handleSelectScene = (sceneId) => {
 // ===== 添加场景（仅emit事件，由TeacherWindow处理实际创建+切换） =====
 const handleAddScene = () => {
   const name = newSceneName.value.trim()
-  if (!name) {
-    ElMessage.warning('请输入场景名称')
-    return
-  }
-  emit('add-scene', { templateId: selectedTemplateId.value, name })
+  // 名称选填：未填写时不传名称，由状态层生成默认名称（场景布局 N）
+  emit('add-scene', name
+    ? { templateId: selectedTemplateId.value, name }
+    : { templateId: selectedTemplateId.value })
   showAddDialog.value = false
   newSceneName.value = ''
   selectedTemplateId.value = 2
@@ -474,14 +475,6 @@ $divider: var(--oem-border, #2A2E35);
   }
 }
 
-// ===== 场景列表区域 =====
-.scene-list-section {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 8px 12px;
-}
-
 // 表头
 .scene-list-header {
   display: flex;
@@ -658,9 +651,23 @@ $divider: var(--oem-border, #2A2E35);
   }
 }
 
+.template-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.template-group {
+  .group-label {
+    font-size: 11px;
+    color: $text-secondary;
+    margin-bottom: 6px;
+  }
+}
+
 .template-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -672,6 +679,7 @@ $divider: var(--oem-border, #2A2E35);
   cursor: pointer;
   transition: all 0.2s;
   text-align: center;
+  min-width: 0;
 
   &:hover {
     border-color: $border-active;
@@ -683,62 +691,46 @@ $divider: var(--oem-border, #2A2E35);
   }
 
   .template-name {
-    font-size: 9px;
+    font-size: 11px;
     color: $text-primary;
     display: block;
-    margin-top: 4px;
+    margin-top: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
 .template-preview {
-  display: grid;
-  gap: 1px;
-  height: 28px;
-  background: $bg-panel;
-  border-radius: 3px;
-  overflow: hidden;
   position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0D1014;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 
-  &[data-count="1"] { grid-template-columns: 1fr; }
-  &[data-count="2"] { grid-template-columns: 1fr 1fr; }
-  &[data-count="3"] { grid-template-columns: repeat(3, 1fr); }
-  &[data-count="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-  &[data-count="6"] { grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; }
-  &[data-count="9"] { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); }
-  &[data-count="16"] { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); }
-  &[data-count="25"] { grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(5, 1fr); }
+  .preview-cell {
+    position: absolute;
+    background: #98A4B6;
+    border-radius: 1px;
+    transition: background 0.2s;
+  }
 
-  .template-cell {
-    background: var(--oem-border, #2A2E35);
-    border-radius: 0.5px;
+  .free-preview-icon {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    color: #3B82F6;
   }
 }
 
-.special-preview-main {
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 25%;
+.template-item:hover .preview-cell,
+.template-item.active .preview-cell {
   background: #3B82F6;
-  opacity: 0.6;
-}
-
-.special-preview-sub {
-  position: absolute;
-  top: 2px; left: 2px;
-  width: 22%; height: 22%;
-  background: #EF4444;
-  opacity: 0.8;
-  border-radius: 1px;
-}
-
-.free-preview-shape {
-  position: absolute;
-  background: #3B82F6;
-  opacity: 0.5;
-  border-radius: 1px;
-
-  &.s1 { width: 30%; height: 40%; top: 10%; left: 10%; }
-  &.s2 { width: 25%; height: 30%; top: 15%; right: 15%; }
-  &.s3 { width: 40%; height: 25%; bottom: 10%; left: 25%; }
 }
 
 .dialog-footer {
@@ -748,7 +740,15 @@ $divider: var(--oem-border, #2A2E35);
 }
 
 :deep(.scene-add-dialog) {
+  // 默认居中（配合 align-center），内容超高时限制高度并在弹窗内部滚动，避免底部按钮被视口裁切
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px)) !important;
+  max-height: calc(100vh - 40px);
+  overflow: hidden;
+
   .el-dialog__header {
+    flex: 0 0 auto;
     background: $bg-panel;
     border-bottom: 1px solid $divider;
     padding: 14px 20px;
@@ -761,12 +761,16 @@ $divider: var(--oem-border, #2A2E35);
   }
 
   .el-dialog__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     background: $bg-panel;
     color: $text-primary;
     padding: 16px 20px;
   }
 
   .el-dialog__footer {
+    flex: 0 0 auto;
     background: $bg-panel;
     border-top: 1px solid $divider;
     padding: 12px 20px;

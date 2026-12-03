@@ -116,7 +116,10 @@ export function useGlobalRecording() {
       // 麦克风设备优先取音频面板选中的设备
       micDeviceId = audioSources.microphone.deviceId || '',
       fps = 30,
-      maxWidth = 1920
+      maxWidth = 1920,
+      // 固定输出分辨率：录制文件统一 1920x1080（画面等比缩放居中，补黑边不裁切）
+      outputWidth = 1920,
+      outputHeight = 1080
     } = options
 
     // 录制区域 = 视频展示区域（.video-area），不做宽泛回退，避免录到错误区域
@@ -145,6 +148,8 @@ export function useGlobalRecording() {
       region,
       fps,
       maxWidth,
+      outputWidth,
+      outputHeight,
       watermark,
       // 字幕随帧写入视频：录制时把当前字幕叠加到底部居中
       subtitleProvider: () => {

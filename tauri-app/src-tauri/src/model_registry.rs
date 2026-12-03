@@ -140,6 +140,7 @@ impl ModelRegistry {
                 "rtmpose" => "rtmpose-t.onnx",
                 "yolox_s" => "yolox_s.onnx",
 
+                "rvm" => "rvm_mobilenetv3_fp32.onnx",
                 "isnet" => "isnet_rmbg.onnx",
                 _ => "",
             };

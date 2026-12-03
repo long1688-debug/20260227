@@ -128,6 +128,20 @@ export default {
   async submit(studentNo, score, report = null) {
     return request('POST', '/api/exam/submit', { studentNo, score, report });
   },
+
+  // ===== 视频评判 =====
+  /** 提交视频评判结果 */
+  async evaluateVideo(payload) {
+    return request('POST', '/api/exam/evaluate', payload);
+  },
+  /** 查询视频评判结果（可按学号/文件名过滤） */
+  async listEvaluations(params = {}) {
+    const parts = [];
+    if (params.studentNo) { parts.push(`studentNo=${encodeURIComponent(params.studentNo)}`); }
+    if (params.filename) { parts.push(`filename=${encodeURIComponent(params.filename)}`); }
+    const q = parts.join('&');
+    return request('GET', `/api/exam/evaluations${q ? `?${q}` : ''}`);
+  },
 };
 
 // 导出事件常量，供 WebSocket 消息分支使用
@@ -138,4 +152,5 @@ export const EXAM_EVENTS = {
   STOPPED: 'exam_stopped',
   STUDENT_LOGGED_IN: 'student_logged_in',
   SUBMITTED: 'exam_submitted',
+  EVALUATED: 'exam_evaluated',
 };

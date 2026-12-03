@@ -59,7 +59,16 @@ const generateSceneId = () => {
   return `scene-${Date.now()}-${_sceneCounter}`;
 };
 
-const getDefaultSceneName = (templateId, index) => `场景布局 ${index}`;
+const getDefaultSceneName = (templateId, index) => {
+  const usedNames = new Set(_scenes.map(s => s.name));
+  let seq = Math.max(1, Number(index) || 1);
+  let candidate = `场景布局 ${seq}`;
+  while (usedNames.has(candidate)) {
+    seq++;
+    candidate = `场景布局 ${seq}`;
+  }
+  return candidate;
+};
 
 const createEmptySceneState = () => ({ slots: {}, maximizedIndex: null, freeSources: [] });
 

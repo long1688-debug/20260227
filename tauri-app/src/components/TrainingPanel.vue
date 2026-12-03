@@ -177,10 +177,35 @@
           <div class="ol-status-row">
             <span
               class="ol-status-dot"
-              :class="{ ok: online.serverAvailable, no: !online.serverAvailable }"
+              :class="{
+                ok: online.serverAvailable && online.modelLoaded,
+                warn: online.serverAvailable && !online.modelLoaded,
+                no: !online.serverAvailable
+              }"
             />
-            <span class="ol-status-text">{{ online.serverAvailable ? '服务已连接' : '服务未连接' }}</span>
+            <span class="ol-status-text">{{ onlineStatusText }}</span>
+            <button
+              v-if="!online.serverAvailable"
+              class="ol-start-btn"
+              :disabled="online.starting"
+              @click="startOnlineService"
+            >
+              {{ online.starting ? '启动中…' : '启动服务' }}
+            </button>
             <span class="ol-buffer">Buffer: {{ online.bufferSize }}/{{ online.bufferCapacity }}</span>
+          </div>
+
+          <div
+            v-if="online.serverAvailable && !online.modelLoaded"
+            class="ol-hint"
+          >
+            服务已启动，但基础模型 (.pt) 未加载，增量训练暂不可用
+          </div>
+          <div
+            v-else-if="!online.serverAvailable && online.lastError"
+            class="ol-hint ol-hint-error"
+          >
+            {{ online.lastError }}
           </div>
 
           <div class="ol-config-row">
@@ -251,14 +276,14 @@
           <div class="ol-action-row">
             <button
               class="ol-btn"
-              :disabled="!online.serverAvailable"
+              :disabled="!online.serverAvailable || !online.modelLoaded"
               @click="triggerTrainStep"
             >
               手动训练
             </button>
             <button
               class="ol-btn"
-              :disabled="!online.serverAvailable || online.stepCount === 0"
+              :disabled="!online.serverAvailable || !online.modelLoaded || online.stepCount === 0"
               @click="exportOnlineModel"
             >
               导出 ONNX
@@ -308,6 +333,9 @@ const feedbackStats = computed(() => feedbackStore.stats)
 const online = reactive({
   enabled: false,
   serverAvailable: false,
+  modelLoaded: false,
+  lastError: '',
+  starting: false,
   serverUrl: 'http://127.0.0.1:8765',
   bufferSize: 0,
   bufferCapacity: 1000,
@@ -317,6 +345,12 @@ const online = reactive({
   trainLosses: [],
   lr: 0.0001,
   batchSize: 32,
+})
+
+const onlineStatusText = computed(() => {
+  if (online.starting) {return '正在启动服务…'}
+  if (!online.serverAvailable) {return '服务未连接'}
+  return online.modelLoaded ? '服务已连接（模型已加载）' : '服务已连接（模型未加载）'
 })
 
 const lossChartPoints = computed(() => {
@@ -436,24 +470,60 @@ onMounted(() => {
 
 async function toggleOnlineLearning() {
   if (online.enabled) {
+    online.starting = true
     try {
       const ok = await visionStore.enableOnlineLearning(online.serverUrl)
       online.serverAvailable = ok
+      refreshOnlineStats()
       if (ok) {
-        ElMessage.success('在线学习已启用')
+        if (online.modelLoaded) {
+          ElMessage.success('在线学习已启用')
+        } else {
+          ElMessage.warning('服务已启动，但基础模型 (.pt) 未加载，增量训练暂不可用')
+        }
         startOnlinePoll()
       } else {
-        ElMessage.warning('在线学习服务未连接，请先启动服务')
-        online.enabled = false
+        const err = visionStore.getOnlineLearningClient().lastError
+        ElMessage.error(err ? `在线学习服务启动失败：${err}` : '在线学习服务未连接')
+        startOnlinePoll()
       }
     } catch (e) {
       ElMessage.error('启用失败: ' + e.message)
       online.enabled = false
+    } finally {
+      online.starting = false
     }
   } else {
     await visionStore.disableOnlineLearning()
     stopOnlinePoll()
     online.serverAvailable = false
+  }
+}
+
+async function startOnlineService() {
+  online.starting = true
+  try {
+    const client = visionStore.getOnlineLearningClient()
+    client.setServerUrl(online.serverUrl)
+    const result = await client.ensureServerAvailable()
+    online.serverAvailable = result.available
+    if (result.available) {
+      await visionStore.enableOnlineLearning(online.serverUrl)
+      refreshOnlineStats()
+      if (online.modelLoaded) {
+        ElMessage.success('在线学习服务已启动')
+      } else {
+        ElMessage.warning('服务已启动，但基础模型 (.pt) 未加载')
+      }
+      startOnlinePoll()
+    } else {
+      refreshOnlineStats()
+      ElMessage.error(client.lastError || '在线学习服务启动失败')
+    }
+  } catch (e) {
+    ElMessage.error('启动失败: ' + e.message)
+  } finally {
+    online.starting = false
   }
 }
 
@@ -481,6 +551,8 @@ async function triggerTrainStep() {
       ElMessage.warning(`mAP 下降，已回滚 (${result.rollback_count} 次)`)
     } else if (result?.status === 'insufficient_samples') {
       ElMessage.info('样本不足，继续采集')
+    } else if (result?.status === 'error') {
+      ElMessage.error('训练失败: ' + (result.message || '未知错误'))
     }
   } catch (e) {
     ElMessage.error('训练失败: ' + e.message)
@@ -497,6 +569,8 @@ async function exportOnlineModel() {
     if (result?.status === 'ok') {
       ElMessage.success('ONNX 已导出，可热重载')
       await visionStore.reloadYoloModel()
+    } else if (result?.status === 'error') {
+      ElMessage.error('导出失败: ' + (result.message || '未知错误'))
     }
   } catch (e) {
     ElMessage.error('导出失败: ' + e.message)
@@ -528,6 +602,8 @@ function stopOnlinePoll() {
 function refreshOnlineStats() {
   const stats = visionStore.getOnlineLearningStats()
   online.serverAvailable = stats.serverAvailable
+  online.modelLoaded = !!stats.modelLoaded
+  online.lastError = stats.lastError || ''
   online.bufferSize = stats.bufferSize
   online.bufferCapacity = stats.bufferCapacity
   online.stepCount = stats.stepCount
@@ -797,7 +873,39 @@ function refreshOnlineStats() {
 }
 
 .ol-status-dot.ok { background: #4ade80; }
+.ol-status-dot.warn { background: #fbbf24; }
 .ol-status-dot.no { background: #f87171; }
+
+.ol-start-btn {
+  padding: 1px 6px;
+  font-size: 10px;
+  background: rgba(99, 102, 241, 0.15);
+  color: #818cf8;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.ol-start-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ol-hint {
+  font-size: 10px;
+  line-height: 1.4;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.08);
+  border-left: 2px solid rgba(251, 191, 36, 0.6);
+  padding: 3px 6px;
+  border-radius: 2px;
+}
+
+.ol-hint-error {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.08);
+  border-left-color: rgba(239, 68, 68, 0.6);
+}
 
 .ol-buffer {
   margin-left: auto;

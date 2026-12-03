@@ -6,7 +6,7 @@
 
 ## 一、项目概览
 
-多角色实训教学实践系统，基于 Tauri 2.11 + Vue 3 + Rust 构建。通过 6 个互斥 role feature 编译出教师端、学生端、服务端、接收端、授权端、VMS 端六种产物，共用同一份 Rust 源码（68 个 .rs 模块）和 Vue 源码。
+多角色实训教学实践系统，基于 Tauri 2.11 + Vue 3 + Rust 构建。通过 5 个互斥 role feature 编译出教师端、学生端、接收端、授权端、VMS 端五种产物，共用同一份 Rust 源码（68 个 .rs 模块）和 Vue 源码。教师端已内置 Node 后端（作为子进程托管），单机场景无需独立安装服务端。
 
 **安装包体积**：约 908MB（含 4 个 AI 模型 + GStreamer DLL + DirectML.dll）
 
@@ -63,10 +63,11 @@ F:\20260227\
 │   ├── license-final-server.js   # 授权服务（端口 8083）
 │   └── webrtc-signaling-server.js# WebRTC 信令
 ├── video-management-system/      # 视频管理系统（VMS）
-├── installer-custom.iss          # Inno Setup 安装脚本（教师端）
-├── installer-receiver.iss        # 接收端安装脚本
+├── installer-teacher.iss         # 教师端安装脚本（精简主包）
 ├── installer-student.iss         # 学生端安装脚本
-└── installer-license.iss         # 授权端安装脚本
+├── installer-receiver.iss        # 接收端安装脚本
+├── installer-license.iss         # 授权端安装脚本
+└── installer-patch.iss           # 扩展补丁包（CUDA 加速 + 可选 AI 模型）
 ```
 
 ---
@@ -128,9 +129,6 @@ role-teacher  = ptz + ptz-ai-track + recording + streaming-server + streaming-re
 
 role-student  = streaming-receive + low-latency-player + power-receiver + udp-listen
                 + speech + whisper-feature
-
-role-server   = streaming-server + streaming-receive + camera-db + server-manage
-                + ptz + capture-device + ai-vision + gstreamer-decoder
 
 role-receiver = streaming-receive + low-latency-player + power-receiver + receiver-ui
                 + udp-listen + speech + whisper-feature + recording + toolbar
@@ -391,7 +389,6 @@ TTS、视觉、字幕、直播、学生、投屏、画布、音频、素材、�
 | 端 | 技术 | 说明 |
 |---|---|---|
 | 学生端 | Tauri (role-student) | 接收直播 + 低延迟播放 + 电源控制 |
-| 服务端 | Tauri (role-server) | 流媒体服务器 + 摄像机管理 |
 | 授权端 | Tauri (role-license) | Ed25519 离线授权 |
 | VMS端 | Tauri (role-vms) | 视频管理系统 |
 
@@ -411,7 +408,6 @@ cd src-tauri && cargo build --release --features role-teacher
 # Tauri 打包
 npm run tauri:build:teacher    # 教师端
 npm run tauri:build:student    # 学生端
-npm run tauri:build:server     # 服务端
 npm run tauri:build:receiver   # 接收端
 
 # Inno Setup 安装包

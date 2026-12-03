@@ -225,4 +225,16 @@ export async function listUploadedVideos(studentNo) {
   return json.data;
 }
 
+/**
+ * 获取服务端视频文件访问地址（支持 Range 分段播放）
+ *
+ * @param {string} studentNo
+ * @param {string} filename
+ * @returns {Promise<string>}
+ */
+export async function getVideoFileUrl(studentNo, filename) {
+  const base = await getBaseUrl();
+  return `${base}/api/exam/video-file?studentNo=${encodeURIComponent(studentNo)}&filename=${encodeURIComponent(filename)}`;
+}
+
 export { sha256, DEFAULT_CHUNK_SIZE };

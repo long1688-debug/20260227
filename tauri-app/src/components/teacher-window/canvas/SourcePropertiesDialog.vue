@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="visible"
-    width="560px"
+    fullscreen
     :close-on-click-modal="false"
     class="source-props-dialog"
     :show-close="false"
@@ -227,7 +227,10 @@
       </section>
 
       <!-- 滤镜效果 -->
-      <section class="prop-section">
+      <section
+        ref="filterSectionRef"
+        class="prop-section"
+      >
         <div class="section-header">
           <el-icon :size="15">
             <MagicStick />
@@ -373,7 +376,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, nextTick } from 'vue';
 import {
   Setting, Close, EditPen, Link, VideoPlay, Picture,
   WarningFilled, Rank, Aim, FullScreen, MagicStick,
@@ -535,12 +538,19 @@ function handleCustomColorChange(value) {
   chromaKey.value.color = cssToKeyColor(value);
 }
 
-function open(sourceIdParam) {
+const filterSectionRef = ref(null)
+
+function open(sourceIdParam, section) {
   sourceId.value = sourceIdParam;
   urlError.value = '';
   ensureEditableDefaults();
   syncChromaColorPreset();
   visible.value = true;
+  if (section === 'filter') {
+    nextTick(() => {
+      filterSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
 }
 
 function validateUrl() {

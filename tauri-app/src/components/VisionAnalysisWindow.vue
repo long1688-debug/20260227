@@ -10,13 +10,18 @@
 
 <template>
   <div class="vision-analysis-window">
+    <!-- 纠错反馈面板（全局overlay，自动接收PushClient消息） -->
+    <CorrectionFeedbackPanel />
+
     <!-- 🔥 火焰/烟雾报警弹窗 -->
     <el-dialog
       v-model="showFireAlarmDialog"
       title="⚠️ 危险警报"
-      width="500px"
+      width="420px"
       :close-on-click-modal="false"
       :show-close="false"
+      append-to-body
+      align-center
       class="alarm-dialog"
     >
       <div class="alarm-content">
@@ -954,91 +959,20 @@
                   </el-tab-pane>
 
                   <el-tab-pane
+                    label="⚙️ 评分配置"
+                    name="weight-config"
+                  >
+                    <WeightConfigPanel
+                      ref="weightConfigPanelRef"
+                      @save="handleWeightConfigSave"
+                    />
+                  </el-tab-pane>
+
+                  <el-tab-pane
                     label="📊 评分结果"
                     name="sop-results"
                   >
-                    <div class="sop-results-panel">
-                      <div
-                        v-if="sopResults.length === 0"
-                        class="empty-results"
-                      >
-                        <p>暂无SOP评分结果</p>
-                      </div>
-                      <el-table
-                        v-else
-                        :data="sopResults"
-                        size="small"
-                      >
-                        <el-table-column
-                          prop="sopName"
-                          label="SOP名称"
-                          width="200"
-                        />
-                        <el-table-column
-                          prop="timestamp"
-                          label="时间"
-                          width="180"
-                        />
-                        <el-table-column
-                          prop="totalScore"
-                          label="总分"
-                          width="100"
-                        >
-                          <template #default="{ row }">
-                            <span :class="['score-value', { high: row.totalScore >= 90, mid: row.totalScore >= 60 && row.totalScore < 90, low: row.totalScore < 60 }]">
-                              {{ row.totalScore.toFixed(1) }}分
-                            </span>
-                          </template>
-                        </el-table-column>
-                        <el-table-column
-                          prop="vetoTriggered"
-                          label="否决"
-                          width="80"
-                        >
-                          <template #default="{ row }">
-                            <el-tag
-                              :type="row.vetoTriggered ? 'danger' : 'success'"
-                              size="small"
-                            >
-                              {{ row.vetoTriggered ? '是' : '否' }}
-                            </el-tag>
-                          </template>
-                        </el-table-column>
-                        <el-table-column
-                          prop="needsReview"
-                          label="需复核"
-                          width="80"
-                        >
-                          <template #default="{ row }">
-                            <el-tag
-                              :type="row.needsReview ? 'warning' : 'success'"
-                              size="small"
-                            >
-                              {{ row.needsReview ? '是' : '否' }}
-                            </el-tag>
-                          </template>
-                        </el-table-column>
-                        <el-table-column
-                          label="操作"
-                          width="150"
-                        >
-                          <template #default="{ row }">
-                            <button
-                              class="small-btn"
-                              @click="viewSOPResultDetail(row)"
-                            >
-                              详情
-                            </button>
-                            <button
-                              class="small-btn"
-                              @click="exportSOPResult(row)"
-                            >
-                              导出
-                            </button>
-                          </template>
-                        </el-table-column>
-                      </el-table>
-                    </div>
+                    <ScoreReportPanel ref="scoreReportPanelRef" />
                   </el-tab-pane>
                 </el-tabs>
               </div>
@@ -1447,7 +1381,7 @@
     <el-dialog
       v-model="showResultDetailDialog"
       title="评分详情"
-      width="700px"
+      width="800px"
     >
       <div
         v-if="selectedResult"
@@ -1460,6 +1394,8 @@
             <span class="score-total">/ {{ selectedResult.totalScore }}分</span>
           </div>
         </div>
+        <el-divider />
+        <ScoreReportPanel />
         <el-divider />
         <div class="step-results">
           <h4>步骤评分</h4>
@@ -1488,6 +1424,11 @@
         <div class="result-feedback">
           <h4>评语</h4>
           <p>{{ selectedResult.feedback || '暂无评语' }}</p>
+        </div>
+        <el-divider />
+        <div class="replay-section">
+          <h4>AI标注回放</h4>
+          <AnnotationReplayPlayer ref="replayPlayerRef" />
         </div>
       </div>
     </el-dialog>
@@ -1542,9 +1483,14 @@ import PoseRuleEditor from '@/components/PoseRuleEditor.vue'
 import SOPManagement from '@/components/SOPManagement.vue'
 import SOPExecutionPanel from '@/components/SOPExecutionPanel.vue'
 import { SOPStateMachine } from '@/services/sopStateMachine'
-import { SOPScoringEngine } from '@/services/sopScoringEngine'
+import { MultiDimScoringEngine, ScoringConfig } from '@/services/multiDimScoringEngine'
+import { GroupScoreAggregator, STRATEGY } from '@/services/groupScoreAggregator'
 import FeedbackToolbar from '@/components/FeedbackToolbar.vue'
 import TrainingPanel from '@/components/TrainingPanel.vue'
+import CorrectionFeedbackPanel from '@/components/CorrectionFeedbackPanel.vue'
+import WeightConfigPanel from '@/components/WeightConfigPanel.vue'
+import ScoreReportPanel from '@/components/ScoreReportPanel.vue'
+import AnnotationReplayPlayer from '@/components/AnnotationReplayPlayer.vue'
 import { useFeedbackStore } from '@/stores/feedbackStore'
 
 const props = defineProps({
@@ -1736,6 +1682,12 @@ const selectedSOPForExam = ref(null)
 const sopResults = ref([])
 const sopStateMachine = ref(null)
 const sopScoringEngine = ref(null)
+const multiDimScoringEngine = ref(new MultiDimScoringEngine(new ScoringConfig()))
+const groupScoreAggregator = ref(new GroupScoreAggregator(STRATEGY.WEIGHTED))
+const scoreReportPanelRef = ref(null)
+const weightConfigPanelRef = ref(null)
+const currentScoringConfig = ref(new ScoringConfig())
+const currentGroupId = ref('group_1')
 const detectionService = reactive({
   getRecentEvents: () => {
     const events = []
@@ -1770,11 +1722,70 @@ const handleUseSOP = (sop) => {
 const handleSOPComplete = (result) => {
   console.log('[VisionAnalysis] SOP执行完成:', result)
   ElMessage.success(`SOP执行完成，得分: ${result.score.toFixed(1)}%`)
+
+  let scoreReport = result.report
+  if (!scoreReport && selectedSOPForExam.value && sopStateMachine.value) {
+    const executionState = {
+      stepStates: Object.fromEntries(
+        [...sopStateMachine.value.stepStates.entries()].map(([stepId, state]) => [
+          stepId,
+          {
+            status: state.status,
+            startTime: state.startTime,
+            endTime: state.endTime,
+            events: state.detectedEvents || [],
+            violations: state.violations || [],
+            score: state.score || 0,
+            result: state.result || null
+          }
+        ])
+      ),
+      violations: sopStateMachine.value.getViolations()
+    }
+    scoreReport = multiDimScoringEngine.value.calculateScore(
+      executionState,
+      selectedSOPForExam.value
+    )
+  }
+
+  if (!scoreReport) {return}
+
+  if (scoreReportPanelRef.value) {
+    scoreReportPanelRef.value.setScoreReport(scoreReport)
+  }
+
+  groupScoreAggregator.value.addStudentScore(
+    currentGroupId.value,
+    'student_1',
+    '当前学生',
+    scoreReport
+  )
+  const groupReport = groupScoreAggregator.value.calculateGroupScore(
+    currentGroupId.value,
+    selectedSOPForExam.value?.id || 'unknown'
+  )
+  if (groupReport && scoreReportPanelRef.value) {
+    scoreReportPanelRef.value.setGroupReport(groupReport)
+  }
+
+  sopResults.value.push({
+    sopName: selectedSOPForExam.value?.name || '未知SOP',
+    score: scoreReport.totalScore,
+    report: scoreReport,
+    timestamp: Date.now()
+  })
 }
 
 const handleSOPViolation = (violation) => {
   console.warn('[VisionAnalysis] SOP违规:', violation)
   ElMessage.warning(`SOP违规: ${violation.reason}`)
+}
+
+const handleWeightConfigSave = (config) => {
+  console.log('[VisionAnalysis] 评分权重配置已保存:', config)
+  currentScoringConfig.value = config
+  multiDimScoringEngine.value.setScoringConfig(config)
+  ElMessage.success('评分权重配置已应用')
 }
 
 const viewSOPResultDetail = (result) => {
@@ -1838,6 +1849,7 @@ const averageScore = computed(() => {
 const showCreateExamDialog = ref(false)
 const showVideoPreviewDialog = ref(false)
 const showResultDetailDialog = ref(false)
+const replayPlayerRef = ref(null)
 const showAddStudentDialog = ref(false)
 const showCreateTaskDialog = ref(false)
 const showCreateTrainingDialog = ref(false)
@@ -4094,6 +4106,9 @@ onUnmounted(() => {
     }
 
     .video-placeholder {
+      position: absolute;
+      top: 0;
+      left: 0;
       width: 100%;
       height: 100%;
       display: flex;
@@ -4850,24 +4865,26 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 20px;
+  padding: 12px 16px;
 
   .alarm-icon {
-    font-size: 64px;
-    margin-bottom: 16px;
+    font-size: 48px;
+    margin-bottom: 8px;
   }
 
   .alarm-info {
-    margin-bottom: 16px;
+    margin-bottom: 10px;
 
     h2 {
-      margin: 0 0 8px;
+      margin: 0 0 4px;
       color: #F56C6C;
+      font-size: 18px;
     }
 
     p {
-      margin: 4px 0;
+      margin: 2px 0;
       color: var(--oem-text-dim, #7D8DA1);
+      font-size: 13px;
     }
 
     .alarm-time {

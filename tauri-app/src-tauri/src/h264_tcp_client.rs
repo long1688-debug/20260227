@@ -2,7 +2,7 @@ use std::io::Read;
 use std::net::TcpStream;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    Arc,
 };
 use tauri::{AppHandle, Emitter, State};
 

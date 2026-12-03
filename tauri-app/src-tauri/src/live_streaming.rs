@@ -74,19 +74,20 @@ pub struct LiveStreamingState {
     pub zlmediakit_http_port: u16, // HTTP/WS 拉流端口（默认 801）
     pub zlmediakit_rtmp_port: u16, // RTMP 推流端口（默认 1935）
     pub zlmediakit_rtsp_port: u16, // RTSP 拉流端口（默认 554）
+    pub zlmediakit_api_secret: String, // ZLMediaKit 管理 API 密钥
 }
 
 impl LiveStreamingState {
     pub fn new() -> Self {
-        // 从统一配置（config/network.ini）读取：本机局域网 IP + ZLMediaKit 端口
         let cfg = crate::network_config::get_config();
         Self {
             active_streams: Mutex::new(HashMap::new()),
             gst_processes: Mutex::new(HashMap::new()),
             zlmediakit_host: cfg.host_ip.clone(),
-            zlmediakit_http_port: cfg.zlmediakit.http_port, // ZLMediaKit HTTP/WebSocket 端口
-            zlmediakit_rtmp_port: cfg.zlmediakit.rtmp_port, // ZLMediaKit RTMP 接收端口
-            zlmediakit_rtsp_port: cfg.zlmediakit.rtsp_port, // ZLMediaKit RTSP 接收端口
+            zlmediakit_http_port: cfg.zlmediakit.http_port,
+            zlmediakit_rtmp_port: cfg.zlmediakit.rtmp_port,
+            zlmediakit_rtsp_port: cfg.zlmediakit.rtsp_port,
+            zlmediakit_api_secret: cfg.zlmediakit.api_secret,
         }
     }
 
@@ -611,8 +612,8 @@ pub async fn stop_canvas_live_streaming(
     }
 
     let api_url = format!(
-        "http://{}:{}/index/api/close_streams?secret=8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3",
-        state.zlmediakit_host, state.zlmediakit_http_port
+        "http://{}:{}/index/api/close_streams?secret={}",
+        state.zlmediakit_host, state.zlmediakit_http_port, state.zlmediakit_api_secret
     );
 
     let client = reqwest::Client::new();

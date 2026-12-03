@@ -34,12 +34,6 @@
           class="preview-canvas"
         />
         <div
-          v-if="!isEnabled"
-          class="preview-overlay"
-        >
-          <span>点击上方开关启用虚拟输出</span>
-        </div>
-        <div
           v-if="isRecording"
           class="recording-badge"
         >
@@ -206,44 +200,6 @@
       </div>
     </div>
 
-    <!-- 使用说明 -->
-    <div class="help-section">
-      <div class="section-label">
-        接入第三方会议软件
-      </div>
-      <div class="help-steps">
-        <div class="step-item">
-          <span class="step-num">1</span>
-          <span class="step-text">开启上方"虚拟信号输出"开关，设置虚拟信号名称（如"实训教学系统"）</span>
-        </div>
-        <div class="step-item">
-          <span class="step-num">2</span>
-          <span class="step-text">首次使用需注册虚拟摄像头驱动（以管理员运行 <code>regsvr32 VCAM_x64.dll</code>）</span>
-        </div>
-        <div class="step-item">
-          <span class="step-num">3</span>
-          <span class="step-text">在腾讯会议/钉钉中，选择摄像头为"实训教学系统 (Virtual Camera)"</span>
-        </div>
-        <div class="step-item">
-          <span class="step-num">4</span>
-          <span class="step-text">勾选"水平翻转画面"可在会议中显示正常画面（镜像矫正）</span>
-        </div>
-      </div>
-      <div class="help-note">
-        提示：虚拟输出画面与RTMP推流画面一致（含音频），分辨率固定为 1280x720@30fps。
-      </div>
-      <div
-        class="help-note"
-        style="margin-top: 8px; padding: 8px; background: rgba(59, 130, 246, 0.1); border-radius: 4px;"
-      >
-        <b>虚拟摄像头驱动：</b>使用共享内存 IPC 方案，需注册 VCAM_x64.dll 为 DirectShow 设备。<br>
-        • 下载：<a
-          href="https://github.com/schellingb/UnityCapture"
-          target="_blank"
-        >UnityCapture</a> 或使用项目内置 DLL<br>
-        • 注册：以管理员运行 <code>regsvr32 VCAM_x64.dll</code>
-      </div>
-    </div>
 
     <!-- 高级选项 -->
     <div class="advanced-section">

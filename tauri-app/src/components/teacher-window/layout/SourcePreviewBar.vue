@@ -324,7 +324,9 @@ import { createMseCastPlayer } from '@/utils/mseCastPlayer'
 import { useVideoSync } from '@/composables/useVideoSync'
 import {
   acquireSharedCameraStream,
-  releaseSharedCameraStream
+  releaseSharedCameraStream,
+  buildLocalCameraVideoConstraints,
+  getActualVideoSize
 } from '@/utils/sharedCameraStream'
 // 🎯 导入 Tauri 文件 API，用于前端直接写入录制文件
 import { writeBinaryFile } from '@/utils/tauri-api'
@@ -895,39 +897,18 @@ const initCameraStream = async (source, videoEl) => {
       return
     }
 
-    let constraints = {
-      video: {
-        width: { ideal: 1920, min: 640 },
-        height: { ideal: 1080, min: 480 },
-        frameRate: { ideal: 30 }
-      }
-    }
     let detectedDeviceId = source.deviceId
+    let videoConstraints = buildLocalCameraVideoConstraints(
+      source.deviceId ? { deviceId: source.deviceId } : {}
+    )
 
-    // 如果有 deviceId，使用指定设备
-    if (source.deviceId) {
-      constraints = {
-        video: {
-          deviceId: source.deviceId,
-          width: { ideal: 1920, min: 640 },
-          height: { ideal: 1080, min: 480 },
-          frameRate: { ideal: 30 }
-        }
-      }
-    } else {
-      // 没有 deviceId，自动检测并使用第一个可用摄像头
+    // 没有 deviceId，自动检测并使用第一个可用摄像头
+    if (!source.deviceId) {
       const cameras = await getAvailableCameras()
       if (cameras.length > 0) {
         // 🎯 修复：不直接修改 source 对象，使用局部变量
         detectedDeviceId = cameras[0].deviceId
-        constraints = {
-          video: {
-            deviceId: cameras[0].deviceId,
-            width: { ideal: 1920, min: 640 },
-            height: { ideal: 1080, min: 480 },
-            frameRate: { ideal: 30 }
-          }
-        }
+        videoConstraints = buildLocalCameraVideoConstraints({ deviceId: cameras[0].deviceId })
 
         // 🎯 通过 store 更新 deviceId，保持单向数据流
         sourceStore.updateSource(source.id, { deviceId: cameras[0].deviceId })
@@ -936,7 +917,7 @@ const initCameraStream = async (source, videoEl) => {
 
     const stream = await acquireSharedCameraStream(
       detectedDeviceId || 'default-camera',
-      constraints.video
+      videoConstraints
     )
 
     videoEl.srcObject = stream
@@ -947,7 +928,11 @@ const initCameraStream = async (source, videoEl) => {
       sourceStore.updateSource(source.id, { stream })
     }
 
-    console.log(`[SourcePreviewBar] 摄像头 "${source.name}" 流初始化成功`)
+    const actualSize = getActualVideoSize(stream)
+    console.log(
+      `[SourcePreviewBar] 摄像头 "${source.name}" 流初始化成功`,
+      `${actualSize.width}x${actualSize.height}`
+    )
   } catch (error) {
     console.error('初始化摄像头流失败:', error)
     // 🎯 显示错误图标提示用户
@@ -1403,9 +1388,9 @@ defineExpose({
 
 .preview-container {
   flex: 1;
-  min-height: 0;         // 🎯 关键修复：允许flex子元素正常收缩
+  min-height: 0;
   overflow-x: auto;
-  overflow: hidden;
+  overflow-y: hidden;
   padding: 10px 12px;
 }
 

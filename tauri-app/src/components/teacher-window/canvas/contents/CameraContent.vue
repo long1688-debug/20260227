@@ -1,6 +1,6 @@
 <template>
   <div class="camera-content">
-    <video 
+    <video
       v-if="source.properties?.deviceId"
       ref="videoRef"
       autoplay
@@ -23,6 +23,7 @@
 <script setup>
 import { ref, onMounted, watch } from 'vue';
 import { Camera } from '@element-plus/icons-vue';
+import { buildLocalCameraVideoConstraints, getActualVideoSize } from '@/utils/sharedCameraStream';
 
 const props = defineProps({
   source: Object
@@ -33,12 +34,14 @@ const videoRef = ref(null);
 // 启动摄像头
 const startCamera = async () => {
   if (!props.source.properties?.deviceId || !videoRef.value) {return;}
-  
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: props.source.properties.deviceId }
+      video: buildLocalCameraVideoConstraints({ deviceId: props.source.properties.deviceId })
     });
     videoRef.value.srcObject = stream;
+    const actualSize = getActualVideoSize(stream);
+    console.log('[CameraContent] 摄像头启动成功:', `${actualSize.width}x${actualSize.height}`);
   } catch (error) {
     console.error('[CameraContent] 摄像头启动失败:', error);
   }
@@ -58,13 +61,13 @@ watch(() => props.source.properties?.deviceId, () => {
   width: 100%;
   height: 100%;
   background: #000;
-  
+
   .camera-video {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
-  
+
   .placeholder {
     display: flex;
     flex-direction: column;
@@ -72,7 +75,7 @@ watch(() => props.source.properties?.deviceId, () => {
     justify-content: center;
     height: 100%;
     color: #a0aec0;
-    
+
     small {
       margin-top: 8px;
       font-size: 11px;

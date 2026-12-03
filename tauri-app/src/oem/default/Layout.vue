@@ -91,7 +91,7 @@
   border-radius: 8px;
   margin: 0 8px 8px 8px;
   box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.3);
-  overflow: hidden;
+  overflow-y: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 </style>

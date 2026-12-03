@@ -60,7 +60,7 @@
           v-if="discoveredClassrooms.length === 0"
           class="no-classrooms"
         >
-          {{ isDiscovering ? '正在搜索远程教室...' : '点击"开始发现"搜索远程教室' }}
+          {{ isDiscovering ? '正在搜索远程教室...' : '暂无远程教室' }}
         </div>
 
         <div
@@ -177,7 +177,7 @@
             v-if="discoveredGroups.length === 0"
             class="no-groups"
           >
-            暂无活跃互动组，点击"创建互动组"或"刷新"
+            暂无活跃互动组
           </div>
           <div
             v-for="group in discoveredGroups"
@@ -264,22 +264,6 @@
 
       <el-divider />
 
-      <!-- 使用说明 -->
-      <div class="usage-tips">
-        <div class="tips-title">
-          使用说明
-        </div>
-        <ol class="tips-list">
-          <li>注册本机教室到信令服务器</li>
-          <li>点击"开始发现"搜索网络上的其他教室</li>
-          <li>选择远程教室点击"互动"发起连接</li>
-          <li>远程教室画面自动出现在画布中</li>
-          <li>可在画布布局中混合本地和远程画面</li>
-          <li>创建互动组支持10组以上多地同时互动</li>
-          <li>每个互动组支持10台以上推车加入</li>
-          <li>加入互动组后可与其他组内教室实时互动</li>
-        </ol>
-      </div>
     </div>
   </div>
 </template>

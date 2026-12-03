@@ -217,7 +217,11 @@ def validate_model(model, val_set, imgsz=640):
 
 @app.get("/online-learning/health")
 async def health():
-    return {"status": "ok", "model_loaded": state.model is not None}
+    return {
+        "status": "ok",
+        "model_loaded": state.model is not None,
+        "model_path": state.model_path,
+    }
 
 
 @app.post("/online-learning/load-model")
@@ -427,23 +431,34 @@ async def set_val_set(samples: list):
 
 # ============ 启动 ============
 
+def _load_initial_model(base_model: str):
+    """后台加载初始模型，避免阻塞服务启动"""
+    try:
+        from ultralytics import YOLO
+        if not Path(base_model).exists():
+            print(f"[INFO] 本地未找到 {base_model}，尝试由 ultralytics 自动下载/解析…")
+        state.model = YOLO(base_model)
+        state.model_path = base_model
+        print(f"[INFO] 初始模型已加载: {base_model}")
+    except ImportError:
+        print("[WARN] ultralytics 未安装，无法加载模型（增量训练不可用）", file=sys.stderr)
+    except Exception as e:
+        print(f"[WARN] 初始模型加载失败: {e}", file=sys.stderr)
+        print("[WARN] 可通过 POST /online-learning/load-model?model_path=... 手动加载", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description="在线增量学习服务")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--base-model", default="yolov8n.pt", help="基础模型路径 (.pt)")
+    parser.add_argument("--no-base-model", action="store_true", help="不预加载基础模型")
     args = parser.parse_args()
 
     import uvicorn
 
-    if args.base_model and Path(args.base_model).exists():
-        try:
-            from ultralytics import YOLO
-            state.model = YOLO(args.base_model)
-            state.model_path = args.base_model
-            print(f"[INFO] 初始模型已加载: {args.base_model}")
-        except Exception as e:
-            print(f"[WARN] 初始模型加载失败: {e}")
+    if args.base_model and not args.no_base_model:
+        threading.Thread(target=_load_initial_model, args=(args.base_model,), daemon=True).start()
 
     print(f"[INFO] 在线学习服务启动: http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")

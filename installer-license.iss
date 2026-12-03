@@ -10,7 +10,7 @@
 #define MyAppExeName "TrainingTeachingSystem-License.exe"
 
 [Setup]
-AppId={{B2C3D4E5-F6A7-8901-BCDE-F23456789012}
+AppId={{D4E5F6A7-B8C9-0123-DEF4-567890123456}
 AppName={#MyAppName}
 AppVersion=2.0.0
 AppVerName={#MyAppVerName}
@@ -33,7 +33,7 @@ ShowLanguageDialog=yes
 CloseApplications=yes
 
 [Languages]
-Name: "SimpChinese"; MessagesFile:"F:\20260227\ChineseSimplified.isl"
+Name: "SimpChinese"; MessagesFile: "ChineseSimplified.isl"
 Name: "English"; MessagesFile:compiler:Default.isl
 
 [Types]

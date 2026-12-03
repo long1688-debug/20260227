@@ -69,23 +69,65 @@ module.exports = async function (req, res, pathname, url, extra) {
 
   if (pathname === '/api/online-learning/start-service' && req.method === 'POST') {
     const body = await parseBody(req);
-    const { baseModel = 'yolov8n.pt', port = 8765 } = body;
+    const port = Number(body.port) || 8765;
+    const baseModel = body.baseModel;
+
+    // 已在运行则直接返回，避免重复拉起导致端口占用
+    try {
+      const probe = await fetch(`http://127.0.0.1:${port}/online-learning/health`, { signal: AbortSignal.timeout(1500) });
+      if (probe.ok) {
+        dataStore.onlineLearningPort = port;
+        sendJSON(res, { success: true, alreadyRunning: true, port });
+        return true;
+      }
+    } catch (_) { /* 未运行，继续启动 */ }
+
     const scriptPath = path.join(__dirname, '..', '..', 'training', 'online_learning_server.py');
-    const args = [scriptPath, '--port', String(port), '--base-model', baseModel];
+    const args = [scriptPath, '--port', String(port)];
+    if (baseModel) { args.push('--base-model', baseModel); }
+    const pythonCmd = process.env.PYTHON_CMD || (process.platform === 'win32' ? 'python' : 'python3');
     const { spawn } = require('child_process');
-    const proc = spawn('python', args, { cwd: path.join(__dirname, '..', '..') });
+    const proc = spawn(pythonCmd, args, {
+      cwd: path.join(__dirname, '..', '..'),
+      windowsHide: true,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
+    });
+
     dataStore.onlineLearningProc = proc;
     dataStore.onlineLearningPort = port;
+
+    let spawnError = null;
+    proc.on('error', (err) => {
+      spawnError = err;
+      console.error(`[OnlineLearning] 启动失败: ${err.message}`);
+    });
     proc.stdout.on('data', (d) => { console.log(`[OnlineLearning] ${d.toString().trim()}`); });
     proc.stderr.on('data', (d) => { console.error(`[OnlineLearning] ${d.toString().trim()}`); });
     proc.on('close', (code) => { console.log(`[OnlineLearning] 服务退出 code=${code}`); dataStore.onlineLearningProc = null; });
-    sendJSON(res, { success: true, port, pid: proc.pid });
+
+    // 等待极短时间以便捕获 spawn 失败（如 python 不在 PATH）
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    if (spawnError) {
+      dataStore.onlineLearningProc = null;
+      sendJSON(res, { success: false, message: `无法启动 Python 进程: ${spawnError.message}` });
+      return true;
+    }
+
+    sendJSON(res, { success: true, port, pid: proc.pid, python: pythonCmd });
     return true;
   }
 
   if (pathname === '/api/online-learning/stop-service' && req.method === 'POST') {
     if (dataStore.onlineLearningProc) {
-      dataStore.onlineLearningProc.kill('SIGTERM');
+      try {
+        if (process.platform === 'win32') {
+          require('child_process').spawnSync('taskkill', ['/pid', String(dataStore.onlineLearningProc.pid), '/f', '/t']);
+        } else {
+          dataStore.onlineLearningProc.kill('SIGTERM');
+        }
+      } catch (e) {
+        console.error('[OnlineLearning] 停止服务失败:', e.message);
+      }
       dataStore.onlineLearningProc = null;
       sendJSON(res, { success: true, message: '服务已停止' });
     } else {

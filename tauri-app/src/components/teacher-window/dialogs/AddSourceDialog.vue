@@ -2,9 +2,9 @@
   <el-dialog
     v-model="visible"
     title="添加信号源"
-    width="900px"
+    fullscreen
     :close-on-click-modal="false"
-    class="add-source-dialog-wrapper"
+    class="add-source-dialog-wrapper add-source-fullscreen"
     :z-index="2000"
     :modal="true"
     append-to-body
@@ -29,7 +29,7 @@
             class="source-list-empty"
           >
             <el-empty
-              description="暂无信号源，请在下方添加"
+              description="暂无信号源"
               :image-size="40"
             />
           </div>
@@ -3580,6 +3580,15 @@ watch(
   }
 }
 
+// 全屏主弹窗：内容区占满剩余高度并可滚动
+.add-source-fullscreen {
+  :deep(.el-dialog__body) {
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
+  }
+}
+
 // 🎯 全局弹窗样式控制
 .add-source-dialog-wrapper {
   :deep(.el-dialog__body) {
@@ -3703,8 +3712,8 @@ watch(
   }
 
   .source-list-in-dialog {
-    max-height: 120px;
-    overflow: hidden;
+    max-height: 200px;
+    overflow-y: auto;
     padding-right: 4px;
     @include custom-scrollbar;
 

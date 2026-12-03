@@ -315,7 +315,6 @@ import {
   cloneMediaStream
 } from '@/utils/sharedCameraStream';
 import flvjs from 'flv.js';
-import LowLatencyPlayer from '@/utils/low-latency-player.js';
 import { createMseCastPlayer } from '@/utils/mseCastPlayer.js';
 import { sanitizeSdp as sanitizeSdpUtil } from '@/utils/sdp-sanitizer';
 import { validateSdp as validateSdpUtil } from '@/utils/sdp-validator';
@@ -1197,10 +1196,20 @@ const onCanvasClick = async (event) => {
   if (!targetPicking.value || !segmentCanvasRef.value) {return;}
   const canvas = segmentCanvasRef.value;
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  const x = (event.clientX - rect.left) * scaleX;
-  const y = (event.clientY - rect.top) * scaleY;
+  // canvas 为 object-fit: contain，需扣除等比缩放产生的黑边偏移
+  const frameWidth = canvas.width;
+  const frameHeight = canvas.height;
+  if (!frameWidth || !frameHeight) {return;}
+  const scale = Math.min(rect.width / frameWidth, rect.height / frameHeight);
+  const displayWidth = frameWidth * scale;
+  const displayHeight = frameHeight * scale;
+  const offsetX = (rect.width - displayWidth) / 2;
+  const offsetY = (rect.height - displayHeight) / 2;
+  const localX = event.clientX - rect.left - offsetX;
+  const localY = event.clientY - rect.top - offsetY;
+  if (localX < 0 || localY < 0 || localX > displayWidth || localY > displayHeight) {return;}
+  const x = localX / scale;
+  const y = localY / scale;
 
   targetPicking.value = false;
   targetLocking.value = true;
@@ -1354,6 +1363,10 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
         segmentationController = createSegmentedStreamWithBackground(videoRef.value, {
           fps: options.fps || 15,
           background: bgConfig,
+          edgeParams: {
+            featherRadius: options.edge_feather_radius ?? 6,
+            despillStrength: options.despill_strength ?? 70,
+          },
           onProgress: () => {},
           onError: (err) => {
             console.error('[VideoPreview] AI抠像+虚拟背景错误:', err);
@@ -1367,6 +1380,10 @@ const toggleSegmentation = async (mode = 'ai', options = {}) => {
         }
         segmentationController = createSegmentedStream(videoRef.value, {
           fps: options.fps || 15,
+          edgeParams: {
+            featherRadius: options.edge_feather_radius ?? 6,
+            despillStrength: options.despill_strength ?? 70,
+          },
           onProgress: () => {},
           onError: (err) => {
             console.error('[VideoPreview] 抠像帧处理错误:', err);
@@ -1457,6 +1474,8 @@ watch(() => sourceStore.aiKeyingToggleEvent, (newEvent) => {
   if (newEvent.enabled && (!enableSegmentation.value || segmentationMode.value !== 'ai')) {
     toggleSegmentation('ai', {
       fps: newEvent.fps,
+      edge_feather_radius: newEvent.edge_feather_radius,
+      despill_strength: newEvent.despill_strength,
       background_type: newEvent.background_type,
       background_image: newEvent.background_image,
       background_video: newEvent.background_video,
@@ -1856,62 +1875,27 @@ async function startUSBCamera(sourceData = null) {
       throw new Error('未指定摄像头设备 ID');
     }
 
-    // 🎯 使用 Tauri 原生摄像头播放，优化性能
-    console.log('[VideoPreview] 使用 Tauri 原生播放摄像头:', deviceId);
+    // 🎯 使用 Web API（getUserMedia）打开本地摄像头
+    console.log('[VideoPreview] 打开本地摄像头:', deviceId);
 
-    // 断开旧流引用（不 stop track，共享流由引用计数管理）
-    if (stream.value) {
-      stream.value = null;
+    // 本地 USB 摄像头只能走 Web API：LowLatencyPlayer 后端只处理 RTSP/HTTP 流，
+    // 没有 camera:// 的解码管线，走原生播放必然失败并多打一条错误日志。
+    cleanupFlvPlayer();
+
+    const sharedStream = await acquireSharedCameraStream(deviceId);
+    if (!sharedStream || !isUsableStream(sharedStream)) {
+      throw new Error('无法获取摄像头流');
     }
 
-    // 使用 Tauri 原生低延迟播放器
-    try {
-      cleanupFlvPlayer();
-
-      // 创建容器元素
-      const container = videoRef.value.parentElement;
-
-      // 启动原生播放
-      const player = new LowLatencyPlayer(container);
-      await player.startPlayback(`camera://${deviceId}`, {
-        nativeResolution: true, // 使用摄像头原生分辨率
-        enableHwAccel: true, // 启用硬件加速
-      });
-
-      // 保存播放器引用
-      videoRef.value._nativePlayer = player;
-
-      console.log('[VideoPreview] Tauri 原生摄像头播放启动成功');
-    } catch (error) {
-      console.error('[VideoPreview] Tauri 原生播放失败，回退到 Web API:', error);
-      // 回退到 Web API
-      const sharedStream = await acquireSharedCameraStream(deviceId);
-
-      if (!sharedStream || !isUsableStream(sharedStream)) {
-        throw new Error('无法获取摄像头流');
-      }
-
-      // 释放旧共享流引用
-      if (_sharedCameraKey && _sharedCameraKey !== deviceId) {
-        releaseSharedCameraStream(_sharedCameraKey);
-      }
-      _sharedCameraKey = deviceId;
-
-      // 克隆流用于本组件，避免 track stop 影响其他使用者
-      stream.value = cloneMediaStream(sharedStream) || sharedStream;
-      console.log('[VideoPreview] 摄像头流获取成功（Web API 回退模式）');
+    // 释放旧共享流引用
+    if (_sharedCameraKey && _sharedCameraKey !== deviceId) {
+      releaseSharedCameraStream(_sharedCameraKey);
     }
+    _sharedCameraKey = deviceId;
 
-    // Web API 模式下的后续处理
-    if (stream.value) {
-      // 释放旧共享流引用
-      if (_sharedCameraKey && _sharedCameraKey !== deviceId) {
-        releaseSharedCameraStream(_sharedCameraKey);
-      }
-      _sharedCameraKey = deviceId;
-
-      console.log('[VideoPreview] 摄像头流获取成功（共享模式）');
-    }
+    // 克隆流用于本组件，避免 track stop 影响其他使用者
+    stream.value = cloneMediaStream(sharedStream) || sharedStream;
+    console.log('[VideoPreview] 摄像头流获取成功（共享模式）');
 
     // 🎯 修复：确保视频元素存在且已准备好
     if (videoRef.value) {

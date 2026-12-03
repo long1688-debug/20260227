@@ -10,6 +10,7 @@ import { ElMessage } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useSubtitleStore } from '@/stores/subtitleStore';
+import { resolveModelType } from '@/utils/whisperModelManager';
 
 // 🎯 全局状态（单例）
 const isRecognizing = ref(false);
@@ -228,7 +229,7 @@ const initWhisper = async (retryCount = 0) => {
       try {
         await invoke('init_whisper', {
           config: {
-            model_type: 'small',
+            model_type: resolveModelType('small'),
             language: 'zh',
             translate: false,
             sample_rate: 16000,
@@ -488,7 +489,7 @@ const updateRecognitionSettings = async (settings) => {
 
     // 发送设置到后端
     await invoke('update_recognition_settings', {
-      config: {
+      settings: {
         language: settings.language || 'zh',
         modelType: settings.modelType || 'tiny',
         sampleRate: settings.sampleRate || 16000,

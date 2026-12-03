@@ -2,7 +2,6 @@
 // 问答：TinyLlama-1.1B GGUF 本地推理（llama-cpp-python 长驻子进程 + 流式 token）
 // 翻译：Python NLLB-200-distilled-600M (CTranslate2 int8)，长驻子进程 + stdin/stdout JSON
 
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Mutex;
@@ -315,7 +314,7 @@ fn translator_call(app: &AppHandle, request: serde_json::Value) -> Result<QaResp
         .map_err(|e| format!("翻译进程锁已损坏: {}", e))?;
     let proc = guard.as_mut().ok_or("翻译进程不可用")?;
 
-    use std::io::{BufRead, Write};
+    use std::io::Write;
     let line = serde_json::to_string(&request)
         .map_err(|e| format!("序列化翻译请求失败: {}", e))?;
     writeln!(proc.stdin, "{}", line)
@@ -324,11 +323,21 @@ fn translator_call(app: &AppHandle, request: serde_json::Value) -> Result<QaResp
         .flush()
         .map_err(|e| format!("刷新翻译进程输入失败: {}", e))?;
 
-    let mut response = String::new();
-    proc.stdout
-        .read_line(&mut response)
-        .map_err(|e| format!("读取翻译结果失败: {}", e))?;
-    if response.trim().is_empty() {
+    let mut buf = Vec::new();
+    use std::io::Read;
+    loop {
+        let mut one = [0u8; 1];
+        match proc.stdout.read(&mut one) {
+            Ok(0) => break,
+            Ok(_) => {
+                buf.push(one[0]);
+                if one[0] == b'\n' { break; }
+            }
+            Err(e) => return Err(format!("读取翻译结果失败: {}", e)),
+        }
+    }
+    let response = String::from_utf8_lossy(&buf).trim().to_string();
+    if response.is_empty() {
         // 进程可能已退出：丢弃并报明确错误，下次调用会重新拉起
         *guard = None;
         return Err("翻译进程无响应（可能缺少依赖或模型，请先下载模型）".to_string());
@@ -399,9 +408,188 @@ pub async fn qa_query(
         });
     }
     println!("[QA Engine] TinyLlama 推理: {}", question);
-    tauri::async_runtime::spawn_blocking(move || llama_stream(&app, question))
+    let retry_question = question.clone();
+    let stream_app = app.clone();
+    let mut resp = tauri::async_runtime::spawn_blocking(move || llama_stream(&stream_app, question))
         .await
-        .unwrap_or_else(|e| Err(format!("推理线程失败: {}", e)))
+        .unwrap_or_else(|e| Err(format!("推理线程失败: {}", e)))?;
+
+    // 1.1B 小模型容易陷入复读/自我拆解（"拆分成…再拆分成…"）。
+    // 检测到后先用更严格的参数重试一次，重试仍退化才拦截。
+    const DEGENERATE_THRESHOLD: usize = 16;
+    if resp.success {
+        let repeat_len = degenerate_repeat_len(&resp.answer);
+        if repeat_len >= DEGENERATE_THRESHOLD {
+            println!(
+                "[QA Engine] 检测到退化输出（重复 {} 字），尝试严格模式重试",
+                repeat_len
+            );
+            let preview: String = resp.answer.chars().take(120).collect();
+            println!("[QA Engine] 退化输出片段: {}", preview);
+
+            let retry_app = app.clone();
+            let retry_prompt =
+                format!("{}（请用不超过三句话、分点回答，禁止重复语句）", retry_question);
+            let retry = tauri::async_runtime::spawn_blocking(move || {
+                llama_call(
+                    &retry_app,
+                    serde_json::json!({
+                        "cmd": "query",
+                        "question": retry_prompt,
+                        "strict": true
+                    }),
+                )
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("重试线程失败: {}", e)));
+
+            let mut accepted = false;
+            if let Ok(retry_resp) = retry {
+                if retry_resp.success && !retry_resp.answer.trim().is_empty() {
+                    let retry_repeat = degenerate_repeat_len(&retry_resp.answer);
+                    if retry_repeat < DEGENERATE_THRESHOLD {
+                        println!("[QA Engine] 严格模式重试成功，采用重试结果");
+                        resp.answer = retry_resp.answer;
+                        accepted = true;
+                    }
+                }
+            }
+
+            if !accepted {
+                println!("[QA Engine] 重试仍为退化输出，已拦截");
+                resp.success = false;
+                resp.answer.clear();
+                resp.error = Some("模型输出质量不佳（重复），已拦截".to_string());
+            }
+        }
+    }
+
+    // 小模型偶发忽略中文约束直接输出英文：用本地 NLLB 翻译兜底，保证默认简体中文
+    if resp.success && needs_chinese_fallback(&resp.answer) {
+        let english = resp.answer.clone();
+        let translate_app = app.clone();
+        let translated = tauri::async_runtime::spawn_blocking(move || {
+            translate_to_chinese(&translate_app, &english)
+        })
+        .await
+        .unwrap_or(None);
+        if let Some(zh) = translated {
+            resp.answer = zh;
+        }
+    }
+
+    Ok(resp)
+}
+
+/// 判断回答是否明显为英文（需要中文兜底）
+fn needs_chinese_fallback(text: &str) -> bool {
+    let mut cjk = 0usize;
+    let mut latin = 0usize;
+    for ch in text.chars() {
+        let code = ch as u32;
+        if (0x4E00..=0x9FFF).contains(&code)
+            || (0x3400..=0x4DBF).contains(&code)
+            || (0xF900..=0xFAFF).contains(&code)
+        {
+            cjk += 1;
+        } else if ch.is_ascii_alphabetic() {
+            latin += 1;
+        }
+    }
+    latin > 40 && cjk * 6 < latin
+}
+
+/// 计算回答中最长的"原样重复片段"长度（小模型复读时该值会很大）。
+/// 正常回答极少出现 16 字以上的整段重复，调用方据此判断退化输出。
+fn degenerate_repeat_len(text: &str) -> usize {
+    let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if chars.len() < 80 {
+        return 0;
+    }
+    // 限制参与计算的字符数，避免超长输出带来 O(n²) 开销
+    let n = chars.len().min(1500);
+
+    let mut prev = vec![0usize; n + 1];
+    let mut cur = vec![0usize; n + 1];
+    let mut longest = 0usize;
+
+    for i in 1..=n {
+        for j in 1..=n {
+            if i == j {
+                cur[j] = 0;
+                continue;
+            }
+            if chars[i - 1] == chars[j - 1] {
+                cur[j] = prev[j - 1] + 1;
+                if cur[j] > longest {
+                    longest = cur[j];
+                }
+            } else {
+                cur[j] = 0;
+            }
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+
+    longest
+}
+
+/// 用本地 NLLB 翻译服务把英文答案转成简体中文（best-effort，失败则保留原文）
+fn translate_to_chinese(app: &AppHandle, text: &str) -> Option<String> {
+    let payload = serde_json::json!({
+        "cmd": "translate",
+        "text": text,
+        "target_lang": "简体中文",
+    });
+    match translator_call(app, payload) {
+        Ok(resp) if resp.success => {
+            let zh = resp.answer.trim().to_string();
+            if zh.is_empty() {
+                println!("[QA Engine] 中文兜底翻译返回空结果");
+                None
+            } else {
+                println!("[QA Engine] 英文回答已转为简体中文");
+                Some(zh)
+            }
+        }
+        Ok(resp) => {
+            println!("[QA Engine] 中文兜底翻译失败: {:?}", resp.error);
+            translate_with_llama(app, text)
+        }
+        Err(e) => {
+            println!("[QA Engine] 中文兜底翻译异常: {}", e);
+            translate_with_llama(app, text)
+        }
+    }
+}
+
+/// NLLB 不可用（如缺少 ctranslate2/sentencepiece 等 Python 依赖）时，
+/// 用已经加载好的 TinyLlama 做一次翻译兜底，避免英文回答直接透给用户。
+fn translate_with_llama(app: &AppHandle, text: &str) -> Option<String> {
+    let prompt = format!(
+        "把下面这段英文翻译成简体中文，只输出译文，不要解释、不要加引号：\n\n{}",
+        text
+    );
+    match llama_call(app, serde_json::json!({"cmd": "query", "question": prompt})) {
+        Ok(resp) if resp.success => {
+            let zh = resp.answer.trim().to_string();
+            if zh.is_empty() {
+                println!("[QA Engine] TinyLlama 翻译返回空结果，保留英文原文");
+                None
+            } else {
+                println!("[QA Engine] 已用 TinyLlama 将英文回答翻译为中文");
+                Some(zh)
+            }
+        }
+        Ok(resp) => {
+            println!("[QA Engine] TinyLlama 翻译失败: {:?}", resp.error);
+            None
+        }
+        Err(e) => {
+            println!("[QA Engine] TinyLlama 翻译异常: {}", e);
+            None
+        }
+    }
 }
 
 /// 查询 TinyLlama 状态（模型/依赖是否就绪）

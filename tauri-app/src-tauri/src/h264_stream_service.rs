@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
+use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -390,25 +390,24 @@ async fn accept_loop(listener: TcpListener, app: AppHandle, generation: u64) {
 }
 
 async fn handle_connection(
-    mut stream: TcpStream,
+    stream: TcpStream,
     addr: SocketAddr,
     app: AppHandle,
-    generation: u64,
+    _generation: u64,
 ) -> Result<(), String> {
     log(&addr.to_string(), "新连接");
     println!("[H264流] 新连接来自: {}", addr);
 
     let mut device_id = String::new();
-    let mut width = 1280u32;
-    let mut height = 720u32;
+    let width = 1280u32;
+    let height = 720u32;
     let mut total_bytes = 0u64;
     let mut total_frames = 0u64;
-    let mut connected_at = now_ms();
 
     // 拆分读写半：读循环之外再起一个心跳任务，每 10s 下发一条 control 帧。
     // 安卓端 socket 读超时是 30s，教师端若从不回写，手机会周期性断开重连
     // （表现为日志里每 30s 一次「新连接→握手成功→已断开」，画面随之卡顿）。
-    let (mut stream, mut write_half) = stream.into_split();
+    let (mut stream, write_half) = stream.into_split();
     let heartbeat = tauri::async_runtime::spawn(heartbeat_loop(write_half));
 
     // 读取帧循环
@@ -526,7 +525,7 @@ async fn handle_connection(
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("unknown")
                                         .to_string();
-                                    connected_at = now_ms();
+                                    let connected_at = now_ms();
 
                                     if let Ok(mut state) = STATE.lock() {
                                         state.devices.insert(

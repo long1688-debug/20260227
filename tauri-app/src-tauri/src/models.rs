@@ -146,48 +146,61 @@ fn get_models_dir(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir.join("models"))
 }
 
-/// IS-Net (BRIA RMBG-1.4) 模型文件名（用于 AI 人像分割抠像）
-const SEGMENTATION_MODEL_FILE: &str = "isnet_rmbg.onnx";
+/// 首选人像分割模型：RobustVideoMatting（官方 ONNX，GPL-3.0）
+const SEGMENTATION_MODEL_FILE: &str = "rvm_mobilenetv3_fp32.onnx";
+/// 兼容回退模型（单帧 IS-Net / BRIA RMBG-1.4，限制商用许可）
+const LEGACY_SEGMENTATION_MODEL_FILE: &str = "isnet_rmbg.onnx";
 
-/// 下载 IS-Net 人像分割模型（离线模式：仅检查本地是否存在）
+/// 查找已预装的分割模型：优先 RVM，其次 IS-Net（项目目录 → app_data_dir）
+fn find_installed_segmentation_model(app_handle: &tauri::AppHandle) -> Option<(PathBuf, &'static str)> {
+    for file in [SEGMENTATION_MODEL_FILE, LEGACY_SEGMENTATION_MODEL_FILE] {
+        if let Some(dir) = find_project_model_path(file) {
+            let path = dir.join(file);
+            if path.exists() {
+                return Some((path, file));
+            }
+        }
+        let path = get_models_dir(app_handle).ok()?.join(file);
+        if path.exists() {
+            if let Ok(meta) = fs::metadata(&path) {
+                if meta.len() > 1_000_000 {
+                    return Some((path, file));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 检查人像分割模型（离线模式：仅检查本地预装）
 #[tauri::command]
 pub async fn download_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, String> {
     let models_dir = get_models_dir(&app_handle)?;
-
     if !models_dir.exists() {
         fs::create_dir_all(&models_dir)
             .map_err(|e| format!("Failed to create models directory: {}", e))?;
     }
 
-    let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
-
-    // 如果文件已存在且非空，直接返回
-    if model_path.exists() {
-        if let Ok(meta) = fs::metadata(&model_path) {
-            if meta.len() > 1_000_000 {
-                let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
-                    "progress": 100,
-                    "status": "completed",
-                    "current_file": SEGMENTATION_MODEL_FILE,
-                }));
-                println!("[模型] IS-Net 本地模型已存在: {:?}", model_path);
-                return Ok(model_path.to_string_lossy().to_string());
-            }
-        }
+    if let Some((path, file)) = find_installed_segmentation_model(&app_handle) {
+        let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
+            "progress": 100,
+            "status": "completed",
+            "current_file": file,
+        }));
+        println!("[模型] 本地人像分割模型已存在: {:?}", path);
+        return Ok(path.to_string_lossy().to_string());
     }
 
-    // 离线模式：模型不存在时直接报错，不尝试远程下载
+    let error = format!(
+        "离线模式：未找到 {}（推荐）或 {}，请预装到 models/ 目录",
+        SEGMENTATION_MODEL_FILE, LEGACY_SEGMENTATION_MODEL_FILE
+    );
     let _ = app_handle.emit("segmentation-download-progress", serde_json::json!({
         "progress": 0,
         "status": "error",
-        "error": format!("离线模式：模型 {} 不存在，请预装到 models/ 目录", SEGMENTATION_MODEL_FILE),
+        "error": error,
     }));
-
-    Err(format!(
-        "离线模式：模型 {} 不存在。请将模型文件预装到 {} 目录后重试。",
-        SEGMENTATION_MODEL_FILE,
-        models_dir.display()
-    ))
+    Err(error)
 }
 
 /// 从可执行文件路径向上遍历目录，查找包含指定模型文件的 models/ 目录
@@ -212,56 +225,22 @@ fn find_project_model_path(model_file: &str) -> Option<std::path::PathBuf> {
     None
 }
 
-/// 检查 IS-Net 人像分割模型是否已下载完成
-/// 同时检查项目根目录（向上遍历）和 app_data_dir
+/// 检查人像分割模型是否已预装（RVM 优先，兼容 IS-Net）
 #[tauri::command]
 pub fn check_segmentation_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
-    // 1. 从 exe 路径向上遍历查找项目 models/ 目录（支持任意 CARGO_TARGET_DIR）
-    if find_project_model_path(SEGMENTATION_MODEL_FILE).is_some() {
-        return Ok(true);
-    }
-
-    // 2. 检查 app_data_dir/models/
-    let models_dir = get_models_dir(&app_handle)?;
-    let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
-
-    if model_path.exists() {
-        if let Ok(meta) = fs::metadata(&model_path) {
-            if meta.len() > 1_000_000 {
-                println!("[模型检查] 找到应用数据目录模型: {:?}", model_path);
-                return Ok(true);
-            }
-        }
-    }
-
-    Ok(false)
+    Ok(find_installed_segmentation_model(&app_handle).is_some())
 }
 
-/// 获取 IS-Net 人像分割模型文件路径（前端用于通过 asset protocol 加载）
-/// 优先查找项目根目录（向上遍历），其次查找 app_data_dir
+/// 获取人像分割模型文件路径（RVM 优先，兼容 IS-Net）
 #[tauri::command]
 pub fn get_segmentation_model_path(app_handle: tauri::AppHandle) -> Result<String, String> {
-    // 1. 从 exe 路径向上遍历查找项目 models/ 目录
-    if let Some(models_dir) = find_project_model_path(SEGMENTATION_MODEL_FILE) {
-        let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
-        println!("[模型路径] 使用项目模型: {:?}", model_path);
-        return Ok(model_path.to_string_lossy().to_string());
-    }
-
-    // 2. 检查 app_data_dir/models/
-    let models_dir = get_models_dir(&app_handle)?;
-    let model_path = models_dir.join(SEGMENTATION_MODEL_FILE);
-
-    if model_path.exists() {
-        if let Ok(meta) = fs::metadata(&model_path) {
-            if meta.len() > 1_000_000 {
-                println!("[模型路径] 使用应用数据目录模型: {:?}", model_path);
-                return Ok(model_path.to_string_lossy().to_string());
-            }
+    match find_installed_segmentation_model(&app_handle) {
+        Some((path, _)) => {
+            println!("[模型路径] 使用人像分割模型: {:?}", path);
+            Ok(path.to_string_lossy().to_string())
         }
+        None => Err("人像分割模型尚未预装（需要 rvm_mobilenetv3_fp32.onnx）".to_string()),
     }
-
-    Err("IS-Net 人像分割模型尚未下载".to_string())
 }
 
 /// 读取 IS-Net 人像分割模型文件，返回 base64 编码
@@ -295,14 +274,14 @@ pub fn read_segmentation_model(app_handle: tauri::AppHandle) -> Result<String, S
 
 /// 下载 ReID 模型（已废弃，传统算法无需下载）
 #[tauri::command]
-pub async fn download_reid_model(app_handle: tauri::AppHandle) -> Result<String, String> {
+pub async fn download_reid_model(_app_handle: tauri::AppHandle) -> Result<String, String> {
     println!("[模型] ReID 模型下载已废弃，使用传统颜色直方图算法");
     Ok("传统算法无需下载模型".to_string())
 }
 
 /// 检查 ReID 模型是否已下载（已废弃，传统算法始终可用）
 #[tauri::command]
-pub fn check_reid_model(app_handle: tauri::AppHandle) -> Result<bool, String> {
+pub fn check_reid_model(_app_handle: tauri::AppHandle) -> Result<bool, String> {
     // 传统算法无需模型，始终返回 true
     Ok(true)
 }

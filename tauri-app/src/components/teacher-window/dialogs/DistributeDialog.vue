@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="dialogVisible"
-    width="1080px"
+    fullscreen
     class="distribute-dialog"
     append-to-body
     destroy-on-close
@@ -615,6 +615,15 @@ async function stopCurrent() {
   .distribute-summary {
     font-size: 12px;
     color: var(--oem-text-dim, #7D8DA1);
+  }
+}
+
+.distribute-dialog {
+  :deep(.el-dialog__body) {
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
+    padding: 12px 16px;
   }
 }
 

@@ -712,9 +712,25 @@ export function useRecording() {
         throw new Error(`找不到 Canvas 元素: ${index}`);
       }
 
-      // 获取画布尺寸
-      const width = canvasElement.width;
-      const height = canvasElement.height;
+      // 获取画布尺寸：优先使用设置里的录制分辨率（如 1920x1080），
+      // 否则退回画布自身尺寸
+      const parseResolution = (resolution, fallbackWidth, fallbackHeight) => {
+        const match = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(String(resolution || '').trim());
+        if (match) {
+          const width = Number(match[1]);
+          const height = Number(match[2]);
+          if (width > 0 && height > 0) { return { width, height }; }
+        }
+        return { width: fallbackWidth, height: fallbackHeight };
+      };
+      const target = parseResolution(
+        recordingConfig.resolution,
+        canvasElement.width,
+        canvasElement.height
+      );
+      const width = target.width;
+      const height = target.height;
+      const frameRate = Number(recordingConfig.frameRate) || 30;
 
       // 生成输出路径
       const outputPath = await generateVideoFilename(
@@ -729,14 +745,16 @@ export function useRecording() {
         outputPath,
         width,
         height,
-        frameRate: 30,
+        frameRate,
         bitrate: recordingConfig.videoBitrate
       });
 
       // 创建帧录制会话
       const frameRecording = createCanvasFrameRecording(canvasElement, {
         sessionId,
-        frameRate: 30,
+        frameRate,
+        outputWidth: width,
+        outputHeight: height,
         quality: recordingConfig.frameRecordingQuality,
         format: recordingConfig.frameRecordingFormat,
         onFrameCaptured: async (frameData) => {

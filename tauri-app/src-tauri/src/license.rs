@@ -242,10 +242,10 @@ pub struct TrialInfo {
 const TRIAL_MINUTES: u64 = 30;
 
 // ==================== 授权服务器配置 ====================
-// 授权服务器默认地址（本地开发/单机部署默认值）
-// 【预留】上线部署后替换为公网授权服务器地址，例如 "https://license.example.com"
+// 授权服务器地址从 config/network.ini 的 [license] 段读取
+// 默认使用本机 IP:8083（由 network_config::default_config() 设置）
+// 上线部署时在 network.ini 中配置 public_host 为公网授权服务器地址
 // 教师端激活注册码时若未显式填写服务器地址，将使用此默认值
-pub const DEFAULT_AUTH_SERVER_URL: &str = "http://localhost:8083";
 
 /// 从全局网络配置读取授权服务器默认地址（config/network.ini 的 [license] 段）
 pub fn default_auth_server_url() -> String {

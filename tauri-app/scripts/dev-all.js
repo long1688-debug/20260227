@@ -86,16 +86,15 @@ const EXTRA_PATH = EXTRA_PATH_DIRS.join(';')
 const PATH_PREFIX = `${GST_PATH};${EXTRA_PATH}`
 
 // dev 模式下所有窗口共享同一个 mainBinaryName，只编译一次 Rust 二进制
-// 通过 main.rs 的命令行参数区分窗口路由（--student / --server / --license）
+// 通过 main.rs 的命令行参数区分窗口路由（--student / --license）
 const TEACHER_CONFIG_REL = 'src-tauri\\tauri.teacher.dev.conf.json'
 const STUDENT_CONFIG_REL = 'src-tauri\\tauri.student.dev.conf.json'
-const SERVER_CONFIG_REL = 'src-tauri\\tauri.server.dev.conf.json'
 const LICENSE_CONFIG_REL = 'src-tauri\\tauri.license.dev.conf.json'
 const RECEIVER_CONFIG_REL = 'src-tauri\\tauri.receiver.dev.conf.json'
 
 // ── Tauri 窗口定义 ──
 // dev 模式下所有窗口共用 mainBinaryName = training-teaching-system
-// 区分窗口靠 main.rs 解析命令行参数（--student / --server / --license / --receiver）
+// 区分窗口靠 main.rs 解析命令行参数（--student / --license / --receiver）
 const TAURI_APPS = [
   {
     name: 'Teacher',
@@ -114,14 +113,6 @@ const TAURI_APPS = [
     // Windows 下命令行参数传递有坑，改用环境变量 TAURI_APP_MODE 区分窗口
     args: '',
     extraEnv: { TAURI_APP_MODE: 'student' },
-  },
-  {
-    name: 'ServerUI',
-    label: '服务端',
-    config: SERVER_CONFIG_REL,
-    colorCode: '34',  // blue
-    args: '',
-    extraEnv: { TAURI_APP_MODE: 'server' },
   },
   {
     name: 'License',

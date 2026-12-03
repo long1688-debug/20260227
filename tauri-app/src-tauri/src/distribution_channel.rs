@@ -1,6 +1,5 @@
 use crate::distribution_types::*;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// 分发通道
@@ -177,7 +176,7 @@ impl DistributionChannel {
     }
 
     /// 推送视频帧
-    pub fn push_video_frame(&mut self, data: &[u8], width: u32, height: u32, stride: u32) {
+    pub fn push_video_frame(&mut self, data: &[u8], _width: u32, _height: u32, _stride: u32) {
         if !self.accepting_frames || data.is_empty() {
             return;
         }

@@ -394,6 +394,32 @@ body {
   --el-input-hover-border-color: var(--oem-primary, #3B82F6) !important;
   --el-input-focus-border-color: var(--oem-primary, #3B82F6) !important;
   --el-disabled-bg-color: var(--oem-panel-bg, #0A0F18) !important;
+  --el-descriptions-bg-color: var(--oem-panel-bg-2, #0E1522) !important;
+  --el-descriptions-border-color: var(--oem-border, #1B2432) !important;
+  --el-descriptions-item-bordered-label-background: var(--oem-panel-bg, #0A0F18) !important;
+}
+
+// ============ 描述列表（边框模式标签单元格避免浅色底） ============
+.el-descriptions .el-descriptions__body {
+  background-color: transparent !important;
+
+  .el-descriptions__cell {
+    border-color: var(--oem-border, #1B2432) !important;
+  }
+
+  .el-descriptions__label {
+    color: var(--oem-text-dim, #7D8DA1) !important;
+    font-weight: 600 !important;
+  }
+
+  .el-descriptions__label.is-bordered-label {
+    background-color: var(--oem-panel-bg, #0A0F18) !important;
+  }
+
+  .el-descriptions__content {
+    color: var(--oem-text, #D6DFE9) !important;
+    background-color: var(--oem-panel-bg-2, #0E1522) !important;
+  }
 }
 
 .el-input__wrapper,

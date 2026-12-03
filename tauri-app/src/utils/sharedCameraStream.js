@@ -12,10 +12,54 @@
 const sharedCameraStreams = new Map();
 
 /**
+ * 本地摄像头默认采集约束
+ *
+ * 说明：不强制任何宽高比，只给出较高的理想分辨率，
+ * 由设备返回它自身支持的最高分辨率。摄像头可能是 16:9 也可能是 4:3，
+ * 显示层统一按视频真实尺寸做等比自适应，不做拉伸也不做裁切。
+ */
+const DEFAULT_VIDEO_CONSTRAINTS = {
+  width: { ideal: 1920 },
+  height: { ideal: 1080 },
+  frameRate: { ideal: 30 }
+};
+
+/**
+ * 构建本地摄像头视频约束（保留调用方约束，仅补齐默认项）
+ * @param {MediaTrackConstraints} [baseConstraints] - 调用方原始约束
+ * @returns {MediaTrackConstraints}
+ */
+export function buildLocalCameraVideoConstraints(baseConstraints = {}) {
+  return {
+    width: DEFAULT_VIDEO_CONSTRAINTS.width,
+    height: DEFAULT_VIDEO_CONSTRAINTS.height,
+    frameRate: DEFAULT_VIDEO_CONSTRAINTS.frameRate,
+    ...baseConstraints
+  };
+}
+
+/**
+ * 读取流的真实采集尺寸（设备最终协商出的分辨率）
+ * @param {MediaStream} stream
+ * @returns {{ width: number, height: number, aspectRatio: number }}
+ */
+export function getActualVideoSize(stream) {
+  const track = stream?.getVideoTracks?.()[0];
+  const settings = track?.getSettings?.() || {};
+  const width = settings.width || 0;
+  const height = settings.height || 0;
+  return {
+    width,
+    height,
+    aspectRatio: width && height ? width / height : 0
+  };
+}
+
+/**
  * 判断 MediaStream 是否可用（有活跃轨道）
  */
 export function isSharedStreamUsable(stream) {
-  if (!stream || typeof stream.getTracks !== 'function') {return false;}
+  if (!stream || typeof stream.getTracks !== 'function') { return false; }
   return stream.getTracks().some(track => track.readyState === 'live');
 }
 
@@ -26,7 +70,7 @@ export function isSharedStreamUsable(stream) {
  * @returns {Promise<MediaStream|null>}
  */
 export async function acquireSharedCameraStream(deviceId, videoConstraints = null) {
-  if (!deviceId) {return null;}
+  if (!deviceId) { return null; }
 
   const cached = sharedCameraStreams.get(deviceId);
   if (cached && isSharedStreamUsable(cached.stream)) {
@@ -41,21 +85,19 @@ export async function acquireSharedCameraStream(deviceId, videoConstraints = nul
     sharedCameraStreams.delete(deviceId);
   }
 
-  // 获取新流
-  const constraints = {
-    video: videoConstraints || {
-      deviceId: { exact: deviceId },
-      width: { ideal: 1920, min: 640 },
-      height: { ideal: 1080, min: 480 },
-      frameRate: { ideal: 30 }
-    },
-    audio: false
-  };
+  // 获取新流（不强制宽高比，按设备真实支持的分辨率采集）
+  const resolvedVideoConstraints = buildLocalCameraVideoConstraints(
+    videoConstraints || { deviceId: { exact: deviceId } }
+  );
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    const stream = await navigator.mediaDevices.getUserMedia({ video: resolvedVideoConstraints, audio: false });
     sharedCameraStreams.set(deviceId, { stream, count: 1 });
-    console.log('[sharedCameraStream] acquired new stream', deviceId, 'count: 1');
+    const actualSize = getActualVideoSize(stream);
+    console.log(
+      '[sharedCameraStream] acquired new stream', deviceId,
+      'count: 1', `size: ${actualSize.width}x${actualSize.height}`
+    );
 
     // 监听流结束事件，自动清理缓存
     stream.getVideoTracks().forEach(track => {
@@ -68,9 +110,22 @@ export async function acquireSharedCameraStream(deviceId, videoConstraints = nul
     return stream;
   } catch (err) {
     console.error('[sharedCameraStream] failed to acquire stream for', deviceId, err);
-    if (cached) {return cached.stream;} // 降级：返回旧缓存
+    if (cached) { return cached.stream; } // 降级：返回旧缓存
     return null;
   }
+}
+
+/**
+ * 只读查看已缓存的共享摄像头流（不改变引用计数）
+ * 用于「信号源属性」等只读场景读取设备实际协商出的分辨率/帧率
+ * @param {string} deviceId - 摄像头设备 ID
+ * @returns {MediaStream|null}
+ */
+export function peekSharedCameraStream(deviceId) {
+  if (!deviceId) { return null; }
+  const cached = sharedCameraStreams.get(deviceId);
+  if (!cached || !isSharedStreamUsable(cached.stream)) { return null; }
+  return cached.stream;
 }
 
 /**
@@ -79,9 +134,9 @@ export async function acquireSharedCameraStream(deviceId, videoConstraints = nul
  * @param {string} deviceId
  */
 export function releaseSharedCameraStream(deviceId) {
-  if (!deviceId) {return;}
+  if (!deviceId) { return; }
   const cached = sharedCameraStreams.get(deviceId);
-  if (!cached) {return;}
+  if (!cached) { return; }
 
   cached.count--;
   console.log('[sharedCameraStream] release stream', deviceId, 'count:', cached.count);
@@ -99,7 +154,7 @@ export function releaseSharedCameraStream(deviceId) {
  * @returns {MediaStream|null}
  */
 export function cloneMediaStream(stream) {
-  if (!stream || typeof stream.getTracks !== 'function') {return null;}
+  if (!stream || typeof stream.getTracks !== 'function') { return null; }
   try {
     const cloned = new MediaStream();
     stream.getTracks().forEach(track => cloned.addTrack(track.clone()));

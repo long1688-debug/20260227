@@ -47,6 +47,7 @@ export interface WhisperModel {
   name: string
   description: string
   size: string
+  sizeMB?: number
   downloadUrl?: string
   localPath?: string
   downloaded: boolean
@@ -67,14 +68,40 @@ export interface DownloadProgress {
 
 export const AVAILABLE_MODELS: WhisperModel[] = [
   {
+    id: 'tiny',
+    name: 'Tiny',
+    description: '最快，精度一般（75M），适合低配机器',
+    size: '75 MB',
+    downloaded: false,
+    downloading: false,
+    progress: 0
+  },
+  {
+    id: 'base',
+    name: 'Base',
+    description: '速度快，精度尚可（142M）',
+    size: '142 MB',
+    downloaded: false,
+    downloading: false,
+    progress: 0
+  },
+  {
     id: 'small',
     name: 'Small',
-    description: '较慢，精度较好（244M）- 已内置，适合中文识别',
-    size: '244 MB',
-    downloaded: true,
+    description: '推荐，中文识别均衡（466M）',
+    size: '466 MB',
+    downloaded: false,
     downloading: false,
-    progress: 100,
-    localPath: 'models/ggml-small.bin'
+    progress: 0
+  },
+  {
+    id: 'medium',
+    name: 'Medium',
+    description: '精度最高，速度较慢（1.5G）',
+    size: '1.5 GB',
+    downloaded: false,
+    downloading: false,
+    progress: 0
   }
 ]
 
@@ -138,23 +165,32 @@ export async function initModelManager() {
  */
 async function checkModelsStatus() {
   try {
-    // 🎯 调用 Rust 后端检查每个模型
-    for (const model of models) {
-      try {
-        const result = await invoke<any>('check_whisper_model_exists', { modelId: model.id })
-        model.downloaded = result.exists
-        if (result.exists) {
-          model.localPath = result.path
+    // 一次性获取后端支持的全部模型及本地可用状态
+    const list = await invoke<any[]>('list_whisper_models')
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        const model = models.find(m => m.id === item.id)
+        if (!model) continue
+        model.downloaded = !!item.available
+        if (item.path) model.localPath = item.path
+        if (typeof item.sizeBytes === 'number' && item.sizeBytes > 0) {
+          model.sizeMB = item.sizeBytes / (1024 * 1024)
+          model.size = formatSize(model.sizeMB)
         }
-      } catch (error) {
-        console.warn(`[ModelManager] 检查模型 ${model.id} 失败:`, error)
       }
     }
 
     saveModelState()
   } catch (error) {
-    console.error('[ModelManager] 检查模型状态失败:', error)
+    console.warn('[ModelManager] 检查模型状态失败:', error)
   }
+}
+
+function formatSize(sizeMB: number) {
+  if (sizeMB >= 1024) {
+    return `${(sizeMB / 1024).toFixed(1)} GB`
+  }
+  return `${Math.round(sizeMB)} MB`
 }
 
 /**
@@ -181,58 +217,18 @@ export async function downloadModel(modelId: string, onProgress?: (progress: Dow
   model.error = undefined
 
   try {
-    console.log('[ModelManager] 开始下载模型:', modelId)
+    console.log('[ModelManager] 开始检查/准备模型:', modelId)
 
-    // 🎯 确保 getCurrentWindow 已初始化
-    await initGetCurrentWindow()
-
-    // 🎯 调用 Rust 后端下载模型
+    // 后端为离线模式：模型已预装则立即返回 completed，否则报错提示预装路径
     const result = await invoke<any>('download_whisper_model', { modelId })
 
-    // 获取当前窗口
-    const appWindow = getCurrentWindow()
-
-    // 监听下载进度事件
-    const unlisten = await appWindow.listen('whisper-download-progress', (event: any) => {
-      const progress = event.payload
-      model.progress = progress.progress
-
-      if (onProgress) {
-        onProgress({
-          modelId,
-          progress: progress.progress,
-          speed: `${(progress.speed_kbps / 1024).toFixed(1)} MB/s`,
-          eta: `${progress.eta_seconds}s`,
-          status: 'downloading'
-        })
-      }
-    })
-
-    // 等待下载完成
-    await new Promise<void>((resolve, reject) => {
-      const checkComplete = setInterval(() => {
-        if (model.progress >= 100) {
-          clearInterval(checkComplete)
-          unlisten()
-          resolve()
-        }
-      }, 500)
-
-      setTimeout(() => {
-        clearInterval(checkComplete)
-        unlisten()
-        reject(new Error('下载超时'))
-      }, 300000) // 5分钟超时
-    })
-
     model.downloaded = true
-    model.downloading = false
     model.progress = 100
-    model.localPath = result.path || `~/.cache/whisper/ggml-${modelId}.bin`
+    model.localPath = result?.path || model.localPath
 
     saveModelState()
 
-    console.log('[ModelManager] 模型下载完成:', modelId)
+    console.log('[ModelManager] 模型已就绪:', modelId)
 
     if (onProgress) {
       onProgress({
@@ -244,10 +240,9 @@ export async function downloadModel(modelId: string, onProgress?: (progress: Dow
       })
     }
   } catch (error) {
-    model.downloading = false
     model.error = error instanceof Error ? error.message : String(error)
 
-    console.error('[ModelManager] 模型下载失败:', modelId, error)
+    console.error('[ModelManager] 模型准备失败:', modelId, error)
 
     if (onProgress) {
       onProgress({
@@ -260,6 +255,8 @@ export async function downloadModel(modelId: string, onProgress?: (progress: Dow
     }
 
     throw error
+  } finally {
+    model.downloading = false
   }
 }
 
@@ -353,6 +350,25 @@ export function getModels() {
 export function getCurrentModel() {
   return models.find(m => m.id === currentModel.value)
 }
+/**
+ * 解析可用的识别模型
+ * 优先当前选中模型；若该模型未下载，则按精度回退到已下载的模型；
+ * 全部未下载时回退到 fallback，避免调用方因模型缺失而直接失败
+ */
+export function resolveModelType(fallback: string = 'small'): string {
+  const current = models.find(m => m.id === currentModel.value)
+  if (current?.downloaded) { return current.id }
+
+  const downloaded = models.filter(m => m.downloaded)
+  if (downloaded.length > 0) {
+    const order = ['medium', 'small', 'base', 'tiny']
+    for (const id of order) {
+      if (downloaded.some(m => m.id === id)) { return id }
+    }
+    return downloaded[0].id
+  }
+  return fallback
+}
 
 /**
  * 获取存储空间使用情况
@@ -361,32 +377,20 @@ export function getStorageUsage() {
   const downloadedModels = models.filter(m => m.downloaded)
   const totalSize = downloadedModels.reduce((sum, m) => {
     const sizeMap: Record<string, number> = {
-      'tiny': 39,
-      'base': 74,
-      'small': 244,
-      'medium': 769,
-      'large': 1500
+      'tiny': 75,
+      'base': 142,
+      'small': 466,
+      'medium': 1536,
+      'large': 3094
     }
-    return sum + (sizeMap[m.id] || 0)
+    return sum + (m.sizeMB || sizeMap[m.id] || 0)
   }, 0)
 
   return {
     count: downloadedModels.length,
-    totalSizeMB: totalSize,
+    totalSizeMB: Math.round(totalSize),
     totalSizeGB: (totalSize / 1024).toFixed(2)
   }
-}
-
-// ==================== 辅助函数 ====================
-
-/**
- * 离线模式：模型下载已禁用
- * 模型应预装在本地，不再支持远程下载
- */
-async function simulateDownload(model: WhisperModel, _onProgress?: (progress: DownloadProgress) => void) {
-  throw new Error(
-    `离线模式：模型 ${model.name} 未预装。请将 ggml-${model.id}.bin 文件放入 models/ 目录后重启应用。`
-  )
 }
 
 // 初始化时加载状态

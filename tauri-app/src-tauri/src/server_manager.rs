@@ -18,6 +18,23 @@ impl Default for ServerState {
     }
 }
 
+/// 探测后端是否已在监听（GET /api/health）
+///
+/// 用于启动前判断：端口已被上一次会话残留或开发模式手动启动的后端占用时，
+/// 直接复用而不是再拉起一个，避免目标端口 EADDRINUSE 导致启动失败。
+pub async fn is_backend_alive(port: u16) -> bool {
+    let url = format!("http://127.0.0.1:{}/api/health", port);
+    match reqwest::Client::new()
+        .get(&url)
+        .timeout(std::time::Duration::from_millis(1500))
+        .send()
+        .await
+    {
+        Ok(resp) => resp.status().is_success(),
+        Err(_) => false,
+    }
+}
+
 /// 启动 Node.js 后端服务器
 #[tauri::command]
 pub async fn start_backend_server(app_handle: AppHandle) -> Result<String, String> {
@@ -34,6 +51,17 @@ pub async fn start_backend_server(app_handle: AppHandle) -> Result<String, Strin
             }
             *process = None;
         }
+    }
+
+    // 端口已在监听 → 后端已由外部拉起（残留进程 / 开发模式手动启动），直接复用。
+    // 注意：此时我们不持有子进程句柄，退出时不会去杀它。
+    let http_port = crate::network_config::get_config().server.http_port;
+    if is_backend_alive(http_port).await {
+        println!(
+            "[ServerManager] 端口 {} 已有后端在运行，直接复用（未接管进程）",
+            http_port
+        );
+        return Ok("reused".to_string());
     }
 
     // 获取 server 目录路径（从 bundle resources 中）
@@ -204,5 +232,30 @@ pub async fn check_backend_status(app_handle: AppHandle) -> Result<serde_json::V
             "pid": null,
             "message": "未启动"
         })),
+    }
+}
+
+/// 同步停止内置后端（仅用于进程退出阶段）
+///
+/// 退出时异步任务可能被运行时提前回收，这里用同步方式直接杀进程树，
+/// 避免 Node 后端残留占用 8080 导致下次启动 EADDRINUSE。
+pub fn stop_backend_sync(app_handle: &AppHandle) {
+    let state = app_handle.state::<ServerState>();
+    let Ok(mut guard) = state.server_process.try_lock() else {
+        return;
+    };
+    if let Some(child) = guard.as_mut() {
+        #[cfg(target_os = "windows")]
+        {
+            let pid = child.id();
+            let mut cmd = Command::new("taskkill");
+            cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            let _ = cmd.status();
+        }
+        let _ = child.kill();
+        *guard = None;
+        println!("[ServerManager] 退出时已停止内置后端");
     }
 }

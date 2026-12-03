@@ -207,15 +207,19 @@
       @close="closeContextMenu"
       @action="handleContextMenuAction"
     />
+
+    <!-- 滤镜/属性对话框 -->
+    <SourcePropertiesDialog ref="propertiesDialogRef" />
   </div>
 </template>
 
 <script setup>
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { Document, Picture, Lock } from '@element-plus/icons-vue';
 import VideoPreview from '@/components/VideoPreview.vue';
 import FreeCanvas from '../canvas/FreeCanvas.vue';
 import ContextMenu from '../canvas/CanvasContextMenu.vue';
+import SourcePropertiesDialog from '../canvas/SourcePropertiesDialog.vue';
 import PptContent from '../canvas/contents/PptContent.vue';
 import WordContent from '../canvas/contents/WordContent.vue';
 import ExcelContent from '../canvas/contents/ExcelContent.vue';
@@ -226,6 +230,7 @@ import { isDocumentType as isDocType } from '@/types/mediaTypes';
 import { useSourceStore } from '@/stores/sourceStore';
 
 const sourceStore = useSourceStore();
+const propertiesDialogRef = ref(null);
 
 const props = defineProps({
   // 布局配置
@@ -359,6 +364,8 @@ const handleContextMenuAction = ({ action, source }) => {
       sourceStore.updateSource(source.id, { locked: !source.locked });
       break;
     case 'filter':
+      propertiesDialogRef.value?.open(source.id, 'filter');
+      break;
     case 'properties':
       emit('show-properties', source);
       break;

@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="多路音视频编解码"
-    width="900px"
+    fullscreen
     :close-on-click-modal="false"
     class="media-codec-dialog-wrapper"
     :z-index="2000"
@@ -753,8 +753,9 @@ watch(visible, async (newVal) => {
 // 🎯 弹窗包装类样式
 .media-codec-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(90vh - 80px);
-    overflow: hidden;
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 5px 8px;
     @include custom-scrollbar;
   }

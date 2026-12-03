@@ -591,6 +591,7 @@ div.el-select-dropdown {
 .el-descriptions {
   --el-descriptions-bg-color: var(--oem-panel-bg-2, #0E1522) !important;
   --el-descriptions-border-color: var(--oem-border, #1B2432) !important;
+  --el-descriptions-item-bordered-label-background: var(--oem-panel-bg, #0A0F18) !important;
 
   background-color: var(--oem-panel-bg-2, #0E1522) !important;
   border-color: var(--oem-border, #1B2432) !important;
@@ -605,13 +606,13 @@ div.el-select-dropdown {
       border-bottom: 1px solid var(--oem-border, #1B2432) !important;
 
       .el-descriptions__label {
-        color: #8B949E !important;
-        background-color: rgba(255, 255, 255, 0.02) !important;
+        color: var(--oem-text-dim, #7D8DA1) !important;
+        background-color: transparent !important;
       }
 
       .el-descriptions__content {
-        color: #C9D1D9 !important;
-        background-color: rgba(255, 255, 255, 0.02) !important;
+        color: var(--oem-text, #D6DFE9) !important;
+        background-color: transparent !important;
       }
     }
   }
@@ -923,7 +924,7 @@ span.el-button,
     }
   }
 
-  .el-radio-button__original-radio:checked + .el-radio-button__inner {
+  .el-radio-button__original-radio:checked+.el-radio-button__inner {
     color: var(--oem-primary, #3B82F6) !important;
     background-color: rgba(59, 130, 246, 0.14) !important;
     border-color: var(--oem-primary, #3B82F6) !important;
@@ -1339,6 +1340,7 @@ span.el-button,
 .el-descriptions {
   --el-descriptions-bg-color: var(--oem-panel-bg-2, #0E1522) !important;
   --el-descriptions-border-color: var(--oem-border, #1B2432) !important;
+  --el-descriptions-item-bordered-label-background: var(--oem-panel-bg, #0A0F18) !important;
 
   background-color: var(--oem-panel-bg-2, #0E1522) !important;
   border-color: var(--oem-border, #1B2432) !important;
@@ -1353,13 +1355,13 @@ span.el-button,
       border-bottom: 1px solid var(--oem-border, #1B2432) !important;
 
       .el-descriptions__label {
-        color: #8B949E !important;
-        background-color: rgba(255, 255, 255, 0.02) !important;
+        color: var(--oem-text-dim, #7D8DA1) !important;
+        background-color: transparent !important;
       }
 
       .el-descriptions__content {
-        color: #C9D1D9 !important;
-        background-color: rgba(255, 255, 255, 0.02) !important;
+        color: var(--oem-text, #D6DFE9) !important;
+        background-color: transparent !important;
       }
     }
   }
@@ -1427,12 +1429,9 @@ span.el-button,
 }
 
 // ============ 弹窗内所有Element Plus组件全局覆盖 ============
+// 注意：不要对 .el-dialog 的所有后代强制 background-color: inherit !important，
+// 否则会把面板组件自身的背景（如蓝色选中态）刷成弹窗底色，导致黑底看不清文字。
 .el-dialog {
-
-  &,
-  & * {
-    background-color: inherit !important;
-  }
 
   .el-card,
   .el-card__body,

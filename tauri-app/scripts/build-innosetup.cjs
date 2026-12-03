@@ -24,7 +24,7 @@ function resolveTargetDir() {
 
 const targetDir = resolveTargetDir()
 const innoSetupPath = '"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"'
-const installerScript = path.join(rootDir, 'installer-custom.iss')
+const installerScript = path.join(rootDir, 'installer-teacher.iss')
 
 function log(message, type = 'info') {
   const colors = {

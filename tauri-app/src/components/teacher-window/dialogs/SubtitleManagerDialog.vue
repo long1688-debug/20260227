@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="字幕管理"
-    width="90%"
+    fullscreen
     :close-on-click-modal="false"
     class="subtitle-dialog-wrapper"
     :z-index="2000"
@@ -218,7 +218,7 @@
         v-else
         class="no-subtitles-message"
       >
-        <el-empty description="还没有字幕数据，请先生成或导入字幕" />
+        <el-empty description="暂无字幕数据" />
       </div>
     </div>
 
@@ -498,8 +498,9 @@ function handleConfirmImport() {
 // 🎯 弹窗包装类样式
 .subtitle-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(100vh - 150px);
-    overflow: hidden;
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 0;
     @include custom-scrollbar;
   }

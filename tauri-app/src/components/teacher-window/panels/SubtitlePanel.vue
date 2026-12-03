@@ -68,17 +68,12 @@
             v-model="subtitleModel"
             @change="applyRecognitionSettings"
           >
-            <option value="tiny">
-              Whisper Tiny（快速）
-            </option>
-            <option value="small">
-              Whisper Base
-            </option>
-            <option value="small">
-              Whisper Small
-            </option>
-            <option value="medium">
-              Whisper Medium（精准）
+            <option
+              v-for="model in AVAILABLE_MODELS"
+              :key="model.id"
+              :value="model.id"
+            >
+              {{ model.name }} ({{ model.size }}){{ model.downloaded ? '' : '（未下载）' }}
             </option>
           </select>
         </div>
@@ -140,22 +135,12 @@
           class="subtitle-display"
         >
           <span v-if="currentSubtitleText">{{ currentSubtitleText }}</span>
-          <span
-            v-else
-            class="placeholder"
-          >等待语音输入...</span>
         </div>
         <div
           v-if="subtitleStore.translationEnabled && currentTranslatedText"
           class="subtitle-display translated"
         >
           <span>{{ currentTranslatedText }}</span>
-        </div>
-        <div
-          v-if="subtitleStore.onlyTranslation && !currentTranslatedText"
-          class="subtitle-display translated"
-        >
-          <span class="placeholder">等待译文生成...</span>
         </div>
       </div>
 
@@ -209,6 +194,20 @@
         </div>
       </div>
 
+      <div class="video-import-row">
+        <button
+          class="action-btn"
+          @click="pickVideoFile"
+        >
+          <el-icon><FolderOpened /></el-icon>
+          <span>导入本地视频</span>
+        </button>
+        <span
+          v-if="selectedVideo"
+          class="selected-video-name"
+        >当前：{{ selectedVideo.name }}</span>
+      </div>
+
       <div class="settings-section">
         <div class="section-title">
           生成设置
@@ -230,17 +229,12 @@
         <div class="setting-item">
           <label>识别模型</label>
           <select v-model="videoSubtitleModel">
-            <option value="tiny">
-              Whisper Tiny（快速）
-            </option>
-            <option value="small">
-              Whisper Base
-            </option>
-            <option value="small">
-              Whisper Small
-            </option>
-            <option value="medium">
-              Whisper Medium（精准）
+            <option
+              v-for="model in AVAILABLE_MODELS"
+              :key="model.id"
+              :value="model.id"
+            >
+              {{ model.name }} ({{ model.size }}){{ model.downloaded ? '' : '（未下载）' }}
             </option>
           </select>
         </div>
@@ -263,6 +257,28 @@
           <el-icon><VideoStop /></el-icon>
           <span>停止</span>
         </button>
+      </div>
+
+      <div
+        v-if="isGenerating || videoProgress.percent > 0"
+        class="progress-section"
+      >
+        <div class="progress-head">
+          <span>{{ videoProgress.message || '处理中...' }}</span>
+          <span>{{ Math.round((videoProgress.percent || 0) * 100) }}%</span>
+        </div>
+        <div class="progress-track">
+          <div
+            class="progress-fill"
+            :style="{ width: Math.round((videoProgress.percent || 0) * 100) + '%' }"
+          />
+        </div>
+        <div
+          v-if="videoProgress.segmentTotal > 0"
+          class="progress-meta"
+        >
+          语音段 {{ videoProgress.segmentIndex }}/{{ videoProgress.segmentTotal }} · 已处理 {{ formatSrtTime(videoProgress.processedMs) }} / {{ formatSrtTime(videoProgress.totalMs) }}
+        </div>
       </div>
 
       <div
@@ -292,6 +308,12 @@
             @click="viewFullSubtitles"
           >
             查看全部
+          </button>
+          <button
+            class="action-btn"
+            @click="exportVideoSrt"
+          >
+            导出 SRT
           </button>
           <button
             class="action-btn"
@@ -442,8 +464,8 @@
 
         <div class="assistant-recognized">
           <span class="recognized-label">最近识别：</span>
-          <span :class="['recognized-text', lastRecognizedText ? '' : 'placeholder']">
-            {{ lastRecognizedText || '等待语音输入...' }}
+          <span class="recognized-text">
+            {{ lastRecognizedText }}
           </span>
         </div>
 
@@ -718,17 +740,18 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
-import { save } from '@tauri-apps/plugin-dialog';
+import { save, open } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import {
   VideoPlay, VideoPause, VideoStop, Loading, Edit, Delete, Download, Close,
-  Microphone, VideoCamera, Document, Grid, Monitor
+  Microphone, VideoCamera, Document, Grid, Monitor, FolderOpened
 } from '@/components/icons';
 import WhisperVoiceInput from '@/components/WhisperVoiceInput.vue';
 import { useVoiceAssistant } from '@/composables/useVoiceAssistant';
 import { useRealtimeSubtitle, TRANSLATE_LANGUAGES } from '@/composables/useRealtimeSubtitle';
 import { useSubtitleStore } from '@/stores/subtitleStore';
-import { videoToSubtitleService } from '@/services/videoToSubtitleService';
+import { videoToSubtitleService, formatSrtTime, buildSrt } from '@/services/videoToSubtitleService';
+import { AVAILABLE_MODELS, resolveModelType } from '@/utils/whisperModelManager';
 
 // ===== 标签页 =====
 const tabs = [
@@ -794,7 +817,7 @@ const translateLanguages = TRANSLATE_LANGUAGES;
 const subtitleEnabled = computed(() => realtimeRecognizing.value || subtitleStore.isRealtimeSubtitleEnabled);
 const realtimeLoading = ref(false);
 const subtitleLanguage = ref('zh');
-const subtitleModel = ref('small');
+const subtitleModel = ref(resolveModelType('small'));
 const currentSubtitleText = computed(() => subtitleStore.realtimeSubtitleText || subtitleStore.currentSubtitle || '');
 const currentTranslatedText = computed(() => subtitleStore.realtimeTranslatedText || '');
 const subtitleCount = computed(() => subtitleStore.subtitles.length);
@@ -835,9 +858,18 @@ const micStatusText = computed(() => {
 const selectedVideo = ref(null);
 const videoSources = ref([]);
 const videoSubtitleLanguage = ref('zh');
-const videoSubtitleModel = ref('small');
+const videoSubtitleModel = ref(resolveModelType('small'));
 const isGenerating = ref(false);
 const generatedSubtitles = ref([]);
+const videoProgress = ref({
+  percent: 0,
+  stage: '',
+  message: '',
+  segmentIndex: 0,
+  segmentTotal: 0,
+  processedMs: 0,
+  totalMs: 0
+});
 let videoSubtitleListener = null;
 let videoSubtitleTextListener = null;
 
@@ -932,79 +964,158 @@ async function loadVideoSources() {
   }
 }
 
-// ===== 视频转字幕：开始生成 =====
+// ===== 视频转字幕：选择本地视频文件 =====
+async function pickVideoFile() {
+  try {
+    const selected = await open({
+      multiple: false,
+      filters: [
+        {
+          name: '视频/音频文件',
+          extensions: ['mp4', 'mkv', 'avi', 'mov', 'flv', 'wmv', 'webm', 'ts', 'm4v', 'mp3', 'wav', 'm4a', 'aac', 'flac']
+        }
+      ]
+    });
+    if (!selected) { return; }
+
+    const path = typeof selected === 'string' ? selected : (selected.path || '');
+    if (!path) { return; }
+
+    const name = path.split(/[\\/]/).pop();
+    const item = { id: path, name, path, duration: 0, type: '本地视频' };
+    videoSources.value = [item, ...videoSources.value.filter(v => v.path !== path)];
+    selectedVideo.value = item;
+    ElMessage.success('已选择视频: ' + name);
+  } catch (error) {
+    console.error('[SubtitlePanel] 选择视频文件失败:', error);
+    ElMessage.error('选择视频文件失败: ' + (error?.message || String(error)));
+  }
+}
+
+// ===== 视频转字幕：开始离线转写 =====
 async function startGenerateSubtitle() {
   if (!selectedVideo.value) {
     ElMessage.warning('请选择视频源');
     return;
   }
+  if (isGenerating.value) { return; }
 
   isGenerating.value = true;
   generatedSubtitles.value = [];
+  videoProgress.value = {
+    percent: 0,
+    stage: 'extracting',
+    message: '正在抽取视频音轨...',
+    segmentIndex: 0,
+    segmentTotal: 0,
+    processedMs: 0,
+    totalMs: 0
+  };
 
   try {
-    // 监听识别结果
-    const { listen } = await import('@tauri-apps/api/event');
-    videoSubtitleTextListener = await listen('subtitle_result', (event) => {
-      const text = typeof event.payload === 'string' ? event.payload : (event.payload?.text || '');
-      if (text) {
-        const now = new Date();
-        const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-        generatedSubtitles.value.push({
-          id: Date.now(),
-          startTime: ts,
-          endTime: ts,
-          text,
-          videoId: selectedVideo.value.id
-        });
-      }
-    });
-
-    videoSubtitleListener = await listen('video_speech_result', (event) => {
-      const text = event.payload?.text || '';
-      if (text) {
-        generatedSubtitles.value.push({
-          id: Date.now(),
-          startTime: event.payload.startTime || '00:00:00',
-          endTime: event.payload.endTime || '00:00:00',
-          text,
-          videoId: selectedVideo.value.id
-        });
-      }
-    });
-
-    // 调用视频转字幕服务
-    await videoToSubtitleService.startVideoSubtitle(selectedVideo.value.path, {
-      language: videoSubtitleLanguage.value,
+    await videoToSubtitleService.startOfflineJob(selectedVideo.value.path, {
+      language: videoSubtitleLanguage.value === 'zh+en' ? 'zh' : videoSubtitleLanguage.value,
       modelType: videoSubtitleModel.value,
-      onProgress: (info) => {
-        console.log('[SubtitlePanel] 视频转字幕进度:', info);
+      onProgress: (progress) => {
+        videoProgress.value = { ...progress };
+      },
+      onSegment: (segment) => {
+        generatedSubtitles.value.push({
+          id: `${Date.now()}-${generatedSubtitles.value.length}`,
+          startTime: formatSrtTime(segment.startMs),
+          endTime: formatSrtTime(segment.endMs),
+          text: segment.text,
+          videoId: selectedVideo.value.id
+        });
+      },
+      onDone: (payload) => {
+        isGenerating.value = false;
+        if (payload?.canceled) {
+          ElMessage.info('视频转字幕已取消');
+          return;
+        }
+        videoProgress.value = {
+          ...videoProgress.value,
+          percent: 1,
+          stage: 'done',
+          message: '转写完成'
+        };
+        ElMessage.success(`转写完成，共 ${generatedSubtitles.value.length} 条字幕`);
+      },
+      onError: (payload) => {
+        isGenerating.value = false;
+        videoProgress.value = {
+          ...videoProgress.value,
+          stage: 'error',
+          message: payload?.message || '转写失败'
+        };
+        ElMessage.error('转写失败: ' + (payload?.message || '未知错误'));
       }
     });
 
-    ElMessage.success('字幕生成已启动');
+    ElMessage.success('已开始离线转写');
   } catch (error) {
     console.error('[SubtitlePanel] 启动视频转字幕失败:', error);
     isGenerating.value = false;
-    cleanupVideoListeners();
+    ElMessage.error('启动视频转字幕失败: ' + (error?.message || String(error)));
   }
 }
 
 // ===== 视频转字幕：停止生成 =====
 async function stopGenerateSubtitle() {
   try {
-    await videoToSubtitleService.stopVideoSubtitle();
+    await videoToSubtitleService.cancelOfflineJob();
   } catch (error) {
     console.error('[SubtitlePanel] 停止视频转字幕失败:', error);
   } finally {
     isGenerating.value = false;
-    cleanupVideoListeners();
     if (generatedSubtitles.value.length > 0) {
       ElMessage.success(`已生成 ${generatedSubtitles.value.length} 条字幕`);
     }
   }
 }
 
+// ===== 视频转字幕：导出 SRT =====
+async function exportVideoSrt() {
+  if (generatedSubtitles.value.length === 0) {
+    ElMessage.warning('没有可导出的字幕');
+    return;
+  }
+
+  try {
+    const baseName = (selectedVideo.value?.name || 'video').replace(/[\\/]/g, '_');
+    const target = await save({
+      defaultPath: `${baseName}.srt`,
+      filters: [{ name: 'SRT 字幕', extensions: ['srt'] }]
+    });
+    if (!target) { return; }
+
+    const srt = buildSrt(
+      generatedSubtitles.value.map((item) => ({
+        startMs: timecodeToMs(item.startTime),
+        endMs: timecodeToMs(item.endTime),
+        text: item.text
+      }))
+    );
+    await writeFile(target, srt);
+    ElMessage.success('SRT 已导出: ' + target);
+  } catch (error) {
+    console.error('[SubtitlePanel] 导出 SRT 失败:', error);
+    ElMessage.error('导出 SRT 失败: ' + (error?.message || String(error)));
+  }
+}
+
+// ===== 时间戳转毫秒 =====
+function timecodeToMs(timecode) {
+  if (!timecode) { return 0; }
+  const normalized = String(timecode).replace(',', '.');
+  const parts = normalized.split(':');
+  if (parts.length !== 3) { return 0; }
+  const hours = Number(parts[0]) || 0;
+  const minutes = Number(parts[1]) || 0;
+  const seconds = Number(parts[2]) || 0;
+  return ((hours * 3600 + minutes * 60 + seconds) * 1000);
+}
 function cleanupVideoListeners() {
   if (videoSubtitleListener) {
     videoSubtitleListener();
@@ -1560,10 +1671,85 @@ onUnmounted(() => {
 }
 
 /* 视频生成字幕 */
+.video-import-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+
+  .action-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 14px;
+    background: var(--oem-panel-bg-2, #0E1522);
+    border: 1px solid var(--oem-border, #1B2432);
+    border-radius: 6px;
+    color: var(--oem-text, #D6DFE9);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: inherit;
+
+    &:hover {
+      border-color: var(--oem-primary, #3B82F6);
+      color: var(--oem-primary, #3B82F6);
+    }
+
+    .el-icon {
+      font-size: 16px;
+    }
+  }
+
+  .selected-video-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--oem-text-dim, #7D8DA1);
+    font-size: 11px;
+  }
+}
+
+.progress-section {
+  margin-bottom: 12px;
+
+  .progress-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    color: var(--oem-text-dim, #7D8DA1);
+    font-size: 11px;
+  }
+
+  .progress-track {
+    height: 6px;
+    background: var(--oem-panel-bg-2, #0E1522);
+    border: 1px solid var(--oem-border, #1B2432);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--oem-primary, #3B82F6);
+    transition: width 0.3s ease;
+  }
+
+  .progress-meta {
+    margin-top: 6px;
+    color: var(--oem-text-dim, #7D8DA1);
+    font-size: 11px;
+  }
+}
 .video-source-list {
   margin-bottom: 12px;
-  max-height: 150px;
-  overflow: hidden;
+  max-height: 250px;
+  overflow-y: auto;
 
   .video-source-item {
     display: flex;

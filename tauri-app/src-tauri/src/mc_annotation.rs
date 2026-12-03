@@ -10,7 +10,6 @@
 // - 撤销以**笔画**为单位；橡皮按几何命中删笔画
 // ============================================================================
 
-use std::collections::HashMap;
 
 /// 批注操作码（wire 层，与 Kotlin 侧 McAnnotationProtocol 一一对应）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -526,6 +526,210 @@
           </div>
         </el-tab-pane>
 
+        <!-- 语音播报（TTS） -->
+        <el-tab-pane
+          label="语音播报"
+          name="tts"
+        >
+          <div class="settings-section">
+            <el-form label-width="140px">
+              <el-form-item label="启用语音播报">
+                <el-switch
+                  v-model="ttsForm.enabled"
+                  @change="applyTTSConfig"
+                />
+                <el-tag
+                  size="small"
+                  :type="ttsStore.backend === 'rust_tts' ? 'success' : 'info'"
+                  style="margin-left: 12px"
+                >
+                  {{ ttsBackendLabel }}
+                </el-tag>
+              </el-form-item>
+
+              <el-form-item label="语音风格">
+                <el-radio-group
+                  v-model="ttsForm.voiceType"
+                  @change="applyTTSPreset"
+                >
+                  <el-radio-button value="narration">
+                    旁白
+                  </el-radio-button>
+                  <el-radio-button value="announcement">
+                    公告
+                  </el-radio-button>
+                  <el-radio-button value="warning">
+                    警告
+                  </el-radio-button>
+                  <el-radio-button value="gentle">
+                    温和
+                  </el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+
+              <el-form-item label="语速">
+                <el-slider
+                  v-model="ttsForm.rate"
+                  :min="ttsRateRange[0]"
+                  :max="ttsRateRange[1]"
+                  :step="0.05"
+                  show-input
+                  @change="applyTTSConfig"
+                />
+              </el-form-item>
+
+              <el-form-item label="音调">
+                <el-slider
+                  v-model="ttsForm.pitch"
+                  :min="ttsPitchRange[0]"
+                  :max="ttsPitchRange[1]"
+                  :step="0.05"
+                  show-input
+                  :disabled="!ttsStore.capabilities.supportsPitch"
+                  @change="applyTTSConfig"
+                />
+                <div
+                  v-if="!ttsStore.capabilities.supportsPitch"
+                  class="form-tip"
+                >
+                  当前合成后端不支持音调调节
+                </div>
+              </el-form-item>
+
+              <el-form-item label="音量">
+                <el-slider
+                  v-model="ttsForm.volume"
+                  :min="0"
+                  :max="1"
+                  :step="0.05"
+                  show-input
+                  @change="applyTTSConfig"
+                />
+              </el-form-item>
+
+              <el-form-item label="系统语音">
+                <el-select
+                  v-model="ttsForm.voice"
+                  clearable
+                  placeholder="系统默认语音"
+                  style="width: 320px"
+                  :disabled="!ttsStore.capabilities.supportsVoiceSelection"
+                  @change="applyTTSConfig"
+                >
+                  <el-option
+                    v-for="voice in ttsStore.availableVoices"
+                    :key="voice.name"
+                    :label="`${voice.name} (${voice.lang})`"
+                    :value="voice.name"
+                  />
+                </el-select>
+                <el-button
+                  size="small"
+                  style="margin-left: 8px"
+                  @click="refreshTTSVoices"
+                >
+                  刷新
+                </el-button>
+              </el-form-item>
+
+              <el-form-item label="试听">
+                <el-button
+                  type="primary"
+                  size="small"
+                  :disabled="!ttsStore.isAvailable"
+                  @click="previewTTS"
+                >
+                  试听
+                </el-button>
+                <el-button
+                  size="small"
+                  :disabled="!ttsStore.isSpeaking"
+                  @click="ttsStore.stop()"
+                >
+                  停止
+                </el-button>
+              </el-form-item>
+            </el-form>
+          </div>
+        </el-tab-pane>
+        <!-- AI在线模型 -->
+        <el-tab-pane
+          label="AI在线模型"
+          name="online-model"
+        >
+          <div class="settings-section">
+            <el-form label-width="140px">
+              <el-form-item label="启用在线模型">
+                <el-switch v-model="onlineModelForm.enabled" />
+                <span style="margin-left: 12px; font-size: 12px; color: var(--oem-text-dim, #7D8DA1);">
+                  联网时优先使用在线模型，离线自动回退知识库
+                </span>
+              </el-form-item>
+
+              <el-form-item label="API地址">
+                <el-input
+                  v-model="onlineModelForm.apiUrl"
+                  placeholder="https://api.deepseek.com/v1"
+                  style="width: 360px"
+                />
+              </el-form-item>
+
+              <el-form-item label="API Key">
+                <el-input
+                  v-model="onlineModelForm.apiKey"
+                  type="password"
+                  show-password
+                  placeholder="输入API Key"
+                  style="width: 360px"
+                />
+              </el-form-item>
+
+              <el-form-item label="模型名称">
+                <el-select
+                  v-model="onlineModelForm.modelName"
+                  style="width: 360px"
+                  filterable
+                  allow-create
+                >
+                  <el-option label="DeepSeek-V3 (deepseek-chat)" value="deepseek-chat" />
+                  <el-option label="DeepSeek-R1 (deepseek-reasoner)" value="deepseek-reasoner" />
+                  <el-option label="Qwen2.5-72B (qwen2.5-72b-instruct)" value="qwen2.5-72b-instruct" />
+                  <el-option label="GLM-4 (glm-4)" value="glm-4" />
+                  <el-option label="Mistral-Large (mistral-large-latest)" value="mistral-large-latest" />
+                </el-select>
+              </el-form-item>
+
+              <el-form-item label="回答风格">
+                <el-radio-group v-model="onlineModelForm.temperature">
+                  <el-radio-button :value="0.3">精确</el-radio-button>
+                  <el-radio-button :value="0.7">均衡</el-radio-button>
+                  <el-radio-button :value="1.0">创意</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+
+              <el-form-item label="测试连接">
+                <el-button
+                  type="primary"
+                  size="small"
+                  :loading="onlineModelTesting"
+                  :disabled="!onlineModelForm.enabled || !onlineModelForm.apiKey"
+                  @click="testOnlineModel"
+                >
+                  测试连接
+                </el-button>
+                <el-tag
+                  v-if="onlineModelTestResult"
+                  size="small"
+                  :type="onlineModelTestResult.success ? 'success' : 'danger'"
+                  style="margin-left: 12px"
+                >
+                  {{ onlineModelTestResult.message }}
+                </el-tag>
+              </el-form-item>
+            </el-form>
+          </div>
+        </el-tab-pane>
+
         <!-- 角色切换 -->
         <el-tab-pane
           label="角色切换"
@@ -590,7 +794,7 @@
         >
           <div class="about-in-settings">
             <slot name="about">
-              <el-empty description="关于信息待配置" />
+              <div />
             </slot>
           </div>
         </el-tab-pane>
@@ -600,16 +804,164 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, reactive, onMounted } from 'vue';
 import { RefreshLeft, Check, FolderOpened } from '@/components/icons';
 import { ElMessage } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useRoleStore } from '@/stores/roleStore';
+import { useTTSStore } from '@/stores/ttsStore';
 import { useRouter } from 'vue-router';
 
 const roleStore = useRoleStore();
 const router = useRouter();
+
+// ==================== 语音播报（TTS）设置 ====================
+
+const ttsStore = useTTSStore();
+
+const ttsForm = reactive({
+  enabled: true,
+  rate: 1.0,
+  pitch: 1.0,
+  volume: 1.0,
+  voiceType: 'narration',
+  voice: null
+});
+
+const ttsRateRange = computed(() => ttsStore.capabilities.rateRange || [0.5, 2.0]);
+const ttsPitchRange = computed(() => ttsStore.capabilities.pitchRange || [0.5, 2.0]);
+
+const ttsBackendLabel = computed(() => {
+  if (ttsStore.backend === 'rust_tts') { return 'Windows SAPI（原生）'; }
+  if (ttsStore.backend === 'browser') { return '浏览器语音合成'; }
+  return ttsStore.backend || '未初始化';
+});
+
+const syncTTSForm = () => {
+  ttsForm.enabled = ttsStore.enabled;
+  ttsForm.rate = ttsStore.rate;
+  ttsForm.pitch = ttsStore.pitch;
+  ttsForm.volume = ttsStore.volume;
+  ttsForm.voiceType = ttsStore.voiceType;
+  ttsForm.voice = ttsStore.selectedVoice;
+};
+
+const applyTTSConfig = () => {
+  ttsStore.setConfig({
+    enabled: ttsForm.enabled,
+    rate: ttsForm.rate,
+    pitch: ttsForm.pitch,
+    volume: ttsForm.volume,
+    voiceType: ttsForm.voiceType,
+    voice: ttsForm.voice
+  });
+};
+
+const applyTTSPreset = () => {
+  ttsStore.usePreset(ttsForm.voiceType);
+  syncTTSForm();
+};
+
+const refreshTTSVoices = async () => {
+  const voices = await ttsStore.refreshVoices();
+  ElMessage.success(`已刷新语音列表（${(voices || []).length} 个）`);
+};
+
+const previewTTS = () => {
+  ttsStore.speak('你好，这是语音播报效果试听。', { voiceType: ttsForm.voiceType });
+};
+
+onMounted(async () => {
+  try {
+    await ttsStore.init();
+  } catch (error) {
+    console.warn('[SettingsDialog] TTS 初始化失败:', error);
+  }
+  syncTTSForm();
+});
+
+// ==================== AI在线模型设置 ====================
+
+const ONLINE_MODEL_STORAGE_KEY = 'qa-online-model-config';
+
+const defaultOnlineModelConfig = {
+  enabled: false,
+  apiUrl: 'https://api.deepseek.com/v1',
+  apiKey: '',
+  modelName: 'deepseek-chat',
+  temperature: 0.3
+};
+
+const onlineModelForm = reactive({ ...defaultOnlineModelConfig });
+const onlineModelTesting = ref(false);
+const onlineModelTestResult = ref(null);
+
+const loadOnlineModelConfig = () => {
+  try {
+    const raw = localStorage.getItem(ONLINE_MODEL_STORAGE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      Object.assign(onlineModelForm, defaultOnlineModelConfig, saved);
+    }
+  } catch (e) {
+    console.warn('[SettingsDialog] 加载在线模型配置失败:', e);
+  }
+};
+
+const saveOnlineModelConfig = () => {
+  try {
+    localStorage.setItem(ONLINE_MODEL_STORAGE_KEY, JSON.stringify({ ...onlineModelForm }));
+  } catch (e) {
+    console.warn('[SettingsDialog] 保存在线模型配置失败:', e);
+  }
+};
+
+const testOnlineModel = async () => {
+  onlineModelTesting.value = true;
+  onlineModelTestResult.value = null;
+  try {
+    const url = onlineModelForm.apiUrl.replace(/\/+$/, '') + '/chat/completions';
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${onlineModelForm.apiKey}`
+      },
+      body: JSON.stringify({
+        model: onlineModelForm.modelName,
+        messages: [{ role: 'user', content: '你好' }],
+        max_tokens: 16,
+        temperature: 0.3
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      const reply = data.choices?.[0]?.message?.content || '';
+      onlineModelTestResult.value = {
+        success: true,
+        message: `连接成功，模型回复: ${reply.slice(0, 30)}`
+      };
+    } else {
+      const errText = await response.text().catch(() => '');
+      onlineModelTestResult.value = {
+        success: false,
+        message: `HTTP ${response.status}: ${errText.slice(0, 80)}`
+      };
+    }
+  } catch (error) {
+    onlineModelTestResult.value = {
+      success: false,
+      message: error.name === 'TimeoutError' ? '连接超时（15秒）' : (error.message || '连接失败')
+    };
+  } finally {
+    onlineModelTesting.value = false;
+  }
+};
+
+loadOnlineModelConfig();
 
 // ==================== Props & Emits ====================
 
@@ -722,6 +1074,9 @@ function handleSaveSettings() {
 
   // 确保音画同步补偿值一并保存
   updatedSettings.avSyncMs = Number(rtmpStreamConfig.value.avSyncMs ?? updatedSettings.avSyncMs ?? 0);
+
+  // 保存在线模型配置到 localStorage
+  saveOnlineModelConfig();
 
   emit('save-settings', updatedSettings);
 }
@@ -933,8 +1288,9 @@ async function handleToggleRtmpServer() {
 // 🎯 弹窗包装类样式
 .settings-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(90vh - 80px);
-    overflow: hidden;
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 5px 8px;
     @include custom-scrollbar;
   }

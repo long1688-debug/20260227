@@ -330,7 +330,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { SOPStateMachine } from '@/services/sopStateMachine'
-import { SOPScoringEngine } from '@/services/sopScoringEngine'
+import { MultiDimScoringEngine, ScoringConfig } from '@/services/multiDimScoringEngine'
 import { MockDetectionService } from '@/services/mockDetectionService'
 import { RealDetectionService } from '@/services/realDetectionService'
 
@@ -372,6 +372,7 @@ const finalScore = ref(0)
 const feedback = ref('')
 const needsReview = ref(false)
 const stepStartTime = ref(null)
+let lastScoreReport = null
 
 let timerInterval = null
 
@@ -456,7 +457,7 @@ onUnmounted(() => {
 
 const initializeSOP = () => {
   stateMachine.value = new SOPStateMachine(currentSOP.value)
-  scoringEngine.value = new SOPScoringEngine(currentSOP.value)
+  scoringEngine.value = new MultiDimScoringEngine(new ScoringConfig())
   mockDetection.value = new MockDetectionService()
 
   // 注册事件监听
@@ -562,7 +563,8 @@ const stopSOP = () => {
   emit('complete', {
     score: finalScore.value,
     violations: violations.value,
-    duration: elapsedTime.value
+    duration: elapsedTime.value,
+    report: lastScoreReport
   })
 
   ElMessage.info('SOP执行已停止')
@@ -637,25 +639,29 @@ const handleEventDetected = (data) => {
 const calculateFinalScore = () => {
   if (!stateMachine.value || !scoringEngine.value) {return}
 
-  const executionData = {
-    stepResults: [...stateMachine.value.stepStates.entries()].map(([stepId, state]) => ({
-      stepId,
-      status: state.status,
-      events: state.detectedEvents,
-      violations: state.violations,
-      confidence: calculateStepConfidence(state),
-      completionRatio: state.status === 'completed' ? 1.0 : (state.status === 'partial' ? 0.5 : 0)
-    })),
-    violations: stateMachine.value.getViolations(),
-    duration: elapsedTime.value,
-    startTime: stateMachine.value.startTime,
-    endTime: stateMachine.value.endTime
+  const executionState = {
+    stepStates: Object.fromEntries(
+      [...stateMachine.value.stepStates.entries()].map(([stepId, state]) => [
+        stepId,
+        {
+          status: state.status,
+          startTime: state.startTime,
+          endTime: state.endTime,
+          events: state.detectedEvents || [],
+          violations: state.violations || [],
+          score: state.score || 0,
+          result: state.result || null
+        }
+      ])
+    ),
+    violations: stateMachine.value.getViolations()
   }
 
-  const report = scoringEngine.value.calculateScore(executionData)
+  const report = scoringEngine.value.calculateScore(executionState, currentSOP.value)
   finalScore.value = report.totalScore
   feedback.value = report.feedback
-  needsReview.value = report.needsReview
+  needsReview.value = report.vetoTriggered || (report.violations && report.violations.length > 0 && report.violations.some(v => v.type === 'SAFETY_VIOLATION'))
+  lastScoreReport = report
 }
 
 const calculateStepConfidence = (stepState) => {
@@ -756,9 +762,9 @@ const formatTimestamp = (timestamp) => {
 }
 
 const exportResults = () => {
-  if (!scoringEngine.value) {return}
+  if (!lastScoreReport) {return}
 
-  const json = scoringEngine.value.exportResults('json')
+  const json = JSON.stringify(lastScoreReport, null, 2)
   const blob = new Blob([json], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

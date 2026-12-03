@@ -49,7 +49,7 @@ mod win {
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
         SelectObject, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BI_RGB, DIB_RGB_COLORS,
-        HGDIOBJ, HBITMAP,
+        HGDIOBJ,
     };
     use windows::Win32::Graphics::Imaging::{
         IWICBitmap, IWICImagingFactory, CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA,
@@ -156,9 +156,9 @@ mod win {
                 chosen,
                 w!("zh-CN"),
             ) {
-                Ok(mut f) => {
-                    f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-                    f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                Ok(f) => {
+                    let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                     f
                 }
                 Err(_) => gfx.text_format.clone(),
@@ -178,7 +178,7 @@ mod win {
                 .map_err(|e| format!("D2D1CreateFactory 失败: {}", e))?;
                 let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
                     .map_err(|e| format!("DWriteCreateFactory 失败: {}", e))?;
-                let mut text_format = dwrite
+                let text_format = dwrite
                     .CreateTextFormat(
                         w!("Microsoft YaHei UI"),
                         None,
@@ -189,8 +189,8 @@ mod win {
                         w!("zh-CN"),
                     )
                     .map_err(|e| format!("创建字体失败: {}", e))?;
-                text_format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-                text_format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                let _ = text_format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                let _ = text_format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 let wic_factory: IWICImagingFactory =
                     CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
                         .map_err(|e| format!("WIC 工厂创建失败: {}", e))?;

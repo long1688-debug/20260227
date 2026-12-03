@@ -1186,8 +1186,8 @@ const connectByPeerId = async () => {
   }
 };
 
-// 窗口最大化状态
-const isMaximized = ref(false);
+// 窗口最大化状态（默认全屏）
+const isMaximized = ref(true);
 const toggleMaximize = () => {
   isMaximized.value = !isMaximized.value;
 };

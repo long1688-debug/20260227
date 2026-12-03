@@ -1031,8 +1031,8 @@ onMounted(() => {
   updateSize()
   window.addEventListener('resize', updateSize)
 
-  // 初始获取设备状态和 FOV
-  if (props.deviceId) {
+  // 初始获取设备状态和 FOV（仅 PTZ 设备才需要，避免非云台摄像机刷"设备未注册"）
+  if (props.ptzEnabled && props.deviceId) {
     fetchStatus()
     fetchDeviceFov()
     fetchDeviceZoomRange()
@@ -1040,7 +1040,7 @@ onMounted(() => {
 
   // 定期刷新状态以校准缓存
   statusRefreshTimer = setInterval(() => {
-    if (props.deviceId && !isBusy.value) {
+    if (props.ptzEnabled && props.deviceId && !isBusy.value) {
       fetchStatus()
     }
   }, STATUS_REFRESH_INTERVAL)
@@ -1056,7 +1056,7 @@ onUnmounted(() => {
 
 // 设备切换时重新获取状态
 watch(() => props.deviceId, (newId) => {
-  if (newId) {
+  if (newId && props.ptzEnabled) {
     // 重置状态
     currentStatus.value = { pan: 0, tilt: 0, zoom: 1 }
     // 重置 zoom 范围（标记为未初始化）

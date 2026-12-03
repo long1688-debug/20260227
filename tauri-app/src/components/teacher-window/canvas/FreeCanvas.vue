@@ -600,7 +600,7 @@ const handleContextMenuAction = ({ action, source }) => {
       canvasStore.updateSource(source.id, { showTitle: !source.showTitle });
       break;
     case 'filter':
-      showPropertiesPanel(source);
+      showPropertiesPanel(source, 'filter');
       break;
     case 'clearFilter':
       canvasStore.resetFilters(source.id);
@@ -670,9 +670,9 @@ const exitFullscreen = () => {
 /**
  * 显示属性面板
  */
-const showPropertiesPanel = (source) => {
+const showPropertiesPanel = (source, section) => {
   if (propertiesDialogRef.value) {
-    propertiesDialogRef.value.open(source.id);
+    propertiesDialogRef.value.open(source.id, section);
   }
 };
 

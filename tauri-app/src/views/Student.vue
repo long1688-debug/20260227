@@ -870,7 +870,7 @@ import ForcedLivePlayer from '../components/ForcedLivePlayer.vue';
 import apiService from '../services/apiService';
 import examSessionService, { EXAM_EVENTS } from '../services/examSessionService';
 import { SOPStateMachine } from '../services/sopStateMachine';
-import { SOPScoringEngine } from '../services/sopScoringEngine';
+import { MultiDimScoringEngine, ScoringConfig } from '../services/multiDimScoringEngine';
 import { RealDetectionService } from '../services/realDetectionService';
 import { MockDetectionService } from '../services/mockDetectionService';
 import { ElMessage } from 'element-plus';
@@ -1085,7 +1085,7 @@ const initStudentExam = async () => {
   examInitializing.value = true;
   try {
     examStateMachine = new SOPStateMachine(sop);
-    examScoringEngine = new SOPScoringEngine(sop);
+    examScoringEngine = new MultiDimScoringEngine(new ScoringConfig());
     examViolations.value = [];
     examElapsed.value = 0;
     examScore.value = 0;
@@ -1239,23 +1239,24 @@ const stopExamTimer = () => {
 // 生成评分报告（与教师端 SOPExecutionPanel 一致）
 const buildExamReport = () => {
   if (!examStateMachine || !examScoringEngine) { return null; }
-  const executionData = {
-    stepResults: [...examStateMachine.stepStates.entries()].map(([stepId, state]) => ({
-      stepId,
-      status: state.status,
-      events: state.detectedEvents || [],
-      violations: state.violations || [],
-      confidence: (state.detectedEvents && state.detectedEvents.length)
-        ? state.detectedEvents.reduce((sum, e) => sum + (e.confidence || 1.0), 0) / state.detectedEvents.length
-        : 1.0,
-      completionRatio: state.status === 'completed' ? 1.0 : (state.status === 'partial' ? 0.5 : 0)
-    })),
-    violations: examStateMachine.getViolations(),
-    duration: examElapsed.value,
-    startTime: examStateMachine.startTime,
-    endTime: examStateMachine.endTime
+  const executionState = {
+    stepStates: Object.fromEntries(
+      [...examStateMachine.stepStates.entries()].map(([stepId, state]) => [
+        stepId,
+        {
+          status: state.status,
+          startTime: state.startTime,
+          endTime: state.endTime,
+          events: state.detectedEvents || [],
+          violations: state.violations || [],
+          score: state.score || 0,
+          result: state.result || null
+        }
+      ])
+    ),
+    violations: examStateMachine.getViolations()
   };
-  return examScoringEngine.calculateScore(executionData);
+  return examScoringEngine.calculateScore(executionState, examCurrent.value?.sop);
 };
 
 // 停止检测与状态机（提交前收尾）

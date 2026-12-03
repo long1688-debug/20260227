@@ -28,6 +28,14 @@ import sys
 import traceback
 from pathlib import Path
 
+# Windows 默认 stdout/stdin 编码为 GBK/CP936，Rust 侧 read_line 要求 UTF-8，
+# 翻译结果含中文时会导致 "stream did not contain valid UTF-8" 错误
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdin.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
 # ---------------------------------------------------------------------------
 # 语言映射：前端 TRANSLATE_LANGUAGES 的 15 种语言 → NLLB-200 语言代码
 # 源语言默认简体中文（zho_Hans）；Whisper 输出已是简体
@@ -152,29 +160,36 @@ def translate(text, target_lang, source_lang=None):
     target_code = resolve_lang(target_lang)
     source_code = resolve_lang(source_lang, default="zho_Hans") if source_lang else "zho_Hans"
 
-    # NLLB 通过 target_prefix 指定目标语言（tokenizer 需加 <lang> 前缀）
-    prefix_token = _tokenizer.convert_tokens_to_ids(f"__{target_code}__")
-    source_tokens = _tokenizer.tokenize(str(text))
+    # 源端必须先设置 src_lang，encode 才会带上源语言标记（如 eng_Latn）
+    _tokenizer.src_lang = source_code
+    source_tokens = _tokenizer.convert_ids_to_tokens(_tokenizer.encode(str(text)))
     if not source_tokens:
         return ""
 
+    # target_prefix 必须用 tokenizer 里的语言 token（zho_Hans）。
+    # 双下划线形式 __zho_Hans__ 不在词表（id=3 即 unk），模型会失去目标语言引导、直接回显原文。
     results = _translator.translate_batch(
         [source_tokens],
-        target_prefix=[[prefix_token]],
+        target_prefix=[[target_code]],
         max_batch_size=8,
         beam_size=4,
         max_decoding_length=256,
-        min_decoding_length=1,
-        use_vmap=False,
     )
-    output_tokens = results[0].output_tokens
-    decoded = _tokenizer.convert_tokens_to_ids  # 保持引用，避免 GC
-    del decoded
-    # convert_ids_to_tokens → 拼接为字符串（NLLB tokenizer 需跳过 special token）
+    # ctranslate2 4.x 结果字段为 hypotheses（旧版为 sequences / output_tokens）
+    result = results[0]
+    output_tokens = (
+        getattr(result, "hypotheses", None)
+        or getattr(result, "sequences", None)
+        or getattr(result, "output_tokens", None)
+        or []
+    )
+    if output_tokens and isinstance(output_tokens[0], list):
+        output_tokens = output_tokens[0]
+    # decode 需要 token id；BPE tokenizer 不能开启 clean_up_tokenization_spaces
     text_out = _tokenizer.decode(
-        output_tokens,
+        _tokenizer.convert_tokens_to_ids(output_tokens),
         skip_special_tokens=True,
-        clean_up_tokenization_spaces=True,
+        clean_up_tokenization_spaces=False,
     )
     return str(text_out).strip()
 

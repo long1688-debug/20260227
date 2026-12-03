@@ -17,19 +17,61 @@ mod platform {
     use std::sync::atomic::Ordering;
     use super::{CURRENT_PID, CANCELLED};
 
-    /// 使用 Windows SAPI 朗读中文文本
-    /// 可通过 tts_stop 中途取消
-    pub fn speak_windows(text: &str, rate: f64, volume: f64) -> Result<bool, String> {
-        // 重置取消信号
-        CANCELLED.store(false, Ordering::SeqCst);
-
-        // 对文本进行转义，防止 PowerShell 注入
-        let escaped_text = text
-            .replace('"', "'")
+    /// PowerShell 单引号字符串转义，防止脚本注入
+    fn escape_ps_single_quote(input: &str) -> String {
+        input
             .replace('`', "")
             .replace('$', "")
             .replace('\n', " ")
-            .replace('\r', "");
+            .replace('\r', "")
+            .replace('\'', "''")
+    }
+
+    /// SSML 文本转义（用于 prosody 音调控制）
+    fn escape_ssml_text(input: &str) -> String {
+        escape_ps_single_quote(input)
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+
+    /// 使用 Windows SAPI 朗读文本
+    /// rate: 0.5~2.0，volume: 0.0~1.0，pitch: 0.5~2.0（1.0 为原音调）
+    /// voice: 指定已安装的语音名称，None 时使用默认中文语音
+    /// 可通过 tts_stop 中途取消
+    pub fn speak_windows(
+        text: &str,
+        rate: f64,
+        volume: f64,
+        pitch: f64,
+        voice: Option<&str>,
+    ) -> Result<bool, String> {
+        // 重置取消信号
+        CANCELLED.store(false, Ordering::SeqCst);
+
+        let rate_val = ((rate * 10.0 - 10.0).round() as i32).clamp(-10, 10);
+        let volume_val = ((volume * 100.0).round() as i32).clamp(0, 100);
+        let pitch_val = (((pitch - 1.0) * 100.0).round() as i32).clamp(-50, 50);
+
+        let plain_text = escape_ps_single_quote(text);
+        let voice_expr = match voice {
+            Some(v) if !v.trim().is_empty() => format!(
+                "try {{ $synth.SelectVoice('{}') }} catch {{ }}",
+                escape_ps_single_quote(v)
+            ),
+            _ => "try { $synth.SelectVoice('Microsoft Huihui Desktop') } catch { }".to_string(),
+        };
+
+        let speak_expr = if pitch_val == 0 {
+            format!("$synth.Speak('{}')", plain_text)
+        } else {
+            let ssml = format!(
+                r#"<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="zh-CN"><prosody pitch="{pitch:+}%">{text}</prosody></speak>"#,
+                pitch = pitch_val,
+                text = escape_ssml_text(text)
+            );
+            format!("$synth.SpeakSsml('{}')", escape_ps_single_quote(&ssml))
+        };
 
         let ps_script = format!(
             r#"
@@ -37,12 +79,13 @@ Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $synth.Rate = {rate}
 $synth.Volume = {volume}
-try {{ $synth.SelectVoice('Microsoft Huihui Desktop') }} catch {{ }}
-$synth.Speak('{text}')
+{voice}
+{speak}
 "#,
-            rate = (rate * 10.0 - 10.0).round() as i32,
-            volume = (volume * 100.0).round() as i32,
-            text = escaped_text
+            rate = rate_val,
+            volume = volume_val,
+            voice = voice_expr,
+            speak = speak_expr
         );
 
         // 启动 PowerShell 进程
@@ -94,11 +137,11 @@ Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $synth.Rate = {rate}
 $synth.Volume = {volume}
-$synth.Speak('{text}')
+{speak}
 "#,
-                    rate = (rate * 10.0 - 10.0).round() as i32,
-                    volume = (volume * 100.0).round() as i32,
-                    text = escaped_text
+                    rate = rate_val,
+                    volume = volume_val,
+                    speak = speak_expr
                 );
 
                 let mut ps_cmd = Command::new("powershell");
@@ -240,7 +283,13 @@ try {
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
-    pub fn speak_windows(_text: &str, _rate: f64, _volume: f64) -> Result<bool, String> {
+    pub fn speak_windows(
+        _text: &str,
+        _rate: f64,
+        _volume: f64,
+        _pitch: f64,
+        _voice: Option<&str>,
+    ) -> Result<bool, String> {
         Err("TTS 仅支持 Windows 平台".to_string())
     }
 
@@ -264,16 +313,21 @@ pub use platform::*;
 
 /// Tauri 命令：使用 Windows TTS 朗读文本（后台执行，可被 tts_stop 取消）
 #[tauri::command]
-pub async fn tts_speak(text: String, rate: Option<f64>, volume: Option<f64>) -> Result<bool, String> {
+pub async fn tts_speak(
+    text: String,
+    rate: Option<f64>,
+    volume: Option<f64>,
+    pitch: Option<f64>,
+    voice: Option<String>,
+) -> Result<bool, String> {
     let rate = rate.unwrap_or(1.0);
     let volume = volume.unwrap_or(1.0);
+    let pitch = pitch.unwrap_or(1.0);
 
     // 在阻塞线程中执行，不阻塞 Tauri 主线程
-    tokio::task::spawn_blocking(move || {
-        speak_windows(&text, rate, volume)
-    })
-    .await
-    .map_err(|e| format!("TTS 任务失败: {}", e))?
+    tokio::task::spawn_blocking(move || speak_windows(&text, rate, volume, pitch, voice.as_deref()))
+        .await
+        .map_err(|e| format!("TTS 任务失败: {}", e))?
 }
 
 /// Tauri 命令：停止当前 TTS 播报
@@ -292,6 +346,21 @@ pub fn tts_is_available() -> bool {
 #[tauri::command]
 pub fn tts_get_voices() -> Result<Vec<String>, String> {
     get_installed_voices()
+}
+
+/// Tauri 命令：获取 TTS 后端能力（供前端 UI 自适应显示可用控件）
+#[tauri::command]
+pub fn tts_get_capabilities() -> serde_json::Value {
+    serde_json::json!({
+        "backend": "rust_tts",
+        "available": is_tts_available(),
+        "platform": std::env::consts::OS,
+        "supportsPitch": true,
+        "supportsVoiceSelection": true,
+        "supportsPause": false,
+        "rateRange": [0.5, 2.0],
+        "pitchRange": [0.5, 2.0],
+    })
 }
 
 #[cfg(test)]

@@ -24,11 +24,6 @@ path = "src/main.rs"
 required-features = ["role-student"]
 
 [[bin]]
-name = "training-teaching-server"
-path = "src/main.rs"
-required-features = ["role-server"]
-
-[[bin]]
 name = "training-teaching-receiver"
 path = "src/main.rs"
 required-features = ["role-receiver"]
@@ -152,6 +147,7 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 log = "0.4"
 env_logger = "0.11"
 simplelog = "0.12"
+tracing = "0.1"
 
 # Unix 信号处理（仅 Unix 平台）
 [target.'cfg(unix)'.dependencies]
@@ -204,11 +200,6 @@ role-teacher = [
 ]
 role-student = [
     "streaming-receive", "low-latency-player", "power-receiver", "udp-listen",
-]
-role-server = [
-    "streaming-server", "streaming-receive", "camera-db", "server-manage",
-    "ptz", "capture-device", "ai-vision",
-    "gstreamer-decoder"
 ]
 role-receiver = [
     "streaming-receive", "low-latency-player", "power-receiver", "receiver-ui",

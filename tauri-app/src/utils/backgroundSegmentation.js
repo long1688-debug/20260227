@@ -2,10 +2,10 @@
  * AI 人像分割 - 背景抠像模块（自适应版本）
  *
  * 策略：
- * - Tauri 桌面环境 → 自动切换到 Rust 后端（ort + DirectML/CUDA GPU 加速）
- * - 浏览器/Web 环境 → 使用前端 onnxruntime-web WebGPU/WASM 推理
- *
- * 这样前端组件无需改动，自动获得最佳性能
+ * - 商用构建：仅使用 MediaPipe Selfie Segmentation（Apache-2.0），不分发任何
+ *   非宽松许可的模型文件（RVM 为 GPL-3.0，IS-Net/BRIA RMBG-1.4 限制商用）
+ * - 本地开发：可设置 window.__ALLOW_NATIVE_SEGMENTATION__ = true 后切换到
+ *   Rust 原生 RVM 后端做实验，但该路径不随商用包分发
  */
 
 import { getOnnxExecutionProviders } from './gpuDetector'
@@ -69,11 +69,23 @@ async function localPathToDataURL(path) {
 }
 
 // ==================== 后端选择 ====================
-// 'mediapipe' (默认): MediaPipe Selfie Segmentation, 浏览器内 WebGL 推理, 30-60 FPS
-// 'native': ISNet-RMBG + Rust ONNX Runtime + IPC, 高精度但 10-20 FPS
+// 'mediapipe' (默认且商用唯一允许): MediaPipe Selfie Segmentation, Apache-2.0, WebGL, 30-60 FPS
+// 'native' (仅本地开发): Rust + ONNX Runtime + RVM(GPL-3.0)，不随商用包分发
+const COMMERCIAL_SAFE_MODE = true
 let segmentationBackend = 'mediapipe'
 
+function nativeDevelopmentAllowed() {
+  return typeof window !== 'undefined' && window.__ALLOW_NATIVE_SEGMENTATION__ === true
+}
+
 export function setSegmentationBackend(backend) {
+  if (backend === 'native' && COMMERCIAL_SAFE_MODE && !nativeDevelopmentAllowed()) {
+    console.warn(
+      '[BackgroundSegmentation] 商用构建禁用 native 后端：RVM(GPL-3.0) / IS-Net(限制商用) 不符合闭源分发要求。' +
+      '仅供本地开发时设置 window.__ALLOW_NATIVE_SEGMENTATION__ = true'
+    )
+    return
+  }
   if (backend === 'mediapipe' || backend === 'native') {
     segmentationBackend = backend
     console.log(`[BackgroundSegmentation] 后端切换为: ${backend}`)
@@ -130,9 +142,9 @@ export async function checkModelAvailable() {
  * 下载/加载模型
  * 在 Tauri 环境中，这会触发 Rust 后端模型初始化
  * @param {function} onProgress - 进度回调
- * @param {string} modelType - 模型类型: 'isnet'（默认）或 'mobilenet'
+ * @param {string} modelType - 模型类型: 'auto'（默认，优先 RVM）| 'rvm' | 'isnet'
  */
-export async function downloadModel(onProgress, modelType = 'isnet') {
+export async function downloadModel(onProgress, modelType = 'auto') {
   if (isTauriEnvironment()) {
     if (segmentationBackend === 'mediapipe') {
       const mp = await getMediaPipeBackend()

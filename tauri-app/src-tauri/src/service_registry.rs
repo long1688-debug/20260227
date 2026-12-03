@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
@@ -169,7 +168,7 @@ pub async fn get_service_status(
     let services = state.services.lock().await;
     let mut updated_services = Vec::new();
 
-    for (name, service) in services.iter() {
+    for (_name, service) in services.iter() {
         let mut updated = service.clone();
 
         // 检查端口连通性

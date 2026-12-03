@@ -52,13 +52,13 @@ function resolveIscc() {
   return candidates.find(p => fs.existsSync(p)) || null
 }
 
-// 定义所有安装包
+// 定义所有安装包（教师端 / 学生端 / 接收端 / 授权端 / 扩展补丁包）
 const installers = [
   { name: '教师端', script: 'installer-teacher.iss', output: 'TrainingTeachingSystem-Teacher-Setup-2.0.0.exe' },
-  { name: '服务端', script: 'installer-server.iss', output: 'TrainingTeachingSystem-Server-Setup-2.0.0.exe' },
   { name: '学生端', script: 'installer-student.iss', output: 'TrainingTeachingSystem-Student-Setup-2.0.0.exe' },
   { name: '接收端', script: 'installer-receiver.iss', output: 'TrainingTeachingSystem-Receiver-Setup-2.0.0.exe' },
-  { name: '授权端', script: 'installer-license.iss', output: 'TrainingTeachingLicense-Setup-2.0.0.exe' }
+  { name: '授权端', script: 'installer-license.iss', output: 'TrainingTeachingLicense-Setup-2.0.0.exe' },
+  { name: '扩展补丁包', script: 'installer-patch.iss', output: 'TrainingTeachingSystem-Patch-Setup-2.0.0.exe' }
 ]
 
 function checkPrerequisites() {
@@ -66,7 +66,7 @@ function checkPrerequisites() {
 
   const errors = []
   const iscc = resolveIscc()
-  
+
   if (!iscc) {
     errors.push('❌ InnoSetup 编译器未安装 (ISCC.exe)\n   安装方式: https://jrsoftware.org/isdl.php')
   } else {
@@ -113,7 +113,7 @@ function checkPrerequisites() {
 function buildInstaller(iscc, installer) {
   const scriptPath = path.join(rootDir, installer.script)
   log(`\n📦 编译 ${installer.name} 安装包...`, 'info')
-  
+
   try {
     // 使用 spawnSync 直接调用，避免路径空格问题
     const result = spawnSync(iscc, [scriptPath], {
@@ -148,9 +148,9 @@ function main() {
   console.log('='.repeat(50))
 
   const iscc = checkPrerequisites()
-  
+
   log('\n🚀 开始编译所有安装包...', 'info')
-  
+
   const results = []
   installers.forEach(installer => {
     const success = buildInstaller(iscc, installer)
@@ -161,7 +161,7 @@ function main() {
   log('\n' + '='.repeat(50), 'info')
   log('📊 编译结果汇总:', 'info')
   console.log('='.repeat(50))
-  
+
   let successCount = 0
   results.forEach(r => {
     if (r.success) {

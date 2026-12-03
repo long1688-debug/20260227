@@ -4,6 +4,7 @@
 import { RenderSource } from './RenderSource.js';
 import { VideoSegmentationPipeline } from '@/utils/VideoSegmentationPipeline.js';
 import { createChromakeyStream, getSegmenter } from '@/utils/backgroundSegmentation.js';
+import { buildLocalCameraVideoConstraints } from '@/utils/sharedCameraStream.js';
 
 const sharedCameraStreams = new Map();
 
@@ -62,12 +63,9 @@ export class RenderSourceCamera extends RenderSource {
     super({ ...options, type: 'camera' });
 
     this._deviceId = options.deviceId || '';
+    // 不强制宽高比，由设备返回其真实支持的分辨率（可能是 16:9，也可能是 4:3）
     this._constraints = options.constraints || {
-      video: {
-        width: { ideal: 1920, min: 640 },
-        height: { ideal: 1080, min: 480 },
-        frameRate: { ideal: 30 }
-      },
+      video: buildLocalCameraVideoConstraints(),
       audio: false
     };
 

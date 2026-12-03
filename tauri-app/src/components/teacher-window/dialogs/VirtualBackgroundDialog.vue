@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="AI抠像 & 虚拟背景"
-    width="750px"
+    fullscreen
     :close-on-click-modal="false"
     class="virtual-bg-dialog"
     :z-index="2000"
@@ -43,18 +43,19 @@
         AI 设置
       </h4>
       <div class="settings-grid">
-        <el-form-item label="AI 模型">
+        <el-form-item label="抠像引擎">
           <el-select
-            v-model="aiModel"
+            v-model="segBackend"
             style="width: 200px"
+            @change="onSegBackendChange"
           >
             <el-option
-              label="IS-Net (高精度)"
-              value="isnet"
+              label="MediaPipe (推荐)"
+              value="mediapipe"
             />
             <el-option
-              label="MobileNet (快速)"
-              value="mobilenet"
+              label="RVM (实验)"
+              value="native"
             />
           </el-select>
         </el-form-item>
@@ -77,6 +78,31 @@
             />
           </el-select>
         </el-form-item>
+      </div>
+
+      <!-- 边缘优化参数 -->
+      <div class="edge-params">
+        <h5 class="edge-params-title">边缘优化</h5>
+        <div class="settings-grid">
+          <el-form-item label="羽化半径">
+            <el-slider
+              v-model="edgeFeatherRadius"
+              :min="0"
+              :max="12"
+              :step="1"
+              style="width: 180px"
+            />
+          </el-form-item>
+          <el-form-item label="去溢色">
+            <el-slider
+              v-model="despillStrength"
+              :min="0"
+              :max="100"
+              :step="5"
+              style="width: 180px"
+            />
+          </el-form-item>
+        </div>
       </div>
 
       <!-- 模型状态 -->
@@ -457,6 +483,7 @@ import {
   downloadModel,
   checkModelAvailable,
   getSegmenter,
+  setSegmentationBackend,
 } from '@/utils/backgroundSegmentation'
 import {
   createVideoComposer,
@@ -487,8 +514,10 @@ const visible = computed({
 
 // ==================== 抠像设置 ====================
 const keyingMode = ref('ai')
-const aiModel = ref('isnet')
+const segBackend = ref('mediapipe')
 const aiFps = ref(15)
+const edgeFeatherRadius = ref(6)
+const despillStrength = ref(70)
 const chromaColor = ref('green')
 const customChromaColor = ref('#00FF00')
 const chromaSimilarity = ref(40)
@@ -534,9 +563,15 @@ const canRecord = computed(() => {
 
 // ==================== 抠像模式 ====================
 const onKeyingModeChange = () => {
-  // 切换模式时重置录制状态
   if (isRecording.value) {
     stopRecording()
+  }
+}
+
+const onSegBackendChange = (val) => {
+  setSegmentationBackend(val)
+  if (val === 'native') {
+    ElMessage.info('已切换到 RVM 实验后端，需设置 window.__ALLOW_NATIVE_SEGMENTATION__ = true')
   }
 }
 
@@ -619,7 +654,7 @@ const handleDownloadModel = async () => {
           modelStatus.value = 'completed'
         }
       }
-    }, aiModel.value)
+    }, segBackend.value === 'native' ? 'auto' : 'mediapipe')
 
     if (result.success) {
       modelStatus.value = 'completed'
@@ -737,7 +772,7 @@ const handleClose = () => {
 
 const handleReset = () => {
   keyingMode.value = 'ai'
-  aiModel.value = 'isnet'
+  segBackend.value = 'mediapipe'
   aiFps.value = 15
   chromaColor.value = 'green'
   chromaSimilarity.value = 40
@@ -757,12 +792,14 @@ const handleApply = () => {
   const config = buildConfig()
   emit('apply', config)
 
-  // 触发抠像/背景配置事件，供 VideoPreview 组件响应
   if (config.keying.mode === 'ai') {
+    setSegmentationBackend(config.keying.backend)
     sourceStore.triggerAiKeyingToggle({
       enabled: true,
-      model: config.keying.model,
+      backend: config.keying.backend,
       fps: config.keying.fps,
+      edge_feather_radius: config.keying.edgeFeatherRadius,
+      despill_strength: config.keying.despillStrength,
       background_type: config.background.type,
       background_image: config.background.type === 'image' ? config.background.src : '',
       background_video: config.background.type === 'video' ? config.background.src : '',
@@ -804,8 +841,10 @@ const buildConfig = () => {
 
   // AI 抠像参数
   if (keyingMode.value === 'ai') {
-    config.keying.model = aiModel.value
+    config.keying.backend = segBackend.value
     config.keying.fps = aiFps.value
+    config.keying.edgeFeatherRadius = edgeFeatherRadius.value
+    config.keying.despillStrength = despillStrength.value
   }
 
   // 绿幕抠像参数
@@ -883,10 +922,13 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .virtual-bg-dialog {
+  :deep(.el-dialog__body) {
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 12px 16px;
-    max-height: 70vh;
-    overflow: hidden;
   }
+}
 
 .section {
   margin-bottom: 10px;

@@ -60,10 +60,12 @@
         <el-form label-width="100px" size="small">
           <el-form-item label="模型类型">
             <el-select v-model="config.modelType" @change="reinitialize">
-              <el-option label="Tiny (最快)" value="tiny" />
-              <el-option label="Base (推荐)" value="small" />
-              <el-option label="Small (准确)" value="small" />
-              <el-option label="Medium (专业)" value="medium" />
+              <el-option
+                v-for="model in AVAILABLE_MODELS"
+                :key="model.id"
+                :label="`${model.name} (${model.size})`"
+                :value="model.id"
+              />
             </el-select>
           </el-form-item>
 
@@ -109,6 +111,7 @@ import {
   type WhisperSegment
 } from '@/utils/whisper'
 import { OfflineSpeechRecognitionService } from '@/services/offlineSpeechRecognition'
+import { AVAILABLE_MODELS } from '@/utils/whisperModelManager'
 
 // ==================== 状态管理 ====================
 

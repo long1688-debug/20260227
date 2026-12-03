@@ -63,7 +63,7 @@
         v-if="!handDetectorAvailable && isEnabled"
         class="warn-overlay"
       >
-        MediaPipe Hands模型加载中...
+        {{ handDetectorError ? '手势模型加载失败：' + handDetectorError : 'MediaPipe Hands模型加载中...' }}
       </div>
     </div>
 
@@ -222,31 +222,6 @@
       </div>
     </div>
 
-    <div class="tips-section">
-      <div class="section-label">
-        使用说明
-      </div>
-      <div class="tip-item">
-        <span class="tip-num">1</span>
-        <span class="tip-text">选择用于手势识别的摄像头</span>
-      </div>
-      <div class="tip-item">
-        <span class="tip-num">2</span>
-        <span class="tip-text">手掌向左移动 → 切换到下一个场景布局（循环）</span>
-      </div>
-      <div class="tip-item">
-        <span class="tip-num">3</span>
-        <span class="tip-text">手掌向右移动 → 切换到上一个场景布局（循环）</span>
-      </div>
-      <div class="tip-item">
-        <span class="tip-num">4</span>
-        <span class="tip-text">双指张开 → 放大摄像头画面；双指合拢 → 缩小画面</span>
-      </div>
-      <div class="tip-item">
-        <span class="tip-num">5</span>
-        <span class="tip-text">使用MediaPipe Hands进行高精度手部关键点检测</span>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -278,6 +253,7 @@ const pinchSensitivity = ref(0.04)
 const gestureCooldown = ref(1500)
 const lastGesture = ref(null)
 const handDetectorAvailable = ref(false)
+const handDetectorError = ref('')
 
 // ===== AI 手势感知自动录制 =====
 const autoRecordEnabled = ref(false)
@@ -672,10 +648,12 @@ const loadMediaPipeScripts = async () => {
   isMediaPipeLoading = true
   mediaPipeLoadPromise = (async () => {
     // 使用本地文件加载 MediaPipe（离线环境）
+    // 注意：camera_utils.js / drawing_utils.js 直接放在 public/mediapipe/ 下，
+    // 不是子目录，路径写错会导致第二个脚本 404，手势检测永远起不来。
     const scripts = [
       { src: '/mediapipe/hands/hands.js', global: 'Hands' },
-      { src: '/mediapipe/camera_utils/camera_utils.js', global: 'Camera' },
-      { src: '/mediapipe/drawing_utils/drawing_utils.js', global: 'drawConnectors' }
+      { src: '/mediapipe/camera_utils.js', global: 'Camera' },
+      { src: '/mediapipe/drawing_utils.js', global: 'drawConnectors' }
     ]
 
     for (const script of scripts) {
@@ -1242,9 +1220,11 @@ const startGestureDetection = async () => {
       await performGestureDetection()
     }, detectIntervalMs.value)
 
+    handDetectorError.value = ''
     ElMessage.success('手势检测已启动')
   } catch (err) {
     console.error('[AiGesture] 启动失败:', err)
+    handDetectorError.value = err?.message || String(err)
     ElMessage.error('启动手势检测失败: ' + err.message)
     isEnabled.value = false
     isDetecting.value = false

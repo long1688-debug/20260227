@@ -16,6 +16,7 @@ import {
 import { useAdaptiveParamsStore } from '@/stores/adaptiveParamsStore'
 import { ParamCalibrator } from '@/services/paramCalibrator'
 import { getOnlineLearningClient } from '@/services/onlineLearningClient'
+import { PoseEstimator } from '@/services/poseEstimator'
 
 let visionStoreRef = null
 let paramCalibrator = null
@@ -29,6 +30,78 @@ function getParamCalibrator() {
   return paramCalibrator
 }
 let yoloDetector = null
+let mediaPipePoseEstimator = null
+
+const MEDIAPIPE_TO_COCO_MAP = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
+const COCO_KEYPOINT_NAMES = ['nose', 'left_eye', 'right_eye', 'left_ear', 'right_ear', 'left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow', 'left_wrist', 'right_wrist', 'left_hip', 'right_hip', 'left_knee', 'right_knee', 'left_ankle', 'right_ankle']
+
+async function detectPoseWithMediaPipe(canvas) {
+  if (!mediaPipePoseEstimator) {
+    mediaPipePoseEstimator = new PoseEstimator()
+  }
+  await mediaPipePoseEstimator.initialize()
+
+  const results = await mediaPipePoseEstimator.processFrame(canvas)
+  if (!results || !results.poseLandmarks) {
+    return []
+  }
+
+  const landmarks = results.poseLandmarks
+  const keypoints = MEDIAPIPE_TO_COCO_MAP.map((mpIdx, cocoIdx) => {
+    const lm = landmarks[mpIdx]
+    return {
+      x: lm.x * canvas.width,
+      y: lm.y * canvas.height,
+      confidence: lm.visibility ?? 0.5,
+      name: COCO_KEYPOINT_NAMES[cocoIdx],
+      visible: (lm.visibility ?? 0) > 0.3
+    }
+  })
+
+  const xs = keypoints.map(k => k.x).filter(x => x > 0)
+  const ys = keypoints.map(k => k.y).filter(y => y > 0)
+  const bbox = xs.length > 0 ? {
+    x: Math.min(...xs) - 10,
+    y: Math.min(...ys) - 10,
+    width: Math.max(...xs) - Math.min(...xs) + 20,
+    height: Math.max(...ys) - Math.min(...ys) + 20
+  } : { x: 0, y: 0, width: 0, height: 0 }
+
+  const avgConf = keypoints.reduce((sum, k) => sum + k.confidence, 0) / keypoints.length
+
+  const leftEye = landmarks[2]
+  const rightEye = landmarks[5]
+  const eyeOpenness = ((leftEye?.visibility ?? 0) + (rightEye?.visibility ?? 0)) / 2
+
+  const nose = landmarks[0]
+  const leftEar = landmarks[7]
+  const rightEar = landmarks[8]
+  let headYaw = 0
+  if (leftEar && rightEar) {
+    headYaw = (leftEar.x - rightEar.x) * 45
+  }
+
+  let bodyFacing = 'unknown'
+  if (leftEar && rightEar) {
+    const earDiff = Math.abs(leftEar.x - rightEar.x)
+    if (earDiff < 0.03) {
+      bodyFacing = 'front'
+    } else if (leftEar.x < rightEar.x) {
+      bodyFacing = 'front_side'
+    } else {
+      bodyFacing = 'back_side'
+    }
+  }
+
+  return [{
+    confidence: avgConf,
+    bbox,
+    keypoints,
+    eye_openness: eyeOpenness,
+    head_yaw: headYaw,
+    body_facing: bodyFacing
+  }]
+}
 
 const LOCAL_MODEL_CONFIG = {
   getModelPath() {
@@ -620,7 +693,7 @@ export const useVisionStore = defineStore('vision', {
     },
 
     // 上一张 COCO 图片
-prevCocoImage() {
+    prevCocoImage() {
       if (this.cocoDataset.images.length === 0) { return null }
       const len = this.cocoDataset.images.length
       this.cocoDataset.imageIndex = (this.cocoDataset.imageIndex - 1 + len) % len
@@ -1215,36 +1288,89 @@ prevCocoImage() {
       return faces
     },
 
-    // 物体检测 - 使用 YOLO 模型（Transformers.js）
+    // 物体检测 - 优先 Rust 后端，降级 JS ONNX
     async detectObjects(imageData) {
       const objects = []
 
       try {
-        // 将 ImageData 转换为 canvas 再转为 blob
         const canvas = document.createElement('canvas')
         canvas.width = imageData.width
         canvas.height = imageData.height
         canvas.getContext('2d').putImageData(imageData, 0, 0)
 
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-        const imageUrl = URL.createObjectURL(blob)
-
-        // 使用 YOLO 模型检测
-        const detector = await getYoloDetector()
-
         const adaptiveStore = useAdaptiveParamsStore()
         const adaptiveThreshold = adaptiveStore.yoloThresholdValue
         const threshold = adaptiveThreshold || this.config.yoloThreshold || 0.5
+
+        // === 优先尝试 Rust 后端推理 ===
+        if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
+          try {
+            const { invoke } = window.__TAURI_INTERNALS__
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+            const imageBase64 = dataUrl.split(',')[1]
+
+            const modelLoaded = await invoke('is_pose_model_loaded')
+            if (!modelLoaded) {
+              const { resourceDir, join } = await import('@tauri-apps/api/path')
+              const modelDir = await join(await resourceDir(), 'models')
+              await invoke('load_pose_models', { modelDir })
+              console.log('[VisionStore] Rust YOLOX 模型已加载')
+            }
+
+            const rustResults = await invoke('detect_objects_command', { imageBase64 })
+
+            for (const item of rustResults) {
+              if (item.confidence >= threshold) {
+                objects.push({
+                  label: item.label,
+                  confidence: item.confidence,
+                  bbox: {
+                    x: item.bbox.x,
+                    y: item.bbox.y,
+                    width: item.bbox.width,
+                    height: item.bbox.height
+                  }
+                })
+              }
+            }
+
+            console.log(`[VisionStore] Rust YOLOX 检测到 ${objects.length} 个物体 (threshold=${threshold.toFixed(2)})`)
+
+            try {
+              getParamCalibrator().updateConfidenceDist(objects.map(o => o.confidence))
+            } catch (_) { /* 校准失败不影响推理 */ }
+
+            try {
+              const olClient = getOnlineLearningClient()
+              if (olClient.enabled && olClient.hasDifficultSample(objects)) {
+                const b64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
+                olClient.uploadDifficultSample(b64, objects, {
+                  width: imageData.width,
+                  height: imageData.height,
+                  mode: 'detection',
+                })
+              }
+            } catch (_) { /* 在线学习旁路失败不影响推理 */ }
+
+            return objects
+          } catch (rustErr) {
+            console.warn('[VisionStore] Rust 后端检测失败，降级到 JS ONNX:', rustErr.message)
+          }
+        }
+
+        // === 降级：JS ONNX 推理 ===
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+        const imageUrl = URL.createObjectURL(blob)
+
+        const detector = await getYoloDetector()
 
         const results = await detector(imageUrl, {
           threshold,
           percentage: true
         })
 
-        // 清理 blob URL
         URL.revokeObjectURL(imageUrl)
 
-        // 转换结果格式
         for (const item of results) {
           objects.push({
             label: item.label,
@@ -1258,12 +1384,10 @@ prevCocoImage() {
           })
         }
 
-        // 旁路：采集置信度分布用于自适应阈值校准
         try {
           getParamCalibrator().updateConfidenceDist(objects.map(o => o.confidence))
         } catch (_) { /* 校准失败不影响推理 */ }
 
-        // 旁路 L4：困难样本上传到在线学习服务
         try {
           const olClient = getOnlineLearningClient()
           if (olClient.enabled && olClient.hasDifficultSample(objects)) {
@@ -1276,10 +1400,9 @@ prevCocoImage() {
           }
         } catch (_) { /* 在线学习旁路失败不影响推理 */ }
 
-        console.log(`[VisionStore] YOLO 检测到 ${objects.length} 个物体 (threshold=${threshold.toFixed(2)})`)
+        console.log(`[VisionStore] JS YOLO 检测到 ${objects.length} 个物体 (threshold=${threshold.toFixed(2)})`)
       } catch (error) {
         console.error('[VisionStore] YOLO 检测失败:', error)
-        // 检测失败时返回空数组
         return []
       }
 
@@ -1342,7 +1465,7 @@ prevCocoImage() {
         if (adaptiveScore !== null) {
           // 自适应基线打分（基于个人统计分布）
           score = adaptiveScore
-          if (faces.length === 1) {score += 5}
+          if (faces.length === 1) { score += 5 }
         } else {
           // 回退：硬编码阈值
           if (eyeOpenness < 0.3) {
@@ -1493,21 +1616,36 @@ prevCocoImage() {
         const imageBase64 = dataUrl.split(',')[1]
 
         let result = null
+        let usedFallback = false
+
         if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
-          const { invoke } = window.__TAURI_INTERNALS__
+          try {
+            const { invoke } = window.__TAURI_INTERNALS__
 
-          // 确保 Rust 侧 pose 模型已加载
-          const modelLoaded = await invoke('is_pose_model_loaded')
-          if (!modelLoaded) {
-            const { resourceDir, join } = await import('@tauri-apps/api/path')
-            const modelDir = await join(await resourceDir(), 'models')
-            await invoke('load_pose_models', { modelDir })
-            console.log('[VisionStore] Rust pose 模型已加载')
+            const modelLoaded = await invoke('is_pose_model_loaded')
+            if (!modelLoaded) {
+              const { resourceDir, join } = await import('@tauri-apps/api/path')
+              const modelDir = await join(await resourceDir(), 'models')
+              await invoke('load_pose_models', { modelDir })
+              console.log('[VisionStore] Rust pose 模型已加载')
+            }
+
+            result = await invoke('detect_pose', { imageBase64 })
+          } catch (rustErr) {
+            console.warn('[VisionStore] Rust 后端 pose 推理失败，降级到 JS MediaPipe Pose:', rustErr.message)
+            usedFallback = true
           }
-
-          result = await invoke('detect_pose', { imageBase64 })
         } else {
-          throw new Error('Tauri 后端不可用，无法调用 detect_pose')
+          console.warn('[VisionStore] Tauri 后端不可用，降级到 JS MediaPipe Pose')
+          usedFallback = true
+        }
+
+        if (usedFallback) {
+          const mpResults = await detectPoseWithMediaPipe(canvas)
+          result = {
+            success: true,
+            detections: mpResults
+          }
         }
 
         if (!result || !result.success) {
@@ -1670,7 +1808,7 @@ prevCocoImage() {
       try {
         const calibrator = getParamCalibrator()
         for (const result of this.poseRuleResults) {
-          if (result.disabled || !result.details) {continue}
+          if (result.disabled || !result.details) { continue }
           for (const detail of result.details) {
             if (detail.value != null && detail.value !== 0) {
               calibrator.learnRuleThreshold(result.id, detail.value)
@@ -1704,16 +1842,16 @@ prevCocoImage() {
 
     async enableOnlineLearning(serverUrl) {
       const client = getOnlineLearningClient()
-      if (serverUrl) {client.setServerUrl(serverUrl)}
-      await client.checkServerHealth()
-      if (client.serverAvailable) {
+      if (serverUrl) { client.setServerUrl(serverUrl) }
+      const result = await client.ensureServerAvailable()
+      if (result.available) {
         await client.startLearning()
         client.setEnabled(true)
-        console.log('[VisionStore] 在线学习已启用')
+        console.log('[VisionStore] 在线学习已启用, 模型已加载:', result.modelLoaded)
       } else {
-        console.warn('[VisionStore] 在线学习服务不可用')
+        console.warn('[VisionStore] 在线学习服务不可用:', client.lastError)
       }
-      return client.serverAvailable
+      return result.available
     },
 
     async disableOnlineLearning() {

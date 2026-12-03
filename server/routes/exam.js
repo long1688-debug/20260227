@@ -385,5 +385,130 @@ module.exports = async function (req, res, pathname, url, extra) {
     return true;
   }
 
+  if (pathname === '/api/exam/video-file' && req.method === 'GET') {
+    const urlObj = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+    const studentNo = String(urlObj.searchParams.get('studentNo') || '').trim();
+    const filename = String(urlObj.searchParams.get('filename') || '').trim();
+    if (!studentNo || !filename) {
+      sendJSON(res, { success: false, message: '缺少 studentNo 或 filename' }, 400);
+      return true;
+    }
+    const safeName = path.basename(filename);
+    const filePath = path.join(__dirname, '..', 'exam-videos', studentNo, safeName);
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      sendJSON(res, { success: false, message: '未找到该视频文件' }, 404);
+      return true;
+    }
+    const stat = fs.statSync(filePath);
+    const total = stat.size;
+    const range = req.headers.range;
+    const ext = path.extname(safeName).toLowerCase();
+    const mimeMap = {
+      '.mp4': 'video/mp4',
+      '.mov': 'video/quicktime',
+      '.webm': 'video/webm',
+      '.mkv': 'video/x-matroska',
+      '.avi': 'video/x-msvideo',
+    };
+    const contentType = mimeMap[ext] || 'application/octet-stream';
+    if (range) {
+      const match = /bytes=(\d*)-(\d*)/.exec(range);
+      let start = match && match[1] ? parseInt(match[1], 10) : 0;
+      let end = match && match[2] ? parseInt(match[2], 10) : total - 1;
+      if (start >= total) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return true;
+      }
+      if (end >= total) { end = total - 1; }
+      res.writeHead(206, {
+        'Content-Type': contentType,
+        'Content-Length': end - start + 1,
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': total,
+        'Accept-Ranges': 'bytes',
+      });
+      fs.createReadStream(filePath).pipe(res);
+    }
+    return true;
+  }
+
+  if (pathname === '/api/exam/evaluate' && req.method === 'POST') {
+    const body = await parseBody(req);
+    const studentNo = String(body.studentNo || '').trim();
+    const filename = String(body.filename || '').trim();
+    const score = Number(body.score);
+    const items = Array.isArray(body.items) ? body.items : [];
+    const comment = String(body.comment || '').trim();
+    const evaluator = String(body.evaluator || '教师').trim();
+    if (!studentNo || !filename) {
+      sendJSON(res, { success: false, message: '缺少 studentNo 或 filename' }, 400);
+    } else if (!Number.isFinite(score) || score < 0 || score > 100) {
+      sendJSON(res, { success: false, message: '分数必须在 0-100 之间' }, 400);
+    } else {
+      const safeName = path.basename(filename);
+      const videoPath = path.join(__dirname, '..', 'exam-videos', studentNo, safeName);
+      if (!fs.existsSync(videoPath)) {
+        sendJSON(res, { success: false, message: '未找到该视频文件，请确认上传是否完成' }, 404);
+      } else {
+        const record = examSession.loggedIn.get(studentNo);
+        const studentName = record?.name || String(body.studentName || studentNo);
+        const result = dataStore.addExamResult({
+          type: 'video',
+          studentNo,
+          studentName,
+          filename: safeName,
+          score,
+          passed: score >= 60,
+          items: items.map((it) => ({
+            key: String(it.key || ''),
+            name: String(it.name || ''),
+            score: Number(it.score) || 0,
+            maxScore: Number(it.maxScore) || 0,
+          })),
+          comment,
+          evaluator,
+          source: 'manual',
+        });
+        if (record) {
+          if (!record.videoEvaluations) { record.videoEvaluations = []; }
+          record.videoEvaluations.push({
+            filename: safeName,
+            score,
+            items: result.items,
+            comment,
+            evaluator,
+            evaluatedAt: result.timestamp,
+          });
+        }
+        broadcastExamEvent('exam_evaluated', {
+          student: { studentNo, name: studentName, className: record?.className || '' },
+          filename: safeName,
+          score,
+        });
+        console.log(`[视频评判] ${studentNo}/${safeName} 得分 ${score}（${evaluator}）`);
+        sendJSON(res, { success: true, message: '评判结果已保存', data: result });
+      }
+    }
+    return true;
+  }
+
+  if (pathname === '/api/exam/evaluations' && req.method === 'GET') {
+    const urlObj = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+    const studentNo = String(urlObj.searchParams.get('studentNo') || '').trim();
+    const filename = String(urlObj.searchParams.get('filename') || '').trim();
+    let results = dataStore.getExamResults().filter((r) => r.type === 'video');
+    if (studentNo) { results = results.filter((r) => r.studentNo === studentNo); }
+    if (filename) { results = results.filter((r) => r.filename === filename); }
+    sendJSON(res, { success: true, data: results });
+    return true;
+  }
+
   return false;
 };

@@ -32,6 +32,20 @@ class VideoToSubtitleService {
     this.scriptProcessor = null;
     this.isBlobMode = false;
     this.recognitionInterval = null;
+    // 离线转写任务状态（FFmpeg 抽轨 + Whisper 逐段识别）
+    this.offlineRunning = ref(false);
+    this.offlineJobId = ref(null);
+    this.offlineProgress = ref({
+      stage: 'idle',
+      percent: 0,
+      message: '',
+      processedMs: 0,
+      totalMs: 0,
+      segmentIndex: 0,
+      segmentTotal: 0
+    });
+    this.offlineSegments = ref([]);
+    this.offlineUnlisteners = [];
   }
 
   /**
@@ -451,6 +465,140 @@ class VideoToSubtitleService {
   }
 
   /**
+   * 启动离线视频转字幕任务（FFmpeg 抽取音轨 + Whisper 逐段识别）
+   * 适用于已落盘的本地视频文件，转写完成后可导出 SRT
+   */
+  async startOfflineJob(videoPath, options = {}) {
+    const {
+      language = 'zh',
+      modelType = 'small',
+      onProgress = null,
+      onSegment = null,
+      onDone = null,
+      onError = null
+    } = options;
+
+    if (this.offlineRunning.value) {
+      throw new Error('已有离线转写任务在运行，请先取消');
+    }
+
+    if (!videoPath) {
+      throw new Error('缺少视频文件路径');
+    }
+
+    this.offlineSegments.value = [];
+    this.offlineProgress.value = {
+      stage: 'preparing',
+      percent: 0,
+      message: '正在准备识别引擎...',
+      processedMs: 0,
+      totalMs: 0,
+      segmentIndex: 0,
+      segmentTotal: 0
+    };
+
+    await this.clearOfflineListeners();
+
+    this.offlineUnlisteners.push(await listen('video_subtitle_progress', (event) => {
+      const payload = event.payload || {};
+      if (payload.jobId && this.offlineJobId.value && payload.jobId !== this.offlineJobId.value) {
+        return;
+      }
+      this.offlineProgress.value = {
+        stage: payload.stage || 'recognizing',
+        percent: payload.percent || 0,
+        message: payload.message || '',
+        processedMs: payload.processedMs || 0,
+        totalMs: payload.totalMs || 0,
+        segmentIndex: payload.segmentIndex || 0,
+        segmentTotal: payload.segmentTotal || 0
+      };
+      if (onProgress) { onProgress(this.offlineProgress.value); }
+    }));
+
+    this.offlineUnlisteners.push(await listen('video_subtitle_segment', (event) => {
+      const payload = event.payload || {};
+      const segment = {
+        index: payload.index ?? this.offlineSegments.value.length,
+        text: payload.text || '',
+        startMs: payload.startMs || 0,
+        endMs: payload.endMs || 0,
+        confidence: payload.confidence || 0
+      };
+      this.offlineSegments.value = [...this.offlineSegments.value, segment];
+      if (onSegment) { onSegment(segment); }
+    }));
+
+    this.offlineUnlisteners.push(await listen('video_subtitle_done', (event) => {
+      const payload = event.payload || {};
+      this.offlineRunning.value = false;
+      this.offlineProgress.value = {
+        ...this.offlineProgress.value,
+        stage: payload.canceled ? 'canceled' : 'done',
+        percent: payload.canceled ? this.offlineProgress.value.percent : 1,
+        message: payload.canceled
+          ? '任务已取消'
+          : `转写完成，共 ${payload.totalSegments || this.offlineSegments.value.length} 段`
+      };
+      if (onDone) { onDone(payload); }
+      this.clearOfflineListeners();
+    }));
+
+    this.offlineUnlisteners.push(await listen('video_subtitle_error', (event) => {
+      const payload = event.payload || {};
+      this.offlineRunning.value = false;
+      this.offlineProgress.value = {
+        ...this.offlineProgress.value,
+        stage: 'error',
+        message: payload.message || '转写失败'
+      };
+      if (onError) { onError(payload); }
+      this.clearOfflineListeners();
+    }));
+
+    try {
+      this.offlineJobId.value = await invoke('start_video_subtitle_job', {
+        videoPath,
+        language,
+        modelType
+      });
+      this.offlineRunning.value = true;
+      this.offlineProgress.value = {
+        ...this.offlineProgress.value,
+        stage: 'extracting',
+        message: '正在抽取视频音轨...'
+      };
+      return this.offlineJobId.value;
+    } catch (error) {
+      await this.clearOfflineListeners();
+      this.offlineRunning.value = false;
+      throw error;
+    }
+  }
+
+  /**
+   * 取消离线转写任务
+   */
+  async cancelOfflineJob() {
+    if (!this.offlineRunning.value) { return; }
+    try {
+      await invoke('cancel_video_subtitle_job');
+    } catch (error) {
+      console.warn('[视频转字幕] 取消离线任务失败:', error);
+    }
+  }
+
+  /**
+   * 清理离线任务事件监听
+   */
+  async clearOfflineListeners() {
+    for (const unlisten of this.offlineUnlisteners) {
+      try { unlisten(); } catch (e) { /* ignore */ }
+    }
+    this.offlineUnlisteners = [];
+  }
+
+  /**
    * 获取当前字幕文本
    */
   getSubtitleText() {
@@ -479,6 +627,33 @@ export async function stopVideoSubtitle() {
 
 export function getVideoSubtitleText() {
   return videoToSubtitleService.getSubtitleText();
+}
+
+/**
+ * 毫秒转 SRT 时间戳（00:00:00,000）
+ */
+export function formatSrtTime(ms) {
+  const total = Math.max(0, Math.floor(ms));
+  const hours = Math.floor(total / 3600000);
+  const minutes = Math.floor((total % 3600000) / 60000);
+  const seconds = Math.floor((total % 60000) / 1000);
+  const millis = total % 1000;
+  const pad = (num, len = 2) => String(num).padStart(len, '0');
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)},${pad(millis, 3)}`;
+}
+
+/**
+ * 将分段字幕拼装为 SRT 文本
+ */
+export function buildSrt(segments = []) {
+  const lines = [];
+  segments.forEach((seg, index) => {
+    lines.push(String(index + 1));
+    lines.push(`${formatSrtTime(seg.startMs)} --> ${formatSrtTime(seg.endMs)}`);
+    lines.push(seg.text || '');
+    lines.push('');
+  });
+  return lines.join('\n');
 }
 
 export function isVideoSubtitleRunning() {

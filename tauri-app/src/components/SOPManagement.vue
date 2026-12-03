@@ -471,6 +471,21 @@
       width="600px"
     >
       <div class="import-section">
+        <el-upload
+          drag
+          accept=".json"
+          :auto-upload="false"
+          :show-file-list="false"
+          :on-change="handleFileUpload"
+        >
+          <div class="upload-dropzone">
+            <span class="upload-icon">📁</span>
+            <p>拖拽 SOP JSON 文件到此处，或点击选择文件</p>
+          </div>
+        </el-upload>
+
+        <el-divider content-position="center">或粘贴 JSON</el-divider>
+
         <p>粘贴SOP JSON定义:</p>
         <el-input
           v-model="importJSON"
@@ -773,6 +788,31 @@ const importSOP = () => {
   } catch (e) {
     ElMessage.error('SOP导入失败: ' + e.message)
   }
+}
+
+const handleFileUpload = (file) => {
+  const reader = new FileReader()
+  reader.onload = (e) => {
+    try {
+      const sop = JSON.parse(e.target.result)
+      if (!sop.name || !sop.steps) {
+        throw new Error('无效的SOP格式：缺少 name 或 steps 字段')
+      }
+      sop.id = `sop_${Date.now()}`
+      sop.createdAt = new Date().toISOString()
+      sop.updatedAt = new Date().toISOString()
+      sopList.value.push(sop)
+      saveSOPList()
+      showImportDialog.value = false
+      ElMessage.success(`SOP "${sop.name}" 从文件导入成功`)
+    } catch (err) {
+      ElMessage.error('文件解析失败: ' + err.message)
+    }
+  }
+  reader.onerror = () => {
+    ElMessage.error('文件读取失败')
+  }
+  reader.readAsText(file.raw)
 }
 
 const loadExampleSOP = () => {

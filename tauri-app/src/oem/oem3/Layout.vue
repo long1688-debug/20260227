@@ -91,6 +91,6 @@
   border-radius: 10px;
   margin: 12px 12px 0 12px;
   box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.3);
-  overflow: hidden;
+  overflow-y: hidden;
 }
 </style>

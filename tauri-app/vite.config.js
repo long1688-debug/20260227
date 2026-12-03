@@ -141,7 +141,7 @@ export default defineConfig({
       name: 'copy-mediapipe-files',
       apply: 'build',  // 仅在构建时执行
       writeBundle() {
-        const distDir = path.join(__dirname, 'dist')
+        const distDir = path.join(__dirname, 'dist', 'teacher')
         const mediapipeDest = path.join(distDir, 'mediapipe')
 
         for (const [libName, srcPath] of Object.entries(MEDIAPIPE_PATHS)) {

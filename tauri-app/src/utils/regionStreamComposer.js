@@ -288,6 +288,10 @@ export function createRegionStreamComposer(options = {}) {
     regionSelector = VIDEO_DISPLAY_AREA_SELECTOR,
     fps = 30,
     maxWidth = 1920,
+    // 固定输出分辨率（宽高都 > 0 时生效）：按比例缩放并居中，多余区域补黑边，
+    // 用于保证录制文件固定为 1920x1080 这类标准分辨率
+    outputWidth = 0,
+    outputHeight = 0,
     background = '#000000',
     watermark = null,
     subtitleProvider = null,
@@ -380,7 +384,14 @@ export function createRegionStreamComposer(options = {}) {
     }
 
     // 该区域当前显示内容的 CSS 尺寸 → 画布像素的缩放比例
-    const scale = canvas.width / regionRect.width
+    // 固定分辨率模式下使用 cover：等比放大铺满画布，超出部分裁掉（无黑边）
+    const outputFixed = outputWidth > 0 && outputHeight > 0
+    const scale = outputFixed
+      ? Math.max(canvas.width / regionRect.width, canvas.height / regionRect.height)
+      : canvas.width / regionRect.width
+    // cover 时偏移为负值，表示画面左右/上下被裁掉的部分，居中裁切
+    const offsetX = outputFixed ? (canvas.width - regionRect.width * scale) / 2 : 0
+    const offsetY = outputFixed ? (canvas.height - regionRect.height * scale) / 2 : 0
 
     for (const layer of layers) {
       const el = layer.el
@@ -401,8 +412,8 @@ export function createRegionStreamComposer(options = {}) {
       const src = getSourceSize(el)
       if (!src.w || !src.h) { continue }
 
-      const destX = (rect.left - regionRect.left) * scale
-      const destY = (rect.top - regionRect.top) * scale
+      const destX = (rect.left - regionRect.left) * scale + offsetX
+      const destY = (rect.top - regionRect.top) * scale + offsetY
       const destW = rect.width * scale
       const destH = rect.height * scale
       if (destW < 1 || destH < 1) { continue }
@@ -475,17 +486,23 @@ export function createRegionStreamComposer(options = {}) {
       throw new Error('录制区域尺寸为 0，请确认视频展示区域可见')
     }
 
-    // 尺寸：按区域 CSS 尺寸 × 设备像素比，限制最大宽度，保证偶数（编码器要求）
-    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-    let w = Math.round(rect.width * dpr)
-    let h = Math.round(rect.height * dpr)
-    if (w > maxWidth) {
-      const k = maxWidth / w
-      w = Math.round(w * k)
-      h = Math.round(h * k)
+    // 尺寸：优先使用固定输出分辨率；否则按区域 CSS 尺寸 × 设备像素比，限制最大宽度，
+    // 保证偶数（编码器要求）
+    if (outputWidth > 0 && outputHeight > 0) {
+      width = Math.max(2, Math.round(outputWidth) - (Math.round(outputWidth) % 2))
+      height = Math.max(2, Math.round(outputHeight) - (Math.round(outputHeight) % 2))
+    } else {
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+      let w = Math.round(rect.width * dpr)
+      let h = Math.round(rect.height * dpr)
+      if (w > maxWidth) {
+        const k = maxWidth / w
+        w = Math.round(w * k)
+        h = Math.round(h * k)
+      }
+      width = Math.max(2, w - (w % 2))
+      height = Math.max(2, h - (h % 2))
     }
-    width = Math.max(2, w - (w % 2))
-    height = Math.max(2, h - (h % 2))
     canvas.width = width
     canvas.height = height
 

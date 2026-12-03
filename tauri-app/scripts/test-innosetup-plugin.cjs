@@ -48,7 +48,7 @@ runTest('package.json 包含新命令', () => {
 
 runTest('InnoSetup 脚本路径正确', () => {
   const rootDir = path.resolve(__dirname, '../..')
-  const installerScript = path.join(rootDir, 'installer-custom.iss')
+  const installerScript = path.join(rootDir, 'installer-teacher.iss')
   assert(fs.existsSync(installerScript), `InnoSetup 脚本不存在: ${installerScript}`)
 })
 

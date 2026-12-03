@@ -184,8 +184,25 @@
 
     <div class="tab-divider" />
 
-    <!-- 标签内容区（同一位置只展示一个面板，各功能互斥） -->
-    <div class="sidepanel-content-wrapper">
+    <!-- 侧栏仅保留入口按钮，功能面板统一在全屏弹窗中展示 -->
+    <el-dialog
+      v-model="panelDialogVisible"
+      fullscreen
+      :z-index="2000"
+      append-to-body
+      :close-on-click-modal="false"
+      class="panel-fullscreen-dialog"
+      destroy-on-close
+    >
+      <template #header>
+        <div class="panel-dialog-header">
+          <span class="panel-dialog-title">{{ activePanelTitle }}</span>
+        </div>
+      </template>
+      <div
+        class="sidepanel-content-wrapper"
+        :class="{ 'qa-active': activeTab === 'qaAssistant' }"
+      >
       <!-- 高级功能子功能面板：与辅助工具等面板互斥，不再单独占一块区域 -->
       <div
         v-if="isPremiumActive"
@@ -204,13 +221,7 @@
           title="虚拟抠像"
           @click="openPremiumFeature('chromakey')"
         >
-          <svg
-            class="tab-icon"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-          >
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z" />
-          </svg>
+          <MagicStick class="tab-icon" />
           <span class="tab-label">虚拟抠像</span>
         </button>
         <button
@@ -218,13 +229,7 @@
           title="VR录制"
           @click="openPremiumFeature('vr')"
         >
-          <svg
-            class="tab-icon"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-          >
-            <path d="M20.5 6H22v11h-1.5V6zM3 6h1.5v11H3V6zm14 0H7v11h10V6zm-7 8c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z" />
-          </svg>
+          <Headset class="tab-icon" />
           <span class="tab-label">VR录制</span>
         </button>
         <button
@@ -232,20 +237,7 @@
           title="AI跟踪"
           @click="openPremiumFeature('aitracking')"
         >
-          <svg
-            class="tab-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-          >
-            <circle
-              cx="12"
-              cy="12"
-              r="3"
-            /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
-          </svg>
+          <Aim class="tab-icon" />
           <span class="tab-label">AI跟踪</span>
         </button>
       </div>
@@ -274,8 +266,6 @@
         :video-previews="videoPreviews"
         :canvas-source-map="canvasSourceMap"
       />
-      <!-- AI手势面板已改为弹窗 -->
-      <AiGestureDialog v-model="showAiGestureDialog" />
       <VirtualOutputPanel v-if="activeTab === 'virtual-output'" />
       <MediaFilesPanel v-if="activeTab === 'mediaFiles'" />
       <!-- 接收端已改为弹窗显示，不再在侧边栏显示 -->
@@ -288,7 +278,15 @@
         v-if="activeTab === 'aidTools'"
         ref="aidToolsRef"
       />
-    </div>
+      </div>
+    </el-dialog>
+
+    <!-- AI手势弹窗（必须在面板弹窗外部：面板弹窗 destroy-on-close 且初始不挂载） -->
+    <AiGestureDialog
+      v-model="showAiGestureDialog"
+      append-to-body
+      :z-index="2100"
+    />
 
     <!-- 智能分析弹窗 -->
     <el-dialog
@@ -296,8 +294,7 @@
       title=""
       :show-close="false"
       :close-on-click-modal="false"
-      width="90vw"
-      top="2vh"
+      fullscreen
       class="vision-analysis-dialog"
       destroy-on-close
     >
@@ -320,8 +317,7 @@
     <el-dialog
       v-model="showReceiversDialog"
       title="接收端管理"
-      width="700px"
-      top="5vh"
+      fullscreen
       class="receivers-management-dialog"
       destroy-on-close
     >
@@ -334,7 +330,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRouter } from 'vue-router';
-import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis, Setting, Phone, EditPen, FolderOpened, Location } from '@/components/icons';
+import { Grid, VideoCamera, Notebook, Monitor, Document, Film, Microphone, VideoPause, VideoPlay, VideoMeeting, Search, Connection, DataAnalysis, Setting, Phone, EditPen, FolderOpened, Location, MagicStick, Headset, Aim } from '@/components/icons';
 import { useSourceStore } from '@/stores/sourceStore';
 import { useMediaStore } from '@/stores/mediaStore';
 import { useLiveStreamingStore } from '@/stores/liveStreamingStore';
@@ -416,6 +412,9 @@ const emit = defineEmits([
 
 const activeTab = ref('mediaFiles');
 
+// 侧栏功能统一以全屏弹窗展示
+const panelDialogVisible = ref(false);
+
 // 辅助工具引用
 const aidToolsRef = ref(null)
 
@@ -431,9 +430,16 @@ const showAiGestureDialog = ref(false);
 // 高级功能面板：作为内容区里的一个普通面板，与其它功能互斥（同一位置只展示一个）
 const isPremiumActive = computed(() => activeTab.value === 'premium');
 
+// 全屏弹窗标题
+const activePanelTitle = computed(() => {
+  if (activeTab.value === 'premium') {return '高级功能';}
+  return tabs.find(t => t.name === activeTab.value)?.label || '功能面板';
+});
+
 // 点击「高级功能」就是显示高级功能内容；各功能面板相互独立、互斥
 const openPremiumPanel = () => {
   activeTab.value = 'premium';
+  panelDialogVisible.value = true;
 };
 
 // 获取当前选中的摄像头源及其流
@@ -578,6 +584,7 @@ const handleTabClick = (tab) => {
     window.dispatchEvent(new CustomEvent('open-video-meeting-window'))
   } else {
     activeTab.value = tab.name
+    panelDialogVisible.value = true
   }
 };
 
@@ -593,11 +600,14 @@ const handleAdvancedTabClick = (tab) => {
     handleAddMarker()
   } else {
     activeTab.value = tab.name
+    panelDialogVisible.value = true
   }
 };
 
 // 打开高级功能子功能（派发事件给 TeacherWindow）
 const openPremiumFeature = (feature) => {
+  // 关闭当前全屏面板，避免与高级功能弹窗叠层
+  panelDialogVisible.value = false
   const eventMap = {
     multicam: 'open-multicam-dialog',
     chromakey: 'open-chromakey-dialog',
@@ -1012,7 +1022,18 @@ onUnmounted(() => {
 
         .tab-icon {
           font-size: 16px;
+          width: 16px;
+          height: 16px;
+          flex-shrink: 0;
+          color: var(--oem-text, #D6DFE9);
+          opacity: 0.8;
           margin-bottom: 2px;
+          transition: color 0.2s, opacity 0.2s;
+        }
+
+        &:hover .tab-icon {
+          color: var(--oem-primary, #3B82F6);
+          opacity: 1;
         }
 
         .tab-label {
@@ -1062,10 +1083,22 @@ onUnmounted(() => {
   }
 }
 
+:deep(.receivers-management-dialog) {
+  .el-dialog__body {
+    height: calc(100vh - 56px);
+    padding: 16px;
+    overflow: auto;
+  }
+
+  .el-dialog__body > * {
+    min-height: 100%;
+  }
+}
+
 .dialog-content {
-  height: 85vh;
+  height: 100%;
   padding: 0;
-  margin: -10px -20px -30px;
+  margin: 0;
   overflow: hidden;
 }
 
@@ -1085,7 +1118,7 @@ onUnmounted(() => {
 
   .el-dialog__body {
     padding: 0;
-    height: calc(85vh - 60px);
+    height: calc(100vh - 56px);
     overflow: hidden;
   }
 
@@ -1107,5 +1140,143 @@ onUnmounted(() => {
 @keyframes streaming-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
   50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+}
+</style>
+
+<!-- 面板全屏弹窗为 append-to-body，scoped 样式无法命中，这里用全局块 -->
+<style lang="scss">
+.panel-fullscreen-dialog {
+  .el-dialog {
+    display: flex;
+    flex-direction: column;
+    background: var(--oem-app-bg, #05070C);
+  }
+
+  .el-dialog__header {
+    padding: 12px 20px;
+    margin: 0;
+    flex-shrink: 0;
+    background: var(--oem-panel-bg, #0A0F18);
+    border-bottom: 1px solid var(--oem-border, #1B2432);
+  }
+
+  .panel-dialog-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--oem-text, #D6DFE9);
+  }
+
+  .el-dialog__body {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+.sidepanel-content-wrapper {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  // 问答面板：输入区要贴住面板最底部，去掉内容区四周留白
+  // （scoped 块对该容器设了 padding，这里用 :has 定向覆盖；消息区自身有 12px 内边距）
+  .sidepanel-content-wrapper.qa-active {
+    padding: 0 !important;
+  }
+
+  .sidepanel-content-wrapper > * {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+
+    // 面板内容占满并保持内部滚动
+    .panel-header,
+    .function-tabs,
+    .tab-content > .panel-header {
+      flex-shrink: 0;
+    }
+
+    .panel-content,
+    .tab-content,
+    .preview-container,
+    .video-wrapper {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+  }
+
+  // 高级功能子网格（teleport 后 scoped 祖先选择器失配，这里全局补齐）
+  .premium-subgrid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    align-content: start;
+
+    .tab-icon-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 4px;
+      border: none;
+      background: var(--oem-panel-bg, #0A0F18);
+      color: var(--oem-text, #D6DFE9);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s;
+      min-height: 56px;
+      font-family: inherit;
+
+      &:hover {
+        background: var(--oem-hover, #16202E);
+        transform: translateY(-2px);
+      }
+
+      .tab-icon {
+        font-size: 20px;
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+        color: var(--oem-text, #D6DFE9);
+        opacity: 0.8;
+        margin-bottom: 4px;
+        transition: color 0.2s, opacity 0.2s;
+      }
+
+      &:hover .tab-icon {
+        color: var(--oem-primary, #3B82F6);
+        opacity: 1;
+      }
+
+      .tab-label {
+        font-size: 11px;
+        color: var(--oem-text, #D6DFE9);
+        text-align: center;
+        white-space: nowrap;
+        line-height: 1.2;
+      }
+    }
+  }
+
+  .el-dialog__headerbtn {
+    top: 12px;
+    right: 20px;
+
+    .el-dialog__close {
+      color: var(--oem-text-dim, #7D8DA1);
+      font-size: 18px;
+
+      &:hover {
+        color: var(--oem-text, #D6DFE9);
+      }
+    }
+  }
 }
 </style>

@@ -46,7 +46,6 @@
     <div class="source-list-section">
       <div class="section-header">
         <span class="section-label">信号源列表</span>
-        <span class="section-hint">勾选参与切换</span>
       </div>
 
       <div class="source-list">
@@ -875,7 +874,7 @@ $divider: var(--oem-border, #1B2432);
 
   .source-list {
     flex: 1;
-    overflow: hidden;
+    overflow-y: auto;
     min-height: 0;
     padding-right: 2px;
     display: flex;

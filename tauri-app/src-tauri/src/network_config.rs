@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -175,9 +176,74 @@ pub fn get_local_ip() -> String {
     }
 }
 
+/// 生成随机 ZLMediaKit API secret（32 字符 hex）
+/// 每台机器首次启动时生成独立 secret，避免硬编码泄露
+fn generate_random_secret() -> String {
+    let mut bytes = [0u8; 16];
+    for i in 0..16 {
+        bytes[i] = fastrand::u8(..);
+    }
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// 确保 network.ini 中存在 api_secret，不存在则随机生成并写入
+fn ensure_zlm_secret_in_ini(config_path: &str) -> String {
+    let content = fs::read_to_string(config_path).unwrap_or_default();
+    let ini = parse_ini(&content);
+
+    if let Some(zlm) = ini.get("zlmediakit") {
+        if let Some(secret) = zlm.get("api_secret") {
+            if !secret.is_empty() {
+                return secret.clone();
+            }
+        }
+    }
+
+    let new_secret = generate_random_secret();
+    log::info!("[network_config] 首次启动：生成随机 ZLMediaKit API secret");
+
+    let mut updated_lines: Vec<String> = Vec::new();
+    let mut in_zlm_section = false;
+    let mut secret_written = false;
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_zlm_section = trimmed == "[zlmediakit]";
+            updated_lines.push(line.to_string());
+            continue;
+        }
+        if in_zlm_section && trimmed.starts_with("api_secret") && trimmed.contains('=') {
+            updated_lines.push(format!("api_secret = {}", new_secret));
+            secret_written = true;
+            continue;
+        }
+        updated_lines.push(line.to_string());
+    }
+
+    if !secret_written {
+        if !content.contains("[zlmediakit]") {
+            if !updated_lines.is_empty() && !updated_lines.last().unwrap().is_empty() {
+                updated_lines.push(String::new());
+            }
+            updated_lines.push("[zlmediakit]".to_string());
+        }
+        updated_lines.push(format!("api_secret = {}", new_secret));
+    }
+
+    let updated = updated_lines.join("\n");
+
+    if let Err(e) = fs::write(config_path, updated) {
+        log::warn!("[network_config] 写入随机 secret 到 {} 失败: {}", config_path, e);
+    }
+
+    new_secret
+}
+
 /// 构建默认配置（硬编码默认值兜底）
 fn default_config() -> NetworkConfig {
     let local_ip = get_local_ip();
+    let zlm_secret = ensure_zlm_secret_in_ini(CONFIG_PATH);
     NetworkConfig {
         host_ip: local_ip.clone(),
         hostname: local_ip.clone(),
@@ -196,7 +262,7 @@ fn default_config() -> NetworkConfig {
             http_port: 801,
             rtmp_port: 1935,
             rtsp_port: 554,
-            api_secret: "8qNdNv8bykcWrRo9BAsFQiUZABZ9kWd3".to_string(),
+            api_secret: zlm_secret,
             host: "127.0.0.1".to_string(),
         },
         frontend: FrontendConfig {

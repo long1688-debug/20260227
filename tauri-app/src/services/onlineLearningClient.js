@@ -9,11 +9,14 @@
  * 5. 配置管理
  */
 
+import apiService from '@/services/apiService'
+
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:8765'
 const DIFFICULT_CONF_MIN = 0.3
 const DIFFICULT_CONF_MAX = 0.7
 const TRAIN_INTERVAL_MS = 5 * 60 * 1000
 const STATUS_POLL_INTERVAL_MS = 5000
+const DEGRADED_POLL_INTERVAL_MS = 30000
 const MAX_UPLOAD_RATE = 10
 
 class OnlineLearningClient {
@@ -21,6 +24,9 @@ class OnlineLearningClient {
     this.serverUrl = DEFAULT_SERVER_URL
     this.enabled = false
     this.serverAvailable = false
+    this.modelLoaded = false
+    this.modelPath = null
+    this.lastError = ''
     this.lastUploadTime = 0
     this.uploadCount = 0
     this.lastTrainTime = 0
@@ -63,7 +69,7 @@ class OnlineLearningClient {
   }
 
   hasDifficultSample(detections) {
-    if (!detections || detections.length === 0) {return false}
+    if (!detections || detections.length === 0) { return false }
     return detections.some(d => this.isDifficultSample(d.confidence || d.score || 0))
   }
 
@@ -72,24 +78,84 @@ class OnlineLearningClient {
       const resp = await fetch(`${this.serverUrl}/online-learning/health`, {
         signal: AbortSignal.timeout(3000),
       })
-      this.serverAvailable = resp.ok
-      return this.serverAvailable
+      if (!resp.ok) {
+        this.serverAvailable = false
+        this.modelLoaded = false
+        return false
+      }
+      const data = await resp.json().catch(() => ({}))
+      this.serverAvailable = true
+      this.modelLoaded = !!data.model_loaded
+      this.modelPath = data.model_path || this.modelPath
+      return true
     } catch (_) {
       this.serverAvailable = false
+      this.modelLoaded = false
       return false
     }
   }
 
+  getPort() {
+    try {
+      const u = new URL(this.serverUrl)
+      return Number(u.port) || 8765
+    } catch (_) {
+      return 8765
+    }
+  }
+
+  async startServer(baseModel = '') {
+    try {
+      const res = await apiService.post('/api/online-learning/start-service', {
+        port: this.getPort(),
+        baseModel,
+      })
+      if (res?.success === false) {
+        return { ok: false, message: res.message || '启动服务失败' }
+      }
+      return { ok: true, alreadyRunning: !!res?.alreadyRunning }
+    } catch (e) {
+      return { ok: false, message: `无法请求后端启动服务: ${e.message}` }
+    }
+  }
+
+  async ensureServerAvailable({ autoStart = true, timeoutMs = 25000 } = {}) {
+    this.lastError = ''
+    if (await this.checkServerHealth()) {
+      return { available: true, started: false, modelLoaded: this.modelLoaded }
+    }
+    if (!autoStart) {
+      this.lastError = '在线学习服务未启动'
+      return { available: false, started: false, modelLoaded: false }
+    }
+
+    const start = await this.startServer()
+    if (!start.ok) {
+      this.lastError = start.message
+      return { available: false, started: false, modelLoaded: false }
+    }
+
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 800))
+      if (await this.checkServerHealth()) {
+        return { available: true, started: true, modelLoaded: this.modelLoaded }
+      }
+    }
+    this.lastError = `服务启动超时（${this.getPort()} 端口无响应，请检查 Python 环境）`
+    return { available: false, started: true, modelLoaded: false }
+  }
+
   async uploadDifficultSample(imageBase64, detections, metadata = {}) {
-    if (!this.enabled || !this.serverAvailable) {return false}
+    if (!this.enabled || !this.serverAvailable) { return false }
 
     const now = Date.now()
-    if (now - this.lastUploadTime < 1000 / MAX_UPLOAD_RATE) {return false}
+    if (now - this.lastUploadTime < 1000 / MAX_UPLOAD_RATE) { return false }
 
     const difficultDets = (detections || []).filter(d =>
       this.isDifficultSample(d.confidence || d.score || 0)
     )
-    if (difficultDets.length === 0) {return false}
+    if (difficultDets.length === 0) { return false }
 
     this.lastUploadTime = now
 
@@ -110,7 +176,7 @@ class OnlineLearningClient {
           mode: metadata.mode || 'detection',
         }),
       })
-      if (!resp.ok) {return false}
+      if (!resp.ok) { return false }
       const data = await resp.json()
       this.status.bufferSize = data.buffer_size || this.status.bufferSize
       this.status.totalSamplesReceived = data.total_received || this.status.totalSamplesReceived
@@ -122,7 +188,7 @@ class OnlineLearningClient {
   }
 
   async triggerTrainStep(batchSize = 32, miniEpochs = 1) {
-    if (!this.serverAvailable) {return null}
+    if (!this.serverAvailable) { return null }
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/train-step`, {
         method: 'POST',
@@ -131,12 +197,17 @@ class OnlineLearningClient {
       })
       const data = await resp.json()
 
+      if (!resp.ok) {
+        this.lastError = data?.detail || data?.message || `训练请求失败 (${resp.status})`
+        return { status: 'error', message: this.lastError }
+      }
+
       if (data.status === 'trained') {
         this.status.stepCount = data.step_count
         this.lastTrainTime = Date.now()
-        if (this.onTrainComplete) {this.onTrainComplete(data)}
+        if (this.onTrainComplete) { this.onTrainComplete(data) }
       } else if (data.status === 'rolled_back') {
-        if (this.onRollback) {this.onRollback(data)}
+        if (this.onRollback) { this.onRollback(data) }
       }
 
       return data
@@ -146,21 +217,25 @@ class OnlineLearningClient {
   }
 
   async exportModel(outputPath) {
-    if (!this.serverAvailable) {return null}
+    if (!this.serverAvailable) { return null }
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/export`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ output_path: outputPath }),
       })
-      return await resp.json()
+      const data = await resp.json().catch(() => ({}))
+      if (!resp.ok) {
+        return { status: 'error', message: data?.detail || `导出失败 (${resp.status})` }
+      }
+      return data
     } catch (_) {
       return null
     }
   }
 
   async startLearning() {
-    if (!this.serverAvailable) {return false}
+    if (!this.serverAvailable) { return false }
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/start`, { method: 'POST' })
       return resp.ok
@@ -170,7 +245,7 @@ class OnlineLearningClient {
   }
 
   async stopLearning() {
-    if (!this.serverAvailable) {return false}
+    if (!this.serverAvailable) { return false }
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/stop`, { method: 'POST' })
       return resp.ok
@@ -180,7 +255,7 @@ class OnlineLearningClient {
   }
 
   async loadModel(modelPath) {
-    if (!this.serverAvailable) {return false}
+    if (!this.serverAvailable) { return false }
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/load-model?model_path=${encodeURIComponent(modelPath)}`, {
         method: 'POST',
@@ -192,7 +267,7 @@ class OnlineLearningClient {
   }
 
   async setConfig(config) {
-    if (!this.serverAvailable) {return false}
+    if (!this.serverAvailable) { return false }
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/config`, {
         method: 'POST',
@@ -206,7 +281,7 @@ class OnlineLearningClient {
   }
 
   async resetBuffer() {
-    if (!this.serverAvailable) {return false}
+    if (!this.serverAvailable) { return false }
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/reset`, { method: 'POST' })
       return resp.ok
@@ -216,14 +291,14 @@ class OnlineLearningClient {
   }
 
   startPolling() {
-    if (this.statusTimer) {clearInterval(this.statusTimer)}
+    if (this.statusTimer) { clearInterval(this.statusTimer) }
     this.checkServerHealth()
     this.statusTimer = setInterval(async () => {
       await this.checkServerHealth()
       if (this.serverAvailable) {
         await this.pollStatus()
       }
-    }, STATUS_POLL_INTERVAL_MS)
+    }, this.serverAvailable ? STATUS_POLL_INTERVAL_MS : DEGRADED_POLL_INTERVAL_MS)
   }
 
   stopPolling() {
@@ -237,6 +312,8 @@ class OnlineLearningClient {
     try {
       const resp = await fetch(`${this.serverUrl}/online-learning/status`)
       const data = await resp.json()
+      this.modelLoaded = !!data.model_loaded
+      this.modelPath = data.model_path || this.modelPath
       this.status = {
         isLearning: data.is_learning,
         modelLoaded: data.model_loaded,
@@ -253,16 +330,16 @@ class OnlineLearningClient {
         lastExportPath: data.last_export_path,
         config: data.config,
       }
-      if (this.onStatusUpdate) {this.onStatusUpdate(this.status)}
+      if (this.onStatusUpdate) { this.onStatusUpdate(this.status) }
     } catch (_) {
       this.serverAvailable = false
     }
   }
 
   startTrainTimer() {
-    if (this.trainTimer) {clearInterval(this.trainTimer)}
+    if (this.trainTimer) { clearInterval(this.trainTimer) }
     this.trainTimer = setInterval(async () => {
-      if (!this.enabled || !this.serverAvailable) {return}
+      if (!this.enabled || !this.serverAvailable) { return }
       if (this.status.bufferSize >= 32) {
         await this.triggerTrainStep()
       }
@@ -280,6 +357,9 @@ class OnlineLearningClient {
     return {
       ...this.status,
       serverAvailable: this.serverAvailable,
+      modelLoaded: this.modelLoaded,
+      modelPath: this.modelPath,
+      lastError: this.lastError,
       uploadCount: this.uploadCount,
       enabled: this.enabled,
     }

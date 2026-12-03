@@ -2,51 +2,63 @@
   <el-dialog
     v-model="visible"
     title="视频转字幕"
-    width="600px"
+    fullscreen
     :close-on-click-modal="false"
     class="video-subtitle-dialog-wrapper"
     :z-index="2000"
   >
     <div class="video-to-subtitle-dialog">
       <el-alert
-        title="监听预览区域视频实时转字幕"
+        title="FFmpeg 抽取音轨 + Whisper 逐段识别，转写完成后可导出 SRT 字幕"
         type="info"
         :closable="false"
         show-icon
         style="margin-bottom: 16px"
-      >
-        将实时监听预览区域中视频的音频流并转换为字幕
-      </el-alert>
+      />
 
+      <!-- 离线模式：视频文件选择 -->
       <div
-        v-if="previewVideos.length > 0"
-        class="video-list"
+        class="subtitle-options"
       >
-        <h4>可用视频</h4>
-        <el-radio-group v-model="selectedVideoIndex">
-          <el-radio
+        <h4>视频文件</h4>
+        <div class="file-row">
+          <el-input
+            :model-value="offlineVideoPath"
+            readonly
+            placeholder="请选择本地视频文件"
+          />
+          <el-button
+            :disabled="busy"
+            @click="chooseVideoFile"
+          >
+            选择文件
+          </el-button>
+        </div>
+        <div
+          v-if="previewVideos.length > 0"
+          class="quick-pick"
+        >
+          <span class="quick-pick-label">或从预览区选择：</span>
+          <el-tag
             v-for="(video, index) in previewVideos"
             :key="index"
-            :value="index"
-            @change="onPreviewVideoSelected(index)"
+            class="quick-pick-tag"
+            :type="offlineVideoPath && offlineVideoPath === video.path ? 'primary' : 'info'"
+            @click="pickPreviewVideo(video)"
           >
             {{ video.name }}
-          </el-radio>
-        </el-radio-group>
-      </div>
-
-      <div
-        v-else
-        class="no-video"
-      >
-        <el-empty description="预览区域没有可用的视频" />
+          </el-tag>
+        </div>
       </div>
 
       <div class="subtitle-options">
         <h4>字幕选项</h4>
         <el-form label-width="120px">
           <el-form-item label="语言">
-            <el-select v-model="subtitleLanguage">
+            <el-select
+              v-model="subtitleLanguage"
+              :disabled="busy"
+            >
               <el-option
                 label="中文"
                 value="zh"
@@ -66,46 +78,76 @@
             </el-select>
           </el-form-item>
           <el-form-item label="模型">
-            <el-select v-model="subtitleModel">
+            <el-select
+              v-model="subtitleModel"
+              :disabled="busy"
+            >
               <el-option
-                label="Tiny (最快)"
-                value="tiny"
-              />
-              <el-option
-                label="Base (平衡)"
-                value="small"
-              />
-              <el-option
-                label="Small (准确)"
-                value="small"
-              />
-              <el-option
-                label="Medium (更准确)"
-                value="medium"
-              />
-              <el-option
-                label="Large (最准确)"
-                value="large"
+                v-for="model in AVAILABLE_MODELS"
+                :key="model.id"
+                :label="modelLabel(model)"
+                :value="model.id"
               />
             </el-select>
+            <div class="model-tip">
+              已就绪模型：{{ readyModelNames }}
+            </div>
           </el-form-item>
         </el-form>
       </div>
 
+      <!-- 离线转写进度 -->
       <div
-        v-if="isRunning"
-        class="status-section"
+        v-if="offlineStarted"
+        class="status-section offline"
       >
-        <el-tag
-          type="success"
-          size="large"
+        <div class="progress-head">
+          <el-tag :type="progressTagType">
+            {{ stageLabel }}
+          </el-tag>
+          <span class="progress-message">{{ offlineProgress.message }}</span>
+        </div>
+        <el-progress
+          :percentage="progressPercent"
+          :status="progressStatus"
+          :stroke-width="10"
+        />
+        <div class="progress-meta">
+          <span>已处理 {{ formatSrtTime(offlineProgress.processedMs) }} / {{ formatSrtTime(offlineProgress.totalMs) }}</span>
+          <span v-if="offlineProgress.segmentTotal > 0">
+            语音段 {{ offlineProgress.segmentIndex }}/{{ offlineProgress.segmentTotal }}
+          </span>
+        </div>
+
+        <div
+          v-if="offlineSegments.length > 0"
+          class="segment-section"
         >
-          正在识别中...
-        </el-tag>
-        <div class="subtitle-preview">
-          {{ subtitleText || '等待语音输入...' }}
+          <div class="segment-header">
+            <span>已识别 {{ offlineSegments.length }} 条字幕</span>
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="offlineRunning"
+              @click="exportSrt"
+            >
+              导出 SRT
+            </el-button>
+          </div>
+          <div class="segment-list">
+            <div
+              v-for="seg in offlineSegments"
+              :key="seg.index"
+              class="segment-item"
+            >
+              <span class="segment-time">[{{ formatSrtTime(seg.startMs) }} → {{ formatSrtTime(seg.endMs) }}]</span>
+              <span class="segment-text">{{ seg.text }}</span>
+            </div>
+          </div>
         </div>
       </div>
+
+
     </div>
 
     <template #footer>
@@ -113,20 +155,32 @@
         关闭
       </el-button>
       <el-button
-        :type="isRunning ? 'danger' : 'primary'"
-        :disabled="selectedVideoIndex === -1"
-        @click="handleToggle"
+        v-if="offlineRunning"
+        type="danger"
+        @click="handleCancelOffline"
       >
-        {{ isRunning ? '停止识别' : '开始识别' }}
+        取消转写
+      </el-button>
+      <el-button
+        v-else
+        type="primary"
+        :disabled="!canStart"
+        @click="handleStartOffline"
+      >
+        开始转写
       </el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { invoke } from '@tauri-apps/api/core'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import { useSubtitleStore } from '@/stores/subtitleStore'
+import { AVAILABLE_MODELS, resolveModelType } from '@/utils/whisperModelManager'
+import { buildSrt, formatSrtTime } from '@/services/videoToSubtitleService'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -140,137 +194,210 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'start', 'stop'])
+const emit = defineEmits(['update:modelValue'])
 
 const visible = computed({
   get: () => props.modelValue,
   set: (val) => emit('update:modelValue', val)
 })
 
-// 状态管理
-const selectedVideoIndex = ref(-1)
-const subtitleLanguage = ref('zh')
-const subtitleModel = ref('small')
-const isRunning = ref(false)
-const subtitleText = ref('')
+const service = computed(() => props.videoToSubtitleService)
 
-// 字幕保存
+// ==================== 状态 ====================
+
+const offlineVideoPath = ref('')
+const offlineStarted = ref(false)
+const subtitleLanguage = ref('zh')
+const subtitleModel = ref(resolveModelType('small'))
+
 const subtitleStore = useSubtitleStore()
-const currentSubtitles = ref([]) // 当前识别的字幕
+const currentSubtitles = ref([])
 let subtitleIndexCounter = 0
 
-// 计算属性：获取预览视频列表
+// ==================== 计算属性 ====================
+
 const previewVideos = computed(() => {
-  return props.videoSources.filter(source => source.type === 'local' || source.type === 'network')
+  return props.videoSources.filter(source =>
+    ['video', 'local', 'network', 'rtsp', 'onvif', 'camera'].includes(source.type)
+  )
 })
 
-// 选择视频
-const onPreviewVideoSelected = (index) => {
-  console.log('[VideoToSubtitle] 选中视频索引:', index)
+const readyModelNames = computed(() => {
+  const ready = AVAILABLE_MODELS.filter(model => model.downloaded)
+  return ready.length > 0 ? ready.map(model => model.name).join(' / ') : '暂无（请先在 Whisper 模型管理中准备）'
+})
+
+const offlineRunning = computed(() => service.value?.offlineRunning?.value === true)
+const offlineProgress = computed(() => service.value?.offlineProgress?.value || {
+  stage: 'idle',
+  percent: 0,
+  message: '',
+  processedMs: 0,
+  totalMs: 0,
+  segmentIndex: 0,
+  segmentTotal: 0
+})
+const offlineSegments = computed(() => service.value?.offlineSegments?.value || [])
+
+const busy = computed(() => offlineRunning.value)
+
+const canStart = computed(() => !!offlineVideoPath.value && !busy.value)
+
+const progressPercent = computed(() => {
+  const percent = offlineProgress.value.percent || 0
+  return Math.max(0, Math.min(100, Math.round(percent * 100)))
+})
+
+const progressStatus = computed(() => {
+  const stage = offlineProgress.value.stage
+  if (stage === 'done') { return 'success' }
+  if (stage === 'error' || stage === 'canceled') { return 'exception' }
+  return undefined
+})
+
+const progressTagType = computed(() => {
+  const stage = offlineProgress.value.stage
+  if (stage === 'done') { return 'success' }
+  if (stage === 'error' || stage === 'canceled') { return 'danger' }
+  if (stage === 'extracting') { return 'warning' }
+  return 'primary'
+})
+
+const stageLabel = computed(() => {
+  const map = {
+    idle: '待开始',
+    preparing: '准备中',
+    extracting: '抽取音轨',
+    recognizing: '语音识别',
+    done: '已完成',
+    canceled: '已取消',
+    error: '失败'
+  }
+  return map[offlineProgress.value.stage] || '处理中'
+})
+
+// ==================== 方法 ====================
+
+const modelLabel = (model) => {
+  const suffix = model.downloaded ? '' : '（未就绪）'
+  return `${model.name} (${model.size})${suffix}`
 }
 
-// 切换识别状态
-const handleToggle = async () => {
-  if (isRunning.value) {
-    // 停止识别并保存字幕
-    await props.videoToSubtitleService.stop()
-
-    // 保存识别的字幕到 subtitleStore
-    if (currentSubtitles.value.length > 0) {
-      const video = previewVideos.value[selectedVideoIndex.value]
-      subtitleStore.addSubtitles({
-        videoId: video.id,
-        videoName: video.name,
-        subtitles: currentSubtitles.value
-      })
-      ElMessage.success(`已保存 ${currentSubtitles.value.length} 条字幕`)
-    }
-
-    isRunning.value = false
-    subtitleText.value = ''
-    currentSubtitles.value = []
-    subtitleIndexCounter = 0
-    emit('stop')
-    ElMessage.success('已停止视频转字幕')
-  } else {
-    // 开始识别
-    if (selectedVideoIndex.value === -1) {
-      ElMessage.warning('请先选择一个视频')
-      return
-    }
-
-    const video = previewVideos.value[selectedVideoIndex.value]
-    if (!video) {
-      ElMessage.error('选中的视频不存在')
-      return
-    }
-
-    try {
-      // 重置字幕计数器
-      subtitleIndexCounter = 0
-      currentSubtitles.value = []
-
-      // 添加字幕监听器
-      props.videoToSubtitleService.addSubtitleListener((subtitle) => {
-        subtitleText.value = subtitle.text
-
-        // 自动保存字幕到 store
-        const subtitleEntry = {
-          index: ++subtitleIndexCounter,
-          startTime: formatTime(subtitle.startTime),
-          endTime: formatTime(subtitle.endTime),
-          text: subtitle.text
-        }
-        currentSubtitles.value.push(subtitleEntry)
-
-        // 实时保存到 store
-        subtitleStore.addSubtitle({
-          videoId: video.id,
-          videoName: video.name,
-          ...subtitleEntry
-        })
-      })
-
-      // 启动视频转字幕
-      await props.videoToSubtitleService.start(video, {
-        language: subtitleLanguage.value,
-        model: subtitleModel.value
-      })
-
-      isRunning.value = true
-      emit('start', { video, language: subtitleLanguage.value, model: subtitleModel.value })
-      ElMessage.success('已开始视频转字幕')
-    } catch (error) {
-      console.error('[VideoToSubtitle] 启动失败:', error)
-      ElMessage.error('启动失败: ' + error.message)
-    }
+const chooseVideoFile = async () => {
+  try {
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: '视频文件', extensions: ['mp4', 'mkv', 'mov', 'avi', 'flv', 'ts', 'webm', 'm4v'] }]
+    })
+    if (!selected) { return }
+    offlineVideoPath.value = typeof selected === 'string' ? selected : selected[0]
+  } catch (error) {
+    console.error('[VideoToSubtitle] 选择文件失败:', error)
+    ElMessage.error('选择视频文件失败: ' + error.message)
   }
 }
 
-// 格式化时间为 SRT 格式
-const formatTime = (seconds) => {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const secs = Math.floor(seconds % 60)
-  const ms = Math.floor((seconds % 1) * 1000)
-
-  const formatNum = (num) => String(num).padStart(2, '0')
-
-  return `${formatNum(hours)}:${formatNum(minutes)}:${formatNum(secs)},${String(ms).padStart(3, '0')}`
+const pickPreviewVideo = (video) => {
+  if (!video?.path) {
+    ElMessage.warning('该视频源没有本地文件路径，请手动选择视频文件')
+    return
+  }
+  offlineVideoPath.value = video.path
 }
 
-// 关闭对话框
+const handleStartOffline = async () => {
+  try {
+    offlineStarted.value = true
+    currentSubtitles.value = []
+    subtitleIndexCounter = 0
+
+    await service.value.startOfflineJob(offlineVideoPath.value, {
+      language: subtitleLanguage.value,
+      modelType: subtitleModel.value,
+      onSegment: (segment) => {
+        subtitleIndexCounter += 1
+        currentSubtitles.value.push({
+          index: subtitleIndexCounter,
+          startTime: formatSrtTime(segment.startMs),
+          endTime: formatSrtTime(segment.endMs),
+          text: segment.text
+        })
+      },
+      onDone: (payload) => {
+        if (payload?.canceled) {
+          ElMessage.info('视频转字幕已取消')
+          return
+        }
+        ElMessage.success(`转写完成，共 ${offlineSegments.value.length} 条字幕`)
+        currentSubtitles.value.forEach((entry) => {
+          subtitleStore.addSubtitle({
+            startTime: entry.startTime,
+            endTime: entry.endTime,
+            text: entry.text
+          })
+        })
+      },
+      onError: (payload) => {
+        ElMessage.error('转写失败: ' + (payload?.message || '未知错误'))
+      }
+    })
+
+    ElMessage.success('已开始离线转写')
+  } catch (error) {
+    console.error('[VideoToSubtitle] 离线转写启动失败:', error)
+    offlineStarted.value = false
+    ElMessage.error('启动失败: ' + error.message)
+  }
+}
+
+const handleCancelOffline = async () => {
+  await service.value.cancelOfflineJob()
+}
+
+const getVideoName = (path) => {
+  if (!path) { return '视频' }
+  const parts = path.split(/[\\/]/)
+  return parts[parts.length - 1] || '视频'
+}
+
+const exportSrt = async () => {
+  if (offlineSegments.value.length === 0) {
+    ElMessage.warning('暂无可导出的字幕')
+    return
+  }
+  try {
+    const defaultPath = getVideoName(offlineVideoPath.value).replace(/\.\w+$/, '') + '.srt'
+    const target = await save({
+      defaultPath,
+      filters: [{ name: 'SRT 字幕', extensions: ['srt'] }]
+    })
+    if (!target) { return }
+    await invoke('write_file', {
+      path: target,
+      content: buildSrt(offlineSegments.value)
+    })
+    ElMessage.success('SRT 字幕已导出')
+  } catch (error) {
+    console.error('[VideoToSubtitle] 导出 SRT 失败:', error)
+    ElMessage.error('导出失败: ' + error.message)
+  }
+}
+
 const handleClose = () => {
-  if (isRunning.value) {
-    props.videoToSubtitleService.stop()
-    isRunning.value = false
+  if (offlineRunning.value) {
+    service.value.cancelOfflineJob()
   }
   visible.value = false
 }
+
+watch(() => props.modelValue, (val) => {
+  if (!val && offlineRunning.value) {
+    service.value.cancelOfflineJob()
+  }
+})
 </script>
 
 <style lang="scss" scoped>
-// 🎯 滚动条样式 mixin
 @mixin custom-scrollbar {
   &::-webkit-scrollbar {
     width: 6px;
@@ -291,17 +418,21 @@ const handleClose = () => {
   }
 }
 
-// 🎯 弹窗包装类样式
 .video-subtitle-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(90vh - 80px);
-    overflow: hidden;
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 8px 12px;
     @include custom-scrollbar;
   }
 }
 
 .video-to-subtitle-dialog {
+  .mode-switch {
+    margin-bottom: 16px;
+  }
+
   .video-list {
     margin-bottom: 12px;
 
@@ -331,11 +462,106 @@ const handleClose = () => {
     }
   }
 
+  .file-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+
+    :deep(.el-input) {
+      flex: 1;
+    }
+  }
+
+  .quick-pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+
+    .quick-pick-label {
+      color: var(--oem-text-dim, #7d8da1);
+      font-size: 12px;
+    }
+
+    .quick-pick-tag {
+      cursor: pointer;
+    }
+  }
+
+  .model-tip {
+    margin-top: 4px;
+    color: var(--oem-text-dim, #7d8da1);
+    font-size: 12px;
+  }
+
   .status-section {
     margin-top: 20px;
     padding: 15px;
     background: rgba(0, 255, 0, 0.1);
     border-radius: 4px;
+
+    &.offline {
+      background: rgba(64, 158, 255, 0.12);
+    }
+
+    .progress-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+
+      .progress-message {
+        color: #fff;
+        font-size: 13px;
+      }
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+      color: var(--oem-text-dim, #7d8da1);
+      font-size: 12px;
+    }
+
+    .segment-section {
+      margin-top: 14px;
+
+      .segment-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+        color: #fff;
+        font-size: 13px;
+      }
+
+      .segment-list {
+        max-height: 320px;
+        overflow-y: auto;
+        @include custom-scrollbar;
+
+        .segment-item {
+          display: flex;
+          gap: 8px;
+          padding: 4px 0;
+          border-bottom: 1px dashed rgba(255, 255, 255, 0.12);
+
+          .segment-time {
+            flex-shrink: 0;
+            color: #79bbff;
+            font-size: 12px;
+          }
+
+          .segment-text {
+            color: #fff;
+            font-size: 13px;
+            word-break: break-all;
+          }
+        }
+      }
+    }
 
     .subtitle-preview {
       margin-top: 10px;

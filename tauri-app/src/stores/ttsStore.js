@@ -36,6 +36,18 @@ export const useTTSStore = defineStore('tts', () => {
   // 当前使用的后端
   const backend = ref('browser');
 
+  // 当前选中的语音（null 表示使用系统默认语音）
+  const selectedVoice = ref(null);
+
+  // 后端能力（决定 UI 中哪些参数控件可用）
+  const capabilities = ref({
+    supportsPitch: true,
+    supportsVoiceSelection: true,
+    supportsPause: true,
+    rateRange: [0.5, 2.0],
+    pitchRange: [0.5, 2.0]
+  });
+
   // 播报历史
   const history = ref([]);
 
@@ -44,8 +56,11 @@ export const useTTSStore = defineStore('tts', () => {
 
   // ==================== 计算属性 ====================
 
+  // 是否为系统原生合成后端
+  const isNativeBackend = computed(() => backend.value === 'rust_tts');
+
   const isAvailable = computed(() => {
-    return enabled.value && (backend.value === 'browser' || backend.value === 'tauri');
+    return enabled.value && (backend.value === 'browser' || backend.value === 'rust_tts' || backend.value === 'tauri');
   });
 
   // ==================== 方法 ====================
@@ -74,12 +89,21 @@ export const useTTSStore = defineStore('tts', () => {
       }
     });
 
+    // 等待后端探测完成，避免读到错误的后端类型
+    try { await ttsService.ready; } catch (e) { /* ignore */ }
+
     // 加载语音列表
     availableVoices.value = ttsService.getAvailableVoices();
     backend.value = ttsService.getBackend();
+    capabilities.value = ttsService.getCapabilities();
 
     // 加载保存的设置
     loadSettings();
+
+    // 校验已保存的语音仍然存在，否则回退到默认语音
+    if (selectedVoice.value && !availableVoices.value.some(v => v.name === selectedVoice.value)) {
+      selectedVoice.value = null;
+    }
 
     console.log('[TTS Store] 初始化完成，后端:', backend.value);
   };
@@ -99,6 +123,7 @@ export const useTTSStore = defineStore('tts', () => {
       pitch: options.pitch ?? pitch.value,
       volume: options.volume ?? volume.value,
       voiceType: options.voiceType ?? voiceType.value,
+      voice: options.voice ?? selectedVoice.value,
       ...options
     };
 
@@ -175,6 +200,7 @@ export const useTTSStore = defineStore('tts', () => {
     if (config.volume !== undefined) {volume.value = config.volume;}
     if (config.pitch !== undefined) {pitch.value = config.pitch;}
     if (config.voiceType !== undefined) {voiceType.value = config.voiceType;}
+    if (config.voice !== undefined) {selectedVoice.value = config.voice;}
 
     if (ttsService) {
       ttsService.setConfig(config);
@@ -235,7 +261,8 @@ export const useTTSStore = defineStore('tts', () => {
       rate: rate.value,
       volume: volume.value,
       pitch: pitch.value,
-      voiceType: voiceType.value
+      voiceType: voiceType.value,
+      voice: selectedVoice.value
     };
     localStorage.setItem('tts-settings', JSON.stringify(settings));
   };
@@ -253,6 +280,7 @@ export const useTTSStore = defineStore('tts', () => {
         volume.value = settings.volume ?? 1.0;
         pitch.value = settings.pitch ?? 1.0;
         voiceType.value = settings.voiceType ?? 'narration';
+        selectedVoice.value = settings.voice ?? null;
       }
     } catch (e) {
       console.warn('[TTS Store] 加载设置失败:', e);
@@ -269,6 +297,28 @@ export const useTTSStore = defineStore('tts', () => {
     }
   };
 
+  /**
+   * 设置当前语音（传 null 恢复系统默认语音）
+   */
+  const setVoice = (voiceName) => {
+    selectedVoice.value = voiceName || null;
+    if (ttsService) {
+      ttsService.setConfig({ voice: selectedVoice.value });
+    }
+    saveSettings();
+  };
+
+  /**
+   * 刷新可用语音列表（系统新增语音后调用）
+   */
+  const refreshVoices = async () => {
+    if (!ttsService) {return availableVoices.value;}
+    try { await ttsService.ready; } catch (e) { /* ignore */ }
+    availableVoices.value = await ttsService.refreshVoices();
+    capabilities.value = ttsService.getCapabilities();
+    return availableVoices.value;
+  };
+
   return {
     // 状态
     enabled,
@@ -279,10 +329,13 @@ export const useTTSStore = defineStore('tts', () => {
     voiceType,
     availableVoices,
     backend,
+    selectedVoice,
+    capabilities,
     history,
 
     // 计算属性
     isAvailable,
+    isNativeBackend,
 
     // 方法
     init,
@@ -293,6 +346,8 @@ export const useTTSStore = defineStore('tts', () => {
     resume,
     setConfig,
     usePreset,
+    setVoice,
+    refreshVoices,
     clearHistory,
     destroy
   };

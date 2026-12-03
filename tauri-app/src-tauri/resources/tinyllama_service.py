@@ -39,7 +39,15 @@ DEFAULT_MODEL = str(
     Path(__file__).resolve().parent.parent / "models" / "TinyLlama-1.1B-Chat-v1.0.Q4_K_M.gguf"
 )
 
-SYSTEM_PROMPT = "你是实训教学助手，用简体中文简洁回答教学问题，不编造。"
+SYSTEM_PROMPT = (
+    "你是一个中文教学助手。回答规则：\n"
+    "1. 无论用户用什么语言提问，回答必须全部使用简体中文，严禁出现英文句子或英文单词；\n"
+    "2. 直接回答问题，先给结论，再简要说明；\n"
+    "3. 简洁，不寒暄、不复述问题、不编造；\n"
+    "4. 如果问题超出你的知识范围，直接回答“知识库暂未收录该问题”，不要猜测；\n"
+    "5. 不要重复同一句话或同一段话，不要把一句话拆成多层“拆分成……再拆分成……”；\n"
+    "6. 回答控制在 5 句话以内。"
+)
 
 _llm = None
 _model_path = None
@@ -93,9 +101,12 @@ def load_model(path=None):
 
 
 def build_prompt(question):
-    # TinyLlama Chat 使用 Zephyr 风格 chat 模板
+    # TinyLlama Chat 使用 Zephyr 风格 chat 模板。
+    # 内嵌一组中文示例对话：1.1B 小模型对纯指令约束不敏感，few-shot 能显著提升中文输出率。
     return (
         "<|system|>\n" + SYSTEM_PROMPT + "</s>\n"
+        "<|user|>\n什么是形成性评价？</s>\n"
+        "<|assistant|>\n形成性评价是在教学过程中进行的评价，用于了解学生学习进展并及时调整教学策略。</s>\n"
         "<|user|>\n" + str(question) + "</s>\n"
         "<|assistant|>\n"
     )
@@ -115,18 +126,28 @@ def build_messages(question):
     ]
 
 
-def query_once(question):
+def query_once(question, strict=False):
     ok, msg = load_model()
     if not ok:
         return False, "", msg
     try:
+        # strict：退化输出重试时使用更保守的参数，进一步压复读
+        if strict:
+            max_tokens, temperature, top_p = 200, 0.1, 0.85
+            repeat_penalty, frequency_penalty = 1.35, 0.3
+        else:
+            max_tokens, temperature, top_p = 320, 0.25, 0.9
+            repeat_penalty, frequency_penalty = 1.2, 0.2
+
         # 使用裸 prompt 调用：本 GGUF 的 chat_template 处理中文会产生 surrogate，
         # 而 build_prompt 手工拼的 Zephyr 模板对中文正常（实测验证）
         out = _llm(
             build_prompt(question),
-            max_tokens=512,
-            temperature=0.3,
-            top_p=0.9,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            repeat_penalty=repeat_penalty,
+            frequency_penalty=frequency_penalty,
             stop=["</s>", "<|user|>", "<|system|>"],
             echo=False,
         )
@@ -211,7 +232,7 @@ def serve_forever():
                 ok, msg = load_model(req.get("model_path"))
                 _emit({"success": ok, "answer": msg if ok else "", "error": None if ok else msg})
             elif cmd == "query":
-                ok, text, err = query_once(req.get("question", ""))
+                ok, text, err = query_once(req.get("question", ""), strict=bool(req.get("strict", False)))
                 _emit({"success": ok, "answer": text, "error": err})
             elif cmd == "query_stream":
                 query_stream(req.get("question", ""))

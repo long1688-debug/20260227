@@ -284,17 +284,17 @@ const createRenderBox = async (sourceData, index) => {
     const regions = currentLayout.value?.regions || [];
     const region = regions[index] || { x: 0, y: 0, width: actualWidth.value, height: actualHeight.value };
 
-    // 视频/摄像头/屏幕源铺满裁切（cover），避免推流黑边；
-    // 图片/文档保持完整显示（contain）
+    // 屏幕/视频源铺满裁切（cover），避免推流黑边；
+    // 摄像头/网络摄像头源完整显示（contain），图片/文档也保持完整显示
     const sourceType = sourceData.type || '';
-    const isVideoLike = ['video', 'camera', 'screen', 'netcam'].includes(sourceType);
+    const isCoverType = ['video', 'screen', 'desktop', 'wincap'].includes(sourceType);
     const box = new RenderBox({
       id: `box-${sourceData.id}`,
       x: region.x,
       y: region.y,
       width: region.width,
       height: region.height,
-      fillMode: isVideoLike ? 'cover' : 'contain'
+      fillMode: isCoverType ? 'cover' : 'contain'
     });
 
     // 设置源 - 使用已创建的 RenderSource 实例，确保 camera/netcam 初始化后的 stream/_canvas 能被渲染盒使用

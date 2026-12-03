@@ -45,7 +45,7 @@ DisableProgramGroupPage=yes
 CloseApplications=yes
 
 [Languages]
-Name: "SimpChinese"; MessagesFile:"F:\20260227\ChineseSimplified.isl"
+Name: "SimpChinese"; MessagesFile: "ChineseSimplified.isl"
 Name: "English"; MessagesFile:compiler:Default.isl
 
 [Tasks]

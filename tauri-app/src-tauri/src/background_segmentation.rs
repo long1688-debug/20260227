@@ -1,17 +1,28 @@
-// AI 人像分割 - Rust 后端推理模块
+// AI 人像分割 / 视频抠像 - Rust 后端推理模块
 // 使用 ONNX Runtime (ort v2 crate) + DirectML/CUDA 实现 GPU 加速
-// 替代前端 onnxruntime-web WASM 推理，解决画布卡顿问题
 //
-// 当前模型: IS-Net (BRIA RMBG-1.4)
-// - 推理输入: [1, 3, 1024, 1024] float32, RGB, [0,1] 范围（模型导出为静态形状，不可更改）
-// - 输出: [1, 1, 1024, 1024] float32 概率 (0=背景, 1=人物)
+// ⚠️ 商用分发注意：本原生 RVM 路径仅供本地开发实验，不随商用安装包分发。
+//    商用构建使用内置 MediaPipe Selfie Segmentation (Apache-2.0)，
+//    详见 docs/第三方许可证声明.md。
+//
+// 主模型: RobustVideoMatting (RVM, rvm_mobilenetv3_fp32.onnx)
+//   - 原生循环网络（ConvGRU），自带时序记忆，不需要手写 EMA 平滑
+//   - 输入: src [1,3,H,W] RGB 归一化到 [0,1]；r1i~r4i 循环状态；downsample_ratio [1]
+//   - 输出: fgr, pha (soft alpha 0~1), r1o~r4o（作为下一帧的 rXi 回灌）
+//   - 许可证: GPL-3.0（官方仓库 LICENSE），不是 MIT；商用闭源分发前请自行评估合规义务
+//
+// 兼容回退: IS-Net / BRIA RMBG-1.4 (isnet_rmbg.onnx)
+//   - 单帧模型，无时序记忆；仅在未找到 RVM 模型时使用
+//   - BRIA RMBG-1.4 为限制商用许可，不建议用于商业分发
+//
+// 重构要点（相对旧实现）:
+//   1. 推理分辨率固定为长边 512（RVM 官方建议下采样到 256~512），不再放大到 1024
+//   2. 直接输出软掩码（0~255 灰度保留 alpha 渐变），不再做阈值二值化 / min-max 拉伸
+//   3. 删除 EMA 时域平滑、颜色直方图 ReID；目标人选择改用连通域最大面积
 
-// base64 和 PNG 编码已不再需要（segment_image 改用 Vec<u8> 直传）
-// base64 crate 仍被其他模块（ONVIF 等）使用，保留 Cargo.toml 依赖
-#[cfg(not(target_os = "windows"))]
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
-use ort::value::Shape;
+use ort::value::{Shape, Tensor};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -20,39 +31,98 @@ use std::sync::{
 };
 use tauri::{AppHandle, Manager};
 
-// IS-Net 模型输入尺寸（1024x1024，模型导出为静态形状，不可更改）
-const MODEL_INPUT_SIZE: usize = 1024;
-const MODEL_INPUT_NAME: &str = "input";
-const MODEL_OUTPUT_NAME: &str = "output";
+// ==================== 模型常量 ====================
+
+/// 首选模型：RVM MobileNetV3（官方 ONNX，opset 12，动态 H/W）
+const RVM_MODEL_FILE: &str = "rvm_mobilenetv3_fp32.onnx";
+/// 兼容回退模型（单帧 IS-Net）
+const LEGACY_MODEL_FILE: &str = "isnet_rmbg.onnx";
+
+/// RVM 推理输入长边上限；官方建议内部下采样分辨率落在 256~512
+const RVM_INPUT_MAX_SIDE: usize = 512;
+/// 输入长边 <= 512 时 RVM 的 downsample_ratio 取 1（官方表格）
+const RVM_DOWNSAMPLE_RATIO: f32 = 1.0;
+
+/// IS-Net 回退路径固定输入尺寸（模型导出为静态形状，不可更改）
+/// 性能警告：1024×1024 推理显著慢于 RVM 的 512 长边（约 4-8 倍延迟）。
+/// 此路径仅在本地开发且 RVM 模型不可用时作为回退使用，商用构建不分发该模型。
+const ISNET_INPUT_SIZE: usize = 1024;
+
+// 输入 / 输出张量名称
+const RVM_INPUT_SRC: &str = "src";
+const RVM_INPUT_R1I: &str = "r1i";
+const RVM_INPUT_R2I: &str = "r2i";
+const RVM_INPUT_R3I: &str = "r3i";
+const RVM_INPUT_R4I: &str = "r4i";
+const RVM_INPUT_DSR: &str = "downsample_ratio";
+const RVM_OUTPUT_PHA: &str = "pha";
+const RVM_OUTPUT_R1O: &str = "r1o";
+const RVM_OUTPUT_R2O: &str = "r2o";
+const RVM_OUTPUT_R3O: &str = "r3o";
+const RVM_OUTPUT_R4O: &str = "r4o";
+
+const ISNET_INPUT_NAME: &str = "input";
+const ISNET_OUTPUT_NAME: &str = "output";
+
 static OUTPUT_LOG_COUNTER: AtomicUsize = AtomicUsize::new(0);
-/// 帧耗时分解日志计数器
 static TIMING_LOG_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-// ==================== ReID（重识别）模型常量 ====================
-// ⚠️ 注意：原 person_reid_youtu_2021nov.onnx 许可证不明，已替换为传统算法
-// 使用颜色直方图 + 空间跟踪替代深度学习 ReID
-// const REID_MODEL_FILE: &str = "person_reid_youtu_2021nov.onnx";
-// const REID_INPUT_H: usize = 256;
-// const REID_INPUT_W: usize = 128;
-// const REID_INPUT_NAME: &str = "input";
-// const REID_OUTPUT_NAME: &str = "output";
-/// ReID 余弦相似度匹配阈值（传统算法使用颜色直方图）
-const REID_MATCH_THRESHOLD: f32 = 0.45;
-/// 空间 IoU 匹配阈值（ReID 节流间隔帧用 IoU 跟踪目标）
-const SPATIAL_IOU_THRESHOLD: f32 = 0.3;
-/// 目标丢失帧延续上限：超过后输出空 mask 并标记 lost
+/// 目标丢失后继续沿用上一帧 mask 的最大帧数（非 EMA，仅做画面延续）
 const MAX_LOST_FRAMES: u32 = 30;
-/// 时域 EMA 平滑系数：越大越跟手，越小越稳定（防闪烁）
-const MASK_EMA_ALPHA: f32 = 0.55;
-/// ReID 外观匹配节流：每 N 帧做一次完整 ReID，间隔帧用空间 IoU 跟踪（省 GPU）
-const REID_MATCH_INTERVAL: u32 = 2;
+
+/// 当前生效的模型类型
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModelKind {
+    Rvm,
+    IsNet,
+}
+
+impl ModelKind {
+    fn from_filename(name: &str) -> Self {
+        let lower = name.to_ascii_lowercase();
+        if lower.contains("rvm") || lower.contains("matting") {
+            ModelKind::Rvm
+        } else {
+            ModelKind::IsNet
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            ModelKind::Rvm => "RVM",
+            ModelKind::IsNet => "IS-Net (回退)",
+        }
+    }
+}
+
+/// 一个循环状态张量：形状 + FP32 数据
+#[derive(Clone)]
+struct RecurrentStateTensor {
+    shape: Vec<usize>,
+    data: Vec<f32>,
+}
+
+type RecurrentStates = [Option<RecurrentStateTensor>; 4];
+
+fn empty_recurrent_states() -> RecurrentStates {
+    [None, None, None, None]
+}
+
+/// 构造 RVM 循环状态输入；首帧用官方约定的零张量 [1,1,1,1]
+fn recurrent_input(state: &Option<RecurrentStateTensor>) -> Result<Tensor<f32>, String> {
+    match state {
+        Some(s) => Tensor::from_array((s.shape.clone(), s.data.clone()))
+            .map_err(|e| format!("构造循环状态输入失败: {}", e)),
+        None => Tensor::from_array((vec![1usize, 1, 1, 1], vec![0.0f32]))
+            .map_err(|e| format!("构造初始循环状态失败: {}", e)),
+    }
+}
 
 /// 分割结果
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SegmentationResult {
-    /// 掩码数据（原始灰度字节，255=人物，0=背景，长度=width*height）
-    /// 以 base64 字符串传输：JSON 数字数组会把 230KB 的 mask 撑成近 1MB 文本，
-    /// 序列化 + 传输 + 反序列化单帧要多花上百毫秒，直接拖低 mask 刷新率。
+    /// 掩码数据（灰度字节，0~255 软 alpha；255=前景，0=背景，长度=width*height）
+    /// base64 字符串传输：避免 JSON 数字数组把 mask 撑大数倍
     pub mask_data: String,
     /// 掩码宽度
     pub width: u32,
@@ -65,7 +135,6 @@ pub struct SegmentationResult {
 }
 
 /// 解码前端传来的 RGBA 帧载荷（base64 字符串）
-/// 前端用 base64 而不是 JSON 数字数组，可把单帧 IPC 从 300ms+ 降到 50ms 以内
 fn decode_frame_payload(image_data: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD
         .decode(image_data.as_bytes())
@@ -77,28 +146,26 @@ fn encode_mask_payload(mask: Vec<u8>) -> String {
     base64::engine::general_purpose::STANDARD.encode(mask)
 }
 
-/// Arc<Mutex> 允许在 spawn_blocking 中 clone Arc 后 lock 并获取 &mut Session
+/// Arc<Mutex> 允许在 spawn_blocking 中 clone 后取得 &mut Session
 pub struct SegmentationState {
     session: Arc<Mutex<Option<Session>>>,
     model_path: Mutex<Option<String>>,
-    // ==================== 多维度目标跟踪状态 ====================
-    // ⚠️ 已移除 ReID 深度学习模型，改用传统颜色直方图算法
-    // 目标人物外观模板（颜色直方图，用于跟踪）
-    target_color_histogram: Mutex<Option<Vec<f32>>>,
-    // 空间维度：最近一次匹配到的目标 bbox（原始像素坐标 [x, y, w, h]）
+    /// 当前模型类型（决定预处理 / 推理分支）
+    model_kind: Mutex<ModelKind>,
+    /// RVM 循环状态（r1o~r4o 回灌；首帧为零张量）
+    recurrent_states: Arc<Mutex<RecurrentStates>>,
+    /// 上一次推理输入的空间尺寸；变化时清空循环状态（不同分辨率状态不可复用）
+    recurrent_input_size: Mutex<(usize, usize)>,
+    // ==================== 目标人跟踪状态（连通域，无 ReID） ====================
+    /// 最近一次锁定的目标 bbox（原始像素坐标 [x, y, w, h]）
     target_bbox: Mutex<Option<[i32; 4]>>,
-    // 时间维度：时域 EMA mask（浮点累积，抑制逐帧闪烁）
-    ema_mask: Mutex<Option<Vec<f32>>>,
-    // 最近一次成功匹配的目标 mask（丢失帧期间用于画面延续）
+    /// 最近一次成功输出的 mask（丢失帧期间用于画面延续，非 EMA）
     prev_mask: Mutex<Option<Vec<u8>>>,
-    // 连续丢失帧计数（达到阈值后进入重识别搜索模式）
+    /// 连续丢失帧计数
     lost_count: Mutex<u32>,
-    // 最近一次匹配置信度（0.0~1.0）
+    /// 最近一次匹配置信度（连通域 IoU）
     last_confidence: Mutex<f32>,
-    // 跟踪节流计数（隔帧做外观匹配，间隔帧用空间 IoU 跟踪）
-    tracking_frame_counter: Mutex<u32>,
-    /// 实际生效的 ExecutionProvider（init 时按 GPU 类型 + CUDA 运行库就绪性判定，
-    /// 供 segment_image 如实上报；缺 cudnn64_9.dll 时 ort 会静默跳过 CUDA，实际为 DirectML）
+    /// 实际生效的 ExecutionProvider
     active_ep: Mutex<String>,
 }
 
@@ -107,13 +174,13 @@ impl SegmentationState {
         Self {
             session: Arc::new(Mutex::new(None)),
             model_path: Mutex::new(None),
-            target_color_histogram: Mutex::new(None),
+            model_kind: Mutex::new(ModelKind::Rvm),
+            recurrent_states: Arc::new(Mutex::new(empty_recurrent_states())),
+            recurrent_input_size: Mutex::new((0, 0)),
             target_bbox: Mutex::new(None),
-            ema_mask: Mutex::new(None),
             prev_mask: Mutex::new(None),
             lost_count: Mutex::new(0),
             last_confidence: Mutex::new(0.0),
-            tracking_frame_counter: Mutex::new(0),
             active_ep: Mutex::new("CPU".to_string()),
         }
     }
@@ -128,15 +195,14 @@ impl Default for SegmentationState {
 // ==================== Tauri 命令 ====================
 
 /// 初始化人像分割模型
-/// 首次调用时加载模型到 GPU（DirectML）
-/// model_name: 可选模型文件名，如 "isnet_rmbg.onnx" 或 "mobilenet_seg.onnx"
+/// 默认优先加载 RVM（MIT 之外的 GPL-3.0 模型，见文件头）；找不到时回退 IS-Net
+/// model_name: 可选，显式指定模型文件名（含 "rvm" 走 RVM 分支，否则走 IS-Net 分支）
 #[tauri::command]
 pub async fn init_segmentation_model(
     app_handle: AppHandle,
     state: tauri::State<'_, SegmentationState>,
     model_name: Option<String>,
 ) -> Result<String, String> {
-    // 检查是否已加载
     {
         let session_guard = state.session.lock().map_err(|e| e.to_string())?;
         if session_guard.is_some() {
@@ -144,21 +210,17 @@ pub async fn init_segmentation_model(
         }
     }
 
-    // 获取模型路径
-    let model_path = get_model_path(&app_handle, model_name.as_deref()).await?;
-    println!("[BackgroundSegmentation] 加载模型: {}", model_path);
+    let (model_path, kind) = resolve_model_path(&app_handle, model_name.as_deref()).await?;
+    println!(
+        "[BackgroundSegmentation] 加载模型: {} ({})",
+        model_path,
+        kind.label()
+    );
 
-    // 初始化 ort 全局环境（必须在创建会话前调用；ort 的全局环境只有第一次 commit 生效）
-    //
-    // ⚠️ ORT 1.24 实测约束：CUDA 与 DirectML 不能注册到同一 session（报
-    //    "DML EP can only be used with CPU EPs"）。因此环境级**只 commit 纯 CPU 环境**，
-    //    不注册任何 GPU EP；GPU EP 在每个 session 创建时按候选链单独注册并回退：
-    //    NVIDIA → CUDA → DirectML → CPU；Intel/AMD/未知 → DirectML → CPU。
-    //    （candidates + create_onnx_session_with_fallback 见 gpu_detector.rs）
-    //
-    // ⚠️ DirectML 必须显式指定 device_id：不指定时默认用 DXGI 序号 0，而多显卡机器上
-    //    序号 0 通常是核显（实测同一模型：核显 909ms/帧、独显 RTX 3050 83ms/帧），
-    //    虚拟抠像会因此慢一个数量级。device_id 由 gpu_detector 按「专用显存最大」选出。
+    // ⚠️ ORT 1.24 实测：CUDA 与 DirectML 不能注册到同一 session。
+    // 环境级只 commit 纯 CPU，GPU EP 在 session 创建时按候选链回退：
+    // NVIDIA → CUDA → DirectML → CPU；其它 → DirectML → CPU。
+    // DirectML 必须显式 device_id（多显卡机器序号 0 往往是核显，慢一个数量级）。
     #[cfg(target_os = "windows")]
     {
         let gpu_info = app_handle
@@ -172,10 +234,8 @@ pub async fn init_segmentation_model(
             gpu_info.adapter_name, dml_device_id
         );
 
-        // 环境级：纯 CPU（GPU EP 全部放到 session 级按序尝试，避免 CUDA+DML 混用冲突）
         ort::init().commit();
 
-        // session 创建候选链（CUDA → DirectML → CPU）
         let ep_candidates = crate::gpu_detector::onnx_ep_candidates(gpu_type, dml_device_id);
         println!(
             "[BackgroundSegmentation] EP 候选链: {:?}",
@@ -195,73 +255,130 @@ pub async fn init_segmentation_model(
         .await
         .map_err(|e| format!("任务执行失败: {}", e))??;
 
-        // 如实上报实际生效 EP（真实注册成功的那一个，而非猜测）
         *state.active_ep.lock().unwrap() = active_ep.to_string();
         println!("[BackgroundSegmentation] 实际生效 EP: {}", active_ep);
+        println!(
+            "[BackgroundSegmentation] 模型加载完成 ({})，输入: {}, 输出: {}",
+            kind.label(),
+            if kind == ModelKind::Rvm { RVM_INPUT_SRC } else { ISNET_INPUT_NAME },
+            if kind == ModelKind::Rvm { RVM_OUTPUT_PHA } else { ISNET_OUTPUT_NAME }
+        );
 
-        println!("[BackgroundSegmentation] 模型加载完成");
-        println!("  输入名称: {}", MODEL_INPUT_NAME);
-        println!("  输出名称: {}", MODEL_OUTPUT_NAME);
-
-        // 保存到全局状态
-        {
-            let mut session_guard = state.session.lock().map_err(|e| e.to_string())?;
-            let mut path_guard = state.model_path.lock().map_err(|e| e.to_string())?;
-            *session_guard = Some(session);
-            *path_guard = Some(model_path);
-        }
-
+        finish_init(&state, session, model_path, kind)?;
         return Ok("模型加载成功".to_string());
     }
-    // 创建 ONNX Runtime 会话（非 Windows 走 CPU）
+
     #[cfg(not(target_os = "windows"))]
     {
         ort::init().commit();
-
         let model_path_clone = model_path.clone();
         let session = tokio::task::spawn_blocking(move || {
-            let mut builder = Session::builder()
-                .map_err(|e| format!("创建 SessionBuilder 失败: {}", e))?;
-
-            // 配置优化级别
-            builder = builder
+            let builder = Session::builder()
+                .map_err(|e| format!("创建 SessionBuilder 失败: {}", e))?
                 .with_optimization_level(GraphOptimizationLevel::Level3)
                 .map_err(|e| format!("配置优化级别失败: {}", e))?;
-
-            // 加载模型
             let model_bytes = std::fs::read(&model_path_clone)
                 .map_err(|e| format!("读取模型文件失败: {}", e))?;
-            let session = builder
+            builder
                 .commit_from_memory(&model_bytes)
-                .map_err(|e| format!("加载 ONNX 模型失败: {}", e))?;
-
-            println!("[BackgroundSegmentation] 模型加载完成");
-            println!("  输入名称: {}", MODEL_INPUT_NAME);
-            println!("  输出名称: {}", MODEL_OUTPUT_NAME);
-
-            Ok::<Session, String>(session)
+                .map_err(|e| format!("加载 ONNX 模型失败: {}", e))
         })
         .await
-        .map_err(|e| format!("任务执行失败: {}", e))?;
+        .map_err(|e| format!("任务执行失败: {}", e))??;
 
-        let session = session?;
-
-        // 保存到全局状态
-        {
-            let mut session_guard = state.session.lock().map_err(|e| e.to_string())?;
-            let mut path_guard = state.model_path.lock().map_err(|e| e.to_string())?;
-            *session_guard = Some(session);
-            *path_guard = Some(model_path);
-        }
-
+        finish_init(&state, session, model_path, kind)?;
         return Ok("模型加载成功".to_string());
     }
 
-    // 两个平台分支均已 return，此处仅为类型收尾（实际不可达）
     #[allow(unreachable_code)]
     {
         unreachable!()
     }
+}
+
+/// 保存会话并重置所有时序状态（模型切换 / 首帧都必须从零记忆开始）
+fn finish_init(
+    state: &SegmentationState,
+    session: Session,
+    model_path: String,
+    kind: ModelKind,
+) -> Result<(), String> {
+    {
+        let mut session_guard = state.session.lock().map_err(|e| e.to_string())?;
+        let mut path_guard = state.model_path.lock().map_err(|e| e.to_string())?;
+        *session_guard = Some(session);
+        *path_guard = Some(model_path);
+    }
+    *state.model_kind.lock().map_err(|e| e.to_string())? = kind;
+    *state
+        .recurrent_states
+        .lock()
+        .map_err(|e| e.to_string())? = empty_recurrent_states();
+    *state
+        .recurrent_input_size
+        .lock()
+        .map_err(|e| e.to_string())? = (0, 0);
+    Ok(())
+}
+
+/// 解析模型路径：显式指定优先；否则 RVM → IS-Net 回退
+async fn resolve_model_path(
+    app_handle: &AppHandle,
+    model_name: Option<&str>,
+) -> Result<(String, ModelKind), String> {
+    if let Some(name) = model_name {
+        let path = locate_model_file(app_handle, name)
+            .ok_or_else(|| format!("未找到模型文件 {}，请先预装到 models/ 目录", name))?;
+        return Ok((path.to_string_lossy().to_string(), ModelKind::from_filename(name)));
+    }
+
+    if let Some(path) = locate_model_file(app_handle, RVM_MODEL_FILE) {
+        println!("[模型路径] 首选 RVM 模型: {:?}", path);
+        return Ok((path.to_string_lossy().to_string(), ModelKind::Rvm));
+    }
+    if let Some(path) = locate_model_file(app_handle, LEGACY_MODEL_FILE) {
+        println!("[模型路径] 未找到 RVM，回退 IS-Net: {:?}", path);
+        return Ok((path.to_string_lossy().to_string(), ModelKind::IsNet));
+    }
+
+    Err(format!(
+        "未找到人像分割模型：请下载 {}（推荐）或 {} 到 models/ 目录",
+        RVM_MODEL_FILE, LEGACY_MODEL_FILE
+    ))
+}
+
+/// 在项目 models/（向上遍历 8 层）与 app_data_dir/models/ 中查找模型
+fn locate_model_file(app_handle: &AppHandle, model_file: &str) -> Option<std::path::PathBuf> {
+    if let Some(project_dir) = find_project_model_path(model_file) {
+        let path = project_dir.join(model_file);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    let app_data_dir = app_handle.path().app_data_dir().ok()?;
+    let path = app_data_dir.join("models").join(model_file);
+    if path.exists() {
+        return Some(path);
+    }
+    None
+}
+
+/// 从可执行文件路径向上遍历查找包含指定模型的 models/ 目录
+fn find_project_model_path(model_file: &str) -> Option<std::path::PathBuf> {
+    let exe_path = std::env::current_exe().ok()?;
+    let mut dir = exe_path.parent()?;
+    for _ in 0..8 {
+        let candidate = dir.join("models").join(model_file);
+        if candidate.exists() {
+            if let Ok(meta) = std::fs::metadata(&candidate) {
+                if meta.len() > 1_000_000 {
+                    return Some(dir.join("models"));
+                }
+            }
+        }
+        dir = dir.parent()?;
+    }
+    None
 }
 
 /// 检查模型是否已加载
@@ -273,22 +390,35 @@ pub fn is_segmentation_ready(
     Ok(session_guard.is_some())
 }
 
-/// 释放分割模型（释放 GPU 内存）
+/// 释放分割模型（同时清空 RVM 循环状态与目标跟踪状态）
 #[tauri::command]
 pub fn release_segmentation_model(
     state: tauri::State<'_, SegmentationState>,
 ) -> Result<(), String> {
-    let mut session_guard = state.session.lock().map_err(|e| e.to_string())?;
-    let mut path_guard = state.model_path.lock().map_err(|e| e.to_string())?;
-    *session_guard = None;
-    *path_guard = None;
-    println!("[BackgroundSegmentation] 模型已释放");
+    {
+        let mut session_guard = state.session.lock().map_err(|e| e.to_string())?;
+        let mut path_guard = state.model_path.lock().map_err(|e| e.to_string())?;
+        *session_guard = None;
+        *path_guard = None;
+    }
+    *state
+        .recurrent_states
+        .lock()
+        .map_err(|e| e.to_string())? = empty_recurrent_states();
+    *state
+        .recurrent_input_size
+        .lock()
+        .map_err(|e| e.to_string())? = (0, 0);
+    *state.target_bbox.lock().map_err(|e| e.to_string())? = None;
+    *state.prev_mask.lock().map_err(|e| e.to_string())? = None;
+    *state.lost_count.lock().map_err(|e| e.to_string())? = 0;
+    println!("[BackgroundSegmentation] 模型已释放，时序状态已清空");
     Ok(())
 }
 
 /// 对图像进行人像分割（核心推理命令）
-/// 输入: base64 编码的原始 RGBA 像素（长度 = width * height * 4）
-/// 输出: base64 编码的原始灰度 mask（长度 = width * height，255=人物，0=背景）
+/// 输入: base64 编码的 RGBA 像素（长度 = width * height * 4）
+/// 输出: base64 编码的灰度软掩码（长度 = width * height，0~255 保留 alpha 渐变）
 #[tauri::command]
 pub async fn segment_image(
     state: tauri::State<'_, SegmentationState>,
@@ -300,43 +430,50 @@ pub async fn segment_image(
 ) -> Result<SegmentationResult, String> {
     let start_time = std::time::Instant::now();
 
-    // 载荷解码（base64 → RGBA 字节）
     let rgba = decode_frame_payload(&image_data)?;
     let decode_ms = start_time.elapsed().as_secs_f64() * 1000.0;
     let t_preprocess = std::time::Instant::now();
 
-    // 检查模型是否已加载 & 克隆 Arc 用于 spawn_blocking
-    let session_arc = state.session.clone();
-
-    // 预处理：归一化，转 NCHW（直接使用前端已降采样的RGBA字节）
-    let (tensor_data, tensor_shape) = preprocess_image(&rgba, width, height)?;
+    let kind = *state.model_kind.lock().map_err(|e| e.to_string())?;
+    let (tensor_data, tensor_shape) = match kind {
+        ModelKind::Rvm => preprocess_rvm(&rgba, width, height)?,
+        ModelKind::IsNet => preprocess_isnet(&rgba, width, height)?,
+    };
     let preprocess_ms = t_preprocess.elapsed().as_secs_f64() * 1000.0;
 
-    // 计算 mask 输出的目标尺寸（优先使用原始尺寸）
     let (mask_target_w, mask_target_h) = match (original_width, original_height) {
         (Some(ow), Some(oh)) => (ow, oh),
         _ => (width, height),
     };
 
-    // GPU 推理 - 在 spawn_blocking 中获取 Mutex 锁并执行推理
-    let mask_bytes = run_segmentation(&session_arc, &tensor_data, &tensor_shape, mask_target_w, mask_target_h).await?;
+    let mask_bytes = run_segmentation(
+        &state,
+        kind,
+        &tensor_data,
+        &tensor_shape,
+        mask_target_w,
+        mask_target_h,
+    )
+    .await?;
 
     let inference_time = start_time.elapsed().as_secs_f64() * 1000.0;
-
-    // 上报实际生效的 EP（init 时按 GPU 类型 + CUDA 运行库就绪性判定）
     let ep_name = state
         .active_ep
         .lock()
         .map(|ep| ep.clone())
         .unwrap_or_else(|_| "CPU".to_string());
 
-    // 耗时分解日志：确认瓶颈究竟在 IPC / 预处理 / 推理 / 后处理
     let timing_index = TIMING_LOG_COUNTER.fetch_add(1, Ordering::Relaxed);
     if timing_index < 5 || timing_index % 120 == 0 {
         println!(
-            "[BackgroundSegmentation] 帧#{} 总={:.0}ms | base64解码={:.1}ms | 预处理={:.1}ms | 推理+后处理={:.0}ms | EP={}",
-            timing_index, inference_time, decode_ms, preprocess_ms,
-            inference_time - decode_ms - preprocess_ms, ep_name
+            "[BackgroundSegmentation] 帧#{} 总={:.0}ms | base64解码={:.1}ms | 预处理={:.1}ms | 推理+后处理={:.0}ms | EP={} | 模型={}",
+            timing_index,
+            inference_time,
+            decode_ms,
+            preprocess_ms,
+            inference_time - decode_ms - preprocess_ms,
+            ep_name,
+            kind.label()
         );
     }
 
@@ -344,51 +481,110 @@ pub async fn segment_image(
         mask_data: encode_mask_payload(mask_bytes),
         width: mask_target_w,
         height: mask_target_h,
-        execution_provider: ep_name.to_string(),
+        execution_provider: ep_name,
         inference_time_ms: inference_time,
     })
 }
 
-/// 执行单帧分割推理（复用：普通抠像 / 目标跟踪都走这里）
+/// 执行单帧分割推理。RVM 分支回灌 r1i~r4i 循环状态；IS-Net 分支保持单帧逻辑。
 async fn run_segmentation(
-    session_arc: &Arc<Mutex<Option<Session>>>,
+    state: &SegmentationState,
+    kind: ModelKind,
     tensor_data: &[f32],
     tensor_shape: &[usize],
     mask_target_w: u32,
     mask_target_h: u32,
 ) -> Result<Vec<u8>, String> {
-    let session_arc = session_arc.clone();
+    let session_arc = state.session.clone();
     let tensor_data = tensor_data.to_vec();
     let tensor_shape = tensor_shape.to_vec();
 
-    // GPU 推理 - 在 spawn_blocking 中获取 Mutex 锁并执行推理
-    tokio::task::spawn_blocking(move || {
-        let mut session_guard = session_arc.lock().map_err(|e| format!("获取会话锁失败: {}", e))?;
+    if kind == ModelKind::Rvm && tensor_shape.len() == 4 {
+        // 分辨率变化后旧循环状态不可复用（ConvGRU 状态带有空间维度）
+        let input_wh = (tensor_shape[2], tensor_shape[3]);
+        let mut size_guard = state
+            .recurrent_input_size
+            .lock()
+            .map_err(|e| e.to_string())?;
+        if *size_guard != input_wh {
+            *state
+                .recurrent_states
+                .lock()
+                .map_err(|e| e.to_string())? = empty_recurrent_states();
+            *size_guard = input_wh;
+        }
+    }
 
-        let session = session_guard.as_mut()
+    let rec_arc = state.recurrent_states.clone();
+
+    tokio::task::spawn_blocking(move || {
+        let mut session_guard = session_arc
+            .lock()
+            .map_err(|e| format!("获取会话锁失败: {}", e))?;
+        let session = session_guard
+            .as_mut()
             .ok_or_else(|| "模型未加载，请先调用 init_segmentation_model".to_string())?;
 
-        // 构造输入值 - 使用 (shape, data) 元组方式创建 Tensor
-        let input_value = ort::value::Tensor::from_array(
-            (tensor_shape, tensor_data)
-        )
+        let src = Tensor::from_array((tensor_shape, tensor_data))
             .map_err(|e| format!("创建输入张量失败: {}", e))?;
 
-        // 执行推理
-        let results = session
-            .run(ort::inputs! {
-                MODEL_INPUT_NAME => input_value
-            })
-            .map_err(|e| format!("推理失败: {}", e))?;
+        match kind {
+            ModelKind::Rvm => {
+                // 首帧传 [1,1,1,1] 零张量，后续帧传上一帧 rXo
+                let rec_guard = rec_arc.lock().map_err(|e| e.to_string())?;
+                let r1i = recurrent_input(&rec_guard[0])?;
+                let r2i = recurrent_input(&rec_guard[1])?;
+                let r3i = recurrent_input(&rec_guard[2])?;
+                let r4i = recurrent_input(&rec_guard[3])?;
+                drop(rec_guard);
 
-        // 获取输出 - IS-Net 输出 float32 logits（pre-sigmoid），形状为 (1, 1, H, W)
-        let (output_shape, output_data) = results[MODEL_OUTPUT_NAME]
-            .try_extract_tensor::<f32>()
-            .map_err(|e| format!("提取 f32 输出张量失败: {}（IS-Net 模型应输出 f32 logits）", e))?;
+                let dsr = Tensor::from_array((vec![1usize], vec![RVM_DOWNSAMPLE_RATIO]))
+                    .map_err(|e| format!("创建 downsample_ratio 失败: {}", e))?;
 
-        let mask = output_to_mask_from_sigmoid(&output_data, &output_shape, mask_target_w, mask_target_h)?;
+                let results = session
+                    .run(ort::inputs! {
+                        RVM_INPUT_SRC => src,
+                        RVM_INPUT_R1I => r1i,
+                        RVM_INPUT_R2I => r2i,
+                        RVM_INPUT_R3I => r3i,
+                        RVM_INPUT_R4I => r4i,
+                        RVM_INPUT_DSR => dsr,
+                    })
+                    .map_err(|e| format!("RVM 推理失败: {}", e))?;
 
-        Ok::<Vec<u8>, String>(mask)
+                // 保存循环状态供下一帧使用（真正的视频级时序记忆）
+                {
+                    let mut rec_guard = rec_arc.lock().map_err(|e| e.to_string())?;
+                    for (slot, name) in rec_guard
+                        .iter_mut()
+                        .zip([RVM_OUTPUT_R1O, RVM_OUTPUT_R2O, RVM_OUTPUT_R3O, RVM_OUTPUT_R4O])
+                    {
+                        let (shape, data) = results[name]
+                            .try_extract_tensor::<f32>()
+                            .map_err(|e| format!("提取 RVM 循环状态 {} 失败: {}", name, e))?;
+                        *slot = Some(RecurrentStateTensor {
+                            shape: shape.iter().map(|&d| d as usize).collect(),
+                            data: data.to_vec(),
+                        });
+                    }
+                }
+
+                // pha 即 soft alpha，直接映射为 0~255 灰度，不做 sigmoid / min-max / 二值化
+                let (output_shape, output_data) = results[RVM_OUTPUT_PHA]
+                    .try_extract_tensor::<f32>()
+                    .map_err(|e| format!("提取 RVM pha 失败: {}", e))?;
+                rvm_alpha_to_mask(&output_data, &output_shape, mask_target_w, mask_target_h)
+            }
+            ModelKind::IsNet => {
+                let results = session
+                    .run(ort::inputs! { ISNET_INPUT_NAME => src })
+                    .map_err(|e| format!("IS-Net 推理失败: {}", e))?;
+                let (output_shape, output_data) = results[ISNET_OUTPUT_NAME]
+                    .try_extract_tensor::<f32>()
+                    .map_err(|e| format!("提取 IS-Net 输出失败: {}", e))?;
+                isnet_output_to_mask(&output_data, &output_shape, mask_target_w, mask_target_h)
+            }
+        }
     })
     .await
     .map_err(|e| format!("推理任务失败: {}", e))?
@@ -396,33 +592,35 @@ async fn run_segmentation(
 
 /// 获取当前使用的执行提供者信息
 #[tauri::command]
-pub fn get_segmentation_ep() -> Result<String, String> {
-    #[cfg(target_os = "windows")]
-    {
-        Ok("DirectML (GPU)".to_string())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Ok("CPU".to_string())
-    }
+pub fn get_segmentation_ep(
+    state: tauri::State<'_, SegmentationState>,
+) -> Result<String, String> {
+    let ep = state
+        .active_ep
+        .lock()
+        .map(|ep| ep.clone())
+        .unwrap_or_else(|_| "CPU".to_string());
+    let kind = *state
+        .model_kind
+        .lock()
+        .map_err(|e| e.to_string())?;
+    Ok(format!("{} / {}", ep, kind.label()))
 }
 
-// ==================== ReID 目标人锁定 / 重识别 ====================
+// ==================== 目标人锁定 / 跟踪（连通域，无颜色直方图 ReID） ====================
 
-/// 目标人匹配结果（多维度跟踪的输出）
+/// 目标人匹配结果
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TargetMatchResult {
-    /// 仅目标人物的 mask（255=目标人，0=其他人物/背景），base64 字符串传输（同 SegmentationResult）
+    /// 仅目标人物的软掩码（0~255，base64 字符串传输）
     pub mask_data: String,
-    /// mask 宽度
     pub width: u32,
-    /// mask 高度
     pub height: u32,
     /// 目标 bbox（原始像素坐标 [x, y, w, h]），丢失时为 None
     pub bbox: Option<[i32; 4]>,
-    /// 匹配置信度（0.0~1.0，ReID 余弦相似度 或 IoU）
+    /// 匹配置信度（连通域 IoU，0.0~1.0）
     pub confidence: f32,
-    /// 目标是否丢失（当前帧未匹配到目标）
+    /// 当前帧未匹配到目标
     pub lost: bool,
     /// 目标是否已锁定
     pub locked: bool,
@@ -430,31 +628,28 @@ pub struct TargetMatchResult {
     pub candidate_count: usize,
 }
 
-/// 初始化目标跟踪（传统颜色直方图算法，替代 ReID 深度学习模型）
-/// ⚠️ 已移除 person_reid_youtu_2021nov.onnx（许可证不明），改用传统算法
+/// 兼容旧前端：传统算法无需模型
 #[tauri::command]
 pub async fn init_reid_model(
-    app_handle: AppHandle,
-    state: tauri::State<'_, SegmentationState>,
-    model_name: Option<String>,
+    _app_handle: AppHandle,
+    _state: tauri::State<'_, SegmentationState>,
+    _model_name: Option<String>,
 ) -> Result<String, String> {
-    // 传统算法不需要加载模型，直接返回成功
-    println!("[跟踪] 使用传统颜色直方图算法（无需加载模型，节省 102MB）");
-    Ok("颜色直方图跟踪已就绪".to_string())
+    println!("[跟踪] 已改用连通域跟踪（无需 ReID 模型）");
+    Ok("连通域跟踪已就绪".to_string())
 }
 
-/// 检查跟踪模块是否就绪（传统算法始终可用）
+/// 兼容旧前端：始终就绪
 #[tauri::command]
-pub fn is_reid_ready(state: tauri::State<'_, SegmentationState>) -> Result<bool, String> {
+pub fn is_reid_ready(_state: tauri::State<'_, SegmentationState>) -> Result<bool, String> {
     Ok(true)
 }
 
-/// 锁定目标人物：对当前帧做分割，提取点击点所在人物的颜色直方图作为外观模板，
-/// 并记录其空间位置 bbox（多维度视角信息的"外观维度 + 空间维度"初始化）
+/// 锁定目标人物：对当前帧分割后取点击点所在连通域（或最大连通域）作为目标
 /// 参数 x/y 为原始图像像素坐标
 #[tauri::command]
 pub async fn lock_segmentation_target(
-    app_handle: AppHandle,
+    _app_handle: AppHandle,
     state: tauri::State<'_, SegmentationState>,
     image_data: Vec<u8>,
     width: u32,
@@ -462,50 +657,37 @@ pub async fn lock_segmentation_target(
     x: f32,
     y: f32,
 ) -> Result<serde_json::Value, String> {
-    // 传统颜色直方图算法始终可用
-    let tracking_available = true;
+    let kind = *state.model_kind.lock().map_err(|e| e.to_string())?;
+    let (tensor_data, tensor_shape) = match kind {
+        ModelKind::Rvm => preprocess_rvm(&image_data, width, height)?,
+        ModelKind::IsNet => preprocess_isnet(&image_data, width, height)?,
+    };
+    let mask = run_segmentation(&state, kind, &tensor_data, &tensor_shape, width, height).await?;
 
-    // 1. 分割整帧，得到全图人物 mask
-    let (tensor_data, tensor_shape) = preprocess_image(&image_data, width, height)?;
-    let mask = run_segmentation(&state.session, &tensor_data, &tensor_shape, width, height).await?;
-
-    // 2. 从 mask 提取所有人物候选 bbox（空间维度）
     let boxes = extract_person_boxes(&mask, width, height)?;
     if boxes.is_empty() {
         return Err("当前画面未检测到人物，无法锁定目标".to_string());
     }
 
-    // 3. 选择包含点击点的人物；若点击在人物外，选面积最大者
     let px = x as i32;
     let py = y as i32;
     let target_box = boxes
         .iter()
         .copied()
         .find(|b| px >= b[0] && px <= b[0] + b[2] && py >= b[1] && py <= b[1] + b[3])
-        .or_else(|| {
-            boxes.iter().copied().max_by_key(|b| b[2] * b[3])
-        })
+        .or_else(|| boxes.iter().copied().max_by_key(|b| b[2] * b[3]))
         .ok_or_else(|| "无法确定目标人物".to_string())?;
 
-    // 4. 裁剪目标区域并提取颜色直方图（外观维度模板）
-    let normalized = match extract_color_histogram(&image_data, width, height, target_box) {
-        Ok(hist) => Some(hist),
-        Err(e) => {
-            println!("[跟踪] 颜色直方图提取失败，降级为空间跟踪: {}", e);
-            None
-        }
-    };
-
-    // 5. 保存模板与时空状态
-    *state.target_color_histogram.lock().map_err(|e| e.to_string())? = normalized;
     *state.target_bbox.lock().map_err(|e| e.to_string())? = Some(target_box);
     *state.prev_mask.lock().map_err(|e| e.to_string())? = Some(mask.clone());
-    *state.ema_mask.lock().map_err(|e| e.to_string())? = Some(mask.iter().map(|&v| v as f32).collect());
     *state.lost_count.lock().map_err(|e| e.to_string())? = 0;
     *state.last_confidence.lock().map_err(|e| e.to_string())? = 1.0;
-    *state.tracking_frame_counter.lock().map_err(|e| e.to_string())? = 0;
 
-    println!("[跟踪] 目标已锁定: bbox={:?}, 候选人物数={}", target_box, boxes.len());
+    println!(
+        "[跟踪] 目标已锁定（连通域）: bbox={:?}, 候选人物数={}",
+        target_box,
+        boxes.len()
+    );
     Ok(serde_json::json!({
         "success": true,
         "bbox": target_box,
@@ -513,9 +695,8 @@ pub async fn lock_segmentation_target(
     }))
 }
 
-/// 目标人物分割+跟踪（核心多维度处理命令）
-/// 每帧调用：分割 → 人物候选 → 隔帧颜色直方图匹配 / 空间 IoU 跟踪 →
-/// 仅输出目标人物 mask（其他人被过滤）→ 时域 EMA 平滑 → 丢失帧延续
+/// 目标人物分割 + 连通域跟踪。
+/// 每帧：分割 → 连通域 → 与上一帧 bbox 做 IoU 匹配 → 仅保留目标连通域的软 mask。
 #[tauri::command]
 pub async fn segment_target_person(
     state: tauri::State<'_, SegmentationState>,
@@ -525,110 +706,75 @@ pub async fn segment_target_person(
     original_width: u32,
     original_height: u32,
 ) -> Result<TargetMatchResult, String> {
-    // 前置检查：必须已锁定目标（bbox 存在即视为已锁定；降级模式下模板可为空）
-    {
-        let locked = state.target_bbox.lock().map_err(|e| e.to_string())?.is_some();
-        if !locked {
-            return Err("尚未锁定目标，请先调用 lock_segmentation_target".to_string());
-        }
+    let locked = state
+        .target_bbox
+        .lock()
+        .map_err(|e| e.to_string())?
+        .is_some();
+    if !locked {
+        return Err("尚未锁定目标，请先调用 lock_segmentation_target".to_string());
     }
 
-    // 载荷解码（base64 → RGBA 字节）
-    let image_data = decode_frame_payload(&image_data)?;
-
-    // 1. 分割整帧（空间维度基础层）
-    let (tensor_data, tensor_shape) = preprocess_image(&image_data, width, height)?;
-    let full_mask = run_segmentation(&state.session, &tensor_data, &tensor_shape, original_width, original_height).await?;
-
-    // 2. 提取人物候选 bbox
-    let boxes = extract_person_boxes(&full_mask, original_width, original_height)?;
-
-    // 3. 匹配目标：隔帧做颜色直方图匹配，间隔帧做空间 IoU（省计算）
-    let counter = {
-        let mut c = state.tracking_frame_counter.lock().map_err(|e| e.to_string())?;
-        *c += 1;
-        *c
+    let rgba = decode_frame_payload(&image_data)?;
+    let kind = *state.model_kind.lock().map_err(|e| e.to_string())?;
+    let (tensor_data, tensor_shape) = match kind {
+        ModelKind::Rvm => preprocess_rvm(&rgba, width, height)?,
+        ModelKind::IsNet => preprocess_isnet(&rgba, width, height)?,
     };
-    let do_tracking = counter % REID_MATCH_INTERVAL == 0;
-    let prev_bbox = *state.target_bbox.lock().map_err(|e| e.to_string())?;
-    let template = state.target_color_histogram.lock().map_err(|e| e.to_string())?.clone();
+    let full_mask =
+        run_segmentation(&state, kind, &tensor_data, &tensor_shape, original_width, original_height)
+            .await?;
 
+    let boxes = extract_person_boxes(&full_mask, original_width, original_height)?;
+    let prev_bbox = *state.target_bbox.lock().map_err(|e| e.to_string())?;
+
+    // 连通域匹配：优先与上一帧 bbox IoU 最高者；无历史位置时取最大面积
     let (matched_box, confidence) = if boxes.is_empty() {
         (None, 0.0f32)
-    } else if do_tracking && template.is_some() {
-        // 外观维度：颜色直方图匹配（模型降级时 template 为 None，走空间跟踪）
-        let tpl = template.unwrap();
-        let mut best: Option<([i32; 4], f32)> = None;
-        for b in &boxes {
-            let hist = match extract_color_histogram(&image_data, width, height, *b) {
-                Ok(h) => h,
-                Err(_) => continue,
-            };
-            let sim = histogram_intersection(&tpl, &hist);
-            if best.as_ref().map_or(true, |(_, bs)| sim > *bs) {
-                best = Some((*b, sim));
-            }
-        }
-        match best {
-            Some((b, sim)) if sim >= REID_MATCH_THRESHOLD => (Some(b), sim),
-            Some((_, sim)) => (None, sim),
-            None => (None, 0.0),
-        }
     } else if let Some(pb) = prev_bbox {
-        // 空间维度：IoU 跟踪上一帧目标
         let mut best: Option<([i32; 4], f32)> = None;
         for b in &boxes {
             let iou = bbox_iou(*b, pb);
-            if iou >= SPATIAL_IOU_THRESHOLD && best.as_ref().map_or(true, |(_, bs)| iou > *bs) {
+            if best.as_ref().map_or(true, |(_, bs)| iou > *bs) {
                 best = Some((*b, iou));
             }
         }
-        (best.map(|(b, _)| b), best.map(|(_, iou)| iou).unwrap_or(0.0))
+        match best {
+            Some((b, iou)) if iou >= 0.1 => (Some(b), iou),
+            Some((_, iou)) => (None, iou),
+            None => (None, 0.0),
+        }
     } else {
-        (None, 0.0)
+        let largest = boxes
+            .iter()
+            .copied()
+            .max_by_key(|b| b[2] * b[3])
+            .expect("boxes 非空");
+        (Some(largest), 1.0)
     };
 
-    // 4. 输出目标 mask：命中则只保留目标 bbox 内区域并 EMA 平滑；丢失则用上一帧延续
     let mask_len = (original_width as usize) * (original_height as usize);
     match matched_box {
         Some(b) => {
+            // 只保留目标连通域内的软 mask；不做阈值二值化、不做 EMA
             let mut target_mask = vec![0u8; mask_len];
             let (bx, by, bw, bh) = (b[0], b[1], b[2], b[3]);
-            for yy in by..(by + bh).min(original_height as i32) {
-                for xx in bx..(bx + bw).min(original_width as i32) {
-                    if yy < 0 || xx < 0 {
-                        continue;
-                    }
+            for yy in by.max(0)..(by + bh).min(original_height as i32) {
+                for xx in bx.max(0)..(bx + bw).min(original_width as i32) {
                     let i = (yy * original_width as i32 + xx) as usize;
                     if i < mask_len {
                         target_mask[i] = full_mask[i];
                     }
                 }
             }
-            // 时域 EMA 平滑（时间维度，抑制闪烁）
-            let ema_mask = {
-                let mut ema_guard = state.ema_mask.lock().map_err(|e| e.to_string())?;
-                let prev_ema = ema_guard.take();
-                let mut ema = match prev_ema {
-                    Some(p) if p.len() == mask_len => p,
-                    _ => vec![0.0f32; mask_len],
-                };
-                for i in 0..mask_len {
-                    let cur = target_mask[i] as f32;
-                    ema[i] = MASK_EMA_ALPHA * cur + (1.0 - MASK_EMA_ALPHA) * ema[i];
-                }
-                *ema_guard = Some(ema.clone());
-                ema
-            };
-            let out_mask: Vec<u8> = ema_mask.iter().map(|&v| v.clamp(0.0, 255.0) as u8).collect();
 
-            *state.prev_mask.lock().map_err(|e| e.to_string())? = Some(out_mask.clone());
+            *state.prev_mask.lock().map_err(|e| e.to_string())? = Some(target_mask.clone());
             *state.target_bbox.lock().map_err(|e| e.to_string())? = Some(b);
             *state.lost_count.lock().map_err(|e| e.to_string())? = 0;
             *state.last_confidence.lock().map_err(|e| e.to_string())? = confidence;
 
             Ok(TargetMatchResult {
-                mask_data: encode_mask_payload(out_mask),
+                mask_data: encode_mask_payload(target_mask),
                 width: original_width,
                 height: original_height,
                 bbox: Some(b),
@@ -643,8 +789,11 @@ pub async fn segment_target_person(
             lost += 1;
             *state.lost_count.lock().map_err(|e| e.to_string())? = lost;
             if lost <= MAX_LOST_FRAMES {
-                // 时间维度：丢失延续，用上一帧目标 mask 保持画面
-                let prev = state.prev_mask.lock().map_err(|e| e.to_string())?.clone()
+                let prev = state
+                    .prev_mask
+                    .lock()
+                    .map_err(|e| e.to_string())?
+                    .clone()
                     .unwrap_or_else(|| vec![0u8; mask_len]);
                 Ok(TargetMatchResult {
                     mask_data: encode_mask_payload(prev),
@@ -657,7 +806,6 @@ pub async fn segment_target_person(
                     candidate_count: boxes.len(),
                 })
             } else {
-                // 丢失超时：输出空 mask
                 *state.prev_mask.lock().map_err(|e| e.to_string())? = None;
                 Ok(TargetMatchResult {
                     mask_data: encode_mask_payload(vec![0u8; mask_len]),
@@ -674,212 +822,212 @@ pub async fn segment_target_person(
     }
 }
 
-/// 解除目标锁定（清除外观模板与时空状态）
+/// 解除目标锁定
 #[tauri::command]
 pub fn unlock_segmentation_target(
     state: tauri::State<'_, SegmentationState>,
 ) -> Result<(), String> {
-    *state.target_color_histogram.lock().map_err(|e| e.to_string())? = None;
     *state.target_bbox.lock().map_err(|e| e.to_string())? = None;
-    *state.ema_mask.lock().map_err(|e| e.to_string())? = None;
     *state.prev_mask.lock().map_err(|e| e.to_string())? = None;
     *state.lost_count.lock().map_err(|e| e.to_string())? = 0;
     *state.last_confidence.lock().map_err(|e| e.to_string())? = 0.0;
-    *state.tracking_frame_counter.lock().map_err(|e| e.to_string())? = 0;
     println!("[跟踪] 目标已解锁");
     Ok(())
 }
 
-/// 获取目标跟踪状态（前端轮询显示锁定状态/置信度/丢失帧数）
+/// 获取目标跟踪状态
 #[tauri::command]
 pub fn get_segmentation_tracking_status(
     state: tauri::State<'_, SegmentationState>,
 ) -> Result<serde_json::Value, String> {
-    let locked = state.target_color_histogram.lock().map_err(|e| e.to_string())?.is_some();
+    let locked = state
+        .target_bbox
+        .lock()
+        .map_err(|e| e.to_string())?
+        .is_some();
     let bbox = *state.target_bbox.lock().map_err(|e| e.to_string())?;
     let lost = *state.lost_count.lock().map_err(|e| e.to_string())?;
     let confidence = *state.last_confidence.lock().map_err(|e| e.to_string())?;
-    // 传统算法始终就绪
-    let tracking_ready = true;
     Ok(serde_json::json!({
         "locked": locked,
         "bbox": bbox,
         "lost_frames": lost,
         "confidence": confidence,
-        "tracking_ready": tracking_ready,
+        "tracking_ready": true,
     }))
 }
 
-// ==================== 内部辅助函数 ====================
+// ==================== 预处理 / 后处理 ====================
 
-/// 获取模型路径（优先查找项目目录，其次 app_data_dir）
-/// model_name: 模型文件名，默认 "isnet_rmbg.onnx"
-async fn get_model_path(app_handle: &AppHandle, model_name: Option<&str>) -> Result<String, String> {
-    let model_file = model_name.unwrap_or("isnet_rmbg.onnx");
-
-    // 1. 尝试从项目目录查找
-    if let Some(project_path) = find_project_model_path(model_file) {
-        let model_path = project_path.join(model_file);
-        if model_path.exists() {
-            println!("[模型路径] 使用项目目录模型: {:?}", model_path);
-            return Ok(model_path.to_string_lossy().to_string());
-        }
-    }
-
-    // 2. 从 app_data_dir 查找
-    let app_data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?;
-    let model_path = app_data_dir.join("models").join(model_file);
-
-    if model_path.exists() {
-        println!("[模型路径] 使用应用数据目录模型: {:?}", model_path);
-        return Ok(model_path.to_string_lossy().to_string());
-    }
-
-    Err(format!("未找到 {} 模型文件。请先下载模型。", model_file))
-}
-
-/// 从可执行文件路径向上遍历查找包含指定模型的 models/ 目录
-fn find_project_model_path(model_file: &str) -> Option<std::path::PathBuf> {
-    let exe_path = std::env::current_exe().ok()?;
-    let mut dir = exe_path.parent()?;
-
-    for _ in 0..8 {
-        let candidate = dir.join("models").join(model_file);
-        if candidate.exists() {
-            let meta = std::fs::metadata(&candidate).ok()?;
-            if meta.len() > 1_000_000 {
-                return Some(dir.join("models"));
-            }
-        }
-        dir = dir.parent()?;
-    }
-    None
-}
-
-/// 预处理图像：RGBA -> RGB, [0,1] 归一化, NCHW
-/// BRIA RMBG-1.4 (IS-Net) 模型要求 ImageNet 标准化：
-/// (pixel/255 - mean) / std，mean=[0.5,0.5,0.5], std=[1.0,1.0,1.0] (BRIA RMBG-1.4)
-/// 若只做 /255 会把未标准化的数据喂给模型，导致输出垃圾（整帧被判为前景，背景去不掉）
-/// 接受摄像机原始分辨率，直接 resize 到 MODEL_INPUT_SIZE x MODEL_INPUT_SIZE。
-/// RMBG-1.4 官方预处理使用固定方形 resize；letterbox 会引入大块黑边并破坏模型输出。
-/// 返回 (flat_data, shape) 元组，用于直接构造 ort Tensor
-fn preprocess_image(
+/// RVM 预处理：保持宽高比缩放到长边 <= 512，RGB 归一化到 [0,1]，NCHW。
+/// RVM 官方要求 src 归一化 0~1（不做 ImageNet mean/std），且长边 <= 512 时 downsample_ratio=1。
+fn preprocess_rvm(
     rgba_data: &[u8],
     width: u32,
     height: u32,
 ) -> Result<(Vec<f32>, Vec<usize>), String> {
-    // 如果输入已经是模型要求的尺寸，直接处理；否则按模型要求直接 resize。
-    let processed_rgba: Vec<u8> = if width == MODEL_INPUT_SIZE as u32 && height == MODEL_INPUT_SIZE as u32 {
+    let (nw, nh) = if width == 0 || height == 0 {
+        return Err("输入帧尺寸为 0".to_string());
+    } else if width.max(height) <= RVM_INPUT_MAX_SIDE as u32 {
+        (width, height)
+    } else {
+        let scale = RVM_INPUT_MAX_SIDE as f32 / width.max(height) as f32;
+        (
+            ((width as f32 * scale).round() as u32).max(1),
+            ((height as f32 * scale).round() as u32).max(1),
+        )
+    };
+
+    let processed = if nw == width && nh == height {
+        rgba_data.to_vec()
+    } else {
+        let img = image::RgbaImage::from_raw(width, height, rgba_data.to_vec())
+            .ok_or_else(|| format!("创建 ImageBuffer 失败: {}x{}", width, height))?;
+        image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle).into_raw()
+    };
+
+    let pixel_count = (nw as usize) * (nh as usize);
+    let mut tensor_data = vec![0.0f32; 3 * pixel_count];
+    for i in 0..pixel_count {
+        let idx = i * 4;
+        if idx + 2 < processed.len() {
+            tensor_data[i] = processed[idx] as f32 / 255.0;
+            tensor_data[pixel_count + i] = processed[idx + 1] as f32 / 255.0;
+            tensor_data[2 * pixel_count + i] = processed[idx + 2] as f32 / 255.0;
+        }
+    }
+
+    Ok((tensor_data, vec![1usize, 3, nh as usize, nw as usize]))
+}
+
+/// IS-Net 回退预处理：固定 1024x1024，ImageNet 标准化 mean=0.5 std=1.0，NCHW。
+fn preprocess_isnet(
+    rgba_data: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(Vec<f32>, Vec<usize>), String> {
+    let processed: Vec<u8> = if width == ISNET_INPUT_SIZE as u32 && height == ISNET_INPUT_SIZE as u32 {
         rgba_data.to_vec()
     } else {
         let img = image::RgbaImage::from_raw(width, height, rgba_data.to_vec())
             .ok_or_else(|| format!("创建 ImageBuffer 失败: {}x{}", width, height))?;
         image::imageops::resize(
             &img,
-            MODEL_INPUT_SIZE as u32,
-            MODEL_INPUT_SIZE as u32,
+            ISNET_INPUT_SIZE as u32,
+            ISNET_INPUT_SIZE as u32,
             image::imageops::FilterType::Triangle,
-        ).into_raw()
+        )
+        .into_raw()
     };
 
-    // RGBA -> RGB + ImageNet 标准化 + NCHW 排列
-    let pixel_count = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
+    let pixel_count = ISNET_INPUT_SIZE * ISNET_INPUT_SIZE;
     let mut tensor_data = vec![0.0f32; 3 * pixel_count];
-
-    // BRIA RMBG-1.4 官方预处理：mean=[0.5,0.5,0.5], std=[1.0,1.0,1.0]（即 Scale_Neg05_05）
+    let mut norm_lut = [[0.0f32; 256]; 3];
     const MEAN: [f32; 3] = [0.5, 0.5, 0.5];
     const STD: [f32; 3] = [1.0, 1.0, 1.0];
-
-    // 每通道 256 项查找表：原来每个像素要做 3 次浮点除法 + 3 次减法，
-    // 1024x1024 输入约 300 万次除法，是预处理耗时的主要来源，查表后可直接省掉。
-    let mut norm_lut = [[0.0f32; 256]; 3];
     for ch in 0..3 {
         for (value, slot) in norm_lut[ch].iter_mut().enumerate() {
             *slot = (value as f32 / 255.0 - MEAN[ch]) / STD[ch];
         }
     }
-
-    // 只处理完整 RGBA 像素（与原实现的逐像素边界检查等价，但少了每轮分支）
-    let usable_pixels = (processed_rgba.len() / 4).min(pixel_count);
+    let usable_pixels = (processed.len() / 4).min(pixel_count);
     for i in 0..usable_pixels {
         let idx = i * 4;
-        tensor_data[i] = norm_lut[0][processed_rgba[idx] as usize];
-        tensor_data[pixel_count + i] = norm_lut[1][processed_rgba[idx + 1] as usize];
-        tensor_data[2 * pixel_count + i] = norm_lut[2][processed_rgba[idx + 2] as usize];
+        tensor_data[i] = norm_lut[0][processed[idx] as usize];
+        tensor_data[pixel_count + i] = norm_lut[1][processed[idx + 1] as usize];
+        tensor_data[2 * pixel_count + i] = norm_lut[2][processed[idx + 2] as usize];
     }
 
-    let shape = vec![1usize, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE];
-    Ok((tensor_data, shape))
+    Ok((tensor_data, vec![1usize, 3, ISNET_INPUT_SIZE, ISNET_INPUT_SIZE]))
 }
 
-/// 将 IS-Net 输出转换为灰度 mask（255=人物，0=背景）
-/// 本模型的 ONNX 导出已在计算图内置 Sigmoid，输出概率位于 [0,1]；
-/// 为兼容其它可能输出 logits 的导出，这里按输出值范围自动判断是否需要应用 sigmoid
-/// 形状为 (1, C, H, W)，取第一通道作为前景概率，映射到 0-255 灰度（保留边缘平滑度）
-fn output_to_mask_from_sigmoid(
+/// RVM pha → 灰度软掩码。
+/// 只做 clamp(0,1) 和双线性放大，不做 sigmoid / min-max 归一化 / 阈值二值化，
+/// 以保留发丝、半透明薄纱等 alpha 渐变信息。
+fn rvm_alpha_to_mask(
+    output_data: &[f32],
+    output_shape: &Shape,
+    orig_width: u32,
+    orig_height: u32,
+) -> Result<Vec<u8>, String> {
+    let dims: Vec<i64> = output_shape.iter().copied().collect();
+    if dims.len() != 4 || dims[0] != 1 {
+        return Err(format!("意外的 pha 形状: {:?}，期望 (1,1,H,W)", dims));
+    }
+    let output_h = dims[2].max(1) as usize;
+    let output_w = dims[3].max(1) as usize;
+    let spatial = output_h * output_w;
+
+    let mut mask = vec![0u8; spatial];
+    for (i, slot) in mask.iter_mut().enumerate().take(spatial) {
+        let alpha = if i < output_data.len() {
+            output_data[i]
+        } else {
+            0.0
+        };
+        *slot = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+
+    let img = image::GrayImage::from_raw(output_w as u32, output_h as u32, mask)
+        .ok_or("创建掩码图像失败")?;
+    let resized = if orig_width as usize != output_w || orig_height as usize != output_h {
+        image::imageops::resize(
+            &img,
+            orig_width,
+            orig_height,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        img
+    };
+    Ok(resized.into_raw())
+}
+
+/// IS-Net 回退输出 → 灰度掩码（保留原有 sigmoid + min-max 兼容逻辑）
+fn isnet_output_to_mask(
     output_data: &[f32],
     output_shape: &Shape,
     orig_width: u32,
     orig_height: u32,
 ) -> Result<Vec<u8>, String> {
     let shape_dims: Vec<i64> = output_shape.iter().copied().collect();
-
     if shape_dims.len() != 4 || shape_dims[0] != 1 {
-        return Err(format!(
-            "意外的输出形状: {:?}，期望 (1, C, H, W)",
-            shape_dims
-        ));
+        return Err(format!("意外的输出形状: {:?}，期望 (1, C, H, W)", shape_dims));
     }
+    let output_h = shape_dims[2].max(1) as usize;
+    let output_w = shape_dims[3].max(1) as usize;
+    let spatial = output_h * output_w;
 
-    let num_channels = shape_dims[1] as usize;
-    let output_h = shape_dims[2] as usize;
-    let output_w = shape_dims[3] as usize;
-    let spatial_size = output_h * output_w;
-
-    // 统计输出值范围，用于判断是 logits 还是已 sigmoid 的概率
-    // 采样统计（避免遍历全部 1024*1024 = 1M 个值拖慢推理）
-    let sample_step = (spatial_size / 1024).max(1);
+    let sample_step = (spatial / 1024).max(1);
     let mut sample_min = f32::INFINITY;
     let mut sample_max = f32::NEG_INFINITY;
-    let mut sample_sum = 0.0f32;
-    let mut sample_count = 0usize;
     for i in (0..output_data.len()).step_by(sample_step) {
         let v = output_data[i];
         if v.is_finite() {
-            if v < sample_min { sample_min = v; }
-            if v > sample_max { sample_max = v; }
-            sample_sum += v;
-            sample_count += 1;
+            if v < sample_min {
+                sample_min = v;
+            }
+            if v > sample_max {
+                sample_max = v;
+            }
         }
     }
-    let sample_mean = if sample_count > 0 { sample_sum / sample_count as f32 } else { 0.0 };
-
-    // 判断输出类型：若值超出 [0, 1] 范围（容差 0.05），视为 logits，需应用 sigmoid
-    // BRIA RMBG-1.4 官方实现要求对输出应用 sigmoid
     let needs_sigmoid = sample_min < -0.05 || sample_max > 1.05;
-
-    let output_log_index = OUTPUT_LOG_COUNTER.fetch_add(1, Ordering::Relaxed);
-    if output_log_index < 2 || output_log_index % 120 == 0 {
+    let log_index = OUTPUT_LOG_COUNTER.fetch_add(1, Ordering::Relaxed);
+    if log_index < 2 || log_index % 120 == 0 {
         println!(
-            "[BackgroundSegmentation] 输出形状: {:?} (channels={}, H={}, W={}), 范围: [min={:.4}, max={:.4}, mean={:.4}], 类型: {}",
-            shape_dims, num_channels, output_h, output_w,
-            sample_min, sample_max, sample_mean,
-            if needs_sigmoid { "logits → 应用 sigmoid" } else { "概率 (直接映射)" }
+            "[BackgroundSegmentation] IS-Net 输出: {:?}, 范围 [{:.4},{:.4}], {}",
+            shape_dims,
+            sample_min,
+            sample_max,
+            if needs_sigmoid { "logits" } else { "概率" }
         );
     }
 
-    let mut mask = vec![0u8; spatial_size];
-    let mut probabilities = vec![0.0f32; spatial_size];
-    let mut probability_min = f32::INFINITY;
-    let mut probability_max = f32::NEG_INFINITY;
-
-    // 单通道或多通道均取第一个通道作为人物前景概率。
-    // ISNet/RMBG 的导出模型可能已经包含 sigmoid，但官方后处理仍会
-    // 对每帧结果做 min-max 归一化；否则输出范围很小时整张 mask 会接近全透明。
-    for i in 0..spatial_size {
+    let mut probabilities = vec![0.0f32; spatial];
+    let mut p_min = f32::INFINITY;
+    let mut p_max = f32::NEG_INFINITY;
+    for i in 0..spatial {
         if i < output_data.len() {
             let raw = output_data[i];
             let prob = if needs_sigmoid {
@@ -888,41 +1036,40 @@ fn output_to_mask_from_sigmoid(
                 raw
             };
             probabilities[i] = prob;
-            if prob < probability_min { probability_min = prob; }
-            if prob > probability_max { probability_max = prob; }
+            if prob < p_min {
+                p_min = prob;
+            }
+            if prob > p_max {
+                p_max = prob;
+            }
         }
     }
 
-    let probability_range = probability_max - probability_min;
-    if probability_range > f32::EPSILON {
-        for i in 0..spatial_size {
-            let normalized = (probabilities[i] - probability_min) / probability_range;
-            mask[i] = (normalized * 255.0).clamp(0.0, 255.0) as u8;
+    let mut mask = vec![0u8; spatial];
+    let range = p_max - p_min;
+    if range > f32::EPSILON {
+        for i in 0..spatial {
+            mask[i] = (((probabilities[i] - p_min) / range) * 255.0).clamp(0.0, 255.0) as u8;
         }
     }
 
-    // resize 回原始尺寸（使用 Triangle 双线性插值，消除锯齿）
-    let mask_img = image::GrayImage::from_raw(output_w as u32, output_h as u32, mask)
+    let img = image::GrayImage::from_raw(output_w as u32, output_h as u32, mask)
         .ok_or("创建掩码图像失败")?;
-
-    let resized_mask =
-        if orig_width as usize != output_w || orig_height as usize != output_h {
-            image::imageops::resize(
-                &mask_img,
-                orig_width,
-                orig_height,
-                image::imageops::FilterType::Triangle,
-            )
-        } else {
-            mask_img
-        };
-
-    Ok(resized_mask.into_raw())
+    let resized = if orig_width as usize != output_w || orig_height as usize != output_h {
+        image::imageops::resize(
+            &img,
+            orig_width,
+            orig_height,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        img
+    };
+    Ok(resized.into_raw())
 }
 
-// ==================== ReID 辅助函数（多维度视角信息处理） ====================
+// ==================== 连通域辅助函数（替代颜色直方图 ReID） ====================
 
-/// 人物候选 bbox 结构 [x, y, w, h]（原始像素坐标）
 #[derive(Debug, Clone, Copy)]
 struct PersonBox {
     x: i32,
@@ -932,8 +1079,8 @@ struct PersonBox {
     area: i32,
 }
 
-/// 从灰度 mask 中提取所有人物候选 bbox（空间维度：连通域分析）
-/// 过滤过小区域（面积 < 0.2% 画面）降低噪声；同时合并过近的候选
+/// 从灰度软 mask 中提取人物候选 bbox（连通域分析）。
+/// 这里仅用阈值 >60 做候选区域聚类，不影响输出 mask 的软 alpha 值。
 fn extract_person_boxes(mask: &[u8], width: u32, height: u32) -> Result<Vec<[i32; 4]>, String> {
     let w = width as usize;
     let h = height as usize;
@@ -947,13 +1094,12 @@ fn extract_person_boxes(mask: &[u8], width: u32, height: u32) -> Result<Vec<[i32
         ));
     }
 
-    // 二值化：>60 视为前景
     let mut visited = vec![false; w * h];
-    let min_area = ((w * h) as f32 * 0.002) as usize; // 0.2% 画面面积
+    let min_area = ((w * h) as f32 * 0.002) as usize;
     let mut boxes: Vec<PersonBox> = Vec::new();
     let dirs: [(i32, i32); 8] = [
         (-1, -1), (0, -1), (1, -1),
-        (-1, 0),          (1, 0),
+        (-1, 0),           (1, 0),
         (-1, 1),  (0, 1),  (1, 1),
     ];
 
@@ -963,9 +1109,7 @@ fn extract_person_boxes(mask: &[u8], width: u32, height: u32) -> Result<Vec<[i32
             if visited[idx] || mask[idx] <= 60 {
                 continue;
             }
-            // BFS 收集连通域
-            let mut stack: Vec<(usize, usize)> = Vec::new();
-            stack.push((sx, sy));
+            let mut stack = vec![(sx, sy)];
             visited[idx] = true;
             let mut count = 0usize;
             let mut min_x = sx as i32;
@@ -1008,10 +1152,7 @@ fn extract_person_boxes(mask: &[u8], width: u32, height: u32) -> Result<Vec<[i32
         }
     }
 
-    // 按面积降序
     boxes.sort_by(|a, b| b.area.cmp(&a.area));
-
-    // 合并过近的候选（两个框中心距 < 30% 短框宽度视为同一人）
     let mut merged: Vec<PersonBox> = Vec::new();
     for b in boxes {
         let overlap = merged.iter().any(|m| {
@@ -1029,79 +1170,6 @@ fn extract_person_boxes(mask: &[u8], width: u32, height: u32) -> Result<Vec<[i32
     }
 
     Ok(merged.into_iter().map(|b| [b.x, b.y, b.w, b.h]).collect())
-}
-
-/// 裁剪图像指定 bbox 区域并 resize 到 ReID 输入尺寸（模型元数据指定的 HxW），ImageNet 归一化转 NCHW
-// ==================== 传统算法辅助函数（颜色直方图跟踪） ====================
-
-/// 提取指定 bbox 区域的颜色直方图（替代 ReID embedding）
-/// 返回归一化的 RGB 颜色直方图（每个通道 32 bins，共 96 维）
-fn extract_color_histogram(
-    rgba_data: &[u8],
-    width: u32,
-    height: u32,
-    bbox: [i32; 4],
-) -> Result<Vec<f32>, String> {
-    let (bx, by, bw, bh) = (bbox[0], bbox[1], bbox[2], bbox[3]);
-    if bw <= 0 || bh <= 0 {
-        return Err("无效的 bbox".to_string());
-    }
-
-    // 裁剪到图像范围内
-    let crop_w = bw.min(width as i32) as u32;
-    let crop_h = bh.min(height as i32) as u32;
-    let crop_x = bx.max(0) as u32;
-    let crop_y = by.max(0) as u32;
-    let crop_x = crop_x.min(width.saturating_sub(crop_w.max(1)));
-    let crop_y = crop_y.min(height.saturating_sub(crop_h.max(1)));
-
-    // 创建颜色直方图（RGB 各 32 bins，共 96 维）
-    const BINS: usize = 32;
-    let mut histogram = vec![0.0f32; BINS * 3];
-    let mut pixel_count = 0u32;
-
-    for y in crop_y..(crop_y + crop_h) {
-        for x in crop_x..(crop_x + crop_w) {
-            let idx = ((y * width + x) * 4) as usize;
-            if idx + 2 >= rgba_data.len() {
-                continue;
-            }
-
-            let r = rgba_data[idx] as f32;
-            let g = rgba_data[idx + 1] as f32;
-            let b = rgba_data[idx + 2] as f32;
-
-            // 映射到 bins
-            let r_bin = ((r / 255.0) * (BINS as f32 - 1.0)).round().clamp(0.0, (BINS - 1) as f32) as usize;
-            let g_bin = ((g / 255.0) * (BINS as f32 - 1.0)).round().clamp(0.0, (BINS - 1) as f32) as usize;
-            let b_bin = ((b / 255.0) * (BINS as f32 - 1.0)).round().clamp(0.0, (BINS - 1) as f32) as usize;
-
-            histogram[r_bin] += 1.0;
-            histogram[BINS + g_bin] += 1.0;
-            histogram[BINS * 2 + b_bin] += 1.0;
-            pixel_count += 1;
-        }
-    }
-
-    if pixel_count == 0 {
-        return Err("bbox 区域内无像素".to_string());
-    }
-
-    // 归一化直方图
-    let count = pixel_count as f32;
-    for val in histogram.iter_mut() {
-        *val /= count;
-    }
-
-    Ok(histogram)
-}
-
-/// 直方图交集相似度（归一化后的值范围 0~1）
-fn histogram_intersection(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() {
-        return 0.0;
-    }
-    a.iter().zip(b.iter()).map(|(x, y)| x.min(*y)).sum()
 }
 
 /// 两个 bbox 的 IoU（[x, y, w, h]）

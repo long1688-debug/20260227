@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="VR/360° 视频录制设置"
-    width="700px"
+    fullscreen
     :close-on-click-modal="false"
     class="vr-dialog-wrapper"
     :z-index="2000"
@@ -382,8 +382,9 @@ const handleClose = () => {
 // 🎯 弹窗包装类样式
 .vr-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(90vh - 80px);
-    overflow: hidden;
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 8px 12px;
     @include custom-scrollbar;
   }

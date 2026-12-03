@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="多机位录制设置"
-    width="800px"
+    fullscreen
     :close-on-click-modal="false"
     class="multicam-dialog-wrapper"
     :z-index="2000"
@@ -336,8 +336,9 @@ const handleClose = async () => {
 // 🎯 弹窗包装类样式
 .multicam-dialog-wrapper {
   :deep(.el-dialog__body) {
-    max-height: calc(90vh - 80px);
-    overflow: hidden;
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 8px 12px;
     @include custom-scrollbar;
   }

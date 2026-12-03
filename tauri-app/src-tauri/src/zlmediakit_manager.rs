@@ -166,6 +166,31 @@ pub async fn stop_zlmediakit(app_handle: AppHandle) -> Result<String, String> {
     }
 }
 
+/// 同步停止 ZLMediaKit（仅用于进程退出阶段）
+///
+/// 退出时异步任务可能被运行时提前回收，这里同步杀进程树，
+/// 避免 ZLMediaKit 残留占住 HTTP(801)/RTSP/RTMP 端口，导致下次启动失败。
+pub fn stop_zlmediakit_sync(app_handle: &AppHandle) {
+    let state = app_handle.state::<ZLMediaKitState>();
+    let Ok(mut guard) = state.process.try_lock() else {
+        return;
+    };
+    if let Some(mut child) = guard.take() {
+        #[cfg(target_os = "windows")]
+        {
+            let pid = child.id();
+            let mut cmd = Command::new("taskkill");
+            cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            let _ = cmd.status();
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        println!("[ZLMediaKit] 退出时已停止服务");
+    }
+}
+
 /// 重启 ZLMediaKit 服务
 /// 先停止现有进程，等待 1 秒，再重新启动
 #[tauri::command]

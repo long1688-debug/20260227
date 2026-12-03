@@ -268,15 +268,15 @@ const addTask = async () => {
 
 const viewTaskDetail = (task) => {
   ElMessageBox.alert(
-\`
+    `
       <div style="text-align: left;">
-        <h3>\${task.title}</h3>
-        <p><strong>描述:</strong> \${task.description}</p>
-        <p><strong>状态:</strong> \${task.status === 'in-progress' ? '进行中' : '已完成'}</p>
-        <p><strong>提交:</strong> \${task.submitted} / \${task.total}</p>
-        <p><strong>截止:</strong> \${task.deadline}</p>
+        <h3>${task.title}</h3>
+        <p><strong>描述:</strong> ${task.description}</p>
+        <p><strong>状态:</strong> ${task.status === 'in-progress' ? '进行中' : '已完成'}</p>
+        <p><strong>提交:</strong> ${task.submitted} / ${task.total}</p>
+        <p><strong>截止:</strong> ${task.deadline}</p>
       </div>
-    \`,
+    `,
     '任务详情',
     {
       dangerouslyUseHTMLString: true,
@@ -288,7 +288,7 @@ const viewTaskDetail = (task) => {
 // 实训功能方法
 const startTraining = (training) => {
   ElMessageBox.alert(
-    \`即将开始实训项目：\${training.title}\n\n模块:\n\${training.modules.map(m => '  - ' + m.name + (m.completed ? ' ✓' : '')).join('\\n')}\`,
+    `即将开始实训项目：${training.title}\n\n模块:\n${training.modules.map(m => '  - ' + m.name + (m.completed ? ' ✓' : '')).join('\n')}`,
     '开始实训',
     {
       confirmButtonText: '开始学习',
@@ -375,7 +375,7 @@ const formatFocus = (percentage) => {
 const openWebFeature = (featureId) => {
   const feature = webFeatures.value.find(f => f.id === featureId);
   if (feature) {
-    ElMessage.success(\`打开功能：\${feature.name}\`);
+    ElMessage.success(`打开功能：${feature.name}`);
     // 这里可以集成实际的 Web 功能页面
   }
 };

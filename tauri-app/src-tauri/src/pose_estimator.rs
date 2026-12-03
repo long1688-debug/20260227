@@ -105,7 +105,7 @@ impl PoseEstimator {
         model_dir: &str,
         gpu_type: GpuType,
     ) -> Result<String, String> {
-        let det_path = std::path::Path::new(model_dir).join("yolox_nano.onnx");
+        let det_path = std::path::Path::new(model_dir).join("yolox_s.onnx");
         let pose_path = std::path::Path::new(model_dir).join("rtmpose-t.onnx");
         if !det_path.exists() {
             return Err(format!("检测模型不存在: {}", det_path.display()));

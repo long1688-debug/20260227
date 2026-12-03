@@ -1,18 +1,19 @@
 /**
- * build-all-installer.js - 分别编译5端为独立的exe安装包
+ * build-all-installer.js - 分别编译各端为独立的exe安装包
  *
- * 5端独立安装包：
+ * 独立安装包：
  *   教师端 → target/release/bundle/nsis/实训教学系统 - 教师端_2.0.0_x64-setup.exe
  *   学生端 → target/release/bundle/nsis/实训教学系统 - 学生端_2.0.0_x64-setup.exe
- *   服务端 → target/release/bundle/nsis/实训教学系统 - 服务端_2.0.0_x64-setup.exe
  *   接收端 → target/release/bundle/nsis/实训教学系统 - 接收端_2.0.0_x64-setup.exe
  *   授权管理 → target/release/bundle/nsis/实训教学系统 - 授权管理_2.0.0_x64-setup.exe
+ *
+ * 注意：独立「服务端」已下线。单机场景下教师端内置后端，
+ * 无需再构建/安装单独的服务端应用。
  *
  * 用法：
  *   node scripts/build-all-installer.js           # 构建全部
  *   node scripts/build-all-installer.js teacher   # 仅教师端
  *   node scripts/build-all-installer.js student   # 仅学生端
- *   node scripts/build-all-installer.js server    # 仅服务端
  *   node scripts/build-all-installer.js receiver  # 仅接收端
  *   node scripts/build-all-installer.js license   # 仅授权管理
  */
@@ -40,13 +41,6 @@ const BUILDERS = {
     config: 'src-tauri/tauri.student.conf.json',
     features: 'role-student',
     bin: 'training-teaching-student',
-  },
-  server: {
-    label: '服务端',
-    color: '\x1b[34m',  // blue
-    config: 'src-tauri/tauri.server.conf.json',
-    features: 'role-server',
-    bin: 'training-teaching-server',
   },
   receiver: {
     label: '接收端',

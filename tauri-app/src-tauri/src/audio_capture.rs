@@ -55,7 +55,7 @@ impl AudioBuffer {
 }
 
 // cpal::Stream 在部分平台未实现 Send/Sync，但 Mutex 内单线程访问是安全的
-struct StreamHolder(Option<cpal::Stream>);
+pub(crate) struct StreamHolder(Option<cpal::Stream>);
 unsafe impl Send for StreamHolder {}
 unsafe impl Sync for StreamHolder {}
 
@@ -64,7 +64,7 @@ pub struct AudioCaptureState {
     pub is_capturing: Arc<Mutex<bool>>,
     pub buffer: AudioBuffer,
     pub processor: Arc<Mutex<AudioProcessor>>,
-    pub stream: Arc<Mutex<StreamHolder>>,
+    pub(crate) stream: Arc<Mutex<StreamHolder>>,
 }
 
 impl AudioCaptureState {

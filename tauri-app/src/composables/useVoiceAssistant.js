@@ -17,6 +17,7 @@
 import { ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { resolveModelType } from '@/utils/whisperModelManager';
 
 // ===== 命令定义 =====
 // phrase: 主触发词；aliases: 别名列表；event: 分发给 TeacherWindow 的事件名；
@@ -140,8 +141,31 @@ const MAX_RECENT = 30;
 
 // ===== TTS 反馈 =====
 async function speakFeedback(text) {
+  let rate = 1.0;
+  let volume = 1.0;
+  let pitch = 1.0;
+  let voice = null;
+  let enabled = true;
+
   try {
-    await invoke('tts_speak', { text, rate: 1.0, volume: 1.0, pitch: 1.0 });
+    const saved = localStorage.getItem('tts-settings');
+    if (saved) {
+      const s = JSON.parse(saved);
+      if (s.enabled === false) { enabled = false; }
+      if (typeof s.rate === 'number') { rate = s.rate; }
+      if (typeof s.volume === 'number') { volume = s.volume; }
+      if (typeof s.pitch === 'number') { pitch = s.pitch; }
+      if (s.voice) { voice = s.voice; }
+    }
+  } catch (e) { /* 配置读取失败时使用默认值 */ }
+
+  if (!enabled) {
+    console.log('[语音助手] 语音播报已关闭，跳过 TTS 反馈');
+    return;
+  }
+
+  try {
+    await invoke('tts_speak', { text, rate, volume, pitch, voice });
   } catch (e) {
     console.warn('[语音助手] TTS 反馈失败:', e);
   }
@@ -442,7 +466,7 @@ async function initWhisper(retryCount = 0) {
     if (!whisperStatus || !whisperStatus.initialized) {
       await invoke('init_whisper', {
         config: {
-          model_type: 'small',
+          model_type: resolveModelType('small'),
           language: 'zh',
           translate: false,
           sample_rate: 16000,

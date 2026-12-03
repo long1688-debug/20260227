@@ -18,7 +18,7 @@
 
 use crate::mc_downlink::{CaptureRegion, DownlinkEncoder};
 use crate::mc_protocol::{msg, stream, ClientHello, DownlinkParams, HEADER_SIZE};
-use crate::mc_session::{Action, SessionMachine, StreamKind};
+use crate::mc_session::StreamKind;
 use crate::mc_uplink::{McAudioPlayer, McUplinkDecoder, RenderTarget, UPLINK_STALL_TIMEOUT_MS};
 use crate::mc_wire::{DecodedFrame, FrameDecoder};
 use std::collections::HashMap;
@@ -241,7 +241,7 @@ impl McDownlinkService {
         );
 
         // 端口探测：被占用就向后找，最多 8 个
-        let (std_listener, bound) = bind_with_probe(port)?;
+        let (std_listener, _bound) = bind_with_probe(port)?;
         let bound = std_listener.local_addr().map(|a| a.port()).unwrap_or(port);
 
         let svc = Self {
@@ -416,7 +416,7 @@ impl McDownlinkService {
             return;
         }
         let ok = match self.clients.lock() {
-            Ok(mut c) => {
+            Ok(c) => {
                 let mut sent = 0usize;
                 for h in c.values() {
                     match h.tx.try_send(payload.clone()) {
@@ -1026,7 +1026,7 @@ fn send_json(
 /// 组一个带心跳的 HELLO（供联调工具/测试客户端使用）
 pub fn build_client_hello(
     device_id: u32,
-    name: &str,
+    _name: &str,
     screen_w: u32,
     screen_h: u32,
     landscape: bool,

@@ -16,14 +16,8 @@ let mpMaskCtx = null
 let outputCanvas = null
 let outputCtx = null
 
-// 掩码阈值查找表：低置信度归零消除背景残留，边缘区间线性过渡，高置信度全保留
-// 解决头发/肩膀等半透明边缘背景残留问题
-const MASK_LUT = new Uint8Array(256)
-for (let i = 0; i < 256; i++) {
-  if (i < 110) { MASK_LUT[i] = 0 }
-  else if (i < 190) { MASK_LUT[i] = Math.round((i - 110) / 80 * 255) }
-  else { MASK_LUT[i] = 255 }
-}
+// 掩码处理：直接保留 MediaPipe 输出的软掩码（0~255 概率值），不做阈值二值化。
+// 保留发丝/薄纱等半透明边缘的 alpha 渐变信息，通过 Alpha Blending 合成。
 const FEATHER_RADIUS = 5
 
 /**
@@ -70,7 +64,8 @@ export async function initSegmentationModel() {
 
     segmentation.setOptions({
       modelSelection: 0,
-      selfieMode: true,
+      // 源画面与输出遮罩保持同一方向，避免水平翻转后错位。
+      selfieMode: false,
     })
 
     await segmentation.initialize()
@@ -146,7 +141,7 @@ export async function segmentPerson(imageData, targetCanvas = null) {
       for (let i = 0; i < smallPixelCount; i++) {
         // 小端字节序：Uint32 = (A<<24)|(B<<16)|(G<<8)|R
         const v = d32[i] & 0xFF // R 通道 = 掩码概率 0-255
-        d32[i] = (MASK_LUT[v] << 24) | 0x00FFFFFF // 阈值二值化消除边缘半透明残留
+        d32[i] = (v << 24) | 0x00FFFFFF // 直接使用 R 通道概率值作为 alpha，保留软掩码
       }
       mpMaskCtx.putImageData(smallMaskData, 0, 0)
 

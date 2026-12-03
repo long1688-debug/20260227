@@ -360,7 +360,7 @@ use platform_detector::*;
 use video_layout::*;
 use utils::video_naming::generate_video_filename_cmd;
 use utils::video_policy::VideoPolicyState;
-#[cfg(any(feature = "role-teacher", feature = "role-server", feature = "role-student"))]
+#[cfg(any(feature = "role-teacher", feature = "role-student"))]
 use utils::video_policy::{
     append_video_blob_chunk, begin_video_blob_file, compute_file_sha256, create_redundant_copy,
     delete_recorded_video, finalize_video, finish_video_blob_file, get_cleanup_policy,
@@ -506,7 +506,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     // 解析命令行参数
     let args: Vec<String> = std::env::args().collect();
     let mut start_as_student = false;
-    let mut start_as_server = false;
     let mut start_as_license = false;
     let mut start_as_receiver = false;
     let mut start_as_vms = false;
@@ -515,7 +514,6 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(mode) = std::env::var("TAURI_APP_MODE") {
         match mode.as_str() {
             "student" => start_as_student = true,
-            "server" => start_as_server = true,
             "license" => start_as_license = true,
             "receiver" => start_as_receiver = true,
             "vms" => start_as_vms = true,
@@ -524,14 +522,10 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 然后检查命令行参数（用于生产模式）
-    if !start_as_student && !start_as_server && !start_as_license && !start_as_receiver && !start_as_vms {
+    if !start_as_student && !start_as_license && !start_as_receiver && !start_as_vms {
         for arg in args.iter() {
             if arg == "--student" || arg == "-s" {
                 start_as_student = true;
-                break;
-            }
-            if arg == "--server" {
-                start_as_server = true;
                 break;
             }
             if arg == "--license" {
@@ -550,7 +544,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 未指定任何角色参数时，根据编译时 feature 设默认 role
-    if !start_as_student && !start_as_server && !start_as_license && !start_as_receiver && !start_as_vms {
+    if !start_as_student && !start_as_license && !start_as_receiver && !start_as_vms {
         #[cfg(feature = "role-license")]
         { start_as_license = true; }
         #[cfg(feature = "role-student")]
@@ -918,6 +912,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
         tts_stop,
         tts_is_available,
         tts_get_voices,
+        tts_get_capabilities,
         start_airplay_service,
         stop_airplay_service,
         get_airplay_status,
@@ -1159,203 +1154,6 @@ probe_rtsp_candidates,
     ]);
     }
 
-    // ===== 注册命令处理器（role-server，按需编译） =====
-    #[cfg(feature = "role-server")]
-    {
-        builder = builder.invoke_handler(tauri::generate_handler![
-        get_gpu_info,
-        start_auto_discovery,
-        stop_auto_discovery,
-        exit_application,
-        get_settings,
-        save_settings,
-        get_default_recording_path,
-        select_directory,
-        get_machine_code,
-        get_registration_status,
-        activate_registration,
-        deactivate_registration,
-        generate_registration_codes,
-        list_registration_codes,
-        revoke_registration_code,
-        import_registration_codes,
-        export_registration_codes,
-        get_system_info,
-        check_port_available,
-        read_file,
-        write_file,
-        write_binary_file,
-        file_exists,
-        create_dir,
-        list_models,
-        download_model,
-        download_segmentation_model,
-        delete_model,
-        clear_model_cache,
-        download_reid_model,
-        check_reid_model,
-        start_audio_capture,
-        stop_audio_capture,
-        get_audio_devices,
-        get_platform_info,
-        is_touch_device,
-        get_linux_distro,
-        get_device_model,
-        check_gpu_acceleration,
-        detect_hardware_acceleration,
-        save_layout,
-        load_layout,
-        generate_video_filename_cmd,
-        begin_video_blob_file,
-        append_video_blob_chunk,
-        finish_video_blob_file,
-        save_preview_video_blob,
-        compute_file_sha256,
-        start_file_share_server,
-        stop_file_share_server,
-        get_file_share_server_info,
-        get_app_version,
-        start_backend_server,
-        stop_backend_server,
-        check_backend_status,
-        start_zlmediakit,
-        stop_zlmediakit,
-        check_zlmediakit_status,
-        proxy_local_video,
-        proxy_network_stream,
-        stop_stream_proxy,
-        control_stream_audio,
-        get_active_streams,
-        check_stream_status,
-        start_canvas_live_streaming,
-        stop_canvas_live_streaming,
-        validate_rtsp_address,
-        try_multiple_rtsp_templates_cmd,
-        start_h264_tcp_client,
-        stop_h264_tcp_client,
-        init_camera_database,
-        save_camera_config,
-        get_all_cameras,
-        get_camera_by_id,
-        delete_camera_config,
-        update_camera_status,
-        get_online_camera_count,
-        get_offline_camera_count,
-        start_camera_status_monitor,
-        proxy_local_camera,
-        list_capture_devices,
-        start_capture_device,
-        stop_capture_device,
-        scanner_take_photo,
-        set_scanner_configuration,
-        list_recorded_videos,
-        delete_recorded_video,
-        get_cleanup_policy,
-        set_cleanup_policy,
-        ptz_move_absolute,
-        ptz_zoom_to_region,
-        ptz_absolute_zoom,
-        ptz_relative_move,
-        ptz_continuous_move,
-        ptz_stop,
-        ptz_goto_preset,
-        ptz_register_device,
-        register_onvif_device_with_rtsp,
-        ptz_set_preset,
-        ptz_remove_preset,
-        ptz_list_devices,
-        check_ptz_capability,
-        get_camera_details,
-        update_camera_config,
-        remove_camera_device,
-        get_onvif_stream_uri,
-        detect_onvif_services,
-        test_onvif_connection,
-        diagnose_onvif_flow,
-        onvif_discovery::get_onvif_device_info,
-        onvif_discovery::get_onvif_profiles,
-        test_tcp_connection,
-        set_device_onvif_config,
-        ptz_get_current_position,
-        ptz_get_device_info,
-        ptz_start_cruise,
-        ptz_stop_cruise,
-        ptz_goto_home,
-        ptz_quick_register,
-        ptz_get_device_fov,
-        ptz_set_device_fov,
-        ptz_detect_device_fov,
-        ptz_calibrate_fov,
-        ptz_start_focus,
-        ptz_stop_focus,
-        ptz_set_auto_focus,
-        scan_network_cameras,
-        scan_local_subnet,
-        scan_local_subnet_with_progress,
-        scan_all_network_interfaces,
-        scan_specific_subnets,
-        discover_all_cameras,
-        discover_onvif,
-        get_cached_cameras,
-        save_cameras_cache,
-        clear_cameras_cache,
-        test_camera_connection,
-        get_local_ip,
-        get_network_interfaces_info,
-        set_coco_dataset_path,
-        get_coco_dataset_path,
-        validate_coco_dataset,
-        get_coco_dataset_stats,
-        search_coco_images_by_category,
-        coco_load_images,
-        coco_get_annotations,
-        coco_get_categories,
-        get_analysis_history,
-        clear_analysis_history,
-        set_exam_config,
-        get_exam_config,
-        analyze_exam_results,
-        get_vision_service_status,
-        save_adaptive_params,
-        load_adaptive_params,
-        init_segmentation_model,
-        is_segmentation_ready,
-        release_segmentation_model,
-        segment_image,
-        get_segmentation_ep,
-        init_reid_model,
-        is_reid_ready,
-        lock_segmentation_target,
-        segment_target_person,
-        unlock_segmentation_target,
-        get_segmentation_tracking_status,
-        acquire_gpu_semaphore,
-        release_gpu_semaphore,
-        pose_estimator::load_pose_models,
-        pose_estimator::reload_pose_model,
-        pose_estimator::detect_pose,
-        pose_estimator::is_pose_model_loaded,
-        set_models_dir,
-        register_model_version,
-        rollback_model,
-        get_model_versions,
-        get_active_model_path,
-        list_all_model_versions,
-        // 服务注册表
-        service_registry::init_service_registry,
-        service_registry::get_service_status,
-        service_registry::get_single_service_status,
-        service_registry::start_health_check,
-        service_registry::stop_health_check,
-        service_registry::start_all_services,
-        service_registry::stop_all_services,
-        // 流媒体路由层
-        stream_router::start_stream,
-        stream_router::stop_stream,
-        stream_router::get_stream_status,
-    ]);
-    }
-
     // ===== 注册命令处理器（role-receiver，按需编译） =====
     #[cfg(feature = "role-receiver")]
     {
@@ -1580,7 +1378,7 @@ probe_rtsp_candidates,
             // 只在教师端角色启动；start_mobile_control 自带「已在运行」守卫，
             // 重复调用无副作用。
             #[cfg(feature = "role-teacher")]
-            if !start_as_receiver && !start_as_student && !start_as_server {
+            if !start_as_receiver && !start_as_student {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     // 等前端 WebView 就绪，避免和前端首屏抢端口探测
@@ -1608,7 +1406,7 @@ probe_rtsp_candidates,
 
             // 教师端先以紧凑授权窗口启动，验证通过后再最大化；其他角色保持原有行为。
             if let Some(main_window) = app.get_webview_window("main") {
-                if start_as_receiver || start_as_student || start_as_server || start_as_license || start_as_vms {
+                if start_as_receiver || start_as_student || start_as_license || start_as_vms {
                     let _ = main_window.maximize();
                 }
 
@@ -1636,10 +1434,6 @@ probe_rtsp_candidates,
                     println!("[Main] 🎓 以学生端模式启动...");
                     let _ = main_window.eval("window.location.hash = '#/student'");
                     let _ = main_window.set_title("实训教学实践系统 - 学生端");
-                } else if start_as_server {
-                    println!("[Main] 🖥️ 以服务端模式启动...");
-                    let _ = main_window.eval("window.location.hash = '#/server'");
-                    let _ = main_window.set_title("实训教学实践系统 - 服务端");
                 } else if start_as_license {
                     println!("[Main] 🔑 以授权管理模式启动...");
                     let _ = main_window.eval("window.location.hash = '#/license'");
@@ -1701,6 +1495,29 @@ probe_rtsp_candidates,
                             match h264_stream_service::start_stream_service(app_handle, None).await {
                                 Ok(status) => println!("[Main] ✅ H.264 流媒体服务已启动，端口: {}", status.port),
                                 Err(e) => eprintln!("[Main] ❌ H.264 流媒体服务启动失败: {}", e),
+                            }
+                        });
+                    }
+
+                    // 教师端自动启动内置后端（Node 服务端）+ ZLMediaKit。
+                    //
+                    // 手机投屏（HTTPS + WebSocket 信令）、学生端/接收端的 /api/* 都依赖后端；
+                    // 用户不应感知这些进程，也不需要单独安装服务端。
+                    // 必须放在 setup 而不是前端面板：面板按需挂载，不进那个标签页就永远不触发。
+                    // start_all_services 内部逐个服务独立容错（ZLMediaKit 失败不会拖垮后端），
+                    // 且 start_backend_server 自带「已在监听则复用」守卫，重复调用无副作用。
+                    #[cfg(feature = "server-manage")]
+                    {
+                        let app_handle = app.handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                            match service_registry::start_all_services(app_handle).await {
+                                Ok(results) => {
+                                    for (name, status) in results {
+                                        println!("[Main] 服务 {} → {}", name, status);
+                                    }
+                                }
+                                Err(e) => eprintln!("[Main] ❌ 核心服务启动失败: {}", e),
                             }
                         });
                     }
@@ -1925,8 +1742,19 @@ probe_rtsp_candidates,
             }
         })
 
-        .run(tauri::generate_context!())
-        .map_err(|e| format!("Tauri运行时错误: {}", e))?;
+        .build(tauri::generate_context!())
+        .map_err(|e| format!("Tauri运行时错误: {}", e))?
+        .run(|app_handle, event| {
+            // 进程退出前同步回收内置后端。
+            // 否则教师端崩溃/强杀后 Node 子进程会残留并占住 8080，
+            // 下次启动直接 EADDRINUSE 失败（历史上靠 kill-all-lockers.ps1 手工清理）。
+            if let tauri::RunEvent::Exit = event {
+                #[cfg(feature = "server-manage")]
+                crate::server_manager::stop_backend_sync(app_handle);
+                #[cfg(feature = "streaming-server")]
+                crate::zlmediakit_manager::stop_zlmediakit_sync(app_handle);
+            }
+        });
 
     Ok(())
 }

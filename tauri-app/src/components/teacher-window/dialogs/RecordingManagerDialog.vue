@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title=""
-    width="900px"
+    fullscreen
     :close-on-click-modal="false"
     class="recording-dialog-wrapper"
     :z-index="2000"
@@ -375,11 +375,14 @@ watch(() => props.modelValue, async (newVal) => {
 }
 
 .recording-dialog-wrapper {
-    max-height: calc(90vh - 80px);
-    overflow: hidden;
+  :deep(.el-dialog__body) {
+    height: calc(100vh - 56px);
+    max-height: none;
+    overflow-y: auto;
     padding: 5px 8px;
     @include custom-scrollbar;
   }
+}
 
 .dialog-header {
   display: flex;

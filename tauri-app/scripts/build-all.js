@@ -1,17 +1,19 @@
 /**
- * build-all.js - 分别编译教师端、学生端、服务端为独立 exe
+ * build-all.js - 分别编译教师端、学生端、授权端为独立 exe
  *
  * 各窗口通过 mainBinaryName 生成不同名称的 exe，共享 target/ 目录复用编译缓存：
  *   教师端 → target/release/training-teaching-system.exe
  *   学生端 → target/release/training-teaching-student.exe
- *   服务端 → target/release/training-teaching-server.exe
  *   授权管理 → target/release/training-teaching-license.exe
+ *
+ * 注意：独立「服务端」UI 壳已下线（单机场景下教师端已内置后端，
+ * 无需单独安装服务端）。server-pkg 仍保留，用于构建教师端依赖的 Node 后端。
  *
  * 用法：
  *   node scripts/build-all.js           # 构建全部
  *   node scripts/build-all.js teacher   # 仅教师端
  *   node scripts/build-all.js student   # 仅学生端
- *   node scripts/build-all.js server    # 仅服务端
+ *   node scripts/build-all.js server-pkg # 仅构建 Node 后端
  */
 
 import { spawn, execSync } from 'node:child_process'
@@ -29,9 +31,6 @@ const GST_PATH = 'C:\\Program Files\\gstreamer\\1.0\\msvc_x86_64\\bin'
 
 // 学生端 Tauri 构建配置
 const STUDENT_CONFIG_REL = 'src-tauri\\tauri.student.conf.json'
-
-// 服务端窗口 Tauri 构建配置
-const SERVER_CONFIG_REL = 'src-tauri\\tauri.server.conf.json'
 
 // 授权管理窗口 Tauri 构建配置
 const LICENSE_CONFIG_REL = 'src-tauri\\tauri.license.conf.json'
@@ -147,27 +146,6 @@ async function buildStudent() {
   return code
 }
 
-/** 构建服务端 Tauri 管理窗口 */
-async function buildServerUI() {
-  const t = timer()
-  log('ServerUI', '开始构建服务端管理窗口...')
-  log('ServerUI', `配置文件: ${SERVER_CONFIG_REL}`)
-  log('ServerUI', '命令: npx tauri build -c src-tauri\\tauri.server.conf.json')
-
-  const code = await runCommand(
-    `npx tauri build -c ${SERVER_CONFIG_REL}`,
-    'ServerUI'
-  )
-
-  if (code === 0) {
-    log('ServerUI', `构建成功 (${t()})`)
-    log('ServerUI', `安装包位置: target/release/bundle/nsis/`)
-  } else {
-    log('ServerUI', `构建失败 (code=${code}, ${t()})`)
-  }
-  return code
-}
-
 /** 构建授权管理 Tauri 窗口 */
 async function buildLicense() {
   const t = timer()
@@ -252,10 +230,6 @@ async function main() {
 
   if (arg === 'all' || arg === 'student') {
     results.student = await buildStudent()
-  }
-
-  if (arg === 'all' || arg === 'server-ui') {
-    results['server-ui'] = await buildServerUI()
   }
 
   if (arg === 'all' || arg === 'license') {

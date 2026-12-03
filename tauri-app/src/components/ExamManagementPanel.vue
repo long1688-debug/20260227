@@ -160,7 +160,7 @@
             >
             <el-button
               type="primary"
-              @click="$refs.fileInput.click()"
+              @click="openFilePicker"
             >
               选择视频
             </el-button>
@@ -177,7 +177,22 @@
             >
               <div class="upload-info">
                 <span class="upload-name">{{ video.name }}</span>
-                <span class="upload-meta">{{ video.student }} | {{ video.uploadTime }}</span>
+                <span class="upload-meta">
+                  {{ video.student }} | {{ video.uploadTime }}
+                  <template v-if="video.size"> | {{ video.size }}</template>
+                </span>
+                <el-progress
+                  v-if="video.status === '上传中'"
+                  :percentage="video.progress || 0"
+                  :stroke-width="4"
+                  :show-text="false"
+                />
+                <span
+                  v-if="video.status === '上传失败' && video.errorMessage"
+                  class="upload-error"
+                >
+                  {{ video.errorMessage }}
+                </span>
               </div>
               <div class="upload-status">
                 <el-tag
@@ -186,11 +201,18 @@
                 >
                   {{ video.status }}
                 </el-tag>
+                <span
+                  v-if="video.status === '已完成' && video.score !== undefined"
+                  class="upload-score"
+                >
+                  {{ video.score }} 分
+                </span>
                 <button
                   class="small-btn"
+                  :disabled="video.status === '上传中' || video.status === '上传失败'"
                   @click="evaluateVideo(video)"
                 >
-                  评判
+                  {{ video.status === '已完成' ? '重判' : '评判' }}
                 </button>
               </div>
             </div>
@@ -807,6 +829,86 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 视频评判对话框 -->
+    <el-dialog
+      v-model="showEvaluateDialog"
+      title="视频评判"
+      width="760px"
+      destroy-on-close
+    >
+      <div
+        v-if="evaluateTarget"
+        class="evaluate-body"
+      >
+        <div class="evaluate-video">
+          <video
+            v-if="evaluateTarget.videoUrl"
+            :src="evaluateTarget.videoUrl"
+            controls
+            preload="metadata"
+          />
+          <p
+            v-else
+            class="evaluate-video-empty"
+          >
+            视频地址不可用
+          </p>
+        </div>
+        <div class="evaluate-meta">
+          <span>学生：{{ evaluateTarget.student }}</span>
+          <span>文件：{{ evaluateTarget.name }}</span>
+          <span v-if="evaluateTarget.size">大小：{{ evaluateTarget.size }}</span>
+        </div>
+        <el-form
+          label-width="96px"
+          class="evaluate-form"
+        >
+          <el-form-item
+            v-for="item in evaluateForm.items"
+            :key="item.key"
+            :label="item.name"
+          >
+            <el-input-number
+              v-model="item.score"
+              :min="0"
+              :max="item.maxScore"
+              size="small"
+            />
+            <span class="evaluate-max">/ {{ item.maxScore }}</span>
+          </el-form-item>
+          <el-form-item label="评语">
+            <el-input
+              v-model="evaluateForm.comment"
+              type="textarea"
+              :rows="3"
+              placeholder="填写评判说明（可选）"
+            />
+          </el-form-item>
+          <el-form-item label="总分">
+            <span class="evaluate-total">{{ evaluateTotal }} 分</span>
+            <el-tag
+              size="small"
+              :type="evaluateTotal >= 60 ? 'success' : 'danger'"
+            >
+              {{ evaluateTotal >= 60 ? '合格' : '不合格' }}
+            </el-tag>
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button @click="showEvaluateDialog = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="evaluating"
+          @click="submitEvaluation"
+        >
+          提交评判
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -818,6 +920,7 @@ import SOPExecutionPanel from './SOPExecutionPanel.vue'
 import TeacherSOPMonitor from './TeacherSOPMonitor.vue'
 import { testSOPs } from '@/services/testSOPs'
 import examSessionService, { EXAM_EVENTS, parseStudentText } from '../services/examSessionService'
+import { uploadBlob, listUploadedVideos, getVideoFileUrl } from '../services/videoUploadService'
 
 // 考试标签页
 const examTab = ref('list')
@@ -1156,15 +1259,7 @@ const filteredStudents = computed(() => {
 })
 
 // 视频上传数据
-const uploadedVideos = ref([
-  {
-    id: 1,
-    name: '化学实验_张三.mp4',
-    student: '张三',
-    uploadTime: '2024-12-20 10:30',
-    status: '待评判'
-  }
-])
+const uploadedVideos = ref([])
 
 // 评分结果数据
 const examResults = ref([
@@ -1218,7 +1313,7 @@ const getExamStatusTagType = (status) => {
 }
 
 const getUploadStatusType = (status) => {
-  const map = { '待评判': 'warning', '评判中': 'info', '已完成': 'success' }
+  const map = { '待评判': 'warning', '评判中': 'info', '已完成': 'success', '上传中': 'info', '上传失败': 'danger' }
   return map[status] || 'info'
 }
 
@@ -1260,16 +1355,208 @@ const viewStudentExam = (student) => {
   console.log('查看学生考试:', student)
 }
 
+const fileInput = ref(null)
+
+const VIDEO_EXT_RE = /\.(mp4|mov|avi|mkv|webm|flv|m4v|mpeg|mpg|ts)$/i
+const VIDEO_MAX_BYTES = 4 * 1024 * 1024 * 1024
+
+const openFilePicker = () => {
+  fileInput.value?.click()
+}
+
+const isVideoFile = (file) => {
+  if (!file) {return false}
+  if (file.type && file.type.startsWith('video/')) {return true}
+  return VIDEO_EXT_RE.test(file.name || '')
+}
+
+const formatFileSize = (bytes) => {
+  if (!bytes) {return '-'}
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+}
+
+const formatUploadTime = () => {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
+}
+
+const resolveStudent = (filename) => {
+  const base = (filename || '').replace(/[.][^.]+$/, '')
+  const parts = base.split(/[_\-—\s]+/).filter(Boolean)
+  const guess = parts.length > 1 ? parts[parts.length - 1] : ''
+  const enrolled = enrolledTable.value.find(s => s.name && guess && s.name === guess)
+  if (enrolled) {return { student: enrolled.name, studentNo: enrolled.studentNo }}
+  const safeNo = base.replace(/[\\/:*?"<>|]/g, '_') || 'unknown'
+  return { student: guess || base || '未识别', studentNo: safeNo }
+}
+
+const mergeServerVideos = async (studentNo) => {
+  try {
+    const list = await listUploadedVideos(studentNo)
+    for (const v of (list || [])) {
+      const exists = uploadedVideos.value.find((x) => x.studentNo === studentNo && x.name === v.filename)
+      if (exists) {
+        if (v.size) { exists.size = formatFileSize(v.size) }
+        continue
+      }
+      const resolved = resolveStudent(v.filename)
+      uploadedVideos.value.push({
+        id: `${studentNo}-${v.filename}`,
+        studentNo,
+        name: v.filename,
+        student: resolved.student,
+        uploadTime: new Date(v.uploadedAt).toLocaleString(),
+        size: formatFileSize(v.size),
+        status: '待评判',
+        progress: 100
+      })
+    }
+  } catch (e) {
+    console.warn('[视频管理] 拉取服务端视频列表失败:', e?.message)
+  }
+}
+
+const uploadVideoFile = async (file) => {
+  if (file.size > VIDEO_MAX_BYTES) {
+    ElMessage.error(`${file.name} 超过 4GB，无法上传`)
+    return
+  }
+  const { student, studentNo } = resolveStudent(file.name)
+  uploadedVideos.value.push({
+    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    studentNo,
+    name: file.name,
+    student,
+    localUrl: URL.createObjectURL(file),
+    uploadTime: formatUploadTime(),
+    size: formatFileSize(file.size),
+    status: '上传中',
+    progress: 0
+  })
+  const entry = uploadedVideos.value[uploadedVideos.value.length - 1]
+  try {
+    await uploadBlob(studentNo, file.name, file, {
+      onProgress: (uploaded, total) => {
+        entry.progress = total > 0 ? Math.floor((uploaded / total) * 100) : 0
+      }
+    })
+    entry.progress = 100
+    entry.status = '待评判'
+    ElMessage.success(`${file.name} 上传完成`)
+    await mergeServerVideos(studentNo)
+  } catch (e) {
+    entry.status = '上传失败'
+    entry.errorMessage = e?.message || '未知错误'
+    ElMessage.error(`${file.name} 上传失败：${entry.errorMessage}`)
+  }
+}
+
+const handleFiles = (files) => {
+  const list = Array.from(files || [])
+  const videos = list.filter(isVideoFile)
+  if (!videos.length) {
+    ElMessage.warning('请选择视频文件（mp4 / mov / avi / mkv / webm 等）')
+    return
+  }
+  videos.forEach((file) => { uploadVideoFile(file) })
+}
+
 const handleFileDrop = (e) => {
-  console.log('文件拖拽:', e.dataTransfer.files)
+  handleFiles(e.dataTransfer?.files)
 }
 
 const handleFileSelect = (e) => {
-  console.log('文件选择:', e.target.files)
+  handleFiles(e.target?.files)
+  if (e.target) {e.target.value = ''}
 }
 
-const evaluateVideo = (video) => {
-  console.log('评判视频:', video)
+const showEvaluateDialog = ref(false)
+const evaluating = ref(false)
+const evaluateTarget = ref(null)
+const evaluateForm = reactive({
+  items: [
+    { key: 'norm', name: '操作规范', maxScore: 40, score: 40 },
+    { key: 'flow', name: '流程完整性', maxScore: 35, score: 35 },
+    { key: 'safety', name: '安全防护', maxScore: 25, score: 25 }
+  ],
+  comment: ''
+})
+const evaluateTotal = computed(() => Math.round(evaluateForm.items.reduce((sum, it) => sum + (Number(it.score) || 0), 0)))
+
+const evaluateVideo = async (video) => {
+  if (video.status === '上传中') {
+    ElMessage.warning('视频还在上传中，请稍后再评判')
+    return
+  }
+  if (video.status === '上传失败') {
+    ElMessage.warning('视频上传失败，无法评判')
+    return
+  }
+  if (!video.studentNo) {
+    ElMessage.warning('无法识别该视频所属学生，无法评判')
+    return
+  }
+  evaluateTarget.value = video
+  evaluateForm.items.forEach((it) => { it.score = it.maxScore })
+  evaluateForm.comment = ''
+  if (!video.videoUrl) {
+    video.videoUrl = video.localUrl || ''
+  }
+  showEvaluateDialog.value = true
+  if (!video.videoUrl) {
+    try {
+      video.videoUrl = await getVideoFileUrl(video.studentNo, video.name)
+    } catch (e) {
+      console.warn('[视频评判] 获取视频地址失败:', e?.message)
+    }
+  }
+}
+
+const submitEvaluation = async () => {
+  const video = evaluateTarget.value
+  if (!video) { return }
+  evaluating.value = true
+  try {
+    await examSessionService.evaluateVideo({
+      studentNo: video.studentNo,
+      studentName: video.student,
+      filename: video.name,
+      score: evaluateTotal.value,
+      items: evaluateForm.items.map((it) => ({
+        key: it.key,
+        name: it.name,
+        score: Number(it.score) || 0,
+        maxScore: it.maxScore
+      })),
+      comment: evaluateForm.comment,
+      evaluator: '教师'
+    })
+    video.status = '已完成'
+    video.score = evaluateTotal.value
+    const examName = `视频评判：${video.name}`
+    if (!examResults.value.find((r) => r.student === video.student && r.exam === examName)) {
+      examResults.value.push({
+        student: video.student,
+        exam: examName,
+        submitTime: new Date().toLocaleString(),
+        score: evaluateTotal.value
+      })
+    }
+    ElMessage.success(`${video.name} 评判完成：${evaluateTotal.value} 分`)
+    showEvaluateDialog.value = false
+  } catch (e) {
+    ElMessage.error(`评判保存失败：${e?.message || '未知错误'}`)
+  } finally {
+    evaluating.value = false
+  }
 }
 
 const viewResult = (result) => {
@@ -1552,6 +1839,8 @@ const startTraining = (training) => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex: 1;
+  min-width: 0;
 }
 
 .upload-name {
@@ -1562,6 +1851,12 @@ const startTraining = (training) => {
 .upload-meta {
   color: #9baec2;
   font-size: 12px;
+}
+
+.upload-error {
+  color: var(--el-color-danger, #F56C6C);
+  font-size: 12px;
+  word-break: break-all;
 }
 
 .upload-status {
@@ -1890,5 +2185,56 @@ const startTraining = (training) => {
   .panel-toolbar :deep(.el-input) {
     max-width: none;
   }
+}
+.evaluate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.evaluate-video {
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.evaluate-video video {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  background: #000;
+}
+
+.evaluate-video-empty {
+  margin: 0;
+  padding: 32px 0;
+  text-align: center;
+  color: var(--oem-text-dim, #7D8DA1);
+}
+
+.evaluate-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--oem-text-dim, #7D8DA1);
+}
+
+.evaluate-max {
+  margin-left: 8px;
+  color: var(--oem-text-dim, #7D8DA1);
+}
+
+.evaluate-total {
+  margin-right: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--oem-primary, #3B82F6);
+}
+
+.upload-score {
+  margin-right: 6px;
+  font-weight: 600;
+  color: var(--oem-primary, #3B82F6);
 }
 </style>

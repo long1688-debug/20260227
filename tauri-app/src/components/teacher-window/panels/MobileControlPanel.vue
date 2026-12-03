@@ -20,18 +20,6 @@
         v-if="!status?.running"
         class="intro-card"
       >
-        <div class="intro-icon">
-          📲
-        </div>
-        <p class="intro-title">
-          安卓端远程操控教师端
-        </p>
-        <ul class="intro-list">
-          <li>启动服务后生成二维码</li>
-          <li>安卓端扫码即可连接教师端</li>
-          <li>在手机上查看并操作教师端桌面（鼠标 / 键盘）</li>
-          <li>安卓摄像头与安卓桌面可回传到教师端展示</li>
-        </ul>
         <el-button
           type="primary"
           size="small"
@@ -79,7 +67,6 @@
           </div>
 
           <div class="qr-meta">
-            <span class="meta-line">请使用「移动操控」安卓 App 扫码连接</span>
             <span class="meta-line dim">
               地址 {{ selectedIp || '-' }}:{{ status.port }}
             </span>

@@ -1,6 +1,8 @@
 import js from '@eslint/js'
 import vue from 'eslint-plugin-vue'
 import importPlugin from 'eslint-plugin-import'
+import tseslint from '@typescript-eslint/eslint-plugin'
+import tsParser from '@typescript-eslint/parser'
 
 export default [
   js.configs.recommended,
@@ -9,9 +11,10 @@ export default [
     files: ['**/*.{js,ts,vue}'],
     plugins: {
       import: importPlugin,
+      '@typescript-eslint': tseslint,
     },
     languageOptions: {
-      ecmaVersion: 2020,
+      ecmaVersion: 2022,
       sourceType: 'module',
       globals: {
         console: 'readonly',
@@ -165,6 +168,20 @@ AsyncGeneratorFunction: 'readonly',
       'no-useless-return': 'warn',
       'radix': 'warn',
       'spaced-comment': ['warn', 'always'],
+    },
+  },
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      parser: tsParser,
+    },
+  },
+  {
+    files: ['**/*.vue'],
+    languageOptions: {
+      parserOptions: {
+        parser: tsParser,
+      },
     },
   },
   {

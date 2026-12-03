@@ -35,10 +35,6 @@
         v-if="documentSources.length === 0"
         class="quick-add-section"
       >
-        <p class="hint-text">
-          点击上方按钮快速添加文档到信号源
-        </p>
-
         <div class="info-section">
           <div class="info-title">
             支持的文件格式
@@ -87,19 +83,8 @@
             </div>
           </div>
 
-          <p class="format-hint">
-            ⭐ 推荐格式可获得最佳预览效果 | WPS 格式会自动转换为 Office 兼容格式
-          </p>
         </div>
 
-        <div class="tip-section">
-          <el-icon class="tip-icon">
-            <IconInfoFilled />
-          </el-icon>
-          <p class="tip-text">
-            添加的文档将出现在"信号源"标签中,可拖拽到预览区域使用
-          </p>
-        </div>
       </div>
 
       <!-- 文档列表 -->

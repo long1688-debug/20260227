@@ -11,16 +11,29 @@ let isModelReady = false
 let segmentFrameCount = 0
 let lastMaskCache = null
 
-// ==================== 掩码时间平滑与边缘优化 ====================
-let previousMaskBuffer = null  // 上一帧掩码灰度缓冲区（用于 EMA 时间平滑）
-const TEMPORAL_SMOOTH_ALPHA = 0.45  // 新帧权重（0.45=新帧45%+旧帧55%，更平滑但响应稍慢）
-const EDGE_FEATHER_RADIUS = 4  // 边缘羽化半径（px），GPU 高斯模糊
-const EDGE_ERODE_STRENGTH = 15  // 边缘腐蚀强度（alpha 在 threshold~threshold+此值 范围内做线性衰减）
+// ==================== 边缘优化（软掩码直接合成） ====================
+// RVM 自带 ConvGRU 时序记忆：前端不再做 EMA 时域平滑，也不做阈值二值化。
+// 后端返回的 0~255 软 alpha 直接用于 destination-in 合成，保留发丝/薄纱渐变。
+let edgeFeatherRadius = 6  // 边缘羽化半径（px），GPU 高斯模糊
 let featherCanvas = null  // 复用的羽化 canvas
 let featherCtx = null
+let despillCanvas = null  // 去溢色 canvas
+let despillCtx = null
+let edgeMaskCanvas = null  // 边缘区域遮罩 canvas（仅边缘区域有 alpha）
+let edgeMaskCtx = null
+let edgeDespillSaturation = 0.3  // 边缘去溢色饱和度（0=完全灰度，1=原色）
+const EDGE_DESPILL_INNER_BOUND = 120  // 内边界：alpha<此值视为边缘区域
+
+function setEdgeParams(params) {
+  if (!params) {return}
+  // temporalSmooth / erodeStrength 已废弃：RVM 的循环状态负责时序稳定，
+  // 软掩码不做二值化与腐蚀，保留半透明边缘。
+  if (params.featherRadius != null) {edgeFeatherRadius = params.featherRadius}
+  if (params.despillStrength != null) {edgeDespillSaturation = 1 - params.despillStrength / 100}
+}
 
 // 复用的预缩小 canvas（减少 IPC 传输量）
-const INFERENCE_RESIZE = 512  // 预缩小尺寸（Rust 端再 resize 到 1024x1024 做推理）
+const INFERENCE_RESIZE = 512  // 长边上限：RVM 官方建议下采样到 256~512，不再放大到 1024
 let resizeCanvas = null
 let resizeCtx = null
 let scaleCanvas = null
@@ -96,8 +109,9 @@ async function releaseGPUSemaphore() {
   }
 }
 
-// 模型文件名映射
+// 模型文件名映射；'auto' 由后端优先选择 RVM，找不到时回退 IS-Net
 const MODEL_FILES = {
+  rvm: 'rvm_mobilenetv3_fp32.onnx',
   isnet: 'isnet_rmbg.onnx',
   mobilenet: 'mobilenet_seg.onnx',
 }
@@ -105,29 +119,33 @@ const MODEL_FILES = {
 let currentModelName = null
 
 /**
- * 初始化人像分割模型（Rust 后端 + DirectML）
- * @param {string} modelType - 模型类型: 'isnet'（默认）或 'mobilenet'
+ * 初始化人像分割模型（Rust 后端 + DirectML/CUDA）
+ * @param {string} modelType - 'auto'（默认，后端自动选择 RVM）| 'rvm' | 'isnet'
  */
-export async function initSegmentationModel(modelType = 'isnet') {
-  const modelFile = MODEL_FILES[modelType] || MODEL_FILES.isnet
+export async function initSegmentationModel(modelType = 'auto') {
+  const modelFile = MODEL_FILES[modelType] || null
+  const modelKey = modelFile || 'auto'
 
   // 如果模型已就绪且是同一个模型，直接返回
-  if (isModelReady && currentModelName === modelFile) {
-    console.log('[BackgroundSegmentationNative] 模型已就绪:', modelFile)
+  if (isModelReady && currentModelName === modelKey) {
+    console.log('[BackgroundSegmentationNative] 模型已就绪:', modelKey)
     return { success: true, message: '模型已加载' }
   }
 
   // 如果正在加载中，复用同一个加载 Promise，避免并发重复触发并错误返回成功
   if (modelLoadPromise) {
-    console.log('[BackgroundSegmentationNative] 模型加载中，等待现有加载过程完成:', modelFile)
+    console.log('[BackgroundSegmentationNative] 模型加载中，等待现有加载过程完成:', modelKey)
     return modelLoadPromise
   }
+
+  // auto 模式不传 modelName，由后端按 RVM → IS-Net 顺序自动选择
+  const initArgs = modelFile ? { modelName: modelFile } : {}
 
   // 启动新的加载过程（用 Promise 跟踪，允许并发调用等待同一个结果）
   modelLoadPromise = (async () => {
     // 如果已就绪但是不同模型，需要先释放再重新加载
-    if (isModelReady && currentModelName !== modelFile) {
-      console.log('[BackgroundSegmentationNative] 切换模型:', currentModelName, '→', modelFile)
+    if (isModelReady && currentModelName !== modelKey) {
+      console.log('[BackgroundSegmentationNative] 切换模型:', currentModelName, '→', modelKey)
       try {
         await invoke('release_segmentation_model')
         isModelReady = false
@@ -138,27 +156,27 @@ export async function initSegmentationModel(modelType = 'isnet') {
 
     try {
       isModelLoading = true
-      console.log('[BackgroundSegmentationNative] 正在初始化 Rust + DirectML 模型:', modelFile)
+      console.log('[BackgroundSegmentationNative] 正在初始化模型:', modelKey)
 
       let result
       try {
-        result = await invoke('init_segmentation_model', { modelName: modelFile })
+        result = await invoke('init_segmentation_model', initArgs)
         console.log('[BackgroundSegmentationNative]', result)
       } catch (loadError) {
-        // 本地模型加载失败，尝试下载
-        console.log('[BackgroundSegmentationNative] 本地模型未找到，开始下载...')
+        // 本地模型加载失败，尝试下载（当前为离线模式，仅检查预装路径）
+        console.log('[BackgroundSegmentationNative] 本地模型未找到，尝试预装检查...')
         try {
           const downloadPath = await invoke('download_segmentation_model')
           console.log('[BackgroundSegmentationNative] 模型下载完成:', downloadPath)
           // 下载完成后重新加载
-          result = await invoke('init_segmentation_model', { modelName: modelFile })
+          result = await invoke('init_segmentation_model', initArgs)
         } catch (dlError) {
           throw loadError
         }
       }
 
       isModelReady = true
-      currentModelName = modelFile
+      currentModelName = modelKey
       return { success: true, message: result }
     } catch (error) {
       console.error('[BackgroundSegmentationNative] 模型初始化失败:', error)
@@ -318,8 +336,8 @@ export async function segmentPerson(imageData, frameForCache = imageData) {
       console.log(`[Diag:segmentPerson] #${segmentFrameCount} 输入帧: ${origWidth}x${origHeight}, 前100像素和=${sum} (${sum === 0 ? '❌全黑=帧抓取失败' : '✅正常'})`)
     }
 
-    // 前端预缩小到 512x512 减少 IPC 传输量（原始 1280x720 → 512x512，传输量减少 ~75%）
-    // Rust 端再 resize 到 1024x1024 做推理，返回的掩码按 originalWidth/Height 放大
+    // 前端预缩小到长边 512 减少 IPC 传输量（原始 1280x720 → 512x288）
+    // Rust 端按相同长边直接送 RVM 推理（不再放大到 1024），返回的软掩码按 originalWidth/Height 放大
     let width, height, sendData
     if (origWidth > INFERENCE_RESIZE || origHeight > INFERENCE_RESIZE) {
       if (!resizeCanvas) {
@@ -629,7 +647,7 @@ export async function lockSegmentationTarget(x, y, frameData) {
 /**
  * 目标人物分割（多维度视角信息处理 + 重识别）
  * 每帧调用 Rust segment_target_person：
- *   分割 → 人物候选 → 隔帧ReID外观匹配/空间IoU跟踪 → 仅输出目标人物mask → 时域EMA平滑 → 丢失延续
+ *   分割 → 连通域候选 → bbox IoU 跟踪 → 仅输出目标人物软 mask → 丢失帧延续（无 ReID / 无 EMA）
  * @param {ImageData} imageData - 输入图像 (RGBA)
  * @returns {Promise<ImageData|null>} - 仅目标人物的掩码
  */
@@ -835,18 +853,18 @@ function createMaskImageData(maskData, width, height) {
 }
 
 /**
- * 把最新一次推理得到的 mask 写入「mask 层」canvas，渲染循环用 destination-in 直接套用。
- * 阈值在这里一次性完成，替代旧版每帧 CPU 逐像素合成里的阈值判断。
+ * 把最新一次推理得到的软 mask 写入「mask 层」canvas，渲染循环用 destination-in 直接套用。
+ * 关键改动：不再做阈值二值化 / 腐蚀 / EMA 时间平滑 —— RVM 的 ConvGRU 状态负责时序稳定，
+ * 后端返回的 0~255 alpha 直接透传，保留发丝与半透明边缘的渐变。
  * 人物像素写成白色 + mask 作为 alpha：canvas 内部按预乘 alpha 存储，
  * RGB=255 才能保证 alpha 在 putImageData → drawImage 之间没有精度损失。
  * @param {CanvasRenderingContext2D} maskCtx - mask 层上下文
- * @param {ImageData} maskImageData - 推理返回的 mask（alpha 通道 = 灰度值）
+ * @param {ImageData} maskImageData - 推理返回的软 mask（alpha 通道 = 灰度值）
  * @param {number} targetW - mask 层宽度
  * @param {number} targetH - mask 层高度
- * @param {number} threshold - 不大于该值的像素视为背景
  * @returns {boolean} 是否成功写入（尺寸不匹配时返回 false）
  */
-function writeMaskToLayer(maskCtx, maskImageData, targetW, targetH, threshold) {
+function writeMaskToLayer(maskCtx, maskImageData, targetW, targetH) {
   if (!maskImageData || maskImageData.width !== targetW || maskImageData.height !== targetH) {
     return false
   }
@@ -855,45 +873,12 @@ function writeMaskToLayer(maskCtx, maskImageData, targetW, targetH, threshold) {
   const src = maskImageData.data
   const layer = maskCtx.createImageData(targetW, targetH)
   const dst = layer.data
-
-  // 第一步：阈值二值化 + 边缘腐蚀 + 提取灰度掩码
   const currentMaskGray = new Uint8ClampedArray(pixelCount)
-  const erodeCeil = threshold + EDGE_ERODE_STRENGTH  // 边缘腐蚀上限
-  for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
-    const alpha = src[p + 3]
-    if (alpha > threshold) {
-      if (alpha < erodeCeil) {
-        // 边缘区域：线性衰减，抑制背景残留
-        currentMaskGray[i] = ((alpha - threshold) * 255 / EDGE_ERODE_STRENGTH) | 0
-      } else {
-        currentMaskGray[i] = alpha
-      }
-    }
-  }
 
-  // 第二步：自适应时间平滑（EMA）— 运动大时禁用平滑避免拖影，运动小时启用平滑减少闪烁
-  if (previousMaskBuffer && previousMaskBuffer.length === pixelCount) {
-    // 采样计算运动幅度（每隔16像素采样一次，兼顾精度与性能）
-    let diffSum = 0
-    let sampleCount = 0
-    for (let i = 0; i < pixelCount; i += 16) {
-      diffSum += Math.abs(currentMaskGray[i] - previousMaskBuffer[i])
-      sampleCount++
-    }
-    const avgDiff = diffSum / sampleCount
-    // 自适应 alpha：avgDiff>30 快速运动→alpha=1.0（只用当前帧）；avgDiff<5 静止→alpha=0.3（强平滑）
-    const a = avgDiff > 30 ? 1.0 : avgDiff < 5 ? 0.3 : 0.3 + (avgDiff - 5) * 0.7 / 25
-    const b = 1 - a
-    for (let i = 0; i < pixelCount; i++) {
-      currentMaskGray[i] = (currentMaskGray[i] * a + previousMaskBuffer[i] * b) | 0
-    }
-  }
-  // 保存当前帧掩码供下一帧使用
-  previousMaskBuffer = currentMaskGray
-
-  // 第三步：写入 RGBA 层
+  // 直接透传软 alpha（无阈值、无二值化、无 EMA）
   for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
-    const v = currentMaskGray[i]
+    const v = src[p + 3]
+    currentMaskGray[i] = v
     if (v > 0) {
       dst[p] = 255
       dst[p + 1] = 255
@@ -905,7 +890,7 @@ function writeMaskToLayer(maskCtx, maskImageData, targetW, targetH, threshold) {
   maskCtx.putImageData(layer, 0, 0)
 
   // 第四步：边缘羽化 — GPU 高斯模糊使分割边界平滑过渡，消除硬切边缘
-  if (EDGE_FEATHER_RADIUS > 0) {
+  if (edgeFeatherRadius > 0) {
     if (!featherCanvas) {
       featherCanvas = document.createElement('canvas')
       featherCtx = featherCanvas.getContext('2d')
@@ -914,12 +899,36 @@ function writeMaskToLayer(maskCtx, maskImageData, targetW, targetH, threshold) {
       featherCanvas.width = targetW
       featherCanvas.height = targetH
     }
-    featherCtx.filter = `blur(${EDGE_FEATHER_RADIUS}px)`
+    featherCtx.filter = `blur(${edgeFeatherRadius}px)`
     featherCtx.clearRect(0, 0, targetW, targetH)
     featherCtx.drawImage(maskCtx.canvas, 0, 0)
     maskCtx.clearRect(0, 0, targetW, targetH)
     maskCtx.drawImage(featherCanvas, 0, 0)
   }
+
+  // 第五步：构建边缘区域遮罩（用于 renderFrame 中的去溢色）
+  if (!edgeMaskCanvas) {
+    edgeMaskCanvas = document.createElement('canvas')
+    edgeMaskCtx = edgeMaskCanvas.getContext('2d')
+  }
+  if (edgeMaskCanvas.width !== targetW || edgeMaskCanvas.height !== targetH) {
+    edgeMaskCanvas.width = targetW
+    edgeMaskCanvas.height = targetH
+  }
+  const edgeLayer = edgeMaskCtx.createImageData(targetW, targetH)
+  const edgeDst = edgeLayer.data
+  for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+    const v = currentMaskGray[i]
+    if (v > 0 && v < EDGE_DESPILL_INNER_BOUND) {
+      // 边缘区域：最外侧(v<30)完全去溢色，向内线性衰减
+      const edgeAlpha = v < 30 ? 255 : Math.round((1 - (v - 30) / (EDGE_DESPILL_INNER_BOUND - 30)) * 255)
+      edgeDst[p] = 255
+      edgeDst[p + 1] = 255
+      edgeDst[p + 2] = 255
+      edgeDst[p + 3] = edgeAlpha
+    }
+  }
+  edgeMaskCtx.putImageData(edgeLayer, 0, 0)
 
   return true
 }
@@ -1017,13 +1026,11 @@ export function createSegmentedStream(videoElement, options = {}) {
   let hasMask = false
 
   /**
-   * 把最新一次推理得到的 mask 写入 mask 层
-   * 阈值在写入时一次性完成（替代旧版逐帧 CPU 合成里的阈值判断）
+   * 把最新一次推理得到的软 mask 写入 mask 层（直接透传 alpha，不阈值化）
    * @param {ImageData} maskImageData
-   * @param {number} threshold - 小于该值的像素视为背景
    */
-  const updateMaskLayer = (maskImageData, threshold) => {
-    if (writeMaskToLayer(maskCtx, maskImageData, cachedWidth, cachedHeight, threshold)) {
+  const updateMaskLayer = (maskImageData) => {
+    if (writeMaskToLayer(maskCtx, maskImageData, cachedWidth, cachedHeight)) {
       hasMask = true
     }
   }
@@ -1042,6 +1049,32 @@ export function createSegmentedStream(videoElement, options = {}) {
       personCtx.globalCompositeOperation = 'destination-in'
       personCtx.drawImage(maskCanvas, 0, 0, cachedWidth, cachedHeight)
       personCtx.globalCompositeOperation = 'source-over'
+
+      // 去溢色：在边缘区域降低饱和度，消除背景颜色残留/光晕
+      if (edgeMaskCanvas && edgeMaskCanvas.width === cachedWidth) {
+        if (!despillCanvas) {
+          despillCanvas = document.createElement('canvas')
+          despillCtx = despillCanvas.getContext('2d')
+        }
+        if (despillCanvas.width !== cachedWidth || despillCanvas.height !== cachedHeight) {
+          despillCanvas.width = cachedWidth
+          despillCanvas.height = cachedHeight
+        }
+        // 1) 绘制去饱和版本的人物帧
+        despillCtx.globalCompositeOperation = 'source-over'
+        despillCtx.clearRect(0, 0, cachedWidth, cachedHeight)
+        despillCtx.filter = `saturate(${edgeDespillSaturation})`
+        despillCtx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+        despillCtx.filter = 'none'
+        // 2) 用主 mask 裁剪
+        despillCtx.globalCompositeOperation = 'destination-in'
+        despillCtx.drawImage(maskCanvas, 0, 0, cachedWidth, cachedHeight)
+        // 3) 用边缘遮罩只保留边缘区域
+        despillCtx.drawImage(edgeMaskCanvas, 0, 0, cachedWidth, cachedHeight)
+        despillCtx.globalCompositeOperation = 'source-over'
+        // 4) 叠加到人物层（去饱和边缘覆盖原色边缘）
+        personCtx.drawImage(despillCanvas, 0, 0, cachedWidth, cachedHeight)
+      }
     }
     // 必须清空主 canvas：否则 alpha=0 的背景区域会残留上一帧原始画面
     ctx.clearRect(0, 0, cachedWidth, cachedHeight)
@@ -1112,7 +1145,7 @@ export function createSegmentedStream(videoElement, options = {}) {
         inferFn(rawFrameData)
           .then((mask) => {
             // 新 mask 到达时写入 mask 层，之后的每一帧由 GPU 直接套用
-            updateMaskLayer(mask, 30)
+            updateMaskLayer(mask)
             if (onProgress) {onProgress()}
           })
           .catch((error) => {
@@ -1192,12 +1225,11 @@ export function createSegmentedStream(videoElement, options = {}) {
  * @returns {Object} - { start, stop, getStream, canvas, setBackground }
  */
 export function createSegmentedStreamWithBackground(videoElement, options = {}) {
-  const { fps = 30, onProgress, onError, trackTarget = false } = options
+  const { fps = 30, onProgress, onError, trackTarget = false, edgeParams } = options
+  setEdgeParams(edgeParams)
 
   // 多维度目标跟踪模式：开启后用 segmentTargetPerson 替代 segmentPerson（仅输出目标人物）
   let useTargetTracking = trackTarget
-
-  // 主 canvas：用于显示 + captureStream。不能用 willReadFrequently（WebView2 alpha丢失 bug）
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
 
@@ -1385,12 +1417,11 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
   }
 
   /**
-   * 把最新一次推理得到的 mask 写入 mask 层
+   * 把最新一次推理得到的软 mask 写入 mask 层（直接透传 alpha，不阈值化）
    * @param {ImageData} maskImageData
-   * @param {number} threshold
    */
-  const updateMaskLayer = (maskImageData, threshold) => {
-    if (writeMaskToLayer(maskCtx, maskImageData, cachedWidth, cachedHeight, threshold)) {
+  const updateMaskLayer = (maskImageData) => {
+    if (writeMaskToLayer(maskCtx, maskImageData, cachedWidth, cachedHeight)) {
       hasMask = true
     }
   }
@@ -1414,6 +1445,28 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
       personCtx.globalCompositeOperation = 'destination-in'
       personCtx.drawImage(maskCanvas, 0, 0, cachedWidth, cachedHeight)
       personCtx.globalCompositeOperation = 'source-over'
+
+      // 去溢色：在边缘区域降低饱和度，消除背景颜色残留/光晕
+      if (edgeMaskCanvas && edgeMaskCanvas.width === cachedWidth) {
+        if (!despillCanvas) {
+          despillCanvas = document.createElement('canvas')
+          despillCtx = despillCanvas.getContext('2d')
+        }
+        if (despillCanvas.width !== cachedWidth || despillCanvas.height !== cachedHeight) {
+          despillCanvas.width = cachedWidth
+          despillCanvas.height = cachedHeight
+        }
+        despillCtx.globalCompositeOperation = 'source-over'
+        despillCtx.clearRect(0, 0, cachedWidth, cachedHeight)
+        despillCtx.filter = `saturate(${edgeDespillSaturation})`
+        despillCtx.drawImage(videoElement, 0, 0, cachedWidth, cachedHeight)
+        despillCtx.filter = 'none'
+        despillCtx.globalCompositeOperation = 'destination-in'
+        despillCtx.drawImage(maskCanvas, 0, 0, cachedWidth, cachedHeight)
+        despillCtx.drawImage(edgeMaskCanvas, 0, 0, cachedWidth, cachedHeight)
+        despillCtx.globalCompositeOperation = 'source-over'
+        personCtx.drawImage(despillCanvas, 0, 0, cachedWidth, cachedHeight)
+      }
     }
 
     // 3) 背景（'none' 时保持透明）+ 4) 人物叠加
@@ -1486,8 +1539,7 @@ export function createSegmentedStreamWithBackground(videoElement, options = {}) 
         const inferFn = (useTargetTracking && getTrackStatusSync().locked) ? segmentTargetPerson : segmentPerson
         inferFn(rawFrameData, sourceFrameData || rawFrameData)
           .then((mask) => {
-            // 新 mask 到达 → 写入 mask 层，之后每一帧由 renderFrame() 用 GPU 套用
-            updateMaskLayer(mask, 60)
+            updateMaskLayer(mask)
             if (onProgress) {onProgress()}
           })
           .catch((error) => {

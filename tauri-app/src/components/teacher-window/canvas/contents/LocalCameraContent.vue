@@ -97,7 +97,8 @@ import {
   isSharedStreamUsable as isUsableStream,
   acquireSharedCameraStream as acquireGlobalSharedStream,
   releaseSharedCameraStream as releaseGlobalSharedStream,
-  cloneMediaStream
+  cloneMediaStream,
+  buildLocalCameraVideoConstraints
 } from '@/utils/sharedCameraStream';
 import {
   createSegmentedStream,
@@ -192,18 +193,10 @@ const canShowVideo = computed(() => {
 });
 
 const createVideoConstraints = () => {
-  return deviceId.value
-    ? {
-        deviceId: deviceId.value,
-        width: { ideal: 1920, min: 640 },
-        height: { ideal: 1080, min: 480 },
-        frameRate: { ideal: 30 }
-      }
-    : {
-        width: { ideal: 1920, min: 640 },
-        height: { ideal: 1080, min: 480 },
-        frameRate: { ideal: 30 }
-      };
+  // 不强制宽高比，交给设备返回真实原生分辨率
+  return buildLocalCameraVideoConstraints(
+    deviceId.value ? { deviceId: deviceId.value } : {}
+  );
 };
 
 const acquireSharedCameraStream = async () => {
@@ -357,11 +350,20 @@ const onCanvasClick = async (event) => {
   if (!targetPicking.value || !segmentCanvas.value) {return;}
   const canvas = segmentCanvas.value;
   const rect = canvas.getBoundingClientRect();
-  // 将 DOM 坐标映射到原始帧像素坐标
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  const x = (event.clientX - rect.left) * scaleX;
-  const y = (event.clientY - rect.top) * scaleY;
+  // 将 DOM 坐标映射到原始帧像素坐标（canvas 为 object-fit: contain，需扣除黑边偏移）
+  const frameWidth = canvas.width;
+  const frameHeight = canvas.height;
+  if (!frameWidth || !frameHeight) {return;}
+  const scale = Math.min(rect.width / frameWidth, rect.height / frameHeight);
+  const displayWidth = frameWidth * scale;
+  const displayHeight = frameHeight * scale;
+  const offsetX = (rect.width - displayWidth) / 2;
+  const offsetY = (rect.height - displayHeight) / 2;
+  const localX = event.clientX - rect.left - offsetX;
+  const localY = event.clientY - rect.top - offsetY;
+  if (localX < 0 || localY < 0 || localX > displayWidth || localY > displayHeight) {return;}
+  const x = localX / scale;
+  const y = localY / scale;
 
   targetPicking.value = false;
   targetLocking.value = true;
@@ -846,7 +848,7 @@ onUnmounted(() => {
 .camera-video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .camera-video.hidden {
@@ -863,7 +865,7 @@ onUnmounted(() => {
 .camera-canvas {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 /* 目标人锁定选择模式：准星光标 + 高亮边框 */

@@ -7,22 +7,49 @@
  * 3. 验证约束条件（顺序、依赖、禁忌、超时）
  * 4. 触发事件检测和状态转换
  * 5. 提供状态查询和历史记录
+ * 6. 兼容适配：内部委托到GraphStateMachine，支持条件分支/循环等高级流程
  */
+
+import { GraphStateMachine } from './graphStateMachine.js'
 
 export class SOPStateMachine {
   constructor(sopDefinition) {
     this.sop = sopDefinition
-    this.currentState = 'idle' // idle | running | paused | completed | failed
-    this.currentStepIndex = 0
-    this.stepStates = new Map() // stepId -> { status, startTime, endTime, events, score }
-    this.history = []
-    this.violations = []
-    this.startTime = null
-    this.endTime = null
-    this.timer = null
-    this.eventListeners = new Map()
+    this._useGraphEngine = this._shouldUseGraphEngine(sopDefinition)
 
-    this._initializeStepStates()
+    if (this._useGraphEngine) {
+      this._graphMachine = new GraphStateMachine(sopDefinition)
+      this.currentState = this._graphMachine.currentState
+      this.currentStepIndex = 0
+      this.stepStates = this._graphMachine.nodeStates
+      this.history = this._graphMachine.history
+      this.violations = this._graphMachine.violations
+      this.startTime = this._graphMachine.startTime
+      this.endTime = this._graphMachine.endTime
+      this.timer = this._graphMachine.timer
+      this.eventListeners = this._graphMachine.eventListeners
+    } else {
+      this.currentState = 'idle'
+      this.currentStepIndex = 0
+      this.stepStates = new Map()
+      this.history = []
+      this.violations = []
+      this.startTime = null
+      this.endTime = null
+      this.timer = null
+      this.eventListeners = new Map()
+      this._initializeStepStates()
+    }
+  }
+
+  _shouldUseGraphEngine(sopDefinition) {
+    if (!sopDefinition.steps) {return false}
+    return sopDefinition.steps.some(step =>
+      (step.branches && step.branches.length > 0) ||
+      step.loop ||
+      (step.conditions && step.conditions.length > 0) ||
+      step.lockControl
+    )
   }
 
   _initializeStepStates() {

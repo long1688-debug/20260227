@@ -21,6 +21,16 @@ export class CanvasFrameCapturer {
       ...options
     };
 
+    // 固定输出分辨率：把源画布等比缩放绘制到输出画布，保证录制文件分辨率与设置一致
+    this.outputWidth = Math.max(0, Math.round(Number(options.outputWidth) || 0));
+    this.outputHeight = Math.max(0, Math.round(Number(options.outputHeight) || 0));
+    if (this.outputWidth && this.outputHeight) {
+      this.outputCanvas = document.createElement('canvas');
+      this.outputCanvas.width = this.outputWidth - (this.outputWidth % 2);
+      this.outputCanvas.height = this.outputHeight - (this.outputHeight % 2);
+      this.outputCtx = this.outputCanvas.getContext('2d', { alpha: false });
+    }
+
     this.isCapturing = false;
     this.captureInterval = null;
     this.frameCount = 0;
@@ -77,8 +87,31 @@ export class CanvasFrameCapturer {
     }
 
     try {
+      let targetCanvas = this.canvas;
+
+      // 有固定输出尺寸时，把源画布等比放大铺满输出画布（cover），超出部分居中裁掉
+      if (this.outputCanvas && this.outputCtx) {
+        const sw = this.canvas.width;
+        const sh = this.canvas.height;
+        if (!sw || !sh) { return }
+
+        const ow = this.outputCanvas.width;
+        const oh = this.outputCanvas.height;
+        const scale = Math.max(ow / sw, oh / sh);
+        const dw = sw * scale;
+        const dh = sh * scale;
+        // 负偏移 = 居中裁掉的部分，不产生黑边
+        const dx = (ow - dw) / 2;
+        const dy = (oh - dh) / 2;
+
+        this.outputCtx.fillStyle = '#000000';
+        this.outputCtx.fillRect(0, 0, ow, oh);
+        this.outputCtx.drawImage(this.canvas, 0, 0, sw, sh, dx, dy, dw, dh);
+        targetCanvas = this.outputCanvas;
+      }
+
       // 使用 toBlob 获取帧数据
-      this.canvas.toBlob(
+      targetCanvas.toBlob(
         (blob) => {
           if (!blob) {
             console.error('[帧捕获] 无法获取 Blob 数据');
@@ -92,8 +125,8 @@ export class CanvasFrameCapturer {
               sessionId: this.options.sessionId || 'default',
               frameIndex: this.frameCount,
               timestamp: Date.now() - this.startTime,
-              width: this.canvas.width,
-              height: this.canvas.height,
+              width: targetCanvas.width,
+              height: targetCanvas.height,
               format: this.options.format,
               quality: this.options.quality,
               data: reader.result // ArrayBuffer

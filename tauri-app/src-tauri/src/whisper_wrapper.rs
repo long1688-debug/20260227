@@ -514,6 +514,36 @@ pub async fn get_whisper_status(
     }))
 }
 
+/// 列出支持的 Whisper 模型及其本地可用状态
+#[tauri::command]
+pub fn list_whisper_models(app_handle: tauri::AppHandle) -> Vec<serde_json::Value> {
+    const MODELS: [(&str, &str); 4] = [
+        ("tiny", "Tiny（最快，约 75MB）"),
+        ("base", "Base（快速，约 142MB）"),
+        ("small", "Small（推荐，约 466MB）"),
+        ("medium", "Medium（精准，约 1.5GB）"),
+    ];
+
+    MODELS
+        .iter()
+        .map(|(id, name)| {
+            let path = locate_model_file(&app_handle, id);
+            let size_bytes = path
+                .as_ref()
+                .and_then(|p| std::fs::metadata(p).ok())
+                .map(|m| m.len())
+                .unwrap_or(0);
+            serde_json::json!({
+                "id": id,
+                "name": name,
+                "available": path.is_some(),
+                "path": path.map(|p| p.to_string_lossy().to_string()),
+                "sizeBytes": size_bytes,
+            })
+        })
+        .collect()
+}
+
 /// 查询 Whisper 模型是否已在本地（离线模式，不发起远程下载）
 #[tauri::command]
 pub async fn download_whisper_model(
@@ -631,6 +661,30 @@ pub async fn check_whisper_model_exists(
 }
 
 // ==================== 辅助函数 ====================
+
+/// 在多个可能的位置查找模型文件（打包资源目录 / 用户模型目录 / 可执行文件同级 / 源码目录）
+fn locate_model_file(app_handle: &tauri::AppHandle, model_type: &str) -> Option<PathBuf> {
+    let filename = format!("ggml-{}.bin", model_type);
+
+    if let Some(p) = find_model_in_resource_dir(app_handle, model_type) {
+        return Some(PathBuf::from(p));
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(dir) = get_models_dir(app_handle) {
+        candidates.push(dir.join(&filename));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("models").join(&filename));
+            candidates.push(dir.join(&filename));
+        }
+    }
+    candidates.push(PathBuf::from("models").join(&filename));
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models").join(&filename));
+
+    candidates.into_iter().find(|p| p.exists())
+}
 
 /// 在 Tauri 打包资源目录中查找预装的 Whisper 模型
 /// 安装包资源的 `../models/ggml-{type}.bin` 会被解包到 resource_dir/models/ 下
