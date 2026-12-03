@@ -116,3 +116,10 @@ test_model_with_softmax.onnx
 
 # onnxruntime-web 的 wasm 运行库
 tauri-app/public/ort/
+
+# 仓库瘦身取证临时文件（本地排查用，不入库）
+_allobj.txt
+_objinfo.txt
+_newobj.txt
+_newobj2.txt
+_revlist.txt

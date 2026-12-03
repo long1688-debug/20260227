@@ -117,3 +117,57 @@ GStreamer 裁剪净省约 108 MB 原始体积（安装包内约省 40–50 MB）
 `.gitignore` 已忽略：`training/yolov8n.pt`（ultralytics 自动下载的基础权重）、
 `.security/`（IDE 扫描配置）、`server/license_data/keys/*private_key*.pem`（Ed25519 私钥）、
 `tauri-app/models/rvm_mobilenetv3_fp32.onnx` 与 `isnet_rmbg.onnx`（GPL/限制商用模型）。
+
+## 7. 仓库瘦身（2026-12-03 已完成并推送）
+
+### 问题
+本地对象库曾达 **13.1 GiB**，与远端 `main` 无共同祖先，必须整包推送全部历史。
+GitHub 有 **单文件 100 MB 硬限制**（pre-receive 钩子直接拒绝，与仓库总大小无关），
+历史中有 22 个 >100 MB 的 blob，合计 4984.74 MB，导致 `git push` 一律被断连
+（`Connection closed by remote host`）。注意：`git push --dry-run` 同样会走上传
+协商，所以 dry-run 失败不能证明是网络问题。
+
+### 取证方法（可复用）
+```powershell
+git rev-list --objects --all > _allobj.txt
+Get-Content _allobj.txt | git cat-file --batch-check='%(objecttype)|%(objectsize)|%(rest)' > _objinfo.txt
+# 注意：PowerShell 里 -split '|' 是正则分支符，必须写 -split '\|'
+```
+
+### 结论
+历史 9.3 GB 全是**构建产物 / 依赖缓存 / 模型权重 / 厂商二进制**，不是真源码：
+
+| 来源 | 体积 |
+|---|---|
+| `tauri-app/src-tauri/target-student` | 2345 MB |
+| `tauri-app/python-inference-service/packages` | 1040 MB |
+| `node_modules` 各层 | 约 410 MB |
+| 模型（TinyLlama gguf / ggml-small / onnx） | 约 1800 MB |
+| `cuda-files/`（CUDA/cuDNN） | 约 1700 MB |
+| `tauri-app/src-tauri/bin`（ffmpeg/ffprobe/ollama） | 305 MB |
+
+只保留源码后：**240.87 MB / 3823 blob / 62 提交**，最大单文件 79.7 MB，可正常推送。
+
+### 执行方式
+用 Git 内置 `filter-branch --index-filter`（环境无 git-filter-repo）：
+
+```powershell
+$env:FILTER_BRANCH_SQUELCH_WARNING='1'
+git filter-branch --force --index-filter "git rm -r --cached --ignore-unmatch -- 'path1' 'path2'" -- --branches
+```
+
+**关键坑：`:(glob)**/target-*` 这类 pathspec 在 index-filter 里不生效**，
+第一遍用了 glob 写法的路径（node_modules、target-*）全部没被删掉，必须写**显式完整路径**。
+
+`--index-filter` **不会动工作区**（`checkout-index` 只在 `--tree-filter` 分支里执行），
+所以磁盘上的模型、ffmpeg、node_modules 都原样保留，仅影响历史。
+
+### 现在的状态
+- 分支 `feature/oem-themes` 已推送到远端，跟踪 `origin/feature/oem-themes`。
+- `.gitignore` 新增一整段规则，把上述目录永久排除（`**/target-*/` 用来覆盖
+  `target-student` / `target-license` / `target-server`，`**/target/` 匹配不到它们）。
+- **完整旧历史备份在 `refs/backup/pre-slim-20261203`**（提交 `1252922`）。
+  该 ref 存在期间对象库仍占 11.87 GiB；确认无需回溯后可执行
+  `git update-ref -d refs/backup/pre-slim-20261203` + `git reflog expire --expire=now --all` +
+  `git gc --prune=now --aggressive` 回收约 11 GB。
+- 新克隆的仓库**不含**模型 / ffmpeg / CUDA / node_modules，需要按安装包或补丁包补齐。
