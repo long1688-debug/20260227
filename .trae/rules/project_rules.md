@@ -67,17 +67,40 @@ npm run innosetup:build:skip-check # 跳过依赖检查，直接 ISCC
 
 ## 4. 体积基线（release，用于回归对比）
 
+构建产物（`tauri-app/target/release`）：
+
 | 项 | 数量 | 体积 |
 |---|---|---|
 | GStreamer 插件（裁剪前） | 271 | 119.69 MB |
-| GStreamer 插件（裁剪后） | 74 | 11.88 MB |
-| target/release 根目录 DLL | 158 | 207.6 MB |
-| `training-teaching-system.exe` | 1 | 139.4 MB |
+| GStreamer 插件（裁剪后，target） | 74 | 11.88 MB |
+| GStreamer 插件（裁剪后，bundler 通道） | 74 | 11.88 MB |
+| `training-teaching-system.exe`（教师端） | 1 | 139.44 MB |
+| `training-teaching-student.exe`（学生端） | 1 | 91.19 MB |
+| `training-teaching-receiver.exe`（接收端） | 1 | 93.92 MB |
+| `training-teaching-license.exe`（授权端） | 1 | 26.58 MB |
 | `bin/ffmpeg.exe` | 1 | 139.1 MB |
 | `bin/ffprobe.exe` | 1 | 138.9 MB |
-| 教师端 Setup 包 | 1 | 552.05 MB |
+
+安装包（仓库根目录）：
+
+| 包 | 体积 |
+|---|---|
+| `TrainingTeachingSystem-Teacher-Setup-2.0.0.exe` | 552.09 MB |
+| `TrainingTeachingSystem-Student-Setup-2.0.0.exe` | 195.63 MB |
+| `TrainingTeachingSystem-Receiver-Setup-2.0.0.exe` | 195.90 MB |
+| `TrainingTeachingLicense-Setup-2.0.0.exe` | 17.76 MB |
+| `TrainingTeachingSystem-Patch-Setup-2.0.0.exe` | 1627.80 MB |
 
 GStreamer 裁剪净省约 108 MB 原始体积（安装包内约省 40–50 MB）。
+
+全量重编译耗时（`cargo clean` 之后）：教师端 15m21s，学生端 4m45s，
+接收端 5m10s，授权端 3m14s；`build-multi-installer.cjs` 五包合计约 15 分钟。
+
+### 构建操作注意事项
+
+**不要在构建正在运行的同一个终端里执行其他命令。** 在该终端执行任意命令会
+直接杀掉后台构建进程（表现为日志停在 build.rs 输出处、没有 `Finished` 行、
+`target` 中缺少对应 exe）。构建期间只应通过状态查询接口轮询，不要另起命令。
 
 ## 5. 已知待取证项（未做，勿擅自改）
 
