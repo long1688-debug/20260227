@@ -78,3 +78,41 @@ training/yolo11n.pt
 
 # IDE 安全扫描配置（工具产物，非项目源码）
 .security/
+
+# ===== 仓库瘦身：以下均为第三方二进制 / 构建产物 / 模型权重，不进版本库 =====
+# 原因：历史中曾误提交，导致对象库膨胀到 9.3 GB，超出 GitHub 单文件 100 MB 硬限制。
+# 这些文件仍保留在本地磁盘供构建使用，缺失时按 project_rules 说明从补丁包/外部获取。
+
+# 各角色独立 target 目录（**/target/ 不匹配 target-student 这类名字）
+**/target-*/
+tauri-app/src-tauri/target*/
+
+# Python 推理服务的虚拟环境包与 pip 缓存
+tauri-app/python-inference-service/packages/
+tauri-app/python-inference-service/.pip-cache/
+tauri-app/python-inference-service/.temp/
+
+# CUDA / cuDNN 运行库（onnxruntime GPU 用，体积 1.7 GB）
+cuda-files/
+
+# 第三方播放器与工具链二进制
+mpv/
+msys2-x86_64-latest.exe
+tauri-app/src-tauri/bin/
+tauri-app/tools/platform-tools/
+
+# WebView2 运行时安装包 / VC 运行库 / FFmpeg 解码库
+tauri-app/src-tauri/MicrosoftEdgeWebView2RuntimeInstaller.exe
+tauri-app/src-tauri/vc_redist.x64.exe
+tauri-app/src-tauri/avcodec-61.dll
+
+# 模型权重（*.onnx / *.gguf / *.bin / *.pt）
+tauri-app/src-tauri/models/
+tauri-app/models/
+tauri-app/public/models/
+tauri-app/python-inference-service/models/
+test_model_opset15.onnx
+test_model_with_softmax.onnx
+
+# onnxruntime-web 的 wasm 运行库
+tauri-app/public/ort/
